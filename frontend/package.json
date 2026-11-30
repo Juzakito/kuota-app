@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "build:android": "tsc -b && vite build --mode android && cap sync android",
     "apk": "npm run build:android && cd android && .\\gradlew.bat assembleDebug",
-    "apk:release": "npm run build:android && cd android && .\\gradlew.bat assembleRelease"
+    "apk:release": "npm run build:android && cd android && .\\gradlew.bat assembleRelease",
+    "bundle:release": "npm run build:android && cd android && .\\gradlew.bat bundleRelease"
   },
   "dependencies": {
     "@capacitor/app": "^8.1.2",

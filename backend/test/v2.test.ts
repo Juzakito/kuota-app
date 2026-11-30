@@ -703,4 +703,51 @@ describe('Kuota App v2 — Comercio unificado, Agente, Boletas y Comprador', () 
     assert.equal(bol2.body.items.length, 1);
     assert.equal(bol2.body.items[0].number, 'B002-000001');
   });
+
+  test('Backoffice operativo (/ops): seguridad HTML, listado/resolución de disputas, payouts, ARCO y ops/health', async () => {
+    const adminHeaders = { Authorization: `Bearer ${secrets.adminToken}`, 'X-Admin-Actor': 'qa-ops' };
+
+    // 1. Página /ops sirve consola sin indexación y sin filtrar datos de comercios
+    const opsRes = await fetch(`${origin}/ops`);
+    assert.equal(opsRes.status, 200);
+    assert.equal(opsRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(opsRes.headers.get('x-frame-options'), 'DENY');
+    const opsHtml = await opsRes.text();
+    assert.ok(opsHtml.includes('Kuota Ops'));
+    assert.ok(!opsHtml.includes('Modas Sur'), 'la consola HTML pública nunca debe embeber datos de comercios');
+
+    // 2. Sin token de admin las rutas internas rechazan
+    const unauth = await call('GET', '/internal/disputes');
+    assert.equal(unauth.status, 401);
+
+    // 3. Disputas POS: listar y resolver a favor del comercio
+    const disputes = await call('GET', '/internal/disputes', undefined, adminHeaders);
+    assert.equal(disputes.status, 200);
+    assert.ok(Array.isArray(disputes.body.data) && disputes.body.data.length >= 1);
+    const dispId = disputes.body.data[0].id;
+
+    const resolved = await call(
+      'POST',
+      `/internal/disputes/${dispId}/resolve`,
+      { status: 'RESOLVED_MERCHANT', note: 'Guía de entrega verificada' },
+      adminHeaders
+    );
+    assert.equal(resolved.status, 200);
+    assert.equal(resolved.body.status, 'RESOLVED_MERCHANT');
+
+    // 4. Payout events y eliminaciones ARCO
+    const payouts = await call('GET', '/internal/payout-events', undefined, adminHeaders);
+    assert.equal(payouts.status, 200);
+    assert.ok(payouts.body.data.length >= 1);
+
+    const deletions = await call('GET', '/internal/deletions', undefined, adminHeaders);
+    assert.equal(deletions.status, 200);
+    assert.ok(deletions.body.data.length >= 1);
+
+    // 5. ops/health expone pending_ruc_reviews y open_disputes
+    const h = await call('GET', '/internal/ops/health?notify=0', undefined, adminHeaders);
+    assert.equal(h.status, 200);
+    assert.equal(typeof h.body.metrics.pending_ruc_reviews, 'number');
+    assert.equal(h.body.metrics.open_disputes, 0);
+  });
 });

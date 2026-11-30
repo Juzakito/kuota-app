@@ -10,6 +10,7 @@ import { providerRouter } from './routes/provider.routes.js';
 import { authRouter, paymentSecurityRouter } from './routes/security.routes.js';
 import { sandboxRouter, webhookRouter } from './routes/webhook.routes.js';
 import { internalRouter } from './routes/internal.routes.js';
+import { opsPageRouter } from './routes/opsPage.routes.js';
 import { payPageRouter } from './routes/payPage.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
@@ -130,6 +131,8 @@ export async function createApp() {
 
   // Página de cobro para clientes (sin sesión, HTML)
   app.use('/pay', payPageRouter);
+  // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
+  app.use('/ops', opsPageRouter);
   // Privacidad, Términos y Libro de Reclamaciones (páginas públicas + POST /api/v1/complaints)
   app.use(legalRouter);
 

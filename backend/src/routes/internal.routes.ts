@@ -217,7 +217,7 @@ internalRouter.get('/kyc', async (req, res) => {
 // ------------------------------------------------- titularidad del RUC (KYB manual)
 internalRouter.get('/ruc-reviews', async (_req, res) => {
   const rows = await coreDb.all(
-    `SELECT id, business_name, ruc, dni, full_name, ruc_review_status, ruc_review_at
+    `SELECT id, business_name, ruc, dni, legal_rep_dni, full_name, phone, ruc_review_status, ruc_review_at
      FROM merchant_profiles WHERE ruc_review_status = 'PENDING' ORDER BY ruc_review_at ASC LIMIT 100`
   );
   res.json({ data: rows });
@@ -323,6 +323,80 @@ internalRouter.post('/payout-events', async (req, res) => {
   res.status(201).json({ id, merchant_id: merchantId, sale_id: saleId, status, reason, occurred_at: ts });
 });
 
+// ── Backoffice Ops: listado de payouts, disputas (APK-021) y eliminaciones ARCO (APK-062) ─────
+internalRouter.get('/payout-events', async (_req, res) => {
+  const rows = await coreDb.all(
+    `SELECT p.*, m.business_name
+     FROM public.payout_events p
+     LEFT JOIN public.merchant_profiles m ON m.id = p.merchant_id
+     ORDER BY p.occurred_at DESC LIMIT 80`
+  );
+  res.json({ data: rows });
+});
+
+internalRouter.get('/disputes', async (req, res) => {
+  const status = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : 'ALL';
+  const valid = ['OPEN', 'EVIDENCE_SUBMITTED', 'RESOLVED_MERCHANT', 'RESOLVED_BUYER'];
+  const filter = valid.includes(status) ? status : null;
+  const rows = await coreDb.all(
+    `SELECT d.*, m.business_name
+     FROM public.payment_disputes d
+     LEFT JOIN public.merchant_profiles m ON m.id = d.merchant_id
+     ${filter ? 'WHERE d.status = ?' : ''}
+     ORDER BY (d.status IN ('OPEN', 'EVIDENCE_SUBMITTED')) DESC, d.created_at DESC LIMIT 100`,
+    ...(filter ? [filter] : [])
+  );
+  res.json({ data: rows });
+});
+
+internalRouter.post('/disputes/:id/resolve', async (req, res) => {
+  const status = req.body?.status === 'RESOLVED_MERCHANT' || req.body?.status === 'RESOLVED_BUYER' ? (req.body.status as string) : null;
+  if (!status) {
+    return fail(res, 422, 'STATUS_INVALID', 'Usa RESOLVED_MERCHANT o RESOLVED_BUYER.');
+  }
+  const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 400) : null;
+  const existing = (await coreDb.get('SELECT * FROM public.payment_disputes WHERE id = ?', req.params.id)) as Record<string, any> | undefined;
+  if (!existing) return fail(res, 404, 'DISPUTE_NOT_FOUND', 'Disputa no encontrada.');
+  const ts = nowIso();
+  const nextEvidence = note
+    ? [existing.evidence_note, `[Resolución Ops] ${note}`].filter(Boolean).join(' · ').slice(0, 600)
+    : existing.evidence_note;
+
+  await coreDb.run(
+    'UPDATE public.payment_disputes SET status = ?, evidence_note = ?, updated_at = ? WHERE id = ?',
+    status,
+    nextEvidence ?? null,
+    ts,
+    existing.id
+  );
+  await coreDb.run(
+    "INSERT INTO public.merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'POS_DISPUTE', ?, ?, ?, ?)",
+    randomId('ntf', 8),
+    existing.merchant_id,
+    status === 'RESOLVED_MERCHANT' ? 'Disputa resuelta a tu favor' : 'Disputa resuelta a favor del cliente',
+    note || 'Puedes revisar el detalle desde Kuota POS › Mis cobros (K6).',
+    existing.link_id,
+    ts
+  );
+  await audit({
+    actorType: 'ADMIN',
+    actorId: actor(req),
+    action: 'DISPUTE_RESOLVED',
+    target: existing.id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: { status, link_id: existing.link_id }
+  });
+  res.json({ id: existing.id, status, updated_at: ts });
+});
+
+internalRouter.get('/deletions', async (_req, res) => {
+  const rows = await coreDb.all(
+    'SELECT * FROM public.account_deletion_requests ORDER BY requested_at DESC LIMIT 100'
+  );
+  res.json({ data: rows });
+});
+
 // ── APK-076 · Salud operativa integral (monitoreo UptimeRobot/BetterStack + alertas webhook) ────
 internalRouter.get('/ops/health', async (req, res) => {
   const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
@@ -342,6 +416,12 @@ internalRouter.get('/ops/health', async (req, res) => {
     .get(since24h)) as { n: number };
   const pendingAgent = (await coreDb
     .prepare("SELECT count(*) AS n FROM public.agent_payment_requests WHERE status = 'PENDING'")
+    .get()) as { n: number };
+  const pendingRuc = (await coreDb
+    .prepare("SELECT count(*) AS n FROM public.merchant_profiles WHERE ruc_review_status = 'PENDING'")
+    .get()) as { n: number };
+  const openDisputes = (await coreDb
+    .prepare("SELECT count(*) AS n FROM public.payment_disputes WHERE status IN ('OPEN', 'EVIDENCE_SUBMITTED')")
     .get()) as { n: number };
 
   const received = Number(listenerAgg?.r || 0);
@@ -364,7 +444,9 @@ internalRouter.get('/ops/health', async (req, res) => {
       listener_parse_rate_pct: parseRatePct,
       listener_received_24h: received,
       rejected_payouts_24h: Number(rejectedPayouts?.n || 0),
-      agent_pending_reconciliations: Number(pendingAgent?.n || 0)
+      agent_pending_reconciliations: Number(pendingAgent?.n || 0),
+      pending_ruc_reviews: Number(pendingRuc?.n || 0),
+      open_disputes: Number(openDisputes?.n || 0)
     },
     checked_at: nowIso()
   };

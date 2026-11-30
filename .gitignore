@@ -23,6 +23,7 @@ __pycache__/
 *.key
 *.keystore
 *.jks
+keystore.properties
 .dev-secrets.json
 
 # Base Postgres local de desarrollo (PGlite)
