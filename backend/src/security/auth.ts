@@ -331,31 +331,61 @@ export interface RotateResult {
  */
 export async function rotateRefreshToken(rawToken: string): Promise<RotateResult | null> {
   const hash = sha256Hex(rawToken);
-  const row = await db.prepare(
-    'SELECT id, family_id, merchant_id, device_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = ?',
-  ).get(hash) as { id: string; family_id: string; merchant_id: string; device_id: string; expires_at: string; used_at: string | null; revoked_at: string | null } | undefined;
+  return db.tx(async () => {
+    const row = (await db
+      .prepare('SELECT id, family_id, merchant_id, device_id, expires_at, used_at, revoked_at FROM refresh_tokens WHERE token_hash = ?')
+      .get(hash)) as
+      | { id: string; family_id: string; merchant_id: string; device_id: string; expires_at: string; used_at: string | null; revoked_at: string | null }
+      | undefined;
 
-  if (!row) return null;
+    if (!row) return null;
+    await db.lock(`rt:${row.family_id}`);
 
-  // Reuse detection: token ya fue rotado → revocar familia entera.
-  if (row.used_at) {
-    await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL')
-      .run(nowIso(), row.family_id);
-    return null;
-  }
+    // Reuse detection: token ya fue rotado → revocar familia entera.
+    if (row.used_at) {
+      await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL').run(nowIso(), row.family_id);
+      return null;
+    }
 
-  if (row.revoked_at || new Date(row.expires_at) < new Date()) return null;
+    if (row.revoked_at || new Date(row.expires_at) < new Date()) return null;
 
-  // Rotar: marcar usado y emitir sucesor en la misma familia.
-  await db.prepare('UPDATE refresh_tokens SET used_at = ? WHERE id = ?').run(nowIso(), row.id);
-  const newToken = await issueRefreshToken(row.merchant_id, row.device_id, row.family_id);
-  return { merchantId: row.merchant_id, deviceId: row.device_id, newRefreshToken: newToken };
+    // Verificar que el dispositivo siga vinculado (no revocado).
+    const dev = await getDevice(row.merchant_id, row.device_id);
+    if (dev?.revoked_at) {
+      await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL').run(nowIso(), row.family_id);
+      return null;
+    }
+
+    // Marcar usado atómicamente para impedir carreras concurrentes.
+    const claimed = (
+      await db.prepare('UPDATE refresh_tokens SET used_at = ? WHERE id = ? AND used_at IS NULL AND revoked_at IS NULL').run(nowIso(), row.id)
+    ).changes;
+    if (claimed !== 1) {
+      await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL').run(nowIso(), row.family_id);
+      return null;
+    }
+
+    const newToken = await issueRefreshToken(row.merchant_id, row.device_id, row.family_id);
+    return { merchantId: row.merchant_id, deviceId: row.device_id, newRefreshToken: newToken };
+  });
 }
 
 /** Revoca todos los refresh tokens activos de un comercio (en logout o cambio de PIN). */
-export async function revokeAllRefreshTokens(merchantId: string) {
-  await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL')
-    .run(nowIso(), merchantId);
+export async function revokeAllRefreshTokens(merchantId: string, exceptDeviceId?: string) {
+  if (exceptDeviceId) {
+    await db
+      .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND device_id IS DISTINCT FROM ? AND revoked_at IS NULL')
+      .run(nowIso(), merchantId, exceptDeviceId);
+    return;
+  }
+  await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(nowIso(), merchantId);
+}
+
+/** Revoca los refresh tokens de un dispositivo específico (al desvincularlo remotamente). */
+export async function revokeDeviceRefreshTokens(merchantId: string, deviceId: string) {
+  await db
+    .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND device_id = ? AND revoked_at IS NULL')
+    .run(nowIso(), merchantId, deviceId);
 }
 
 // ------------------------------------------- token de identidad del dispositivo

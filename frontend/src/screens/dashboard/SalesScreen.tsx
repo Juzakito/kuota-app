@@ -1,322 +1,885 @@
-import React, { useState, useEffect, useCallback } from 'react';
+// V1 Ventas y conciliación · V2 Detalle de venta · V5 Mi catálogo · V7 Boletas · L1 Liquidaciones (Kuota App v2).
+// Sin botón de registrar venta manual, sin OCR y sin tarjeta de Score visible.
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { api } from '../../api/client';
-import { Plus, TrendingUp, ShoppingBag, Search, X } from 'lucide-react';
+import { v2Api } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
-import { DialogPanel } from '../../components/DialogPanel';
 import { LoadState } from '../../components/LoadState';
-import { monthLabel } from '../../utils/dates';
+import { useDialog } from '../../hooks/useDialog';
+import { exportOrShareTextFile } from '../../plugins/kuotaFiles';
+import {
+  CheckCircle2,
+  CreditCard,
+  Download,
+  FileText,
+  Landmark,
+  Lock,
+  MessageCircle,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Send,
+  Share2,
+  ShoppingBag,
+  Trash2,
+  X
+} from 'lucide-react';
 
-export const SalesScreen: React.FC = () => {
+interface SalesScreenProps {
+  onOpenFormalize?: () => void;
+  onOpenPosList?: () => void;
+  initialSubTab?: 'movimientos' | 'boletas' | 'catalogo' | 'liquidaciones';
+  /** V6 → V2: abre directamente el modal de detalle de una venta validada. */
+  initialSaleId?: string | null;
+  onConsumeInitialSale?: () => void;
+}
+
+const soles = (cents: number) =>
+  `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+export const SalesScreen: React.FC<SalesScreenProps> = ({
+  onOpenFormalize,
+  onOpenPosList,
+  initialSubTab = 'movimientos',
+  initialSaleId = null,
+  onConsumeInitialSale
+}) => {
   const toast = useToast();
+  const [subTab, setSubTab] = useState<'movimientos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
+  const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [summary, setSummary] = useState<any>(null);
   const [summaryError, setSummaryError] = useState(false);
   const [sales, setSales] = useState<any[]>([]);
-  const [score, setScore] = useState<any>(null);
-  const [filter, setFilter] = useState<string>('ALL');
-  const [search, setSearch] = useState<string>('');
-  const [showManualModal, setShowManualModal] = useState<boolean>(false);
-  const [manualAmount, setManualAmount] = useState<string>('');
-  const [manualConcept, setManualConcept] = useState<string>('');
-  const [debouncedSearch, setDebouncedSearch] = useState<string>('');
-  const [listVersion, setListVersion] = useState(0);
+  const [channelFilter, setChannelFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [typeFilter, setTypeFilter] = useState('ALL');
+  const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
 
-  // Espera 300 ms después de la última tecla antes de consultar.
+  // V2 · Detalle de venta y vista previa de boleta (compatible con Android WebView)
+  const [detail, setDetail] = useState<any | null>(null);
+  const [boletaPreview, setBoletaPreview] = useState<{ number: string; html: string } | null>(null);
+  const detailRef = useRef<HTMLDivElement>(null);
+  const boletaPreviewRef = useRef<HTMLDivElement>(null);
+  useDialog(detailRef, () => setDetail(null), { enabled: !!detail && !boletaPreview });
+  useDialog(boletaPreviewRef, () => setBoletaPreview(null), { enabled: !!boletaPreview });
+
+  // V7 · Boletas automáticas (Kuota Payments)
+  const [boletas, setBoletas] = useState<{ ruc_required: boolean; series?: string; items: any[] } | null>(null);
+
+  // V5 · Mi catálogo (agregar, edición rápida inline y eliminar)
+  const [catalog, setCatalog] = useState<any[]>([]);
+  const [newProdName, setNewProdName] = useState('');
+  const [newProdPrice, setNewProdPrice] = useState('');
+  const [savingProd, setSavingProd] = useState(false);
+  const [editingProdId, setEditingProdId] = useState<string | null>(null);
+  const [editProdName, setEditProdName] = useState('');
+  const [editProdPrice, setEditProdPrice] = useState('');
+
+  // L1 · Liquidaciones 48h
+  const [settlements, setSettlements] = useState<any>(null);
+
   useEffect(() => {
-    const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
     return () => clearTimeout(t);
   }, [search]);
 
   const loadSummary = useCallback(() => {
-    api.getSalesSummary().then((s) => { setSummary(s); setSummaryError(false); }).catch(() => setSummaryError(true));
-    // Mismo score que el Home (calculado en el servidor).
-    api.getMyScore().then(setScore).catch(() => {});
-  }, []);
+    v2Api
+      .getSalesSummaryV2(period)
+      .then((s) => { setSummary(s); setSummaryError(false); })
+      .catch(() => setSummaryError(true));
+  }, [period]);
 
   useEffect(() => {
     loadSummary();
   }, [loadSummary]);
 
-  // Lista: se recarga al cambiar filtro, búsqueda o tras registrar una venta.
   useEffect(() => {
     let alive = true;
-    api
-      .getSalesList(filter === 'ALL' ? undefined : filter, debouncedSearch || undefined)
+    v2Api
+      .getSalesListV2({
+        channel: channelFilter,
+        status: statusFilter,
+        channel_type: typeFilter,
+        q: debouncedSearch || undefined
+      })
       .then((list) => alive && setSales(list))
-      .catch(console.error);
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [channelFilter, statusFilter, typeFilter, debouncedSearch]);
+
+  useEffect(() => {
+    if (subTab === 'boletas') {
+      v2Api.getBoletas().then(setBoletas).catch(() => setBoletas({ ruc_required: true, items: [] }));
+    } else if (subTab === 'catalogo') {
+      api.getProducts().then((r: any) => setCatalog(Array.isArray(r) ? r : r?.products ?? [])).catch(() => {});
+    } else if (subTab === 'liquidaciones') {
+      v2Api.getSettlements().then(setSettlements).catch(() => {});
+    }
+  }, [subTab]);
+
+  // V6 → V2: abrir detalle de venta directo cuando llega un saleId desde el banner de pago validado
+  useEffect(() => {
+    if (!initialSaleId) return;
+    let alive = true;
+    v2Api
+      .getSaleDetail(initialSaleId)
+      .then((d) => {
+        if (alive) setDetail(d);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (alive) onConsumeInitialSale?.();
+      });
     return () => {
       alive = false;
     };
-  }, [filter, debouncedSearch, listVersion]);
+  }, [initialSaleId, onConsumeInitialSale]);
 
-  const loadData = () => {
-    loadSummary();
-    setListVersion((v) => v + 1);
-  };
-
-  const handleManualSale = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!manualAmount || parseFloat(manualAmount) <= 0) return;
+  const handleExportCsv = async (shareWhatsapp = false) => {
     try {
-      await api.createManualSale(Math.round(parseFloat(manualAmount) * 100), manualConcept || 'Venta rápida');
-      setShowManualModal(false);
-      setManualAmount('');
-      setManualConcept('');
-      toast.success('¡Venta rápida registrada!');
-      loadData();
-    } catch (err: any) {
-      toast.error(err.message || 'Error al registrar venta');
+      const exp = await v2Api.exportSalesReport(period);
+      if (shareWhatsapp) {
+        window.open(`https://wa.me/?text=${encodeURIComponent(exp.whatsapp_summary)}`, '_blank', 'noopener');
+        return;
+      }
+      await exportOrShareTextFile({
+        filename: exp.filename,
+        content: exp.csv,
+        mimeType: 'text/csv',
+        title: 'Exportar reporte de ventas CSV'
+      });
+      toast.success(
+        Capacitor.isNativePlatform()
+          ? `Reporte listo para compartir (${exp.totals.count} ventas).`
+          : `Reporte descargado (${exp.totals.count} ventas).`
+      );
+    } catch {
+      toast.error('No pudimos exportar el reporte.');
     }
   };
 
-  // Sin respuesta del servidor no se muestran ventas de ejemplo.
-  if (!summary) return <LoadState error={summaryError} onRetry={loadSummary} />;
+  const openDetail = async (id: string) => {
+    try {
+      const d = await v2Api.getSaleDetail(id);
+      setDetail(d);
+    } catch {
+      toast.error('No pudimos cargar el detalle de esta venta.');
+    }
+  };
+
+  const handleAddCatalogProduct = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const price = parseFloat(newProdPrice);
+    if (newProdName.trim().length < 2 || !Number.isFinite(price) || price <= 0) {
+      toast.error('Escribe nombre y precio válido.');
+      return;
+    }
+    setSavingProd(true);
+    try {
+      await api.addProduct({ name: newProdName.trim(), price_cents: Math.round(price * 100) });
+      setNewProdName('');
+      setNewProdPrice('');
+      const refreshed = await api.getProducts();
+      setCatalog(Array.isArray(refreshed) ? refreshed : refreshed?.products ?? []);
+      toast.success('Producto agregado a Mi catálogo.');
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos guardar el producto.');
+    } finally {
+      setSavingProd(false);
+    }
+  };
+
+  const handleDeleteProduct = async (id: string) => {
+    try {
+      await v2Api.deleteProduct(id);
+      setCatalog((prev) => prev.filter((p) => p.id !== id));
+      if (editingProdId === id) setEditingProdId(null);
+      toast.info('Producto quitado del catálogo.');
+    } catch {
+      toast.error('No pudimos eliminar el producto.');
+    }
+  };
+
+  const startEditProduct = (p: { id: string; name: string; price_cents: number }) => {
+    setEditingProdId(p.id);
+    setEditProdName(p.name);
+    setEditProdPrice((Number(p.price_cents || 0) / 100).toFixed(2));
+  };
+
+  const handleSaveEditProduct = async (id: string) => {
+    const price = parseFloat(editProdPrice);
+    if (editProdName.trim().length < 2 || !Number.isFinite(price) || price <= 0) {
+      toast.error('Escribe nombre y precio válido.');
+      return;
+    }
+    setSavingProd(true);
+    try {
+      const updated: any = await v2Api.updateProduct(id, {
+        name: editProdName.trim(),
+        price_cents: Math.round(price * 100)
+      });
+      setCatalog((prev) =>
+        prev.map((p) => (p.id === id ? { ...p, name: updated.name ?? editProdName.trim(), price_cents: updated.price_cents ?? Math.round(price * 100) } : p))
+      );
+      setEditingProdId(null);
+      toast.success('Producto actualizado.');
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos actualizar el producto.');
+    } finally {
+      setSavingProd(false);
+    }
+  };
+
+  const handleResendBoleta = async (id: string) => {
+    try {
+      const r = await v2Api.resendBoleta(id);
+      toast.success(`Boleta ${r.number} lista para reenviar.`);
+      if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos reenviar la boleta.');
+    }
+  };
+
+  const handleOpenBoletaPdf = async (boleta: { id: string; number?: string; pdf_url?: string | null }) => {
+    try {
+      if (boleta.pdf_url) {
+        window.open(boleta.pdf_url, '_blank', 'noopener');
+        return;
+      }
+      const html = await v2Api.fetchBoletaHtml(boleta.id);
+      setBoletaPreview({ number: boleta.number || 'Boleta electrónica', html });
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos abrir el comprobante.');
+    }
+  };
+
+  const handleShareBoletaFile = async () => {
+    if (!boletaPreview) return;
+    try {
+      const safeNum = boletaPreview.number.replace(/[^A-Za-z0-9_-]/g, '_');
+      await exportOrShareTextFile({
+        filename: `boleta_${safeNum}.html`,
+        content: boletaPreview.html,
+        mimeType: 'text/html',
+        title: `Compartir ${boletaPreview.number}`
+      });
+      toast.success('Comprobante listo.');
+    } catch {
+      toast.error('No pudimos compartir el comprobante.');
+    }
+  };
+
+  const handleExportSettlementsCsv = async () => {
+    try {
+      const exp = await v2Api.exportSettlementsCsv();
+      await exportOrShareTextFile({
+        filename: exp.filename,
+        content: exp.csv,
+        mimeType: 'text/csv',
+        title: 'Exportar liquidaciones CSV'
+      });
+      toast.success(
+        Capacitor.isNativePlatform()
+          ? `Liquidaciones listas para compartir (${exp.count} abonos).`
+          : `Liquidaciones descargadas (${exp.count} abonos).`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos exportar tus liquidaciones.');
+    }
+  };
+
+  if (!summary && subTab === 'movimientos') return <LoadState error={summaryError} onRetry={loadSummary} />;
 
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff]">
-      {/* Title */}
-      <div className="pt-1">
-        <h1 className="text-xl font-black text-[#0b2545] tracking-tight">
-          Ventas de mi negocio
-        </h1>
+    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] pb-8">
+      <div className="pt-0.5">
+        <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Ventas y conciliación</h1>
         <p className="text-[11px] text-[#4a5f7e]">
-          Registra cobros para aumentar tu Score Kuota y ampliar tu línea.
+          Todos tus pagos reales físicos y online, validados automáticamente sin registro manual.
         </p>
       </div>
 
-      {/* Monthly Sales Summary Card */}
-      <div className="p-4 bg-white rounded-3xl border border-[#e1e8f8] shadow-sm space-y-3">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#4a5f7e]">
-          Ingresos este mes ({monthLabel()})
-        </div>
-        <div className="text-3xl font-black text-[#0b2545]">
-          S/ {(((summary?.total_revenue_cents || 0)) / 100).toLocaleString('es-PE', { minimumFractionDigits: 2 })}
-        </div>
-
-        {/* Breakdown 2 cols */}
-        <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e8f8]">
-          <div className="p-2.5 bg-blue-50/60 rounded-xl">
-            <div className="text-[10px] font-bold text-[#1a3bb0]">
-              ✓ Comprobadas (Yape/Plin)
-            </div>
-            <div className="text-sm font-extrabold text-[#0b2545] mt-0.5">
-              S/ {((summary?.verified?.total_cents || 0) / 100).toFixed(2)}
-            </div>
-            <div className="text-[10px] text-[#4a5f7e]">{summary?.verified?.count || 0} operaciones</div>
-          </div>
-
-          <div className="p-2.5 bg-slate-50 rounded-xl">
-            <div className="text-[10px] font-bold text-slate-700">
-              ✎ Declaradas manual
-            </div>
-            <div className="text-sm font-extrabold text-[#0b2545] mt-0.5">
-              S/ {((summary?.declared?.total_cents || 0) / 100).toFixed(2)}
-            </div>
-            <div className="text-[10px] text-[#4a5f7e]">{summary?.declared?.count || 0} registradas</div>
-          </div>
-        </div>
-      </div>
-
-      {/* Action Buttons: Venta rápida + Scan OCR */}
-      <div className="space-y-2">
-        <button
-          type="button"
-          onClick={() => setShowManualModal(true)}
-          className="w-full p-3.5 bg-[#1a3bb0] text-white rounded-2xl font-bold text-sm shadow-md shadow-blue-900/10 hover:bg-[#00248b] flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer"
-        >
-          <Plus size={16} />
-          <span>Venta Rápida</span>
-        </button>
-
-        <p className="text-[11px] text-[#4a5f7e] px-1 leading-snug">
-          ¿Cobras por Yape o Plin? Activa el listener en <b>Mi cuenta</b> y tus abonos se registran solos como comprobados.
-        </p>
-      </div>
-
-      {/* Score Kuota Card */}
-      {score && (
-      <div className="p-3.5 bg-gradient-to-r from-indigo-900 to-[#1a3bb0] rounded-2xl text-white shadow-md flex items-center justify-between">
-        <div className="space-y-0.5">
-          <div className="text-[10px] font-semibold text-blue-200 uppercase tracking-wider">
-            Score Kuota
-          </div>
-          <div className="flex items-center gap-2">
-            <span className="text-2xl font-black">{score.total} pts</span>
-            <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-bold border border-emerald-400/30">
-              {score.label}
-            </span>
-          </div>
-          <div className="text-[10px] text-blue-200">Se actualiza con tus pagos y ventas comprobadas</div>
-        </div>
-        <div className="w-12 h-12 rounded-full bg-white/10 flex items-center justify-center">
-          <TrendingUp size={24} className="text-emerald-400" />
-        </div>
-      </div>
-      )}
-
-      {/* Search + Filter Tabs */}
-      <div className="space-y-2">
-        <div className="relative">
-          <Search size={14} aria-hidden="true" className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4a5f7e]" />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            aria-label="Buscar ventas por concepto o número de operación"
-            placeholder="Buscar por concepto u operación"
-            maxLength={60}
-            className="w-full pl-8 pr-8 py-2 bg-white rounded-xl border border-[#e1e8f8] text-xs font-semibold text-[#0b2545] placeholder:text-slate-500 focus:outline-none focus:border-[#1a3bb0] [&::-webkit-search-cancel-button]:hidden"
-          />
-          {search && (
-            <button
-              type="button"
-              onClick={() => setSearch('')}
-              aria-label="Limpiar búsqueda"
-              className="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full flex items-center justify-center text-[#4a5f7e] hover:bg-slate-100"
-            >
-              <X size={13} aria-hidden="true" />
-            </button>
-          )}
-        </div>
-        <div role="group" aria-label="Filtrar ventas" className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
-          {[
-            { id: 'ALL', label: 'Todas' },
-            { id: 'VERIFIED', label: 'Comprobadas (Yape/Plin)' },
-            { id: 'DECLARED', label: 'Declaradas' }
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              aria-pressed={filter === tab.id}
-              onClick={() => setFilter(tab.id)}
-              className={`px-3.5 py-2.5 rounded-xl font-bold whitespace-nowrap transition text-xs ${
-                filter === tab.id
-                  ? 'bg-[#1a3bb0] text-white shadow-sm'
-                  : 'bg-white border border-[#e1e8f8] text-[#4a5f7e]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
-
-        {/* Sales List */}
-        <div className="space-y-2">
-          {sales.length === 0 ? (
-            <div className="p-6 bg-white rounded-2xl border border-dashed border-[#c5c5d6] text-center text-xs text-[#4a5f7e]">
-              {debouncedSearch
-                ? `No encontramos ventas para “${debouncedSearch}”.`
-                : 'No tienes ventas registradas este mes. ¡Agrega tu primera venta rápida o activa el listener de Yape/Plin en Mi cuenta!'}
-            </div>
-          ) : (
-            sales.map((sale) => (
-              <div
-                key={sale.id}
-                className="p-3 bg-white rounded-2xl border border-[#e1e8f8] shadow-xs flex items-center justify-between gap-3 hover:border-blue-200 transition"
-              >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 border overflow-hidden p-0.5 shadow-2xs ${
-                    sale.source === 'YAPE' ? 'border-purple-200 bg-[#742284]' : 'border-slate-100 bg-slate-50'
-                  }`}>
-                    {sale.source === 'YAPE' ? (
-                      <img
-                        src="/brand/yape-official.png"
-                        alt="Yape"
-                        className="w-full h-full object-cover rounded-lg"
-                      />
-                    ) : sale.source === 'PLIN' ? (
-                      <img
-                        src="/brand/plin-icon.png"
-                        alt="Plin"
-                        className="w-full h-full object-cover rounded-lg"
-                      />
-                    ) : (
-                      <ShoppingBag size={15} className="text-[#1a3bb0]" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-xs font-bold text-[#0b2545] truncate">{sale.concept || 'Venta'}</div>
-                    <div className="text-[10px] text-[#4a5f7e] truncate">
-                      {sale.source} {sale.operation_ref ? `· ${sale.operation_ref}` : ''}
-                    </div>
-                  </div>
-                </div>
-                <div className="text-right shrink-0">
-                  <div className="text-xs font-black text-[#0b2545]">
-                    S/ {(sale.amount_cents / 100).toFixed(2)}
-                  </div>
-                  <span
-                    className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
-                      sale.verified ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-600'
-                    }`}
-                  >
-                    {sale.verified ? '✓ Verificada' : '✎ Declarada'}
-                  </span>
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Manual Sale Modal */}
-      {showManualModal && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4" onClick={() => setShowManualModal(false)}>
-          <DialogPanel
-            onClose={() => setShowManualModal(false)}
-            labelledBy="manual-sale-title"
-            onClick={(e) => e.stopPropagation()}
-            className="bg-white w-full max-w-sm rounded-3xl p-5 space-y-4 shadow-2xl"
+      {/* Sub-pestañas V1 · V7 · V5 · L1 */}
+      <div className="grid grid-cols-4 gap-1 p-1 bg-[#eff3ff] rounded-2xl text-[11px] font-bold">
+        {[
+          { id: 'movimientos', label: 'Ventas' },
+          { id: 'boletas', label: 'Boletas' },
+          { id: 'catalogo', label: 'Catálogo' },
+          { id: 'liquidaciones', label: 'Abonos' }
+        ].map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => setSubTab(t.id as any)}
+            className={`py-2 rounded-xl transition cursor-pointer ${
+              subTab === t.id ? 'bg-white text-[#00248b] shadow-xs font-black' : 'text-[#4a5f7e]'
+            }`}
           >
-            <h2 id="manual-sale-title" className="text-base font-black text-[#0b2545]">Registrar Venta Rápida</h2>
-            <form onSubmit={handleManualSale} className="space-y-3">
-              <div>
-                <label htmlFor="manual-sale-amount" className="text-xs font-bold text-[#0b2545]">Monto en Soles (S/)</label>
-                <input
-                  id="manual-sale-amount"
-                  type="number"
-                  inputMode="decimal"
-                  min="0.01"
-                  step="0.01"
-                  required
-                  value={manualAmount}
-                  onChange={(e) => setManualAmount(e.target.value)}
-                  placeholder="0.00"
-                  className="w-full mt-1 p-2.5 rounded-xl border border-[#c5c5d6] text-sm font-bold focus:outline-none focus:border-[#1a3bb0]"
-                />
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {/* ── V1 · Movimientos y conciliación ─────────────────────────────────────────────── */}
+      {subTab === 'movimientos' && summary && (
+        <>
+          <div className="p-4 bg-white rounded-3xl border border-[#e1e8f8] shadow-xs space-y-3">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Total validado</span>
+              <div className="flex gap-1 bg-[#eff3ff] p-0.5 rounded-xl text-[10px] font-bold">
+                {(['today', 'week', 'month'] as const).map((p) => (
+                  <button
+                    key={p}
+                    type="button"
+                    onClick={() => setPeriod(p)}
+                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${period === p ? 'bg-[#1a3bb0] text-white' : 'text-[#4a5f7e]'}`}
+                  >
+                    {p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}
+                  </button>
+                ))}
               </div>
-              <div>
-                <label htmlFor="manual-sale-concept" className="text-xs font-bold text-[#0b2545]">Concepto (opcional)</label>
-                <input
-                  id="manual-sale-concept"
-                  type="text"
-                  maxLength={80}
-                  value={manualConcept}
-                  onChange={(e) => setManualConcept(e.target.value)}
-                  placeholder="Ej. Blusa blanca, 2 sacos de arroz"
-                  className="w-full mt-1 p-2.5 rounded-xl border border-[#c5c5d6] text-sm focus:outline-none focus:border-[#1a3bb0]"
-                />
-              </div>
-              <div className="flex gap-2 pt-2">
+            </div>
+
+            <div className="text-3xl font-black text-[#0b2545] tabular-nums">
+              {soles(summary.total_revenue_cents || 0)}
+            </div>
+
+            {/* APK-015 Exportar reporte + acceso a K1 Mis cobros POS */}
+            <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handleExportCsv(false)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[10px] font-bold cursor-pointer"
+              >
+                <Download size={12} /> Exportar CSV
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleExportCsv(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-[10px] font-bold cursor-pointer"
+              >
+                <MessageCircle size={12} /> Compartir WhatsApp
+              </button>
+              {onOpenPosList && (
                 <button
                   type="button"
-                  onClick={() => setShowManualModal(false)}
-                  className="flex-1 py-2.5 bg-slate-100 text-[#4a5f7e] font-bold text-xs rounded-xl"
+                  onClick={onOpenPosList}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-[#0b2545] text-[10px] font-bold cursor-pointer"
                 >
-                  Cancelar
+                  <CreditCard size={12} /> Cobros POS (K1)
                 </button>
-                <button
-                  type="submit"
-                  className="flex-1 py-2.5 bg-[#1a3bb0] text-white font-bold text-xs rounded-xl shadow-md"
-                >
-                  Guardar Venta
-                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e8f8] text-[11px]">
+              <div className="p-2.5 rounded-xl bg-emerald-50/70">
+                <p className="font-bold text-emerald-800">Validadas ({summary.verified?.count || 0})</p>
+                <p className="text-sm font-black text-[#0b2545] mt-0.5">{soles(summary.verified?.total_cents || 0)}</p>
               </div>
-            </form>
-          </DialogPanel>
+              <div className="p-2.5 rounded-xl bg-amber-50/70">
+                <p className="font-bold text-amber-800">Pendientes ({summary.pending?.count || 0})</p>
+                <p className="text-sm font-black text-[#0b2545] mt-0.5">{soles(summary.pending?.total_cents || 0)}</p>
+              </div>
+            </div>
+
+            {summary.by_channel && (
+              <div className="grid grid-cols-4 gap-1.5 text-center pt-1 text-[10px]">
+                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
+                  <p className="text-[#4a5f7e]">Yape</p>
+                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.yape_cents || 0)}</p>
+                </div>
+                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
+                  <p className="text-[#4a5f7e]">Plin</p>
+                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.plin_cents || 0)}</p>
+                </div>
+                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
+                  <p className="text-[#4a5f7e]">POS</p>
+                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.kuota_payments_cents || 0)}</p>
+                </div>
+                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
+                  <p className="text-[#4a5f7e]">Agente</p>
+                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.agent_cents || 0)}</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Buscador y chips de filtro por canal, estado y físico/online */}
+          <div className="space-y-2">
+            <div className="relative">
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4a5f7e]" />
+              <input
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Buscar por concepto, cliente u operación"
+                className="w-full pl-8 pr-8 py-2.5 bg-white rounded-xl border border-[#e1e8f8] text-xs font-semibold text-[#0b2545] outline-none focus:border-[#1a3bb0]"
+              />
+              {search && (
+                <button type="button" aria-label="Limpiar búsqueda" onClick={() => setSearch('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-[#4a5f7e] cursor-pointer">
+                  <X size={14} />
+                </button>
+              )}
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto pb-1 text-[11px]">
+              {[
+                { id: 'ALL', label: 'Todos los canales' },
+                { id: 'YAPE', label: 'Yape' },
+                { id: 'PLIN', label: 'Plin' },
+                { id: 'PAYMENT_LINK', label: 'Kuota Payments' },
+                { id: 'AGENT', label: 'Agente' }
+              ].map((c) => (
+                <button
+                  key={c.id}
+                  type="button"
+                  onClick={() => setChannelFilter(c.id)}
+                  className={`px-3 py-1.5 rounded-xl font-bold whitespace-nowrap cursor-pointer ${
+                    channelFilter === c.id ? 'bg-[#1a3bb0] text-white' : 'bg-white border border-[#e1e8f8] text-[#4a5f7e]'
+                  }`}
+                >
+                  {c.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex gap-1.5 overflow-x-auto pb-1 text-[10px]">
+              {[
+                { id: 'ALL', label: 'Todos los estados' },
+                { id: 'VALIDATED', label: 'Validada' },
+                { id: 'PENDING', label: 'Pendiente' }
+              ].map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => setStatusFilter(s.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap cursor-pointer ${
+                    statusFilter === s.id ? 'bg-[#0b2545] text-white' : 'bg-white border border-[#e1e8f8] text-[#4a5f7e]'
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+              {[
+                { id: 'ALL', label: 'Físico + Online' },
+                { id: 'PHYSICAL', label: 'Físico' },
+                { id: 'ONLINE', label: 'Online' }
+              ].map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => setTypeFilter(t.id)}
+                  className={`px-2.5 py-1 rounded-lg font-bold whitespace-nowrap cursor-pointer ${
+                    typeFilter === t.id ? 'bg-indigo-700 text-white' : 'bg-white border border-[#e1e8f8] text-[#4a5f7e]'
+                  }`}
+                >
+                  {t.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {sales.length === 0 ? (
+              <div className="p-6 bg-white rounded-2xl border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
+                No hay pagos que coincidan con este filtro. Recuerda que en Kuota v2 todas las ventas se validan desde pagos reales.
+              </div>
+            ) : (
+              sales.map((sale) => {
+                const pending = sale.status === 'PENDING';
+                return (
+                  <button
+                    key={sale.id}
+                    type="button"
+                    onClick={() => void openDetail(sale.id)}
+                    className="w-full p-3 bg-white rounded-2xl border border-[#e1e8f8] hover:border-[#b6ccfd] flex items-center justify-between gap-2 text-left cursor-pointer transition"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
+                        <ShoppingBag size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-[#0b2545] truncate">{sale.concept || 'Venta'}</p>
+                        <p className="text-[10px] text-[#4a5f7e] truncate">
+                          {sale.source} · {sale.channel_type === 'ONLINE' ? 'Online' : 'Físico'}
+                          {sale.boleta_number ? ` · ${sale.boleta_number}` : ''}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-xs font-black text-[#0b2545] tabular-nums">{soles(sale.amount_cents)}</p>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${pending ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
+                        {pending ? 'Pendiente' : 'Validada'}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </>
+      )}
+
+      {/* ── V7 · Boletas electrónicas automáticas (Kuota Payments) ──────────────────────── */}
+      {subTab === 'boletas' && (
+        <div className="space-y-3">
+          {boletas?.ruc_required ? (
+            <div className="p-5 rounded-3xl bg-white border border-amber-200 text-center space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center">
+                <Lock size={22} />
+              </div>
+              <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">Requiere RUC</span>
+              <h2 className="text-base font-black text-[#0b2545]">Boletas automáticas con Kuota Payments</h2>
+              <p className="text-xs text-[#4a5f7e]">
+                Al formalizar tu comercio, Kuota Payments genera y envía la boleta electrónica sola al confirmarse cada pago.
+              </p>
+              {onOpenFormalize && (
+                <button type="button" onClick={onOpenFormalize} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer">
+                  Formalizar mi negocio
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center gap-2">
+                <FileText size={16} className="text-[#1a3bb0] shrink-0" />
+                <span>Generadas automáticamente por Kuota Payments (Serie <strong>{boletas?.series || 'B001'}</strong>).</span>
+              </div>
+              {(!boletas || boletas.items.length === 0) ? (
+                <div className="p-6 bg-white rounded-2xl border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
+                  Aún no hay boletas emitidas. Cada cobro confirmado en Kuota Payments genera su boleta aquí.
+                </div>
+              ) : (
+                boletas.items.map((b) => (
+                  <div key={b.id} className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-[#0b2545]">{b.number}</p>
+                      <p className="text-[11px] text-[#4a5f7e] truncate">{b.customer_name || 'Cliente'} · {b.concept}</p>
+                      <p className="text-[10px] text-emerald-700 font-bold">{b.provider_status}</p>
+                    </div>
+                    <div className="text-right shrink-0 space-y-1">
+                      <p className="text-xs font-black text-[#0b2545]">{soles(b.amount_cents)}</p>
+                      <div className="flex items-center justify-end gap-1">
+                        <button
+                          type="button"
+                          onClick={() => void handleOpenBoletaPdf(b)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-slate-100 text-[#0b2545] text-[10px] font-bold cursor-pointer"
+                        >
+                          <Download size={11} /> PDF
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void handleResendBoleta(b.id)}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-[#eff3ff] text-[#1a3bb0] text-[10px] font-bold cursor-pointer"
+                        >
+                          <Send size={11} /> Reenviar
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                ))
+              )}
+            </>
+          )}
         </div>
       )}
 
-      {/* OCR Scanner Modal (Android APK & Mobile Ready) */}
+      {/* ── V5 · Mi catálogo (2 columnas: producto y precio; alimenta al agente) ─────────── */}
+      {subTab === 'catalogo' && (
+        <div className="space-y-3">
+          <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center gap-2">
+            <Package size={16} className="text-[#1a3bb0] shrink-0" />
+            <span>Alimenta a tu Agente WhatsApp y a tu futura Tienda ({catalog.length}/50 ítems).</span>
+          </div>
+
+          <form onSubmit={handleAddCatalogProduct} className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] space-y-2.5">
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={newProdName}
+                onChange={(e) => setNewProdName(e.target.value)}
+                placeholder="Producto (ej. Polo Pima)"
+                className="col-span-2 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-semibold outline-none focus:border-[#1a3bb0]"
+              />
+              <input
+                type="number"
+                step="0.01"
+                min="0.50"
+                value={newProdPrice}
+                onChange={(e) => setNewProdPrice(e.target.value)}
+                placeholder="S/ 0.00"
+                className="px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-bold outline-none focus:border-[#1a3bb0]"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingProd}
+              className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+            >
+              <Plus size={14} /> Agregar a Mi catálogo
+            </button>
+          </form>
+
+          <div className="bg-white rounded-2xl border border-[#e1e8f8] overflow-hidden">
+            <div className="grid grid-cols-12 px-3.5 py-2 bg-[#f7f9ff] border-b border-[#e1e8f8] text-[10px] font-black uppercase text-[#4a5f7e]">
+              <span className="col-span-6">Producto</span>
+              <span className="col-span-4 text-right">Precio</span>
+              <span className="col-span-2 text-right">Editar</span>
+            </div>
+            {catalog.length === 0 ? (
+              <p className="p-5 text-center text-xs text-[#4a5f7e]">Aún no tienes productos en tu catálogo.</p>
+            ) : (
+              catalog.map((p) =>
+                editingProdId === p.id ? (
+                  <div key={p.id} className="p-2.5 border-b last:border-b-0 border-[#f0f4ff] bg-[#f7f9ff] space-y-2">
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={editProdName}
+                        onChange={(e) => setEditProdName(e.target.value)}
+                        aria-label="Nombre del producto"
+                        className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#1a3bb0] text-xs font-bold outline-none"
+                      />
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.50"
+                        value={editProdPrice}
+                        onChange={(e) => setEditProdPrice(e.target.value)}
+                        aria-label="Precio en soles"
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#1a3bb0] text-xs font-black outline-none"
+                      />
+                    </div>
+                    <div className="flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => setEditingProdId(null)}
+                        className="px-3 py-1 rounded-lg bg-white border border-[#d3dcf2] text-[11px] font-bold text-[#4a5f7e] cursor-pointer"
+                      >
+                        Cancelar
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingProd}
+                        onClick={() => void handleSaveEditProduct(p.id)}
+                        className="px-3 py-1 rounded-lg bg-[#1a3bb0] text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
+                      >
+                        Guardar
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div key={p.id} className="grid grid-cols-12 items-center px-3.5 py-2.5 border-b last:border-b-0 border-[#f0f4ff] text-xs">
+                    <span className="col-span-6 font-bold text-[#0b2545] truncate">{p.name}</span>
+                    <span className="col-span-4 text-right font-black text-[#1a3bb0] tabular-nums">{soles(p.price_cents)}</span>
+                    <div className="col-span-2 flex justify-end items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => startEditProduct(p)}
+                        aria-label={`Editar ${p.name}`}
+                        className="text-[#1a3bb0] hover:text-[#00248b] cursor-pointer"
+                      >
+                        <Pencil size={13} />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteProduct(p.id)}
+                        aria-label={`Eliminar ${p.name}`}
+                        className="text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )
+              )
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── L1 · Liquidaciones 48 h ──────────────────────────────────────────────────────── */}
+      {subTab === 'liquidaciones' && (
+        <div className="space-y-3">
+          {settlements?.ruc_required ? (
+            <div className="p-5 rounded-3xl bg-white border border-amber-200 text-center space-y-3">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center"><Lock size={22} /></div>
+              <h2 className="text-base font-black text-[#0b2545]">Liquidaciones en 48 h</h2>
+              <p className="text-xs text-[#4a5f7e]">Disponibles para comercios formales que cobran con Kuota POS.</p>
+              {onOpenFormalize && (
+                <button type="button" onClick={onOpenFormalize} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer">
+                  Formalizar mi negocio
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] font-bold uppercase text-[#4a5f7e]">Por abonar en 48 h</p>
+                    <p className="text-xl font-black text-[#00248b]">{soles(settlements?.pending_48h_cents || 0)}</p>
+                    <p className="text-[10px] text-[#4a5f7e] mt-0.5">{settlements?.destination_account || 'Cuenta registrada en F5'}</p>
+                  </div>
+                  <Landmark size={24} className="text-[#1a3bb0]" />
+                </div>
+                {(settlements?.items ?? []).length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExportSettlementsCsv()}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-bold cursor-pointer"
+                  >
+                    <Download size={12} /> Descargar liquidaciones CSV
+                  </button>
+                )}
+              </div>
+              {(settlements?.items ?? []).length === 0 ? (
+                <div className="p-5 bg-white rounded-2xl border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
+                  Aún no tienes liquidaciones de Kuota POS.
+                </div>
+              ) : (
+                settlements.items.map((it: any) => {
+                  const statusTone =
+                    it.status === 'ABONADO'
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : it.status === 'RECHAZADO' || it.status === 'DEVUELTO'
+                        ? 'bg-red-50 text-red-700'
+                        : 'bg-amber-50 text-amber-800';
+                  return (
+                    <div key={it.sale_id} className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] space-y-1.5 text-xs">
+                      <div className="flex justify-between font-black text-[#0b2545] gap-2">
+                        <span className="truncate">{it.concept}</span>
+                        <span className="text-emerald-700 shrink-0 tabular-nums">{soles(it.net_cents)}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[10px] text-[#4a5f7e] gap-2">
+                        <span>Bruto {soles(it.gross_cents)} · Comisión {soles(it.fee_cents)}</span>
+                        <span className={`px-2 py-0.5 rounded-full font-bold shrink-0 ${statusTone}`}>{it.status}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-[10px] text-[#4a5f7e] pt-0.5 border-t border-[#f0f4ff] gap-2">
+                        <span>
+                          {it.occurred_at
+                            ? new Date(it.occurred_at).toLocaleDateString('es-PE', { day: '2-digit', month: 'short', year: 'numeric' })
+                            : '—'}
+                        </span>
+                        <span className="truncate text-right font-semibold">{it.destination_account || settlements?.destination_account || '—'}</span>
+                      </div>
+                      {it.rejection_reason && (
+                        <p className="text-[10px] text-red-700 bg-red-50/70 rounded-lg px-2 py-1 mt-1">
+                          Motivo: {it.rejection_reason}
+                        </p>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </>
+          )}
+        </div>
+      )}
+
+      {/* ── V2 · Modal Detalle de venta ─────────────────────────────────────────────────── */}
+      {detail && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setDetail(null)}>
+          <div ref={detailRef} role="dialog" aria-modal="true" aria-label="Detalle de venta" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-[#0b2545]">Detalle de venta</h3>
+              <button type="button" aria-label="Cerrar detalle" onClick={() => setDetail(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="text-center py-2">
+              <p className="text-3xl font-black text-[#00248b] tabular-nums">{soles(detail.amount_cents)}</p>
+              <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                <CheckCircle2 size={12} /> {detail.status === 'PENDING' ? 'Pendiente' : 'Validada'}
+              </span>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
+              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{detail.source}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Concepto</span><strong className="text-[#0b2545] text-right">{detail.concept || '—'}</strong></div>
+              {detail.matched_product && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#4a5f7e]">Producto (Mi catálogo)</span>
+                  <strong className="text-[#1a3bb0] text-right">{detail.matched_product.name}</strong>
+                </div>
+              )}
+              {detail.payer_name && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Cliente</span><strong className="text-[#0b2545] text-right">{detail.payer_name}</strong></div>}
+              {detail.operation_ref && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Operación</span><strong className="font-mono text-[#0b2545]">{detail.operation_ref}</strong></div>}
+              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Fecha y hora</span><strong className="text-[#0b2545]">{new Date(detail.occurred_at).toLocaleString('es-PE')}</strong></div>
+            </div>
+
+            {detail.boleta && (
+              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                <div>
+                  <p className="text-[10px] font-black uppercase text-emerald-800">Boleta automática Kuota Payments</p>
+                  <p className="text-sm font-black text-[#0b2545]">{detail.boleta.number}</p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => void handleOpenBoletaPdf(detail.boleta)}
+                    className="px-2.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Download size={13} /> PDF
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void handleResendBoleta(detail.boleta.id)}
+                    className="px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Send size={13} /> Reenviar
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── V7 · Modal Vista previa de Boleta Electrónica (in-app seguro para Android WebView) ── */}
+      {boletaPreview && (
+        <div className="fixed inset-0 z-[55] bg-black/55 flex items-end justify-center" onClick={() => setBoletaPreview(null)}>
+          <div
+            ref={boletaPreviewRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Comprobante ${boletaPreview.number}`}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md bg-white rounded-t-3xl p-4 pb-6 space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Comprobante electrónico</p>
+                <h3 className="text-base font-black text-[#0b2545]">{boletaPreview.number}</h3>
+              </div>
+              <button
+                type="button"
+                aria-label="Cerrar comprobante"
+                onClick={() => setBoletaPreview(null)}
+                className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <iframe
+              title={`Vista previa ${boletaPreview.number}`}
+              srcDoc={boletaPreview.html}
+              sandbox=""
+              className="w-full h-[58vh] rounded-2xl border border-[#e1e8f8] bg-white"
+            />
+            <button
+              type="button"
+              onClick={() => void handleShareBoletaFile()}
+              className="w-full h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Share2 size={15} /> {Capacitor.isNativePlatform() ? 'Compartir / Guardar comprobante' : 'Descargar comprobante'}
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

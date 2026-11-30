@@ -14,6 +14,8 @@ import { payPageRouter } from './routes/payPage.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
 import { providerPaymentsRouter } from './routes/providerPayments.routes.js';
+import { agentRouter } from './routes/agent.routes.js';
+import { buyerRouter } from './routes/buyer.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
 import { rateLimit } from './security/guards.js';
 
@@ -83,6 +85,8 @@ export async function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/merchants/me/payments', paymentSecurityRouter);
   app.use('/api/v1/merchants/me', merchantRouter);
+  app.use('/api/v1/agent', agentRouter);
+  app.use('/api/v1/buyer', buyerRouter);
   app.use('/api/v1/credit', creditRouter);
   app.use('/api/v1/payment-links', paymentLinkRouter);
   app.use('/api/v1/webhooks', webhookRouter);
@@ -101,7 +105,7 @@ export async function createApp() {
     res.json({
       status: 'ok',
       app: 'Kuota Backend API',
-      version: '1.1.0',
+      version: '2.0.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       currency: 'PEN',
       sandbox: config.sandboxEnabled,

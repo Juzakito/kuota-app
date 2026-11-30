@@ -14,9 +14,15 @@ export async function getMerchantProfile(req: Request): Promise<any> {
   const claimed = req.headers['x-merchant-id'];
   const merchantId = typeof claimed === 'string' ? claimed : '';
   if (merchantId) {
-    const m = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(merchantId)) as { id: string } | undefined;
+    const m = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(merchantId)) as { id: string; user_id?: string | null } | undefined;
     if (m) {
       if (merchantTokenRequired() && !(await verifyIdentityToken(req, m.id))) throw authRequired();
+      if (m.user_id) {
+        const u = (await db.prepare('SELECT status FROM users WHERE id = ?').get(m.user_id)) as { status?: string } | undefined;
+        if (u?.status === 'DELETION_REQUESTED' || u?.status === 'CLOSED') {
+          throw authRequired();
+        }
+      }
       return m;
     }
   }

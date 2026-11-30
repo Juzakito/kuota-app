@@ -26,12 +26,11 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             reject(new ApiError(0, 'PIN_BUSY', 'Ya hay una confirmación con PIN en curso.'));
             return;
           }
-          // Verificar riesgo de overlay/accessibility antes de mostrar el PIN.
+          // Verificar riesgo de accesibilidad/root antes de mostrar el PIN (muestra aviso visible sin bloquear usuarios legítimos).
           const { safe, risks } = await deviceHasRisk();
-          if (!safe) {
-            reject(new ApiError(0, 'DEVICE_RISK', `Riesgo detectado en el dispositivo: ${risks.join(', ')}`));
-            return;
-          }
+          const riskWarning = !safe && risks.length > 0
+            ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
+            : null;
           busy.current = true;
           const done = () => {
             busy.current = false;
@@ -40,6 +39,7 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           setRequest({
             id: nextId.current++,
             opts,
+            riskWarning,
             resolve: () => {
               done();
               resolve();
@@ -78,6 +78,8 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attemptsLeft, setAttemptsLeft] = useState<number>(5);
+  const [locked, setLocked] = useState<boolean>(false);
   const [ok, setOk] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
   // Huella registrada: se ofrece en el hueco del teclado, donde siempre se pide el PIN (app, cobros, confirmaciones).
@@ -100,6 +102,17 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
       await new Promise((r) => setTimeout(r, 700)); // deja ver la confirmación
       request.resolve();
     } catch (e) {
+      if (e instanceof ApiError) {
+        const srvLeft = e.data?.error?.attempts_left;
+        if (e.code === 'PIN_LOCKED') {
+          setLocked(true);
+          setAttemptsLeft(0);
+        } else if (typeof srvLeft === 'number') {
+          setAttemptsLeft(Math.max(0, srvLeft));
+        } else if (e.code === 'PIN_INVALID') {
+          setAttemptsLeft((prev) => Math.max(0, prev - 1));
+        }
+      }
       if (fromBio && e instanceof ApiError && e.code === 'PIN_INVALID') {
         // El PIN sellado ya no es el correcto (se cambió): se borra el registro y se pide escribirlo.
         await forgetBiometric();
@@ -187,17 +200,36 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
           className="w-full bg-white rounded-t-[28px] shadow-[0_8px_24px_rgba(11,37,69,0.18)] px-5 pt-3 pb-6 space-y-4"
         >
           <div className="w-10 h-1 bg-[#b6ccfd] rounded-full mx-auto" />
-          <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-full bg-[#e7eefe] text-[#1a3bb0] flex items-center justify-center shrink-0">
-              <ShieldCheck size={22} aria-hidden="true" />
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-full bg-[#e7eefe] text-[#1a3bb0] flex items-center justify-center shrink-0">
+                <ShieldCheck size={22} aria-hidden="true" />
+              </div>
+              <div className="min-w-0">
+                <h2 id="pin-prompt-title" className="text-base font-black text-[#151c27] truncate">
+                  {opts.title}
+                </h2>
+                <p className="text-[11px] text-[#4a5f7e]">PIN de seguridad de 6 dígitos</p>
+              </div>
             </div>
-            <div className="min-w-0">
-              <h2 id="pin-prompt-title" className="text-base font-black text-[#151c27]">
-                {opts.title}
-              </h2>
-              <p className="text-[11px] text-[#4a5f7e]">PIN de seguridad de 6 dígitos</p>
-            </div>
+            <span
+              className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
+                locked
+                  ? 'bg-red-100 text-red-700'
+                  : attemptsLeft <= 2
+                    ? 'bg-amber-100 text-amber-900'
+                    : 'bg-[#eff3ff] text-[#1a3bb0]'
+              }`}
+            >
+              {locked ? 'Bloqueado 5 min' : `${attemptsLeft}/5 intentos`}
+            </span>
           </div>
+
+          {request.riskWarning && (
+            <div role="alert" className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
+              {request.riskWarning}
+            </div>
+          )}
 
           {opts.summary && opts.kind === 'session' && <p className="text-xs text-[#4a5f7e]">{opts.summary}</p>}
           {opts.summary && opts.kind === 'action' && (

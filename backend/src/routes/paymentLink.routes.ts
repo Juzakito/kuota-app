@@ -28,9 +28,11 @@ import {
 import { evaluateRisk } from '../security/risk.js';
 import { annulCoupon, ensureCoupon } from '../security/pay360Links.js';
 import { Pay360Error } from '../integrations/pay360.js';
-import { addHours, formatSoles, nowIso } from '../security/time.js';
+import { sendWhatsAppText } from '../integrations/messaging.js';
+import { addHours, formatSoles, limaDayStart, nowIso, parseTime } from '../security/time.js';
 
 export const paymentLinkRouter = Router();
+const reminderLimiter = rateLimit({ name: 'pos-reminders', windowMs: 60_000, max: 20 });
 
 const FEE_BPS = config.feeBps; // por defecto 1.00 % (KUOTA_FEE_BPS)
 const MIN_AMOUNT = 1000; // S/ 10.00 (la comisión mínima + IGV es S/ 5.31: por debajo el neto sería casi cero)
@@ -210,9 +212,408 @@ async function ownedLink(id: string, merchantId: string) {
 
 paymentLinkRouter.get('/', async (req, res) => {
   const rows = await db
-    .prepare('SELECT * FROM payment_links WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 20')
+    .prepare('SELECT * FROM payment_links WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 30')
     .all(req.auth!.merchantId) as Parameters<typeof ownerView>[0][];
   res.json({ data: await Promise.all(rows.map((r) => ownerView(r))) });
+});
+
+// K1 · Mis cobros POS (resumen del día, por llegar en 48 h y lista con estados actualizados)
+paymentLinkRouter.get('/overview', async (req, res) => {
+  const merchantId = req.auth!.merchantId;
+  const rows = (await db
+    .prepare('SELECT * FROM payment_links WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(merchantId)) as Parameters<typeof ownerView>[0][];
+
+  const dayStartMs = limaDayStart().getTime();
+  const dayEndMs = dayStartMs + 86_400_000;
+  const slaMs = config.settlementEstimatedHours * 3600_000;
+  const now = Date.now();
+  let todayPaidCents = 0;
+  let pending48hCents = 0;
+  const counts = { ACTIVE: 0, PAID: 0, EXPIRED: 0, CANCELLED: 0, ON_HOLD: 0 };
+
+  const items = [];
+  for (const raw of rows) {
+    const fresh = await refreshStatus(raw);
+    const st = fresh.status as keyof typeof counts;
+    if (st in counts) counts[st] += 1;
+    if (fresh.status === 'PAID') {
+      const paidIso = String(fresh.paid_at || fresh.created_at || '');
+      const paidMs = parseTime(paidIso)?.getTime() ?? 0;
+      if (paidMs >= dayStartMs && paidMs < dayEndMs) todayPaidCents += Number(fresh.amount_cents || 0);
+      if (paidMs > 0 && now - paidMs < slaMs) {
+        pending48hCents += Number(fresh.net_cents || 0);
+      }
+    }
+    items.push({
+      ...(await ownerView(fresh)),
+      customer_name: fresh.customer_name ?? null,
+      customer_phone: fresh.customer_phone ?? null
+    });
+  }
+
+  res.json({
+    today_paid_cents: todayPaidCents,
+    pending_48h_cents: pending48hCents,
+    counts,
+    items
+  });
+});
+
+// APK-025 · Plan Pro: cobranza masiva desde CSV/filas (hasta 50 cobros)
+paymentLinkRouter.post('/bulk', requireFeature('LINK_CREATE'), async (req, res) => {
+  const auth = req.auth!;
+  const merchant = await getMerchant(auth.merchantId);
+  if (!merchant) return fail(res, 404, 'MERCHANT_NOT_FOUND', 'Comercio no encontrado.');
+  if ((merchant as { payments_active?: boolean }).payments_active === false) {
+    return fail(res, 403, 'PAYMENTS_NOT_ACTIVE', 'Activa Kuota Payments para cobrar.');
+  }
+  const plan = planOf((merchant as { plan?: string }).plan);
+  if (plan.id !== 'PRO') {
+    return fail(res, 403, 'PLAN_PRO_REQUIRED', 'La cobranza masiva está disponible en el Plan Pro (S/ 120 + IGV/mes).');
+  }
+
+  const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
+  if (rawRows.length === 0 || rawRows.length > 50) {
+    return fail(res, 422, 'BULK_ROWS_INVALID', 'Envía entre 1 y 50 cobros en el lote.');
+  }
+
+  const results: Array<{ index: number; status: 'CREATED' | 'ERROR'; link_id?: string; url?: string; error?: string }> = [];
+  await db.tx(async () => {
+    await db.lock(`links:${merchant.id}`);
+    for (let i = 0; i < rawRows.length; i++) {
+      const r = rawRows[i] as Record<string, unknown>;
+      const amount = parseAmount(Number(r.amount_cents));
+      if (!amount) {
+        results.push({ index: i, status: 'ERROR', error: 'Monto inválido (mínimo S/ 10.00).' });
+        continue;
+      }
+      // C4: Respetar límites diarios/por cobro del comercio también en cobranza masiva.
+      const { problem } = await checkLinkLimits(merchant, auth.deviceId, amount);
+      if (problem) {
+        results.push({ index: i, status: 'ERROR', error: problem.message });
+        continue;
+      }
+      const concept = cleanText(r.concept, 80) ?? 'Cobro masivo Kuota';
+      const customerName = cleanText(r.customer_name, 80);
+      const customerPhone = typeof r.customer_phone === 'string' ? r.customer_phone.replace(/[\s-]/g, '').slice(0, 15) : null;
+      const { fee, net } = fees(amount);
+      const fields = {
+        id: randomId('lnk', 8),
+        merchant_id: merchant.id,
+        token: randomToken(16),
+        amount_cents: amount,
+        fee_cents: fee,
+        net_cents: net,
+        currency: 'PEN',
+        expires_at: addHours(new Date(), config.linkTtlHours).toISOString()
+      };
+      await db
+        .prepare(
+          `INSERT INTO payment_links (id, merchant_id, token, amount_cents, fee_cents, net_cents, fee_bps, currency, concept,
+                                      customer_name, customer_phone, status, issued_at, expires_at, sig, device_id)
+           VALUES (@id, @merchant_id, @token, @amount_cents, @fee_cents, @net_cents, ${FEE_BPS}, @currency, @concept,
+                   @customer_name, @customer_phone, 'ACTIVE', @issued_at, @expires_at, @sig, @device_id)`
+        )
+        .run({
+          ...fields,
+          concept,
+          customer_name: customerName,
+          customer_phone: customerPhone,
+          issued_at: nowIso(),
+          sig: signLink(fields),
+          device_id: auth.deviceId
+        });
+      await paymentEvent(fields.id, 'CREATED', { bulk: true, amount_cents: amount });
+      await paymentEvent(fields.id, 'ISSUED', { bulk: true });
+      results.push({ index: i, status: 'CREATED', link_id: fields.id, url: payUrl(fields.token) });
+    }
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'LINKS_BULK_CREATED',
+      result: 'OK',
+      ip: clientIp(req),
+      deviceId: auth.deviceId,
+      details: { total: rawRows.length, created: results.filter((x) => x.status === 'CREATED').length }
+    });
+  });
+
+  res.status(201).json({
+    created: results.filter((x) => x.status === 'CREATED').length,
+    errors: results.filter((x) => x.status === 'ERROR').length,
+    results
+  });
+});
+
+// K6 · Detalle del cobro, ficha y puntualidad del cliente, recordatorios, reembolsos y disputas
+paymentLinkRouter.get('/:id/detail', async (req, res) => {
+  const merchantId = req.auth!.merchantId;
+  const found = await ownedLink(String(req.params.id), merchantId);
+  if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
+  const link = await refreshStatus(found);
+
+  let customerHistory = { total_links: 0, paid_links: 0, punctuality_pct: 100 };
+  if (link.customer_phone) {
+    const hist = (await db
+      .prepare('SELECT status FROM payment_links WHERE merchant_id = ? AND customer_phone = ?')
+      .all(merchantId, link.customer_phone)) as Array<{ status: string }>;
+    const paid = hist.filter((h) => h.status === 'PAID').length;
+    customerHistory = {
+      total_links: hist.length,
+      paid_links: paid,
+      punctuality_pct: hist.length > 0 ? Math.round((paid / hist.length) * 100) : 100
+    };
+  }
+
+  const reminders = await db
+    .prepare('SELECT * FROM public.payment_reminders WHERE link_id = ? AND merchant_id = ? ORDER BY scheduled_at ASC')
+    .all(link.id, merchantId);
+  const refunds = await db
+    .prepare('SELECT * FROM public.payment_refunds WHERE link_id = ? AND merchant_id = ? ORDER BY created_at DESC')
+    .all(link.id, merchantId);
+  const disputes = await db
+    .prepare('SELECT * FROM public.payment_disputes WHERE link_id = ? AND merchant_id = ? ORDER BY created_at DESC')
+    .all(link.id, merchantId);
+
+  const refundedCents = (refunds as Array<{ amount_cents: number; status: string }>)
+    .filter((r) => r.status !== 'REJECTED')
+    .reduce((acc, r) => acc + Number(r.amount_cents || 0), 0);
+
+  res.json({
+    link: {
+      ...(await ownerView(link)),
+      customer_name: link.customer_name ?? null,
+      customer_phone: link.customer_phone ?? null
+    },
+    customer_history: customerHistory,
+    reminders,
+    refunds,
+    refunded_cents: refundedCents,
+    refundable_cents: link.status === 'PAID' ? Math.max(0, Number(link.amount_cents) - refundedCents) : 0,
+    disputes
+  });
+});
+
+// APK-018 / K6 · Programar recordatorios WhatsApp (1h antes y al vencer) o envío manual
+paymentLinkRouter.post('/:id/reminders', reminderLimiter, async (req, res) => {
+  const merchantId = req.auth!.merchantId;
+  const found = await ownedLink(String(req.params.id), merchantId);
+  if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
+  const link = await refreshStatus(found);
+  if (link.status !== 'ACTIVE') {
+    return fail(res, 409, 'LINK_NOT_ACTIVE', 'Solo puedes programar recordatorios para cobros activos.');
+  }
+
+  const kind = req.body?.schedule_kind === 'MANUAL' ? 'MANUAL' : 'AUTO_PAIR';
+  const created: Array<Record<string, unknown>> = [];
+  const expMs = new Date(link.expires_at).getTime();
+
+  const phoneDigits = String(link.customer_phone ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+  const msg = `Hola${link.customer_name ? ' ' + link.customer_name : ''}, te recordamos tu cobro pendiente de ${formatSoles(link.amount_cents)}${link.concept ? ' por ' + link.concept : ''}: ${payUrl(link.token)}`;
+  let delivery: { delivered: boolean; provider: string } = { delivered: false, provider: 'SANDBOX' };
+
+  if (kind === 'MANUAL') {
+    const id = randomId('rem', 8);
+    const ts = nowIso();
+    if (phoneDigits.length === 9) {
+      const wa = await sendWhatsAppText(`+51${phoneDigits}`, msg);
+      delivery = { delivered: wa.delivered, provider: wa.provider };
+    }
+    await db
+      .prepare(
+        `INSERT INTO public.payment_reminders (id, merchant_id, link_id, channel, schedule_kind, scheduled_at, sent_at, status)
+         VALUES (?, ?, ?, 'WHATSAPP', 'MANUAL', ?, ?, 'SENT')`
+      )
+      .run(id, merchantId, link.id, ts, ts);
+    created.push({ id, schedule_kind: 'MANUAL', status: 'SENT', scheduled_at: ts });
+  } else {
+    const pair: Array<{ schedule_kind: '1H_BEFORE' | 'ON_EXPIRY'; scheduled_at: string }> = [
+      { schedule_kind: '1H_BEFORE', scheduled_at: new Date(Math.max(Date.now() + 60_000, expMs - 3600_000)).toISOString() },
+      { schedule_kind: 'ON_EXPIRY', scheduled_at: link.expires_at }
+    ];
+    for (const item of pair) {
+      const id = randomId('rem', 8);
+      await db
+        .prepare(
+          `INSERT INTO public.payment_reminders (id, merchant_id, link_id, channel, schedule_kind, scheduled_at, status)
+           VALUES (?, ?, ?, 'WHATSAPP', ?, ?, 'SCHEDULED')`
+        )
+        .run(id, merchantId, link.id, item.schedule_kind, item.scheduled_at);
+      created.push({ id, ...item, status: 'SCHEDULED' });
+    }
+  }
+
+  res.status(201).json({
+    reminders: created,
+    delivered: delivery.delivered,
+    delivery_provider: delivery.provider,
+    whatsapp_url: `https://wa.me/${phoneDigits.length === 9 ? '51' + phoneDigits : ''}?text=${encodeURIComponent(msg)}`
+  });
+});
+
+// APK-020 · Reembolso total o parcial con doble partida en ledger, bloqueo atómico anti-doble-reembolso y auditoría
+paymentLinkRouter.post('/:id/refund', async (req, res) => {
+  const auth = req.auth!;
+  const found = await ownedLink(req.params.id, auth.merchantId);
+  if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
+  const link = await refreshStatus(found);
+  if (link.status !== 'PAID') {
+    return fail(res, 409, 'LINK_NOT_PAID', 'Solo se pueden reembolsar cobros pagados.');
+  }
+
+  const reason = cleanText(req.body?.reason, 180) ?? 'Devolución solicitada por el comercio';
+
+  type RefundOutcome =
+    | { ok: false; status: number; code: string; message: string }
+    | { ok: true; id: string; reqAmount: number; kind: 'FULL' | 'PARTIAL'; remainingAfter: number; ledgerReversed: boolean };
+
+  // C6: Lock serializado por link + lectura y verificación de saldo DENTRO de db.tx() para impedir doble reembolso.
+  const outcome: RefundOutcome = await db.tx(async () => {
+    await db.lock(`refund:${link.id}`);
+    const prev = (await db
+      .prepare("SELECT coalesce(sum(amount_cents), 0) AS total FROM public.payment_refunds WHERE link_id = ? AND merchant_id = ? AND status <> 'REJECTED'")
+      .get(link.id, auth.merchantId)) as { total: number };
+    const remaining = Math.max(0, Number(link.amount_cents) - Number(prev?.total || 0));
+    if (remaining <= 0) {
+      return { ok: false, status: 409, code: 'ALREADY_REFUNDED', message: 'Este cobro ya fue reembolsado en su totalidad.' };
+    }
+
+    const reqAmount = req.body?.amount_cents !== undefined ? Number(req.body.amount_cents) : remaining;
+    if (!Number.isInteger(reqAmount) || reqAmount <= 0 || reqAmount > remaining) {
+      return { ok: false, status: 422, code: 'REFUND_AMOUNT_INVALID', message: `Monto de reembolso inválido. Disponible: ${formatSoles(remaining)}.` };
+    }
+
+    const kind: 'FULL' | 'PARTIAL' = reqAmount === Number(link.amount_cents) ? 'FULL' : 'PARTIAL';
+    const id = randomId('ref', 8);
+
+    const paymentRow = (await db
+      .prepare("SELECT id FROM payments WHERE payment_link_id = ? AND status = 'SUCCESS' ORDER BY created_at DESC LIMIT 1")
+      .get(link.id)) as { id: string } | undefined;
+
+    let ledgerReversed = false;
+    await db
+      .prepare(
+        `INSERT INTO public.payment_refunds (id, merchant_id, link_id, amount_cents, kind, reason, status, mode, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?)`
+      )
+      .run(id, auth.merchantId, link.id, reqAmount, kind, reason, config.sandboxEnabled ? 'SIMULATED_SANDBOX' : 'LIVE', nowIso());
+
+    // Asiento de reversa en doble partida (DEBIT === CREDIT) para mantener balance contable del ledger.
+    if (paymentRow) {
+      const feeReversal = Math.min(reqAmount, Math.round((reqAmount / Number(link.amount_cents)) * Number(link.fee_cents || 0)));
+      const netReversal = reqAmount - feeReversal;
+      const ledStmt = db.prepare('INSERT INTO ledger_entries (id, payment_id, account, type, amount_cents, description) VALUES (?, ?, ?, ?, ?, ?)');
+      if (netReversal > 0) {
+        await ledStmt.run(randomId('led', 8), paymentRow.id, 'MERCHANT_WALLET', 'DEBIT', netReversal, `Reembolso ${kind} (${id})`);
+      }
+      if (feeReversal > 0) {
+        await ledStmt.run(randomId('led', 8), paymentRow.id, 'KUOTA_FEE_REVENUE', 'DEBIT', feeReversal, `Reversa comisión reembolso (${id})`);
+      }
+      await ledStmt.run(randomId('led', 8), paymentRow.id, 'GATEWAY_CLEARING', 'CREDIT', reqAmount, `Devolución a cliente (${id})`);
+      ledgerReversed = true;
+    }
+
+    await paymentEvent(link.id, 'REFUNDED', { refund_id: id, amount_cents: reqAmount, kind, reason, ledger_reversed: ledgerReversed });
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: auth.merchantId,
+      action: 'LINK_REFUNDED',
+      target: link.id,
+      result: 'OK',
+      ip: clientIp(req),
+      deviceId: auth.deviceId,
+      details: { refund_id: id, amount_cents: reqAmount, kind, ledger_reversed: ledgerReversed }
+    });
+
+    return { ok: true, id, reqAmount, kind, remainingAfter: remaining - reqAmount, ledgerReversed };
+  });
+
+  if (!outcome.ok) return fail(res, outcome.status, outcome.code, outcome.message);
+
+  res.status(201).json({
+    id: outcome.id,
+    link_id: link.id,
+    amount_cents: outcome.reqAmount,
+    kind: outcome.kind,
+    remaining_cents: outcome.remainingAfter,
+    ledger_reversed: outcome.ledgerReversed,
+    status: 'COMPLETED',
+    mode: config.sandboxEnabled ? 'SIMULATED_SANDBOX' : 'LIVE'
+  });
+});
+
+// APK-021 · Disputas y contracargos (plazo 7 días, evento inmutable, alerta y evidencia)
+paymentLinkRouter.post('/:id/dispute', async (req, res) => {
+  const auth = req.auth!;
+  const found = await ownedLink(req.params.id, auth.merchantId);
+  if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
+  const link = await refreshStatus(found);
+  if (link.status !== 'PAID') {
+    return fail(res, 409, 'LINK_NOT_PAID', 'Solo los cobros pagados pueden tener una disputa.');
+  }
+
+  const reason = cleanText(req.body?.reason, 200);
+  const evidenceNote = cleanText(req.body?.evidence_note, 400);
+  if (!reason && !evidenceNote) {
+    return fail(res, 422, 'DISPUTE_REASON_REQUIRED', 'Indica el motivo o la evidencia de la disputa.');
+  }
+
+  const existing = (await db
+    .prepare('SELECT * FROM public.payment_disputes WHERE link_id = ? AND merchant_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(link.id, auth.merchantId)) as { id: string; response_due_at?: string | null } | undefined;
+
+  if (existing && evidenceNote) {
+    await db
+      .prepare("UPDATE public.payment_disputes SET evidence_note = ?, status = 'EVIDENCE_SUBMITTED', updated_at = ? WHERE id = ?")
+      .run(evidenceNote, nowIso(), existing.id);
+    await paymentEvent(link.id, 'DISPUTED', { dispute_id: existing.id, status: 'EVIDENCE_SUBMITTED' });
+    return res.json({
+      id: existing.id,
+      status: 'EVIDENCE_SUBMITTED',
+      evidence_note: evidenceNote,
+      response_due_at: existing.response_due_at ?? null
+    });
+  }
+
+  const id = randomId('dsp', 8);
+  const status = evidenceNote ? 'EVIDENCE_SUBMITTED' : 'OPEN';
+  const responseDueAt = addHours(new Date(), 7 * 24).toISOString();
+  const ts = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO public.payment_disputes (id, merchant_id, link_id, reason, evidence_note, status, response_due_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, auth.merchantId, link.id, reason ?? 'Disputa reportada', evidenceNote, status, responseDueAt, ts, ts);
+
+  await paymentEvent(link.id, 'DISPUTED', { dispute_id: id, status, response_due_at: responseDueAt });
+  await alertMerchant(
+    auth.merchantId,
+    'SECURITY',
+    `Disputa registrada por ${formatSoles(link.amount_cents)}`,
+    `Plazo para presentar evidencia: ${responseDueAt.slice(0, 10)}. Gestiona tu respaldo en Kuota POS.`,
+    link.id
+  );
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: auth.merchantId,
+    action: 'LINK_DISPUTE_OPENED',
+    target: link.id,
+    result: 'OK',
+    ip: clientIp(req),
+    deviceId: auth.deviceId,
+    details: { dispute_id: id, status, response_due_at: responseDueAt }
+  });
+
+  res.status(201).json({
+    id,
+    link_id: link.id,
+    status,
+    reason: reason ?? 'Disputa reportada',
+    evidence_note: evidenceNote,
+    response_due_at: responseDueAt
+  });
 });
 
 paymentLinkRouter.get('/:id', async (req, res) => {
@@ -282,3 +683,31 @@ paymentLinkRouter.post('/:id/cancel', async (req, res) => {
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'LINK_CANCELLED', target: link.id, result: 'OK', ip: clientIp(req), deviceId: auth.deviceId });
   res.json(await ownerView((await getLinkById(link.id))!));
 });
+
+/** Despachador de recordatorios programados vencidos (invocado por Railway Cron -> POST /api/v1/internal/reminders/dispatch). */
+export async function dispatchDuePaymentReminders(): Promise<{ processed: number; sent: number; cancelled: number }> {
+  const now = nowIso();
+  const due = (await db
+    .prepare("SELECT id, link_id, merchant_id FROM public.payment_reminders WHERE status = 'SCHEDULED' AND scheduled_at <= ? ORDER BY scheduled_at ASC LIMIT 50")
+    .all(now)) as Array<{ id: string; link_id: string; merchant_id: string }>;
+
+  let sent = 0;
+  let cancelled = 0;
+  for (const r of due) {
+    const found = await getLinkById(r.link_id);
+    const link = found ? await refreshStatus(found) : null;
+    if (!link || link.status !== 'ACTIVE') {
+      await db.prepare("UPDATE public.payment_reminders SET status = 'CANCELLED' WHERE id = ?").run(r.id);
+      cancelled += 1;
+      continue;
+    }
+    const phoneDigits = String(link.customer_phone ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+    if (phoneDigits.length === 9) {
+      const msg = `Hola${link.customer_name ? ' ' + link.customer_name : ''}, te recordamos tu cobro pendiente de ${formatSoles(link.amount_cents)}${link.concept ? ' por ' + link.concept : ''}: ${payUrl(link.token)}`;
+      await sendWhatsAppText(`+51${phoneDigits}`, msg);
+    }
+    await db.prepare("UPDATE public.payment_reminders SET status = 'SENT', sent_at = ? WHERE id = ?").run(nowIso(), r.id);
+    sent += 1;
+  }
+  return { processed: due.length, sent, cancelled };
+}

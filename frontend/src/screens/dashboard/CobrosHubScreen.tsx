@@ -1,8 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BadgeCheck, Banknote, History, Loader2, MessageCircle, QrCode, ScanLine, Search, ShieldCheck, UserPlus, X } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, Banknote, History, Loader2, MessageCircle, ScanLine, Search, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { api, API_ORIGIN, apiRequest, type ContactLookup } from '../../api/client';
 import type { PublicLink } from '../../api/payments';
 import { Avatar } from '../../components/Avatar';
+import { useDialog } from '../../hooks/useDialog';
 
 /** Contacto al que se le va a cobrar: solo viaja el celular que escribió el usuario y lo que respondió el servidor. */
 export interface ChargeContact {
@@ -44,7 +45,7 @@ const phone9 = (v: string): string | null => {
 function payCodeOf(text: string): string | null {
   try {
     const u = new URL(text.trim());
-    const m = u.pathname.match(/^\/pay\/([A-Za-z0-9_-]{6,80})$/);
+    const m = u.pathname.match(/^\/pay\/([A-Za-z0-9_.-]{6,80})\/?$/);
     const local = /^(localhost|127\.0\.0\.1)$/.test(u.hostname);
     if (!m || !(u.origin === API_ORIGIN || local) || (u.protocol !== 'https:' && !local)) return null;
     return m[1];
@@ -67,6 +68,8 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
   const [scanning, setScanning] = useState(false);
   const [scanned, setScanned] = useState<{ url: string; info: PublicLink } | null>(null);
   const [scanError, setScanError] = useState('');
+  const scannedRef = useRef<HTMLDivElement>(null);
+  useDialog(scannedRef, () => setScanned(null), { enabled: !!scanned });
   const seq = useRef(0);
 
   const phone = phone9(query);
@@ -163,7 +166,7 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
             <Banknote size={17} aria-hidden="true" /> Cobrar
           </button>
           {!result.registered && (
-            <a href={`https://wa.me/51${phone}?text=${encodeURIComponent('Hola, te invito a Kuota: compra con aKuotas! y cobra con link o QR sin datos bancarios.')}`}
+            <a href={`https://wa.me/51${phone}?text=${encodeURIComponent('Hola, te invito a usar Kuota para validar tus pagos Yape y Plin gratis y cobrar con código o QR.')}`}
               target="_blank" rel="noopener noreferrer"
               className="h-12 px-4 rounded-full bg-[#b6ccfd]/60 text-[#1a3bb0] font-bold text-sm flex items-center justify-center gap-2">
               <MessageCircle size={17} aria-hidden="true" /> Invitar
@@ -181,10 +184,10 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
           className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] active:scale-95 transition shadow-xs cursor-pointer">
           <ArrowLeft size={18} aria-hidden="true" />
         </button>
-        <h1 className="text-lg font-black text-[#0b2545] tracking-tight">Cobrar y pagar</h1>
+        <h1 className="text-lg font-black text-[#0b2545] tracking-tight">Elegir cliente</h1>
       </div>
 
-      {/* Búsqueda inteligente: justo encima del lector de QR */}
+      {/* K2 · Agenda de frecuentes / búsqueda por celular + Cobro rápido sin cliente */}
       <div className="space-y-3">
         <label className="flex items-center gap-2.5 h-14 px-4 rounded-full bg-white border border-[#e1e8f8] shadow-sm text-[#4a5f7e] focus-within:ring-2 focus-within:ring-[#1a3bb0]/40">
           <Search size={19} aria-hidden="true" />
@@ -212,35 +215,25 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
               <button key={r.phone} type="button" onClick={() => setQuery(r.phone)}
                 className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center gap-3 text-left cursor-pointer">
                 <span className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] font-black flex items-center justify-center">{initials(r.name)}</span>
-                <span className="min-w-0 flex-1"><b className="block text-sm text-[#0b2545] truncate">{r.name || 'Usuario Kuota'}</b><span className="text-[11px] text-[#4a5f7e]">Reciente · toca para validar</span></span>
+                <span className="min-w-0 flex-1"><b className="block text-sm text-[#0b2545] truncate">{r.name || 'Usuario Kuota'}</b><span className="text-[11px] text-[#4a5f7e]">Frecuente · toca para cobrar</span></span>
               </button>
             ))}
             <p className="text-[11px] text-[#4a5f7e] px-1">
-              {hasLetters && suggestions.length === 0 ? 'No hay recientes con ese nombre. ' : ''}Escribe el celular completo (9 dígitos) y validamos al instante si ya tiene Kuota.
+              {hasLetters && suggestions.length === 0 ? 'No hay frecuentes con ese nombre. ' : ''}Escribe el celular completo (9 dígitos) y validamos al instante si ya tiene Kuota.
             </p>
           </>
         )}
 
-        {/* Lector de QR */}
-        <section className="rounded-[28px] p-5 text-white bg-gradient-to-br from-[#00248b] to-[#1a3bb0] shadow-lg shadow-blue-900/20 space-y-3">
-          <div className="flex items-center gap-3">
-            <span className="w-14 h-14 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center"><ScanLine size={28} aria-hidden="true" /></span>
-            <div>
-              <h2 className="font-black text-lg leading-tight">Escanear QR</h2>
-              <p className="text-xs text-white/80">Paga a un negocio con su código de cobro</p>
-            </div>
-          </div>
-          <button type="button" onClick={() => { setScanError(''); setScanning(true); }}
-            className="w-full h-12 rounded-full bg-white text-[#00248b] font-black text-sm flex items-center justify-center gap-2 active:scale-[0.98] transition cursor-pointer">
-            <QrCode size={18} aria-hidden="true" /> Abrir cámara
-          </button>
-          {scanError && <p role="alert" className="text-xs bg-white/15 rounded-xl p-2.5">{scanError}</p>}
-        </section>
-
         <button type="button" onClick={() => onCharge(null)}
-          className="w-full h-12 rounded-full bg-white border border-[#c9d5f3] text-[#00248b] font-bold text-sm flex items-center justify-center gap-2 shadow-sm cursor-pointer">
-          <Banknote size={17} aria-hidden="true" /> Cobrar con link, sin elegir contacto
+          className="w-full h-12 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 shadow-md active:scale-[0.98] transition cursor-pointer">
+          <Banknote size={17} aria-hidden="true" /> Cobro rápido sin cliente
         </button>
+
+        <button type="button" onClick={() => { setScanError(''); setScanning(true); }}
+          className="w-full py-2.5 rounded-full bg-white border border-[#e1e8f8] text-[#4a5f7e] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer">
+          <ScanLine size={14} aria-hidden="true" /> Escanear QR de cobro Kuota
+        </button>
+        {scanError && <p role="alert" className="text-xs bg-red-50 text-red-700 border border-red-200 rounded-xl p-2.5">{scanError}</p>}
       </div>
 
       {recents.length > 0 && (
@@ -268,7 +261,7 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
 
       {scanned && (
         <div className="fixed inset-0 z-[67] flex items-end justify-center bg-black/45" onClick={() => setScanned(null)}>
-          <div role="dialog" aria-modal="true" aria-label="Confirmar pago" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-3">
+          <div ref={scannedRef} role="dialog" aria-modal="true" aria-label="Confirmar pago" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-3">
             <p className="text-xs font-black tracking-wider text-[#1a3bb0]">CONFIRMA ANTES DE PAGAR</p>
             <div className="flex items-center gap-3">
               <Avatar url={scanned.info.merchant.avatar_url} name={scanned.info.merchant.name} size={48} rounded="rounded-2xl" />

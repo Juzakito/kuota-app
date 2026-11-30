@@ -13,7 +13,9 @@ import { getLinkById } from '../security/links.js';
 import { runReconciliation, validProviderReport } from '../security/reconciliation.js';
 import { KNOWN_RULES, riskMetrics } from '../security/risk.js';
 import { formatSoles, nowIso } from '../security/time.js';
+import { randomId } from '../security/crypto.js';
 import { notifyComplaintResponded } from '../services/complaints.js';
+import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
 export const internalRouter = Router();
 internalRouter.use(requireAdmin(secrets.adminToken));
@@ -274,4 +276,108 @@ internalRouter.put('/features/:name', requireDualControl, async (req, res) => {
   if (!changed) return fail(res, 404, 'FEATURE_NOT_FOUND', 'Función no encontrada.');
   await audit({ actorType: 'ADMIN', actorId: actor(req), action: 'FEATURE_TOGGLED', target: featureName, result: 'OK', ip: clientIp(req), details: { enabled } });
   res.json({ name: featureName, enabled });
+});
+
+// ── APK-018 · Disparador cron de recordatorios WhatsApp programados ─────────────────────────────
+internalRouter.post('/reminders/dispatch', async (_req, res) => {
+  const result = await dispatchDuePaymentReminders();
+  res.json(result);
+});
+
+// ── APK-028 · Registrar evento de abono bancario (SETTLED / REJECTED / RETURNED) ────────────────
+internalRouter.post('/payout-events', async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, any>;
+  const merchantId = typeof b.merchant_id === 'string' ? b.merchant_id.trim() : '';
+  const status = ['SCHEDULED', 'SETTLED', 'REJECTED', 'RETURNED'].includes(b.status) ? (b.status as string) : null;
+  const amountCents = Math.round(Number(b.amount_cents || 0));
+  if (!merchantId || !status || amountCents <= 0) {
+    return fail(res, 422, 'PAYOUT_EVENT_INVALID', 'Envía merchant_id, amount_cents (>0) y status (SCHEDULED|SETTLED|REJECTED|RETURNED).');
+  }
+  const id = randomId('paye', 8);
+  const ts = nowIso();
+  const reason = typeof b.reason === 'string' ? b.reason.trim().slice(0, 200) : null;
+  const saleId = typeof b.sale_id === 'string' ? b.sale_id.trim().slice(0, 40) : null;
+  const linkId = typeof b.link_id === 'string' ? b.link_id.trim().slice(0, 40) : null;
+  const dest = typeof b.destination_masked === 'string' ? b.destination_masked.trim().slice(0, 60) : null;
+
+  await coreDb
+    .prepare(
+      `INSERT INTO public.payout_events (id, merchant_id, link_id, sale_id, amount_cents, status, reason, destination_masked, occurred_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, merchantId, linkId, saleId, amountCents, status, reason, dest, ts);
+
+  if (status === 'REJECTED' || status === 'RETURNED') {
+    await coreDb
+      .prepare("INSERT INTO public.merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'PAYOUT_ALERT', ?, ?, ?, ?)")
+      .run(
+        randomId('ntf', 8),
+        merchantId,
+        status === 'REJECTED' ? `Abono rechazado por ${formatSoles(amountCents)}` : `Abono devuelto por ${formatSoles(amountCents)}`,
+        reason || 'Revisa tu cuenta de abono en Cuenta › Cuenta de abono (P6) para reprocesarlo.',
+        saleId || id,
+        ts
+      );
+  }
+  await audit({ actorType: 'ADMIN', actorId: actor(req), action: 'PAYOUT_EVENT_RECORDED', target: id, result: 'OK', ip: clientIp(req), details: { merchant_id: merchantId, status, amount_cents: amountCents } });
+  res.status(201).json({ id, merchant_id: merchantId, sale_id: saleId, status, reason, occurred_at: ts });
+});
+
+// ── APK-076 · Salud operativa integral (monitoreo UptimeRobot/BetterStack + alertas webhook) ────
+internalRouter.get('/ops/health', async (req, res) => {
+  const since24h = new Date(Date.now() - 24 * 3600_000).toISOString();
+  const stuckCutoff = new Date(Date.now() - 2 * 3600_000).toISOString();
+
+  const openReviews = (await db
+    .prepare('SELECT count(*) AS n FROM risk_reviews WHERE resolved_at IS NULL AND opened_at < ?')
+    .get(stuckCutoff)) as { n: number };
+  const failedWebhooks = (await db
+    .prepare("SELECT count(*) AS n FROM webhook_events WHERE status = 'REJECTED' AND received_at >= ?")
+    .get(since24h)) as { n: number };
+  const listenerAgg = (await coreDb
+    .prepare('SELECT coalesce(sum(received_count), 0) AS r, coalesce(sum(parsed_count), 0) AS p FROM public.listener_telemetry WHERE reported_at >= ?')
+    .get(since24h)) as { r: number; p: number };
+  const rejectedPayouts = (await coreDb
+    .prepare("SELECT count(*) AS n FROM public.payout_events WHERE status IN ('REJECTED', 'RETURNED') AND occurred_at >= ?")
+    .get(since24h)) as { n: number };
+  const pendingAgent = (await coreDb
+    .prepare("SELECT count(*) AS n FROM public.agent_payment_requests WHERE status = 'PENDING'")
+    .get()) as { n: number };
+
+  const received = Number(listenerAgg?.r || 0);
+  const parsed = Number(listenerAgg?.p || 0);
+  const parseRatePct = received > 0 ? Math.round((parsed / received) * 100) : 100;
+
+  const alerts: string[] = [];
+  if (Number(openReviews?.n || 0) > 0) alerts.push(`${openReviews.n} revisiones de riesgo abiertas > 2h`);
+  if (Number(failedWebhooks?.n || 0) >= 5) alerts.push(`${failedWebhooks.n} webhooks 360pay rechazados en 24h`);
+  if (received >= 5 && parseRatePct < 80) alerts.push(`Tasa de parseo del validador degradada (${parseRatePct}%)`);
+  if (Number(rejectedPayouts?.n || 0) > 0) alerts.push(`${rejectedPayouts.n} abonos rechazados/devueltos en 24h`);
+
+  const status = alerts.length > 0 ? 'DEGRADED' : 'HEALTHY';
+  const payload = {
+    status,
+    alerts,
+    metrics: {
+      stuck_risk_reviews: Number(openReviews?.n || 0),
+      rejected_webhooks_24h: Number(failedWebhooks?.n || 0),
+      listener_parse_rate_pct: parseRatePct,
+      listener_received_24h: received,
+      rejected_payouts_24h: Number(rejectedPayouts?.n || 0),
+      agent_pending_reconciliations: Number(pendingAgent?.n || 0)
+    },
+    checked_at: nowIso()
+  };
+
+  const alertWebhook = process.env.KUOTA_OPS_ALERT_WEBHOOK_URL;
+  if (status === 'DEGRADED' && alertWebhook && req.query.notify !== '0') {
+    fetch(alertWebhook, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: `[Kuota Ops DEGRADED] ${alerts.join(' · ')}`, ...payload })
+    }).catch(() => {});
+  }
+
+  const httpStatus = req.query.strict === '1' && status === 'DEGRADED' ? 503 : 200;
+  res.status(httpStatus).json(payload);
 });

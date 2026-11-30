@@ -7,12 +7,15 @@ import { sunatService } from '../services/sunat.service.js';
 import { PLANS, planOf, withIgv } from '../security/pricing.js';
 import { RUC_IN_REVIEW, RUC_NOT_YOURS, rucOwnership } from '../security/rucOwnership.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
+import { credentialFor } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { computeScore } from '../services/scoring.service.js';
 import { rateLimit } from '../security/guards.js';
 import { clientIp } from '../security/http.js';
 import { avatarUrl } from '../security/links.js';
+import { limaDate, limaDayStart, parseTime } from '../security/time.js';
 import { getNotificationState, markSeen, parsePreferences, savePreferences, unreadCount } from './notifications.js';
+import { merchantV2Router } from './merchantV2.routes.js';
 
 export const merchantRouter = Router();
 
@@ -128,7 +131,7 @@ merchantRouter.post('/provider-profile', async (req, res) => {
     return res.status(409).json({ error: { code: 'RUC_REQUIRED', message: 'Agrega tu RUC para abrir tu perfil Proveedor.' } });
   }
   const phone = lastNine(m.phone);
-  const cred = (await db.prepare('SELECT pin_hash FROM merchant_credentials WHERE merchant_id = ?').get(m.id)) as { pin_hash: string } | undefined;
+  const cred = await credentialFor(m.id);
   if (!cred?.pin_hash) return res.status(409).json({ error: { code: 'PIN_NOT_CONFIGURED', message: 'Primero crea tu PIN.' } });
   const token = crypto.randomBytes(32).toString('base64url');
   const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
@@ -341,8 +344,16 @@ merchantRouter.post('/products', async (req, res) => {
   if (!name || name.trim().length < 2) {
     return res.status(422).json({ error: { code: 'PRODUCT_NAME_REQUIRED', message: 'Escribe el nombre del producto.' } });
   }
-  if (!price_cents || price_cents <= 0) {
-    return res.status(422).json({ error: { code: 'PRODUCT_PRICE_INVALID', message: 'Ingresa un precio mayor a S/ 0.' } });
+  if (!Number.isFinite(Number(price_cents)) || Number(price_cents) <= 0 || Number(price_cents) > 100_000_000) {
+    return res.status(422).json({ error: { code: 'PRODUCT_PRICE_INVALID', message: 'Ingresa un precio válido entre S/ 0.01 y S/ 1,000,000.' } });
+  }
+
+  // APK-058: límite de 50 productos activos en Mi catálogo (V5).
+  const currentCount = (await db
+    .prepare('SELECT count(*) AS n FROM products WHERE merchant_id = ? AND deleted_at IS NULL')
+    .get(merchant.id)) as { n: number };
+  if (Number(currentCount?.n || 0) >= 50) {
+    return res.status(422).json({ error: { code: 'PRODUCT_LIMIT_REACHED', message: 'Tu catálogo permite hasta 50 productos activos.' } });
   }
 
   const id = 'prod_' + uuidv4().substring(0, 10);
@@ -354,41 +365,84 @@ merchantRouter.post('/products', async (req, res) => {
   res.status(201).json({ id, name, price_cents, is_frequent });
 });
 
-// PRD 06: Ventas de mi negocio
+// PRD 06 / v2 V1: Ventas de mi negocio (soporta period=today|week|month y desglose por canal/estado)
 merchantRouter.get('/sales/summary', async (req, res) => {
-  const merchant = await getMerchantProfile(req);
-  const verified = await db.prepare(`
-    SELECT count(*) as count, coalesce(sum(amount_cents), 0) as total_cents
-    FROM sales WHERE merchant_id = ? AND verified = 1
-  `).get(merchant.id) as any;
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const period = typeof req.query.period === 'string' ? req.query.period.toLowerCase() : 'all';
+  const rows = (await db
+    .prepare("SELECT source, amount_cents, verified, coalesce(status, 'VALIDATED') AS status, channel_type, occurred_at FROM sales WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') <> 'CANCELLED'")
+    .all(merchant.id)) as Array<{ source: string; amount_cents: number; verified: number; status: string; channel_type: string; occurred_at: string }>;
 
-  const declared = await db.prepare(`
-    SELECT count(*) as count, coalesce(sum(amount_cents), 0) as total_cents
-    FROM sales WHERE merchant_id = ? AND verified = 0
-  `).get(merchant.id) as any;
+  const nowMs = Date.now();
+  const dayStartMs = limaDayStart().getTime();
+  const dayEndMs = dayStartMs + 86_400_000;
+  const limaYm = limaDate().slice(0, 7);
+  const filtered = rows.filter((r) => {
+    const t = parseTime(r.occurred_at)?.getTime() ?? nowMs;
+    if (period === 'today') return t >= dayStartMs && t < dayEndMs;
+    if (period === 'week') return nowMs - t <= 7 * 86_400_000;
+    if (period === 'month') return limaDate(new Date(t)).startsWith(limaYm);
+    return true;
+  });
 
-  const totalCents = (verified.total_cents || 0) + (declared.total_cents || 0);
+  let verifiedCount = 0;
+  let verifiedCents = 0;
+  let declaredCount = 0;
+  let declaredCents = 0;
+  let pendingCount = 0;
+  let pendingCents = 0;
+  const byChannel = { yape_cents: 0, plin_cents: 0, kuota_payments_cents: 0, agent_cents: 0, other_cents: 0 };
+
+  for (const r of filtered) {
+    const amt = Number(r.amount_cents || 0);
+    if (r.status === 'PENDING') {
+      pendingCount += 1;
+      pendingCents += amt;
+    } else if (r.verified === 1) {
+      verifiedCount += 1;
+      verifiedCents += amt;
+    } else {
+      declaredCount += 1;
+      declaredCents += amt;
+    }
+    if (r.status !== 'PENDING') {
+      if (r.source === 'YAPE') byChannel.yape_cents += amt;
+      else if (r.source === 'PLIN' || r.source === 'BANK') byChannel.plin_cents += amt;
+      else if (r.source === 'PAYMENT_LINK') byChannel.kuota_payments_cents += amt;
+      else if (r.source === 'AGENT_QR' || r.source === 'AGENT_POS') byChannel.agent_cents += amt;
+      else byChannel.other_cents += amt;
+    }
+  }
+
+  const totalCents = verifiedCents + declaredCents;
 
   res.json({
+    period,
     total_revenue_cents: totalCents,
     verified: {
-      count: verified.count || 0,
-      total_cents: verified.total_cents || 0,
-      label: 'Comprobadas (Yape / Plin / Link)'
+      count: verifiedCount,
+      total_cents: verifiedCents,
+      label: 'Validadas (Yape / Plin / Kuota Payments)'
     },
     declared: {
-      count: declared.count || 0,
-      total_cents: declared.total_cents || 0,
-      label: 'Declaradas manual'
-    }
+      count: declaredCount,
+      total_cents: declaredCents,
+      label: 'Declaradas'
+    },
+    pending: {
+      count: pendingCount,
+      total_cents: pendingCents,
+      label: 'Pendientes de confirmación'
+    },
+    by_channel: byChannel
   });
 });
 
 merchantRouter.get('/sales', async (req, res) => {
   const merchant = await getMerchantProfile(req);
-  const { source, q } = req.query;
+  const { source, channel, status, channel_type, q } = req.query;
 
-  let query = 'SELECT * FROM sales WHERE merchant_id = ?';
+  let query = "SELECT * FROM sales WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') <> 'CANCELLED'";
   const params: any[] = [merchant.id];
 
   if (source === 'VERIFIED') {
@@ -397,14 +451,31 @@ merchantRouter.get('/sales', async (req, res) => {
     query += ' AND verified = 0';
   }
 
-  if (typeof q === 'string' && q.trim()) {
-    // Sin NUL (Postgres lo rechaza) y con %, _ y ! literales: el texto buscado no actúa como comodín.
-    const needle = q.split(String.fromCharCode(0)).join("").slice(0, 80).replace(/[!%_]/g, (c) => "!" + c);
-    query += " AND (concept ILIKE ? ESCAPE '!' OR operation_ref ILIKE ? ESCAPE '!')";
-    params.push(`%${needle}%`, `%${needle}%`);
+  if (typeof channel === 'string' && ['YAPE', 'PLIN', 'PAYMENT_LINK', 'AGENT_QR', 'AGENT_POS', 'BANK'].includes(channel.toUpperCase())) {
+    query += ' AND source = ?';
+    params.push(channel.toUpperCase());
+  } else if (channel === 'AGENT') {
+    query += " AND source IN ('AGENT_QR', 'AGENT_POS')";
   }
 
-  query += ' ORDER BY occurred_at DESC LIMIT 50';
+  if (typeof status === 'string' && ['VALIDATED', 'PENDING'].includes(status.toUpperCase())) {
+    if (status.toUpperCase() === 'VALIDATED') query += " AND (verified = 1 OR status = 'VALIDATED')";
+    else query += " AND status = 'PENDING'";
+  }
+
+  if (typeof channel_type === 'string' && ['PHYSICAL', 'ONLINE'].includes(channel_type.toUpperCase())) {
+    query += ' AND channel_type = ?';
+    params.push(channel_type.toUpperCase());
+  }
+
+  if (typeof q === 'string' && q.trim()) {
+    // Sin NUL (Postgres lo rechaza) y con %, _ y ! literales: el texto buscado no actúa como comodín.
+    const needle = q.split(String.fromCharCode(0)).join('').slice(0, 80).replace(/[!%_]/g, (c) => '!' + c);
+    query += " AND (concept ILIKE ? ESCAPE '!' OR operation_ref ILIKE ? ESCAPE '!' OR coalesce(payer_name, '') ILIKE ? ESCAPE '!')";
+    params.push(`%${needle}%`, `%${needle}%`, `%${needle}%`);
+  }
+
+  query += ' ORDER BY occurred_at DESC LIMIT 80';
 
   const sales = await db.prepare(query).all(...params);
   res.json(sales);
@@ -580,3 +651,6 @@ merchantRouter.delete('/avatar', async (req, res) => {
   await audit({ actorType: 'MERCHANT', actorId: me.id, action: 'AVATAR_REMOVE', result: 'OK', ip: clientIp(req) });
   res.json({ avatar_url: null });
 });
+
+// Rutas Kuota App v2 (montadas al final para que /sales/summary resuelva antes que /sales/:id).
+merchantRouter.use(merchantV2Router);

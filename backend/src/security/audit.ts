@@ -117,7 +117,7 @@ export async function anchorAuditChain(note?: string): Promise<{ seq: number; hm
   const tail = await db.prepare('SELECT seq, hmac_hash FROM audit_log WHERE hmac_hash IS NOT NULL ORDER BY seq DESC LIMIT 1').get() as { seq: number; hmac_hash: string } | undefined;
   if (!tail) throw Object.assign(new Error('No hay filas con HMAC para anclar.'), { status: 409, code: 'NOTHING_TO_ANCHOR' });
   await db.prepare(
-    "INSERT INTO audit_anchors (anchored_at, seq, hmac_hash, note) VALUES ($1, $2, $3, $4)"
+    'INSERT INTO audit_anchors (anchored_at, seq, hmac_hash, note) VALUES (?, ?, ?, ?)'
   ).run(new Date().toISOString(), tail.seq, tail.hmac_hash, note ?? null);
   return { seq: tail.seq, hmac_hash: tail.hmac_hash };
 }

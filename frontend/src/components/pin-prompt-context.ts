@@ -6,6 +6,7 @@ import type { PinPromptOptions } from '../api/payments';
 export interface PinRequestState {
   id: number;
   opts: PinPromptOptions;
+  riskWarning?: string | null;
   resolve: () => void;
   reject: (e: unknown) => void;
 }

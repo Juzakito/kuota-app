@@ -1,0 +1,455 @@
+// M1 · Mis productos · M2 · Ficha de producto · M3 · Planes y activación (Kuota App v2).
+import React, { useEffect, useRef, useState } from 'react';
+import { v2Api, type V2ProductItem } from '../../api/v2';
+import { useToast } from '../../components/toast-context';
+import { LoadState } from '../../components/LoadState';
+import { useDialog } from '../../hooks/useDialog';
+import {
+  ArrowLeft,
+  Bell,
+  Bot,
+  CheckCircle2,
+  ChevronRight,
+  CreditCard,
+  Lock,
+  Radio,
+  Sparkles,
+  Store,
+  Wallet,
+  X
+} from 'lucide-react';
+
+interface MyProductsScreenProps {
+  onBack: () => void;
+  onOpenFormalize: () => void;
+  onConfigureProduct: (code: V2ProductItem['code']) => void;
+  /** Abre directamente M2 (ficha del producto con "Activar", ej. botón central formal sin plan POS). */
+  initialDetailCode?: V2ProductItem['code'] | null;
+  /** Permite abrir directamente M3 para un producto específico (ej. tras formalizarse F6). */
+  initialActivateCode?: 'KUOTA_POS' | 'SALES_AGENT' | null;
+}
+
+const iconFor = (code: V2ProductItem['code']) => {
+  switch (code) {
+    case 'VALIDATOR': return <Radio size={20} />;
+    case 'KUOTA_POS': return <CreditCard size={20} />;
+    case 'SALES_AGENT': return <Bot size={20} />;
+    case 'AGENTIC_STORE': return <Store size={20} />;
+    case 'BNPL_DAILY': return <Sparkles size={20} />;
+    case 'LEVEL_CREDIT': return <Wallet size={20} />;
+  }
+};
+
+const chipStyle = (status: V2ProductItem['status']) => {
+  switch (status) {
+    case 'ACTIVE': return 'bg-emerald-100 text-emerald-800';
+    case 'AVAILABLE': return 'bg-blue-100 text-[#00248b]';
+    case 'REQUIRES_RUC': return 'bg-amber-100 text-amber-900';
+    case 'UPCOMING': return 'bg-slate-100 text-slate-600';
+  }
+};
+
+export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
+  onBack,
+  onOpenFormalize,
+  onConfigureProduct,
+  initialDetailCode = null,
+  initialActivateCode = null
+}) => {
+  const toast = useToast();
+  const [products, setProducts] = useState<V2ProductItem[]>([]);
+  const [isFormal, setIsFormal] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [selected, setSelected] = useState<V2ProductItem | null>(null);
+  const [activating, setActivating] = useState<V2ProductItem | null>(null);
+  const [chosenPlan, setChosenPlan] = useState<string>('BASIC');
+  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
+  const [paymentMethod, setPaymentMethod] = useState<'CARD' | 'YAPE_PLIN'>('CARD');
+  const [busy, setBusy] = useState(false);
+  const [isSandbox, setIsSandbox] = useState(false);
+  const detailModalRef = useRef<HTMLDivElement>(null);
+  const plansModalRef = useRef<HTMLDivElement>(null);
+  useDialog(detailModalRef, () => setSelected(null), { enabled: !!selected && !activating });
+  useDialog(plansModalRef, () => setActivating(null), { enabled: !!activating && !busy });
+
+  useEffect(() => {
+    v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
+  }, []);
+
+  const load = () => {
+    v2Api
+      .getV2Products()
+      .then((r) => {
+        setProducts(r.products);
+        setIsFormal(r.is_formal);
+        setLoadError(false);
+        if (initialActivateCode) {
+          const target = r.products.find((p) => p.code === initialActivateCode);
+          if (target && target.status !== 'REQUIRES_RUC') {
+            setActivating(target);
+            setChosenPlan(initialActivateCode === 'KUOTA_POS' ? 'BASIC' : 'AGENT_QR');
+          }
+        } else if (initialDetailCode) {
+          const target = r.products.find((p) => p.code === initialDetailCode);
+          if (target) setSelected(target);
+        }
+      })
+      .catch(() => {
+        setLoadError(true);
+        toast.error('No pudimos cargar Mis productos.');
+      })
+      .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    load();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleInterest = async (p: V2ProductItem) => {
+    setBusy(true);
+    try {
+      await v2Api.saveProductInterest(p.code);
+      toast.success('¡Anotado! Te avisaremos cuando llegue.');
+      setProducts((prev) => prev.map((x) => (x.code === p.code ? { ...x, interest_saved: true } : x)));
+      setSelected((prev) => (prev ? { ...prev, interest_saved: true } : null));
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos guardar tu aviso.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openPlansM3 = (p: V2ProductItem) => {
+    setSelected(null);
+    setActivating(p);
+    setBillingCycle('MONTHLY');
+    setChosenPlan(p.code === 'KUOTA_POS' ? (p.active_plan || 'BASIC') : (p.active_plan || 'AGENT_QR'));
+  };
+
+  const confirmActivation = async () => {
+    if (!activating || (activating.code !== 'KUOTA_POS' && activating.code !== 'SALES_AGENT')) return;
+    setBusy(true);
+    try {
+      await v2Api.activateSubscription({
+        product_code: activating.code,
+        plan_code: chosenPlan,
+        billing_cycle: billingCycle,
+        payment_method: paymentMethod
+      });
+      toast.success(`¡${activating.name} activado!`);
+      const code = activating.code;
+      setActivating(null);
+      load();
+      onConfigureProduct(code);
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos activar el producto.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const inUse = products.filter((p) => p.status === 'ACTIVE');
+  const available = products.filter((p) => p.status === 'AVAILABLE' || p.status === 'REQUIRES_RUC');
+  const upcoming = products.filter((p) => p.status === 'UPCOMING');
+
+  const renderCard = (p: V2ProductItem) => (
+    <button
+      key={p.code}
+      type="button"
+      onClick={() => setSelected(p)}
+      className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs flex items-center justify-between gap-3 text-left cursor-pointer transition"
+    >
+      <div className="flex items-start gap-3 min-w-0">
+        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
+          p.status === 'UPCOMING' ? 'bg-slate-100 text-slate-500' : 'bg-[#eff3ff] text-[#1a3bb0]'
+        }`}>
+          {iconFor(p.code)}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-black text-[#0b2545]">{p.name}</span>
+            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${chipStyle(p.status)}`}>
+              {p.status === 'REQUIRES_RUC' && <Lock size={10} />}
+              {p.chip}
+            </span>
+          </div>
+          <p className="text-[11px] text-[#4a5f7e] mt-0.5 leading-snug">{p.tagline}</p>
+        </div>
+      </div>
+      <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+    </button>
+  );
+
+  return (
+    <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-8">
+      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 flex items-center gap-3">
+        <button type="button" aria-label="Volver" onClick={onBack} className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer">
+          <ArrowLeft size={18} />
+        </button>
+        <div>
+          <h1 className="text-base font-black text-[#0b2545]">Mis productos</h1>
+          <p className="text-[11px] text-[#4a5f7e]">Todo lo que Kuota ofrece para tu comercio</p>
+        </div>
+      </div>
+
+      {loading || (loadError && products.length === 0) ? (
+        <LoadState
+          error={loadError}
+          onRetry={() => {
+            setLoading(true);
+            setLoadError(false);
+            load();
+          }}
+        />
+      ) : (
+        <div className="p-4 space-y-5">
+          {inUse.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">En uso</h2>
+              {inUse.map(renderCard)}
+            </section>
+          )}
+
+          {available.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Disponibles para ti</h2>
+              {available.map(renderCard)}
+            </section>
+          )}
+
+          {upcoming.length > 0 && (
+            <section className="space-y-2">
+              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Próximamente</h2>
+              {upcoming.map(renderCard)}
+            </section>
+          )}
+        </div>
+      )}
+
+      {/* M2 · Ficha de producto (plantilla única) */}
+      {selected && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setSelected(null)}>
+          <div ref={detailModalRef} role="dialog" aria-modal="true" aria-label={selected.name} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
+                  {iconFor(selected.code)}
+                </div>
+                <div>
+                  <h3 className="text-base font-black text-[#0b2545]">{selected.name}</h3>
+                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${chipStyle(selected.status)}`}>
+                    {selected.status === 'REQUIRES_RUC' && <Lock size={10} />}
+                    {selected.chip}
+                  </span>
+                </div>
+              </div>
+              <button type="button" onClick={() => setSelected(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            <ul className="space-y-2 text-xs text-[#0b2545]">
+              {selected.bullets.map((b) => (
+                <li key={b} className="flex items-start gap-2">
+                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                  <span>{b}</span>
+                </li>
+              ))}
+            </ul>
+
+            <div className="grid grid-cols-1 gap-2 p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] text-xs">
+              <div><span className="text-[#4a5f7e]">Para quién es:</span> <strong className="text-[#0b2545]">{selected.audience}</strong></div>
+              <div><span className="text-[#4a5f7e]">Requisitos:</span> <strong className="text-[#0b2545]">{selected.requirements}</strong></div>
+              {selected.status !== 'UPCOMING' && (
+                <div><span className="text-[#4a5f7e]">Tarifa:</span> <strong className="text-[#1a3bb0]">{selected.pricing_summary}</strong></div>
+              )}
+            </div>
+
+            {selected.action === 'CONFIGURE' && (
+              <div className="space-y-2">
+                <button
+                  type="button"
+                  onClick={() => { const c = selected.code; setSelected(null); onConfigureProduct(c); }}
+                  className="w-full py-3.5 rounded-2xl bg-[#1a3bb0] text-white font-black text-sm cursor-pointer"
+                >
+                  Configurar
+                </button>
+                {(selected.code === 'KUOTA_POS' || selected.code === 'SALES_AGENT') && (
+                  <button type="button" onClick={() => openPlansM3(selected)} className="w-full py-2.5 text-xs font-bold text-[#1a3bb0] cursor-pointer">
+                    Cambiar plan
+                  </button>
+                )}
+              </div>
+            )}
+            {selected.action === 'ACTIVATE' && (
+              <button type="button" onClick={() => openPlansM3(selected)} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer">
+                Activar {selected.name}
+              </button>
+            )}
+            {selected.action === 'FORMALIZE' && (
+              <button
+                type="button"
+                onClick={() => { setSelected(null); onOpenFormalize(); }}
+                className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer"
+              >
+                Formalizar mi negocio (registrar RUC)
+              </button>
+            )}
+            {selected.action === 'NOTIFY' && (
+              <button
+                type="button"
+                disabled={busy || selected.interest_saved}
+                onClick={() => void handleInterest(selected)}
+                className={`w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer ${
+                  selected.interest_saved ? 'bg-emerald-100 text-emerald-800' : 'bg-[#1a3bb0] text-white'
+                }`}
+              >
+                <Bell size={16} />
+                <span>{selected.interest_saved ? 'Aviso activado · te notificaremos' : 'Avísame cuando llegue'}</span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* M3 · Planes y activación */}
+      {activating && (
+        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setActivating(null)}>
+          <div ref={plansModalRef} role="dialog" aria-modal="true" aria-label={`Planes ${activating.name}`} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-black text-[#0b2545]">Planes · {activating.name}</h3>
+              <button type="button" onClick={() => setActivating(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* Selector Mensual / Anual (implementación presencial solo en anual) */}
+            <div className="grid grid-cols-2 gap-2 p-1 bg-[#eff3ff] rounded-2xl">
+              <button
+                type="button"
+                onClick={() => setBillingCycle('MONTHLY')}
+                className={`py-2 rounded-xl text-xs font-black cursor-pointer ${billingCycle === 'MONTHLY' ? 'bg-white text-[#00248b] shadow-xs' : 'text-[#4a5f7e]'}`}
+              >
+                Mensual
+              </button>
+              <button
+                type="button"
+                onClick={() => setBillingCycle('ANNUAL')}
+                className={`py-2 rounded-xl text-xs font-black cursor-pointer ${billingCycle === 'ANNUAL' ? 'bg-white text-[#00248b] shadow-xs' : 'text-[#4a5f7e]'}`}
+              >
+                Anual · 2 meses gratis
+              </button>
+            </div>
+
+            {billingCycle === 'ANNUAL' && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
+                Beneficio anual: incluye implementación presencial para tu comercio.
+              </div>
+            )}
+
+            {/* Chips horizontales de planes */}
+            <div className="flex gap-2">
+              {(activating.plans ?? []).map((plan: any) => {
+                const locked = plan.requires_formal && !isFormal;
+                const active = chosenPlan === plan.id;
+                const priceCents = billingCycle === 'ANNUAL' ? plan.annual_price_cents : plan.price_cents;
+                return (
+                  <button
+                    key={plan.id}
+                    type="button"
+                    disabled={locked}
+                    onClick={() => setChosenPlan(plan.id)}
+                    className={`flex-1 p-3 rounded-2xl border-2 text-left transition cursor-pointer disabled:opacity-50 ${
+                      active ? 'border-[#1a3bb0] bg-[#eff3ff]' : 'border-[#e1e8f8] bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-black text-[#0b2545]">{plan.name}</span>
+                      {locked && <Lock size={12} className="text-amber-600" />}
+                    </div>
+                    <p className="text-sm font-black text-[#1a3bb0] mt-1">
+                      S/ {(priceCents / 100).toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+                      <span className="text-[10px] font-bold text-[#4a5f7e]">
+                        {billingCycle === 'ANNUAL' ? '/año' : '/mes'}
+                      </span>
+                    </p>
+                    {activating.code === 'KUOTA_POS' && (
+                      <p className="text-[10px] text-[#4a5f7e]">+ IGV y 1% por cobro</p>
+                    )}
+                    {plan.usd_reference && (
+                      <p className="text-[10px] text-[#4a5f7e]">Ref. US$ {plan.usd_reference}/mes</p>
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Detalle del plan seleccionado */}
+            {(() => {
+              const selPlan = (activating.plans ?? []).find((p: any) => p.id === chosenPlan);
+              if (!selPlan) return null;
+              return (
+                <ul className="space-y-1.5 text-xs text-[#0b2545] bg-[#f7f9ff] p-3.5 rounded-2xl border border-[#e1e8f8]">
+                  {(selPlan.features ?? []).map((f: string) => (
+                    <li key={f} className="flex items-start gap-2">
+                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <span>{f}</span>
+                    </li>
+                  ))}
+                </ul>
+              );
+            })()}
+
+            {/* M3 · Medio de pago de la suscripción */}
+            <div className="space-y-1.5">
+              <p className="text-[11px] font-black text-[#0b2545]">Medio de pago de la suscripción</p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('CARD')}
+                  className={`p-2.5 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    paymentMethod === 'CARD' ? 'border-[#1a3bb0] bg-[#eff3ff]' : 'border-[#e1e8f8] bg-white'
+                  }`}
+                >
+                  <p className="text-xs font-black text-[#0b2545] flex items-center gap-1.5">
+                    <CreditCard size={14} className="text-[#1a3bb0]" /> Tarjeta
+                  </p>
+                  <p className="text-[10px] text-[#4a5f7e] mt-0.5">Débito o crédito · cargo recurrente</p>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('YAPE_PLIN')}
+                  className={`p-2.5 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    paymentMethod === 'YAPE_PLIN' ? 'border-[#1a3bb0] bg-[#eff3ff]' : 'border-[#e1e8f8] bg-white'
+                  }`}
+                >
+                  <p className="text-xs font-black text-[#0b2545] flex items-center gap-1.5">
+                    <Wallet size={14} className="text-[#1a3bb0]" /> Yape / Plin
+                  </p>
+                  <p className="text-[10px] text-[#4a5f7e] mt-0.5">Pago por periodo con aviso previo</p>
+                </button>
+              </div>
+            </div>
+
+            {isSandbox && (
+              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[10px] text-[#4a5f7e]">
+                <strong>Simulado · sandbox:</strong> la suscripción se activa en modo de prueba mientras se conecta la pasarela de cobros recurrentes.
+              </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void confirmActivation()}
+              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer disabled:opacity-60"
+            >
+              {busy ? 'Activando…' : 'Confirmar y activar plan'}
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};

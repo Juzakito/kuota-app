@@ -16,6 +16,8 @@ import { alertMerchant, featureEnabled, paymentEvent } from './events.js';
 import { getLinkById, getLinkByToken, linkSignatureValid, refreshStatus, tokenFromPublicCode, type LinkRow } from './links.js';
 import { formatSoles, nowIso } from './time.js';
 import { solesToCents } from '../integrations/pay360.js';
+import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
+import { sendWhatsAppText } from '../integrations/messaging.js';
 
 export const signWebhookBody = (rawBody: string, timestamp: string) =>
   `sha256=${hmac(secrets.webhookSecret, `${timestamp}.${rawBody}`)}`;
@@ -121,11 +123,13 @@ export async function handleGatewayWebhook(input: WebhookInput): Promise<Webhook
   // simultáneas del mismo evento no se procesan dos veces. Cada cupón del array
   // queda en webhook_events como "<eventId>:<nnn>".
   const itemId = (i: number) => `${eventId}:${String(i).padStart(3, '0')}`;
+  const escapedEventPrefix = eventId.replace(/[\\%_]/g, '\\$&');
+  const postCommitWhatsApp: Array<{ phone: string; text: string }> = [];
   const result = await db.tx(async () => {
     await db.lock(`webhook:${eventId}`);
     const prior = await db.all<{ payload_sha256: string; response_json: string }>(
-      'SELECT payload_sha256, response_json FROM webhook_events WHERE event_id LIKE ? ORDER BY event_id',
-      `${eventId}:%`
+      "SELECT payload_sha256, response_json FROM webhook_events WHERE event_id LIKE ? ESCAPE '\\' ORDER BY event_id",
+      `${escapedEventPrefix}:%`
     );
     if (prior.length) {
       if (prior[0].payload_sha256 !== payloadHash) return 'REUSED' as const;
@@ -133,12 +137,16 @@ export async function handleGatewayWebhook(input: WebhookInput): Promise<Webhook
     }
     const results: Record<string, unknown>[] = [];
     for (let i = 0; i < items.length; i++) {
-      results.push((await processEvent(itemId(i), payloadHash, normalize(items[i]), input.ip)).body);
+      results.push((await processEvent(itemId(i), payloadHash, normalize(items[i]), input.ip, postCommitWhatsApp)).body);
     }
     return { status: 200, body: { received: true, event_id: eventId, results } };
   });
   if (result === 'REUSED') {
     return deny(409, 'EVENT_ID_REUSED', 'El id de evento ya se usó con otro contenido.', input.ip, { event_id: eventId });
+  }
+  // H5: Enviar confirmaciones WhatsApp fuera de la transacción DB para no retener locks durante llamadas HTTP.
+  for (const msg of postCommitWhatsApp) {
+    await sendWhatsAppText(msg.phone, msg.text).catch(() => {});
   }
   return result;
 }
@@ -147,7 +155,8 @@ async function processEvent(
   eventId: string,
   payloadHash: string,
   event: NormalizedEvent,
-  ip: string
+  ip: string,
+  postCommitWhatsApp: Array<{ phone: string; text: string }>
 ): Promise<WebhookResult> {
   const p = event.payment ?? {};
   const type = event.type;
@@ -204,6 +213,13 @@ async function processEvent(
     }
     const settledAt = typeof p.settled_at === 'string' && !Number.isNaN(Date.parse(p.settled_at)) ? new Date(p.settled_at).toISOString() : nowIso();
     await db.prepare("UPDATE payment_links SET settled_at = ? WHERE id = ? AND status = 'PAID' AND settled_at IS NULL").run(settledAt, found.id);
+    const linkedSale = (await db.prepare('SELECT id FROM public.sales WHERE payment_link_id = ? LIMIT 1').get(found.id)) as { id: string } | undefined;
+    await db
+      .prepare(
+        `INSERT INTO public.payout_events (id, merchant_id, link_id, sale_id, amount_cents, status, occurred_at)
+         VALUES (?, ?, ?, ?, ?, 'SETTLED', ?)`
+      )
+      .run(randomId('paye', 8), found.merchant_id, found.id, linkedSale?.id ?? null, found.net_cents, settledAt);
     await paymentEvent(found.id, 'SETTLED', { event_id: eventId, gateway_ref: gatewayRef, settled_at: settledAt, simulated: false });
     await audit({ actorType: 'GATEWAY', actorId: '360pay', action: 'PAYMENT_SETTLED', target: found.id, result: 'OK', ip, details: { event_id: eventId, settled_at: settledAt } });
     return record('PROCESSED', 'PAYMENT_SETTLED', found, { link_id: found.id, settled_at: settledAt });
@@ -248,11 +264,152 @@ async function processEvent(
   await ledger.run(randomId('led', 8), paymentId, 'MERCHANT_WALLET', 'CREDIT', link.net_cents, 'Abono neto a comercio');
   await ledger.run(randomId('led', 8), paymentId, 'KUOTA_FEE_REVENUE', 'CREDIT', link.fee_cents, `Comisión ${(link.fee_bps / 100).toFixed(2)}%`);
 
-  const saleId = randomId('sale', 8);
-  await db.prepare(`
-    INSERT INTO sales (id, merchant_id, source, amount_cents, concept, operation_ref, verified, occurred_at)
-    VALUES (?, ?, 'PAYMENT_LINK', ?, ?, ?, 1, utc_now_text())
-  `).run(saleId, link.merchant_id, link.amount_cents, link.concept, gatewayRef);
+  // Conciliación previa: si este link ya tenía una venta PENDING del Agente WhatsApp, la reutilizamos sin duplicar (M3).
+  const agentReq = (await db
+    .prepare("SELECT id, conversation_id, customer_phone, sale_id FROM public.agent_payment_requests WHERE payment_link_id = ? AND status = 'PENDING' LIMIT 1")
+    .get(link.id)) as { id: string; conversation_id: string | null; customer_phone: string | null; sale_id: string | null } | undefined;
+
+  const saleId = agentReq?.sale_id || randomId('sale', 8);
+  // V2-014 / APK-027: Kuota Payments genera la boleta electrónica automáticamente al confirmar cada pago (solo comercios formales).
+  let boletaNumber: string | null = null;
+  let boletaId: string | null = null;
+  let boletaPdfUrl: string | null = null;
+  const merchantRow = (await db
+    .prepare(
+      'SELECT ruc, ruc_verified, business_name, address, settlement_bank, settlement_account_masked, billing_series, billing_enabled FROM public.merchant_profiles WHERE id = ?'
+    )
+    .get(link.merchant_id)) as
+    | {
+        ruc: string | null;
+        ruc_verified: boolean | null;
+        business_name: string | null;
+        address: string | null;
+        settlement_bank: string | null;
+        settlement_account_masked: string | null;
+        billing_series: string | null;
+        billing_enabled: boolean | null;
+      }
+    | undefined;
+
+  if (merchantRow?.ruc_verified && merchantRow.ruc && merchantRow.billing_enabled !== false) {
+    const series = (merchantRow.billing_series || 'B001').toUpperCase().slice(0, 4);
+    // H5: Lock por (merchant_id, series) para garantizar correlativos únicos bajo webhooks concurrentes.
+    await db.lock(`boleta:${link.merchant_id}:${series}`);
+    const seqRow = (await db
+      .prepare('SELECT coalesce(max(correlative), 0) + 1 AS next_num FROM public.electronic_receipts WHERE merchant_id = ? AND series = ?')
+      .get(link.merchant_id, series)) as { next_num: number } | undefined;
+    const correlative = Number(seqRow?.next_num || 1);
+    boletaNumber = `${series}-${String(correlative).padStart(6, '0')}`;
+    boletaId = randomId('bol', 8);
+    const igvCents = Math.round(link.amount_cents - link.amount_cents / 1.18);
+    const emission = await emitElectronicBoleta({
+      merchantRuc: merchantRow.ruc,
+      merchantName: merchantRow.business_name ?? 'Comercio Kuota',
+      merchantAddress: merchantRow.address ?? null,
+      series,
+      correlative,
+      customerName: link.customer_name ?? 'Cliente general',
+      customerEmail: link.customer_email ?? null,
+      concept: link.concept ?? 'Cobro Kuota Payments',
+      amountCents: link.amount_cents,
+      issuedAtIso: paidAt
+    });
+    boletaPdfUrl = emission.pdf_url;
+    await db
+      .prepare(
+        `INSERT INTO public.electronic_receipts
+         (id, merchant_id, payment_link_id, sale_id, receipt_type, series, correlative, number, customer_name, customer_phone, concept, amount_cents, igv_cents, currency, issuer_ruc, issuer_name, provider_status, sunat_hash, pdf_url, xml_url, ose_provider, sunat_accepted, sent_via_whatsapp, issued_at)
+         VALUES (?, ?, ?, ?, 'BOLETA', ?, ?, ?, ?, ?, ?, ?, ?, 'PEN', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        boletaId,
+        link.merchant_id,
+        link.id,
+        saleId,
+        series,
+        correlative,
+        boletaNumber,
+        link.customer_name ?? 'Cliente general',
+        link.customer_phone ?? null,
+        link.concept ?? 'Cobro Kuota Payments',
+        link.amount_cents,
+        igvCents,
+        merchantRow.ruc,
+        merchantRow.business_name ?? 'Comercio Kuota',
+        emission.status,
+        emission.sunat_hash,
+        emission.pdf_url,
+        emission.xml_url,
+        emission.provider,
+        emission.sunat_accepted,
+        !!link.customer_phone,
+        paidAt
+      );
+  }
+
+  if (agentReq?.sale_id) {
+    await db
+      .prepare(
+        `UPDATE public.sales
+         SET operation_ref = ?, payer_name = coalesce(?, payer_name), status = 'VALIDATED', boleta_number = ?, payment_link_id = ?, verified = 1, occurred_at = utc_now_text()
+         WHERE id = ? AND merchant_id = ?`
+      )
+      .run(gatewayRef, link.customer_name ?? null, boletaNumber, link.id, saleId, link.merchant_id);
+  } else {
+    await db.prepare(`
+      INSERT INTO sales (id, merchant_id, source, amount_cents, concept, operation_ref, payer_name, channel_type, status, boleta_number, payment_link_id, verified, occurred_at)
+      VALUES (?, ?, 'PAYMENT_LINK', ?, ?, ?, ?, 'ONLINE', 'VALIDATED', ?, ?, 1, utc_now_text())
+    `).run(saleId, link.merchant_id, link.amount_cents, link.concept, gatewayRef, link.customer_name ?? null, boletaNumber, link.id);
+  }
+
+  // Registro inicial de liquidación programada (APK-028 · L1).
+  const destMasked = merchantRow?.settlement_account_masked
+    ? `${merchantRow.settlement_bank || 'Banco'} · ${merchantRow.settlement_account_masked}`
+    : null;
+  await db
+    .prepare(
+      `INSERT INTO public.payout_events (id, merchant_id, link_id, sale_id, amount_cents, status, destination_masked, occurred_at)
+       VALUES (?, ?, ?, ?, ?, 'SCHEDULED', ?, ?)`
+    )
+    .run(randomId('paye', 8), link.merchant_id, link.id, saleId, link.net_cents, destMasked, paidAt);
+
+  const confirmText = boletaNumber
+    ? `Recibimos tu pago de ${formatSoles(link.amount_cents)}. Tu boleta electrónica ${boletaNumber} ya fue generada automáticamente por Kuota Payments.${boletaPdfUrl ? ` Descárgala aquí: ${boletaPdfUrl}` : ''}`
+    : `Recibimos tu pago de ${formatSoles(link.amount_cents)}. ¡Gracias por tu compra!`;
+  if (agentReq) {
+    await db
+      .prepare("UPDATE public.agent_payment_requests SET status = 'VALIDATED', sale_id = ?, resolved_at = ? WHERE id = ?")
+      .run(saleId, paidAt, agentReq.id);
+    if (agentReq.conversation_id) {
+      await db
+        .prepare("UPDATE public.agent_conversations SET status = 'PAID', last_message = ?, last_message_at = ? WHERE id = ?")
+        .run(confirmText.slice(0, 160), paidAt, agentReq.conversation_id);
+      await db
+        .prepare("INSERT INTO public.agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, 'AGENT', ?, ?)")
+        .run(randomId('amsg', 8), agentReq.conversation_id, confirmText, paidAt);
+    }
+  }
+  const notifyPhone = agentReq?.customer_phone || link.customer_phone;
+  if (notifyPhone) {
+    postCommitWhatsApp.push({ phone: notifyPhone, text: confirmText });
+  }
+
+  // Bandeja de notificaciones (P11)
+  await db
+    .prepare(
+      `INSERT INTO public.merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at)
+       VALUES (?, ?, 'POS_CHARGE', ?, ?, ?, ?)`
+    )
+    .run(
+      randomId('ntf', 8),
+      link.merchant_id,
+      `Te pagaron ${formatSoles(link.amount_cents)}`,
+      boletaNumber
+        ? `${link.concept ?? 'Cobro Kuota Payments'} · Boleta ${boletaNumber} generada automáticamente.`
+        : `${link.concept ?? 'Cobro Kuota Payments'} · Abono neto ${formatSoles(link.net_cents)}.`,
+      saleId,
+      paidAt
+    );
 
   const points = Math.max(5, Math.floor(link.amount_cents / 1000));
   await db.prepare("INSERT INTO score_events (id, merchant_id, type, points, ref_id) VALUES (?, ?, 'VERIFIED_SALE', ?, ?)").run(
@@ -264,13 +421,16 @@ async function processEvent(
   await db.prepare('UPDATE credit_scores SET score = LEAST(850, score + ?) WHERE merchant_id = ?').run(points, link.merchant_id);
 
   await attempt('SUCCESS', null);
-  await paymentEvent(link.id, 'PAID', { payment_id: paymentId, gateway_ref: gatewayRef, method: p.method, event_id: eventId });
-  await audit({ actorType: 'GATEWAY', actorId: '360pay', action: 'PAYMENT_CAPTURED', target: link.id, result: 'OK', ip, details: { payment_id: paymentId, amount_minor: amount, event_id: eventId } });
-  await alertMerchant(link.merchant_id, 'PAYMENT_RECEIVED', `Recibiste ${formatSoles(link.amount_cents)}`, `${link.concept ?? 'Cobro Kuota'} · abono neto ${formatSoles(link.net_cents)}.`, link.id);
+  await paymentEvent(link.id, 'PAID', { payment_id: paymentId, gateway_ref: gatewayRef, method: p.method, event_id: eventId, boleta_number: boletaNumber });
+  await audit({ actorType: 'GATEWAY', actorId: '360pay', action: 'PAYMENT_CAPTURED', target: link.id, result: 'OK', ip, details: { payment_id: paymentId, amount_minor: amount, event_id: eventId, boleta_number: boletaNumber } });
+  await alertMerchant(link.merchant_id, 'PAYMENT_RECEIVED', `Recibiste ${formatSoles(link.amount_cents)}`, `${link.concept ?? 'Cobro Kuota'} · abono neto ${formatSoles(link.net_cents)}${boletaNumber ? ` · Boleta ${boletaNumber}` : ''}.`, link.id);
 
   return record('PROCESSED', null, link, {
     payment_id: paymentId,
     link_id: link.id,
+    sale_id: saleId,
+    boleta_id: boletaId,
+    boleta_number: boletaNumber,
     net_credited_cents: link.net_cents,
     fee_charged_cents: link.fee_cents,
     points_awarded: points

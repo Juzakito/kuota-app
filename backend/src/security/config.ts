@@ -106,7 +106,8 @@ export const config = {
   sessionTtlSec: intEnv('KUOTA_SESSION_TTL_SEC', 15 * 60),
   stepUpTtlSec: 120,
   pinMaxAttempts: isProd ? 5 : (process.env.NODE_ENV === 'test' ? 5 : 999),
-  pinLockMinutes: isProd ? 15 : (process.env.NODE_ENV === 'test' ? 15 : 0),
+  // Unificado (APK-069 / A7): 5 intentos fallidos bloquean 5 minutos.
+  pinLockMinutes: isProd ? 5 : (process.env.NODE_ENV === 'test' ? 5 : 0),
   /** Enfriamiento tras vincular un dispositivo nuevo o cambiar el PIN. */
   cooldownHours: 24,
   cooldownFactor: 0.25,
@@ -164,6 +165,16 @@ export function isAllowedOrigin(origin: string): boolean {
 export function assertProductionEnv(): void {
   if (!isProd) return;
 
+  // Modo sandbox/beta explícito sin pasarela real (KUOTA_SANDBOX=1 && !liveGateway()):
+  // exige https:// en KUOTA_PAY_BASE_URL pero permite pruebas sin secretos externos de Didit/Play Integrity.
+  if (config.sandboxEnabled) {
+    if (!config.payBaseUrl.startsWith('https://')) {
+      throw new Error(`[CONFIG] KUOTA_PAY_BASE_URL debe usar https:// en producción (actual: ${config.payBaseUrl}).`);
+    }
+    console.warn('[CONFIG] Ejecutando en modo SANDBOX explícito (KUOTA_SANDBOX=1, sin pasarela real). Desactivar antes de operar con dinero real.');
+    return;
+  }
+
   // Variables sin las cuales el sistema tiene un agujero de seguridad conocido.
   const critical: [string, string][] = [
     ['DIDIT_WEBHOOK_SECRET',      'verificación de webhooks Didit (sin él cualquiera puede aprobar KYC)'],
@@ -171,9 +182,6 @@ export function assertProductionEnv(): void {
     ['KUOTA_CORS_ORIGINS',        'orígenes CORS explícitos de producción (no permitir localhost de desarrollo)'],
   ];
 
-  if (config.sandboxEnabled) {
-    throw new Error('[CONFIG] KUOTA_SANDBOX=1 no está permitido con el entorno de producción validado.');
-  }
   if (!config.payBaseUrl.startsWith('https://')) {
     throw new Error(`[CONFIG] KUOTA_PAY_BASE_URL debe usar https:// en producción (actual: ${config.payBaseUrl}).`);
   }

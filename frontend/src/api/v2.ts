@@ -1,0 +1,411 @@
+// Cliente API tipado para Kuota App v2 (Comercio unificado, Agente WhatsApp, Boletas automáticas y Comprador).
+import { API_BASE, apiRequest, getMerchantId, getMerchantToken } from './client';
+import { deviceId } from './payments';
+import { vaultGet, vaultSet } from '../services/secureVault';
+
+// ── Credenciales de Comprador ("Quiero comprar" · U1–U8) ─────────────────────
+const BUYER_ID_KEY = 'kuota.buyer_id';
+const BUYER_TOKEN_KEY = 'kuota.buyer_token';
+let memBuyerId: string | null = null;
+
+export function getBuyerId(): string | null {
+  try {
+    return localStorage.getItem(BUYER_ID_KEY) ?? memBuyerId;
+  } catch {
+    return memBuyerId;
+  }
+}
+
+export function getBuyerToken(): string | null {
+  return vaultGet(BUYER_TOKEN_KEY);
+}
+
+export function setBuyerSession(id: string | null, token: string | null) {
+  memBuyerId = id;
+  vaultSet(BUYER_TOKEN_KEY, id ? token : null);
+  try {
+    if (id) localStorage.setItem(BUYER_ID_KEY, id);
+    else localStorage.removeItem(BUYER_ID_KEY);
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+function buyerRequest<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const bid = getBuyerId();
+  const btok = getBuyerToken();
+  return apiRequest<T>(endpoint, {
+    ...options,
+    headers: {
+      ...(bid ? { 'X-Buyer-Id': bid } : {}),
+      ...(btok ? { 'X-Buyer-Token': btok } : {}),
+      ...(options.headers || {})
+    }
+  });
+}
+
+// ── Tipos v2 ─────────────────────────────────────────────────────────────────
+export interface V2HomeData {
+  greeting_prefix: string;
+  greeting_name: string;
+  business_name: string;
+  avatar_url: string | null;
+  is_formal: boolean;
+  ruc: string | null;
+  ruc_masked: string | null;
+  ruc_review_status: string | null;
+  pos_active: boolean;
+  agent_active: boolean;
+  today_sales: {
+    total_cents: number;
+    count: number;
+    by_channel: { yape_plin_cents: number; pos_cents: number; agent_cents: number };
+    pending_48h_cents: number;
+  };
+  products_summary: { active_count: number; available_count: number; upcoming_count: number };
+  recent_sales: Array<{
+    id: string;
+    source: string;
+    channel_type: string;
+    amount_cents: number;
+    concept: string | null;
+    payer_name: string | null;
+    status: string;
+    boleta_number: string | null;
+    verified: number;
+    occurred_at: string;
+  }>;
+  workshop: {
+    id: string;
+    title: string;
+    speaker: string;
+    channel: string;
+    seats_note: string;
+    starts_at: string;
+    free_for_clients: boolean;
+  };
+  unread_notifications: number;
+}
+
+export interface V2ProductItem {
+  code: 'VALIDATOR' | 'KUOTA_POS' | 'SALES_AGENT' | 'AGENTIC_STORE' | 'BNPL_DAILY' | 'LEVEL_CREDIT';
+  name: string;
+  tagline: string;
+  phase: number;
+  status: 'ACTIVE' | 'AVAILABLE' | 'REQUIRES_RUC' | 'UPCOMING';
+  chip: string;
+  action: 'CONFIGURE' | 'ACTIVATE' | 'FORMALIZE' | 'NOTIFY';
+  audience: string;
+  pricing_summary: string;
+  requirements: string;
+  bullets: string[];
+  active_plan?: string | null;
+  plans?: Array<Record<string, any>>;
+  interest_saved: boolean;
+}
+
+export interface AgentOverview {
+  active: boolean;
+  paused: boolean;
+  status: 'INACTIVE' | 'ONLINE' | 'PAUSED';
+  is_formal: boolean;
+  plan: {
+    code: string;
+    name: string;
+    monthly_limit: number;
+    used_this_month: number;
+    limit_reached: boolean;
+  };
+  config: {
+    whatsapp_phone: string | null;
+    whatsapp_connected: boolean;
+    pairing_code: string | null;
+    qr_payload?: string | null;
+    agent_name: string;
+    tone: 'CERCANO' | 'PROFESIONAL' | 'DIRECTO';
+    schedule_text: string;
+    accept_yape_plin: boolean;
+    accept_kuota_payments: boolean;
+    yape_qr_label: string;
+  };
+  metrics: {
+    conversations_today: number;
+    sales_closed: number;
+    payments_confirmed_count: number;
+    payments_confirmed_cents: number;
+    payments_pending_count: number;
+    payments_pending_cents: number;
+    needs_help_count: number;
+    catalog_items: number;
+  };
+}
+
+export interface BuyerProfile {
+  id: string;
+  phone: string;
+  full_name: string;
+  email: string | null;
+  whatsapp_authorized: boolean;
+  status: 'WAITLIST' | 'ACTIVE' | 'CLOSED';
+  preferences: {
+    categories: string[];
+    brands_or_tastes: string;
+    restrictions: string;
+    frequency: string;
+  };
+  cards: {
+    balance: { locked: boolean; label: string; model: string };
+    shopping_agent: { locked: boolean; label: string };
+    preferences: { locked: boolean; active: boolean };
+  };
+  created_at: string;
+}
+
+export const v2Api = {
+  getHealth: () => apiRequest<{ status: string; version?: string; sandbox?: boolean }>('/health'),
+
+  // A4 · OTP
+  sendOtp: (phone: string, purpose: string = 'REGISTER', channel: 'WHATSAPP' | 'SMS' = 'WHATSAPP') =>
+    apiRequest<{ otp_id: string; phone_masked: string; channel: string; expires_at: string; dev_code?: string }>('/onboarding/otp/send', {
+      method: 'POST',
+      body: JSON.stringify({ phone, purpose, channel })
+    }),
+  verifyOtp: (otp_id: string, code: string) =>
+    apiRequest<{ verified: boolean; phone: string; otp_id: string }>('/onboarding/otp/verify', {
+      method: 'POST',
+      body: JSON.stringify({ otp_id, code })
+    }),
+  saveMerchantLocation: (sessionId: string, data: { address: string; zone?: string; district?: string; lat?: number; lng?: number }) =>
+    apiRequest(`/onboarding/sessions/${sessionId}/merchant-location`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+
+  // I1 · Inicio v2 & M1–M3 Mis productos
+  getV2Home: () => apiRequest<V2HomeData>('/merchants/me/v2/home'),
+  getV2Products: () => apiRequest<{ is_formal: boolean; products: V2ProductItem[] }>('/merchants/me/v2/products'),
+  saveProductInterest: (code: string) =>
+    apiRequest<{ product_code: string; interest_saved: boolean; message: string }>(`/merchants/me/v2/products/${encodeURIComponent(code)}/interest`, {
+      method: 'POST'
+    }),
+  getSubscriptions: () => apiRequest<{ billing_mode: string; data: any[] }>('/merchants/me/v2/subscriptions'),
+  activateSubscription: (data: { product_code: 'KUOTA_POS' | 'SALES_AGENT'; plan_code: string; billing_cycle: 'MONTHLY' | 'ANNUAL'; payment_method?: 'CARD' | 'YAPE_PLIN' }) =>
+    apiRequest('/merchants/me/v2/subscriptions', { method: 'POST', body: JSON.stringify(data) }),
+  cancelSubscription: (id: string) =>
+    apiRequest(`/merchants/me/v2/subscriptions/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+
+  // V1, V2, V5, V7, L1 · Ventas, Catálogo, Boletas, Liquidaciones & Ingesta Validador
+  ingestSales: (events: Array<{
+    client_id: string;
+    app_package: string;
+    amount_cents: number;
+    channel?: 'YAPE' | 'PLIN' | 'BANK';
+    payer_name?: string;
+    operation_ref?: string;
+    raw_text?: string;
+    device_timestamp: number;
+  }>) =>
+    apiRequest<{ processed: number; results: Array<{ client_id: string; sale_id: string | null; status: string; reconciled_agent_payment_id?: string | null }> }>(
+      '/merchants/me/sales/ingest',
+      { method: 'POST', body: JSON.stringify({ events }) }
+    ),
+  getSalesSummaryV2: (period: 'today' | 'week' | 'month' | 'all' = 'month') =>
+    apiRequest(`/merchants/me/sales/summary?period=${period}`),
+  getSalesListV2: (params: { channel?: string; status?: string; channel_type?: string; q?: string }) => {
+    const sp = new URLSearchParams();
+    if (params.channel && params.channel !== 'ALL') sp.set('channel', params.channel);
+    if (params.status && params.status !== 'ALL') sp.set('status', params.status);
+    if (params.channel_type && params.channel_type !== 'ALL') sp.set('channel_type', params.channel_type);
+    if (params.q) sp.set('q', params.q);
+    return apiRequest<any[]>(`/merchants/me/sales?${sp.toString()}`);
+  },
+  getSaleDetail: (id: string) => apiRequest(`/merchants/me/sales/${encodeURIComponent(id)}`),
+  updateProduct: (id: string, data: { name?: string; price_cents?: number }) =>
+    apiRequest(`/merchants/me/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
+  deleteProduct: (id: string) =>
+    apiRequest(`/merchants/me/products/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getBoletas: () => apiRequest<{ ruc_required: boolean; series?: string; items: any[] }>('/merchants/me/boletas'),
+  fetchBoletaHtml: async (id: string): Promise<string> => {
+    const mid = getMerchantId();
+    const tok = getMerchantToken();
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 10_000);
+    try {
+      const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
+        signal: controller.signal,
+        headers: {
+          'X-App-Version-Code': '7',
+          ...(mid ? { 'X-Merchant-Id': mid } : {}),
+          ...(tok ? { 'X-Merchant-Token': tok } : {}),
+          'X-Device-Id': deviceId()
+        }
+      });
+      if (!res.ok) throw new Error('No pudimos cargar el comprobante.');
+      return await res.text();
+    } catch (err: any) {
+      if (err?.name === 'AbortError') throw new Error('Tiempo agotado al cargar el comprobante.');
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
+  },
+  resendBoleta: (id: string) =>
+    apiRequest<{ sent: boolean; number: string; whatsapp_url: string; delivery_provider?: string }>(`/merchants/me/boletas/${encodeURIComponent(id)}/resend`, { method: 'POST' }),
+  getSettlements: () => apiRequest<{ ruc_required: boolean; destination_account: string | null; pending_48h_cents: number; items: any[] }>('/merchants/me/settlements'),
+  exportSettlementsCsv: () =>
+    apiRequest<{ filename: string; count: number; total_net_cents: number; csv: string }>('/merchants/me/settlements/export'),
+  getKuotaInvoices: () => apiRequest<{ items: any[] }>('/merchants/me/kuota-invoices'),
+
+  // F1–F6 · Formalización & P1–P11 Cuenta
+  formalize: (data: { ruc: string; legal_rep_dni?: string; fiscal_address?: string; bank?: string; account_type?: string; cci?: string; pin?: string }) =>
+    apiRequest('/merchants/me/formalize', { method: 'POST', body: JSON.stringify(data) }),
+  getAccountProfile: () => apiRequest('/merchants/me/account-profile'),
+  updateBusiness: (data: { business_name?: string; category?: string; zone?: string; address?: string; district?: string }) =>
+    apiRequest('/merchants/me/business', { method: 'PUT', body: JSON.stringify(data) }),
+  updateBilling: (data: { billing_series: string; billing_email?: string; billing_enabled: boolean }) =>
+    apiRequest('/merchants/me/billing', { method: 'PUT', body: JSON.stringify(data) }),
+  updateSettlementAccount: (data: { bank: string; account_type: string; cci: string; pin: string }) =>
+    apiRequest<{ pending?: boolean; effective_at?: string; message?: string; bank: string; account_type: string; account_masked: string }>('/merchants/me/settlement-account', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  cancelPendingSettlement: () =>
+    apiRequest<{ cancelled: boolean }>('/merchants/me/settlement-account/pending', { method: 'DELETE' }),
+  getNotificationsInbox: () => apiRequest<{ unread_count: number; items: any[] }>('/merchants/me/notifications/inbox'),
+  markInboxRead: (id: string) => apiRequest(`/merchants/me/notifications/${encodeURIComponent(id)}/read`, { method: 'POST' }),
+  saveNotificationChannels: (prefs: {
+    push_enabled: boolean;
+    workshop_reminder: boolean;
+    channels?: { validated_payments?: boolean; pos?: boolean; agent?: boolean; settlements?: boolean; product_news?: boolean };
+  }) => apiRequest('/merchants/me/notifications/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
+  requestAccountDeletion: (reason: string) =>
+    apiRequest<{ request_id: string; status: string; retention_note: string }>('/merchants/me/account/delete', {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }),
+
+  // G1–G6, G8–G9 · Agente de venta por WhatsApp
+  getAgentOverview: () => apiRequest<AgentOverview>('/agent/overview'),
+  connectAgentWhatsApp: (whatsapp_phone: string) =>
+    apiRequest<{ connected: boolean; whatsapp_phone: string; pairing_code: string; qr_payload: string }>('/agent/connect', {
+      method: 'POST',
+      body: JSON.stringify({ whatsapp_phone })
+    }),
+  updateAgentConfig: (data: {
+    agent_name?: string;
+    tone?: 'CERCANO' | 'PROFESIONAL' | 'DIRECTO';
+    schedule_text?: string;
+    accept_yape_plin?: boolean;
+    accept_kuota_payments?: boolean;
+    yape_qr_label?: string;
+    paused?: boolean;
+    disconnect_whatsapp?: boolean;
+  }) => apiRequest('/agent/config', { method: 'PUT', body: JSON.stringify(data) }),
+  getAgentConversations: (status?: string) =>
+    apiRequest<{ data: any[] }>(`/agent/conversations${status && status !== 'ALL' ? `?status=${status}` : ''}`),
+  getAgentConversation: (id: string) => apiRequest<{ conversation: any; messages: any[]; payment_request: any | null }>(`/agent/conversations/${encodeURIComponent(id)}`),
+  toggleAgentTakeover: (id: string, taken: boolean) =>
+    apiRequest(`/agent/conversations/${encodeURIComponent(id)}/takeover`, { method: 'POST', body: JSON.stringify({ taken }) }),
+  sendAgentMessage: (id: string, body: string) =>
+    apiRequest(`/agent/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ body, sender: 'OWNER' }) }),
+  getAgentPayments: (status?: string) =>
+    apiRequest<{ data: any[] }>(`/agent/payments${status && status !== 'ALL' ? `?status=${status}` : ''}`),
+  cancelAgentPayment: (id: string) =>
+    apiRequest(`/agent/payments/${encodeURIComponent(id)}/cancel`, { method: 'POST' }),
+  sendAgentCharge: (data: {
+    customer_name: string;
+    customer_phone: string;
+    amount_cents: number;
+    concept: string;
+    method: 'YAPE_PLIN_QR' | 'KUOTA_PAYMENTS';
+    payment_link_id?: string;
+    payment_url?: string;
+    payment_code?: string;
+  }) => apiRequest('/agent/charge', { method: 'POST', body: JSON.stringify(data) }),
+
+  // U1–U8 · Comprador ("Quiero comprar" lista de espera)
+  registerBuyer: (data: {
+    phone: string;
+    full_name: string;
+    email?: string;
+    pin: string;
+    whatsapp_authorized: boolean;
+    preferences: { categories: string[]; brands_or_tastes: string; restrictions: string; frequency: string };
+  }) =>
+    apiRequest<{ buyer_id: string; buyer_token: string; buyer: BuyerProfile }>('/buyer/register', {
+      method: 'POST',
+      body: JSON.stringify({ ...data, device_id: deviceId() })
+    }).then((res) => {
+      setBuyerSession(res.buyer_id, res.buyer_token);
+      return res;
+    }),
+  getBuyerMe: () => buyerRequest<BuyerProfile>('/buyer/me'),
+  updateBuyerPreferences: (prefs: { categories: string[]; brands_or_tastes: string; restrictions: string; frequency: string }) =>
+    buyerRequest<BuyerProfile>('/buyer/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
+  updateBuyerProfile: (data: { full_name?: string; email?: string; whatsapp_authorized?: boolean }) =>
+    buyerRequest<BuyerProfile>('/buyer/profile', { method: 'PUT', body: JSON.stringify(data) }),
+  logoutBuyer: () => buyerRequest('/buyer/logout', { method: 'POST' }).finally(() => setBuyerSession(null, null)),
+  deleteBuyerAccount: (reason: string) =>
+    buyerRequest<{ request_id: string; status: string; message: string }>('/buyer/account/delete', {
+      method: 'POST',
+      body: JSON.stringify({ reason })
+    }).finally(() => setBuyerSession(null, null)),
+  changeBuyerPin: (current_pin: string, new_pin: string) =>
+    buyerRequest<{ changed: boolean; buyer_token?: string }>('/buyer/pin/change', {
+      method: 'POST',
+      body: JSON.stringify({ current_pin, new_pin })
+    }).then((res) => {
+      if (res?.buyer_token && getBuyerId()) {
+        setBuyerSession(getBuyerId(), res.buyer_token);
+      }
+      return res;
+    }),
+  getBuyerDevices: () =>
+    buyerRequest<{ data: Array<{ id: string; device_id: string; device_label: string; last_ip?: string | null; last_seen_at: string; revoked_at?: string | null }> }>(
+      '/buyer/devices'
+    ),
+  revokeBuyerDevice: (id: string) =>
+    buyerRequest<{ revoked: boolean }>(`/buyer/devices/${encodeURIComponent(id)}/revoke`, { method: 'POST' }),
+
+  // v2.1 · Exportación CSV (APK-015), Equipo Pro (APK-025), Telemetría Validador (APK-006), FAQ (APK-066) y Recuperación OTP (APK-056)
+  exportSalesReport: (period: 'today' | 'week' | 'month' | 'all' = 'month') =>
+    apiRequest<{
+      period: string;
+      filename: string;
+      totals: { count: number; total_cents: number; avg_ticket_cents: number };
+      whatsapp_summary: string;
+      csv: string;
+    }>(`/merchants/me/sales/export?period=${period}`),
+  getTeam: () =>
+    apiRequest<{
+      plan: string;
+      max_users: number;
+      can_invite: boolean;
+      members: Array<{ id: string; full_name: string; phone: string; role: string; status: string; created_at: string }>;
+    }>('/merchants/me/team'),
+  addTeamMember: (data: { full_name: string; phone: string; role: 'ADMIN' | 'CASHIER' | 'VIEWER' }) =>
+    apiRequest('/merchants/me/team', { method: 'POST', body: JSON.stringify(data) }),
+  removeTeamMember: (id: string) =>
+    apiRequest(`/merchants/me/team/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  reportListenerTelemetry: (data: { received_count: number; parsed_count: number; failed_count: number; device_id?: string; app_packages?: Record<string, number> }) =>
+    apiRequest<{ id: string; parse_rate_pct: number; fragility_alert: boolean }>('/merchants/me/listener/telemetry', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  getListenerTelemetry: () =>
+    apiRequest<{ received_count: number; parsed_count: number; failed_count: number; parse_rate_pct: number; fragility_alert: boolean }>(
+      '/merchants/me/listener/telemetry'
+    ),
+  getFaq: () =>
+    apiRequest<{ version: string; items: Array<{ id: string; category: string; question: string; answer: string }> }>('/faq'),
+  startOtpPinRecovery: (phone: string) =>
+    apiRequest<{ otp_id: string; phone_masked: string; expires_at: string; dev_code?: string }>('/auth/pin/recover/otp/start', {
+      method: 'POST',
+      body: JSON.stringify({ phone })
+    }),
+  completeOtpPinRecovery: (data: { otp_id: string; code: string; new_pin: string; device_id: string; device_label?: string }) =>
+    apiRequest<any>('/auth/pin/recover/otp/complete', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    })
+};

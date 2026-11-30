@@ -1,4 +1,5 @@
 import { applyLoginProfiles, type ProfileKind } from '../../api/profiles';
+import { setBuyerSession, v2Api } from '../../api/v2';
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiRequest, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from '../../api/client';
@@ -16,12 +17,14 @@ import {
   KeyRound,
 } from 'lucide-react';
 
+export type V2AccountKind = 'COMMERCE' | 'BUYER';
+
 interface LoginScreenProps {
-  onSuccess: (role?: 'PROVIDER', profiles?: ProfileKind[]) => void;
+  onSuccess: (role?: 'PROVIDER' | 'BUYER', profiles?: ProfileKind[], accounts?: V2AccountKind[]) => void;
   onBack: () => void;
 }
 
-type LoginStep = 'phone' | 'pin' | 'recovery_dni' | 'recovery_didit' | 'recovery_pin';
+type LoginStep = 'phone' | 'pin' | 'recovery_dni' | 'recovery_otp' | 'recovery_didit' | 'recovery_pin';
 
 const DIGITS = [
   ['1', '2', '3'],
@@ -38,8 +41,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   const [recoveryPin, setRecoveryPin] = useState<string[]>([]);
   const [recoveryToken, setRecoveryToken] = useState<string | null>(null);
   const [recoveryDiditUrl, setRecoveryDiditUrl] = useState<string | null>(null);
+  const [otpRecoveryId, setOtpRecoveryId] = useState<string>('');
+  const [otpRecoveryCode, setOtpRecoveryCode] = useState<string>('');
+  const [otpRecoveryNewPin, setOtpRecoveryNewPin] = useState<string>('');
+  const [otpDevHint, setOtpDevHint] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [attemptsLeft, setAttemptsLeft] = useState<number>(5);
+  const [pinLocked, setPinLocked] = useState<boolean>(false);
   const [shake, setShake] = useState(false);
 
   const handlePhoneNext = () => {
@@ -60,7 +69,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   const handleBack = () => {
     setError(null);
     if (step === 'pin') { setStep('phone'); setPin([]); }
-    else if (step === 'recovery_dni') { setStep('pin'); setRecoveryDni(''); }
+    else if (step === 'recovery_dni' || step === 'recovery_otp') { setStep('pin'); setRecoveryDni(''); setOtpRecoveryCode(''); setOtpRecoveryNewPin(''); }
     else if (step === 'recovery_didit') { setStep('recovery_dni'); setRecoveryToken(null); setRecoveryDiditUrl(null); }
     else if (step === 'recovery_pin') { setStep('recovery_didit'); setRecoveryPin([]); }
     else onBack();
@@ -97,7 +106,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
     setError(null);
     setMerchantId(null);
     try {
-      const res = await apiRequest<{ access_token: string; merchant_id: string; identity_token?: string; expires_at: string; role?: 'PROVIDER'; provider_id?: string; provider_token?: string; profiles?: ProfileKind[]; provider?: { provider_id: string; provider_token: string } | null }>(
+      const res = await apiRequest<{
+        access_token?: string;
+        merchant_id?: string;
+        identity_token?: string;
+        expires_at?: string;
+        role?: 'PROVIDER' | 'BUYER';
+        provider_id?: string;
+        provider_token?: string;
+        buyer_id?: string;
+        buyer_token?: string;
+        profiles?: ProfileKind[];
+        accounts?: V2AccountKind[];
+        provider?: { provider_id: string; provider_token: string } | null;
+        buyer?: { buyer_id: string; buyer_token: string } | null;
+      }>(
         '/auth/sessions',
         {
           method: 'POST',
@@ -109,23 +132,40 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
           }),
         }
       );
-      if (res.role === 'PROVIDER' && res.provider_id) {
-        // Cuenta de proveedor: guarda su id y su token (reemplaza al anterior: una sola sesión).
+      if (res.role === 'BUYER' && res.buyer_id && res.buyer_token) {
+        setMerchantId(null);
+        setProviderId(null);
+        setBuyerSession(res.buyer_id, res.buyer_token);
+        onSuccess('BUYER', undefined, ['BUYER']);
+        return;
+      }
+      if (res.role === 'PROVIDER' && res.provider_id && !res.merchant_id) {
         setMerchantId(null);
         setProviderId(res.provider_id);
         if (res.provider_token) setProviderToken(res.provider_token);
-        onSuccess('PROVIDER');
+        setError('Esta cuenta es solo de proveedor v1. Regístrate en «Soy comercio» para activar Kuota v2.');
+        setPin([]);
         return;
       }
       if (res.merchant_id) setMerchantId(res.merchant_id);
       if (res.identity_token) setMerchantToken(res.identity_token);
       if ((res as any).refresh_token) setRefreshToken((res as any).refresh_token);
-      onSuccess(undefined, applyLoginProfiles(res));
+      if (res.buyer?.buyer_id && res.buyer?.buyer_token) {
+        setBuyerSession(res.buyer.buyer_id, res.buyer.buyer_token);
+      } else {
+        setBuyerSession(null, null);
+      }
+      onSuccess(undefined, applyLoginProfiles(res), res.accounts ?? ['COMMERCE']);
     } catch (err: any) {
       const msg: string = err?.message ?? '';
+      const srvLeft = err?.data?.error?.attempts_left;
       if (msg.includes('bloqueado') || msg.includes('locked') || err?.code === 'PIN_LOCKED') {
-        setError('Tu cuenta está bloqueada temporalmente. Espera unos minutos e inténtalo de nuevo.');
+        setPinLocked(true);
+        setAttemptsLeft(0);
+        setError('Tu PIN se bloqueó por 5 minutos tras varios intentos fallidos. Inténtalo nuevamente luego.');
       } else if (err?.code === 'PIN_INVALID' || msg.includes('incorrecto') || msg.includes('incorrect')) {
+        setPinLocked(false);
+        setAttemptsLeft((prev) => (typeof srvLeft === 'number' ? Math.max(0, srvLeft) : Math.max(0, prev - 1)));
         setError(msg || 'PIN incorrecto. Inténtalo de nuevo.');
       } else {
         setError(msg || 'Error al iniciar sesión. Verifica tu conexión.');
@@ -214,6 +254,64 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
       }
       setRecoveryPin([]);
       triggerShake();
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  // APK-056 · Recuperación de PIN por OTP (alternativa sin depender solo de Didit)
+  const startOtpRecovery = async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const r = await v2Api.startOtpPinRecovery(phone.replace(/\D/g, ''));
+      setOtpRecoveryId(r.otp_id);
+      setOtpDevHint(r.dev_code ?? null);
+      setOtpRecoveryCode('');
+      setOtpRecoveryNewPin('');
+      setStep('recovery_otp');
+    } catch (e: any) {
+      setError(e?.message || 'No pudimos enviar el código OTP.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const completeOtpRecovery = async () => {
+    if (otpRecoveryCode.length !== 6) {
+      setError('Ingresa el código OTP de 6 dígitos.');
+      return;
+    }
+    if (otpRecoveryNewPin.length !== 6) {
+      setError('Ingresa tu nuevo PIN de 6 dígitos.');
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await v2Api.completeOtpPinRecovery({
+        otp_id: otpRecoveryId,
+        code: otpRecoveryCode,
+        new_pin: otpRecoveryNewPin,
+        device_id: deviceId(),
+        device_label: Capacitor.isNativePlatform() ? 'App Kuota (Android)' : 'Navegador Web'
+      });
+      if (res.merchant_id) {
+        setMerchantId(res.merchant_id);
+      } else {
+        setMerchantId(null);
+      }
+      if (res.identity_token) setMerchantToken(res.identity_token);
+      if (res.refresh_token) setRefreshToken(res.refresh_token);
+      if (res.buyer?.buyer_id && res.buyer?.buyer_token) {
+        setBuyerSession(res.buyer.buyer_id, res.buyer.buyer_token);
+      } else if (!res.buyer) {
+        setBuyerSession(null, null);
+      }
+      const accounts: V2AccountKind[] = Array.isArray(res.accounts) ? res.accounts : res.role === 'BUYER' ? ['BUYER'] : ['COMMERCE'];
+      onSuccess(res.role === 'BUYER' ? 'BUYER' : undefined, undefined, accounts);
+    } catch (e: any) {
+      setError(e?.message || 'No pudimos restablecer tu PIN.');
     } finally {
       setLoading(false);
     }
@@ -317,16 +415,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
               className="flex flex-col flex-1 justify-between"
             >
               <div className="space-y-6 pt-3">
-                <div>
-                  <div className="w-12 h-12 rounded-2xl bg-[#eff3ff] flex items-center justify-center mb-3">
-                    <Lock size={22} className="text-[#1a3bb0]" />
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <div className="w-12 h-12 rounded-2xl bg-[#eff3ff] flex items-center justify-center mb-3">
+                      <Lock size={22} className="text-[#1a3bb0]" />
+                    </div>
+                    <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">
+                      Ingresa tu PIN
+                    </h1>
+                    <p className="text-xs text-[#4a5f7e] mt-1">
+                      El PIN de 6 dígitos que configuraste al registrarte.
+                    </p>
                   </div>
-                  <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">
-                    Ingresa tu PIN
-                  </h1>
-                  <p className="text-xs text-[#4a5f7e] mt-1">
-                    El PIN de 6 dígitos que configuraste al registrarte.
-                  </p>
+                  <span
+                    className={`mt-1 px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
+                      pinLocked
+                        ? 'bg-red-100 text-red-700'
+                        : attemptsLeft <= 2
+                          ? 'bg-amber-100 text-amber-900'
+                          : 'bg-white border border-[#d3dcf2] text-[#1a3bb0]'
+                    }`}
+                  >
+                    {pinLocked ? 'Bloqueado 5 min' : `${attemptsLeft}/5 intentos`}
+                  </span>
                 </div>
 
                 <motion.div
@@ -468,22 +579,104 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 </AnimatePresence>
               </div>
 
-              <motion.button
-                whileTap={{ scale: 0.97 }}
+              <div className="space-y-2">
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  type="button"
+                  onClick={() => {
+                    if (recoveryDni.length < 8) {
+                      setError('Ingresa tu DNI (8 dígitos) o tu carnet de extranjería.');
+                      return;
+                    }
+                    startRecovery();
+                  }}
+                  disabled={loading}
+                  className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Verificar con prueba de vida (Didit)</span>
+                  <ArrowRight size={16} />
+                </motion.button>
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => void startOtpRecovery()}
+                  className="w-full py-3 rounded-2xl bg-white border border-[#c5cfe8] text-[#1a3bb0] text-xs font-black cursor-pointer"
+                >
+                  Recuperar con código OTP por WhatsApp / SMS
+                </button>
+              </div>
+            </motion.div>
+          )}
+
+          {/* Step: Recovery OTP (APK-056) */}
+          {step === 'recovery_otp' && (
+            <motion.div
+              key="recovery-otp-step"
+              initial={{ opacity: 0, x: 20 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 20 }}
+              className="flex flex-col flex-1 justify-between"
+            >
+              <div className="space-y-4 pt-3">
+                <div>
+                  <div className="w-12 h-12 rounded-2xl bg-[#eff3ff] flex items-center justify-center mb-3">
+                    <KeyRound size={22} className="text-[#1a3bb0]" />
+                  </div>
+                  <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">Restablece tu PIN</h1>
+                  <p className="text-xs text-[#4a5f7e] mt-1">
+                    Enviamos un código de 6 dígitos al <strong>+51 {phone}</strong>.
+                  </p>
+                </div>
+
+                {otpDevHint && (
+                  <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#00248b]">
+                    Código sandbox: <strong className="font-mono text-sm">{otpDevHint}</strong>
+                  </div>
+                )}
+
+                <div className="space-y-3">
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-[#0b2545]">Código OTP (6 dígitos)</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpRecoveryCode}
+                      onChange={(e) => { setOtpRecoveryCode(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
+                      placeholder="000000"
+                      className="w-full h-12 px-4 rounded-2xl bg-white border border-[#c5cfe8] text-center font-mono text-lg font-black tracking-[0.35em]"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-xs font-bold text-[#0b2545]">Nuevo PIN (6 dígitos)</span>
+                    <input
+                      type="password"
+                      inputMode="numeric"
+                      maxLength={6}
+                      value={otpRecoveryNewPin}
+                      onChange={(e) => { setOtpRecoveryNewPin(e.target.value.replace(/\D/g, '').slice(0, 6)); setError(null); }}
+                      placeholder="••••••"
+                      className="w-full h-12 px-4 rounded-2xl bg-white border border-[#c5cfe8] text-center font-mono text-lg font-black tracking-[0.35em]"
+                    />
+                  </label>
+                </div>
+
+                {error && (
+                  <div className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5">
+                    <AlertCircle size={15} className="shrink-0" />
+                    <span>{error}</span>
+                  </div>
+                )}
+              </div>
+
+              <button
                 type="button"
-                onClick={() => {
-                  if (recoveryDni.length < 8) {
-                    setError('Ingresa tu DNI (8 dígitos) o tu carnet de extranjería.');
-                    return;
-                  }
-                  startRecovery();
-                }}
                 disabled={loading}
-                className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 cursor-pointer"
+                onClick={() => void completeOtpRecovery()}
+                className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg cursor-pointer disabled:opacity-60"
               >
-                <span>Continuar</span>
-                <ArrowRight size={16} />
-              </motion.button>
+                {loading ? 'Guardando…' : 'Confirmar y entrar'}
+              </button>
             </motion.div>
           )}
 

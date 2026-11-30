@@ -15,7 +15,9 @@ export type PaymentEventType =
   | 'PAID'
   | 'SETTLED'
   | 'PAYMENT_REJECTED'
-  | 'TAMPER_DETECTED';
+  | 'TAMPER_DETECTED'
+  | 'REFUNDED'
+  | 'DISPUTED';
 
 export async function paymentEvent(linkId: string, type: PaymentEventType, data: Record<string, unknown> = {}) {
   await db.prepare('INSERT INTO payment_events (link_id, type, data_json, created_at) VALUES (?, ?, ?, ?)').run(

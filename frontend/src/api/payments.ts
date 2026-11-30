@@ -69,6 +69,11 @@ function askPin(opts: PinPromptOptions): Promise<void> {
   return pinHandler(opts);
 }
 
+/** Abre el teclado seguro A7 de 6 dígitos para confirmar una operación sensible (ej. cuenta de abono F5/P6). */
+export function promptPin(opts: PinPromptOptions): Promise<void> {
+  return askPin(opts);
+}
+
 // ------------------------------------------------------------- sesión
 // Solo en memoria: al cerrar la app se pide el PIN otra vez (sesiones cortas).
 let session: { token: string; expiresAt: number } | null = null;
@@ -212,6 +217,8 @@ export interface PaymentLink {
   net_cents: number;
   currency: string;
   concept: string | null;
+  customer_name?: string | null;
+  customer_phone?: string | null;
   status: LinkStatus;
   expires_at: string;
   created_at: string;
@@ -230,6 +237,23 @@ export interface PaymentLink {
   /** Código de 360pay para pagar en bancos y agentes. */
   payment_code?: string | null;
   risk?: { decision: 'APPROVE' | 'REVIEW' };
+}
+
+export interface PosOverviewResponse {
+  today_paid_cents: number;
+  pending_48h_cents: number;
+  counts: { ACTIVE: number; PAID: number; EXPIRED: number; CANCELLED: number; ON_HOLD: number };
+  items: PaymentLink[];
+}
+
+export interface PosLinkDetailResponse {
+  link: PaymentLink;
+  customer_history: { total_links: number; paid_links: number; punctuality_pct: number };
+  reminders: Array<{ id: string; schedule_kind: string; scheduled_at: string; sent_at?: string | null; status: string }>;
+  refunds: Array<{ id: string; amount_cents: number; kind: string; reason?: string | null; status: string; mode: string; created_at: string }>;
+  refunded_cents: number;
+  refundable_cents: number;
+  disputes: Array<{ id: string; reason: string; evidence_note?: string | null; status: string; created_at: string }>;
 }
 
 export interface PublicLink {
@@ -285,15 +309,49 @@ export const newIdempotencyKey = () => randomHex(16);
 
 // ------------------------------------------------------------- API
 export const paymentsApi = {
-  createLink: (data: { amount_cents: number; concept?: string }, idempotencyKey: string) =>
+  /** Solicita el PIN para abrir sesión de cobros POS antes de entrar al flujo (V2-006). */
+  ensurePosSession: () => openSession('Ingresa tu PIN para abrir Kuota POS y cobrar con tarjeta.'),
+  createLink: (data: { amount_cents: number; concept?: string; product_id?: string; quantity?: number }, idempotencyKey: string) =>
     secureRequest<PaymentLink>('/payment-links', {
       method: 'POST',
       headers: { 'Idempotency-Key': idempotencyKey },
       body: JSON.stringify(data)
     }),
+  setCustomer: (id: string, data: { customer_name?: string; customer_phone?: string; customer_email?: string }) =>
+    secureRequest<{ success: boolean }>(`/payment-links/${id}/customer`, {
+      method: 'PATCH',
+      body: JSON.stringify(data)
+    }),
   issueLink: (id: string) => secureRequest<PaymentLink & { url: string; code: string }>(`/payment-links/${id}/issue`, { method: 'POST' }),
   cancelLink: (id: string) => secureRequest<PaymentLink>(`/payment-links/${id}/cancel`, { method: 'POST' }),
   getLink: (id: string) => secureRequest<PaymentLink>(`/payment-links/${id}`),
+  getOverview: () => secureRequest<PosOverviewResponse>('/payment-links/overview'),
+  getDetail: (id: string) => secureRequest<PosLinkDetailResponse>(`/payment-links/${id}/detail`),
+  scheduleReminders: (id: string, schedule_kind: 'AUTO_PAIR' | 'MANUAL' = 'AUTO_PAIR') =>
+    secureRequest<{ reminders: any[]; whatsapp_url: string }>(`/payment-links/${id}/reminders`, {
+      method: 'POST',
+      body: JSON.stringify({ schedule_kind })
+    }),
+  refundLink: (id: string, data: { amount_cents?: number; reason?: string }) =>
+    secureRequest<{ id: string; amount_cents: number; kind: string; remaining_cents: number; status: string }>(`/payment-links/${id}/refund`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  openDispute: (id: string, data: { reason?: string; evidence_note?: string }) =>
+    secureRequest<{ id: string; status: string }>(`/payment-links/${id}/dispute`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  createBulkLinks: (rows: Array<{ customer_name?: string; customer_phone?: string; amount_cents: number; concept?: string }>) =>
+    secureRequest<{ created: number; errors: number; results: any[] }>('/payment-links/bulk', {
+      method: 'POST',
+      body: JSON.stringify({ rows })
+    }),
+  verifyIntegrity: (data: { rooted: boolean; emulator: boolean; integrity_token?: string }) =>
+    secureRequest<{ check_id: string; verdict: string; allow_pos_charges: boolean; message: string }>('/auth/integrity/verify', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   /** Consulta de fondo del estado: nunca abre el pedido de PIN. */
   /** Lista de links del comercio; solo con sesión de cobros abierta (no pide el PIN). */
   listLinks: (silent = true) => secureRequest<{ data: PaymentLink[] }>('/payment-links', { silent }),

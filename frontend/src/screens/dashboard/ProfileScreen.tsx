@@ -1,39 +1,55 @@
-import React, { useEffect, useRef, useState } from 'react';
+// P1–P10 Cuenta del Comercio (Kuota App v2 · APK-061, APK-062, P3 boletas automáticas).
+// Sin datos demo ni secciones de crédito (aKuotas / Salud del negocio).
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  ArrowLeft,
-  CheckCircle2,
-  ChevronRight,
-  Shield,
-  BookOpen,
-  Smartphone,
-  X,
   AlertTriangle,
-  Send,
-  ExternalLink,
-  Fingerprint,
-  KeyRound,
-  Store,
-  FileText,
+  ArrowLeft,
   BadgeCheck,
+  BatteryCharging,
+  Bell,
+  BellRing,
+  BookOpen,
   Camera,
-  CreditCard,
-  BarChart3,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Fingerprint,
+  Gauge,
+  KeyRound,
+  Landmark,
+  LayoutGrid,
+  Lock,
+  LogOut,
   Package,
   Radio,
-  Info,
-  Gauge,
-  BellRing,
-  LogOut
+  Receipt,
+  Send,
+  Shield,
+  Smartphone,
+  Store,
+  Trash2,
+  Users,
+  X
 } from 'lucide-react';
 import { API_ORIGIN, api } from '../../api/client';
+import { isCancelled, promptPin } from '../../api/payments';
+import { v2Api } from '../../api/v2';
+import { useToast } from '../../components/toast-context';
 import { supportDisplay, whatsappLink } from '../../config/support';
 import { KuotaBiometric } from '../../plugins/kuotaBiometric';
 import { BiometricSetupSheet } from '../../components/BiometricSetupSheet';
 import { isBiometricEnabled, setBiometricEnabled } from '../../services/appSettings';
-import { disableListener, enableListener, listenerStatus, onListenerChange, refreshListener, type ListenerStatus } from '../../services/paymentListener';
+import {
+  disableListener,
+  enableListener,
+  listenerStatus,
+  onListenerChange,
+  openBatteryGuideSettings,
+  refreshListener,
+  type ListenerStatus
+} from '../../services/paymentListener';
 import { useDialog } from '../../hooks/useDialog';
-import { PlanPanel } from '../../components/PlanPanel';
 import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { photoToAvatar } from '../../utils/image';
@@ -42,28 +58,161 @@ import { ChangePinPanel, DevicesPanel, LimitsPanel, SecurityActivityPanel } from
 interface ProfileScreenProps {
   onBack: () => void;
   onLogout?: () => void;
+  onOpenFormalize?: () => void;
+  onOpenProducts?: () => void;
+  onOpenCatalog?: () => void;
+  onFormalStatusChange?: (formal: boolean) => void;
 }
 
-export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }) => {
-  // Active modal state: null or modal id string
+const CATEGORY_OPTIONS = [
+  { id: 'TEXTILES', label: 'Ropa, textil y confección' },
+  { id: 'FOOD', label: 'Bodega y minimarket' },
+  { id: 'GASTRONOMY', label: 'Restaurante y cafetería' },
+  { id: 'FOOTWEAR', label: 'Calzado y accesorios' },
+  { id: 'TECH', label: 'Tecnología y celulares' },
+  { id: 'OTHER', label: 'Otro rubro' }
+];
+
+const categoryLabel = (raw?: string | null) => {
+  if (!raw) return '';
+  return CATEGORY_OPTIONS.find((c) => c.id === raw)?.label ?? raw;
+};
+
+const normalizeCategoryCode = (raw?: string | null) => {
+  if (!raw) return 'TEXTILES';
+  const upper = raw.toUpperCase();
+  if (CATEGORY_OPTIONS.some((c) => c.id === upper)) return upper;
+  const byLabel = CATEGORY_OPTIONS.find((c) => c.label.toLowerCase() === raw.toLowerCase());
+  if (byLabel) return byLabel.id;
+  if (/bodega|alimento/i.test(raw)) return 'FOOD';
+  if (/gastro|restaur|café|cafe/i.test(raw)) return 'GASTRONOMY';
+  if (/calzado|cuero/i.test(raw)) return 'FOOTWEAR';
+  if (/tecno|celul/i.test(raw)) return 'TECH';
+  if (/textil|ropa|confecci/i.test(raw)) return 'TEXTILES';
+  return 'OTHER';
+};
+
+const formatPePhone = (p?: string | null) => (!p ? '' : p.startsWith('+') ? p : `+51 ${p}`);
+
+const BANKS = ['BCP', 'Interbank', 'BBVA', 'Scotiabank', 'BanBif', 'Banco de la Nación'];
+
+const soles = (cents: number) => `S/ ${(cents / 100).toFixed(2)}`;
+
+export const ProfileScreen: React.FC<ProfileScreenProps> = ({
+  onBack,
+  onLogout,
+  onOpenFormalize,
+  onOpenProducts,
+  onOpenCatalog,
+  onFormalStatusChange
+}) => {
+  const toast = useToast();
   const [activeModal, setActiveModal] = useState<string | null>(null);
 
-  // Profile data states
-  const [selectedRucType, setSelectedRucType] = useState<'10' | '20' | 'NONE'>('10');
-  const [rucNumber, setRucNumber] = useState<string>('');
-  const [businessName, setBusinessName] = useState<string>('');
-  const [rubro, setRubro] = useState<string>('');
-  const [zona, setZona] = useState<string>('');
+  // Datos reales del comercio (/merchants/me/account-profile)
+  const [profile, setProfile] = useState<any>(null);
+  const [businessName, setBusinessName] = useState('');
+  const [category, setCategory] = useState('TEXTILES');
+  const [zone, setZone] = useState('');
+  const [address, setAddress] = useState('');
+  const [district, setDistrict] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [avatarBusy, setAvatarBusy] = useState(false);
   const [photoSheet, setPhotoSheet] = useState(false);
 
-  // Listener Yape/Plin: refleja el permiso real de Android y la preferencia guardada.
+  // P3 · Facturación para boletas automáticas (solo formal)
+  const [billingSeries, setBillingSeries] = useState('B001');
+  const [billingEmail, setBillingEmail] = useState('');
+  const [billingEnabled, setBillingEnabled] = useState(true);
+
+  // P4 / P5 · Suscripciones, facturas de Kuota, Equipo Pro (APK-025) y FAQ remota (APK-066)
+  const [subscriptions, setSubscriptions] = useState<any[]>([]);
+  const [kuotaInvoices, setKuotaInvoices] = useState<any[]>([]);
+  const [teamData, setTeamData] = useState<{ plan: string; max_users: number; can_invite: boolean; members: any[] } | null>(null);
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberPhone, setNewMemberPhone] = useState('');
+  const [newMemberRole, setNewMemberRole] = useState<'ADMIN' | 'CASHIER' | 'VIEWER'>('CASHIER');
+  const [remoteFaq, setRemoteFaq] = useState<Array<{ id: string; question: string; answer: string }>>([]);
+
+  // P6 · Cuenta de abono (solo formal; confirma con teclado seguro A7)
+  const [bank, setBank] = useState('BCP');
+  const [accountType, setAccountType] = useState('Ahorros Soles');
+  const [cci, setCci] = useState('');
+
+  // P7 · Validador Yape y Plin
   const [listenerState, setListenerState] = useState<ListenerStatus>(listenerStatus());
   const isListenerActive = listenerState === 'ACTIVE';
+
+  // P8 · Huella biométrica
   const [biometricEnabled, setBiometricOn] = useState<boolean>(isBiometricEnabled());
   const [bioSheet, setBioSheet] = useState(false);
-  // La opción solo vale si hay un registro real vinculado a las huellas del teléfono (puede haberse invalidado).
+
+  // P10 · Canales de notificaciones
+  const [pushEnabled, setPushEnabled] = useState(true);
+  const [channels, setChannels] = useState({
+    validated_payments: true,
+    pos: true,
+    agent: true,
+    settlements: true,
+    product_news: true
+  });
+
+  // Eliminación de cuenta ARCO (APK-062)
+  const [deleteReason, setDeleteReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const showToast = useCallback((msg: string, tone: 'success' | 'error' | 'info' = 'info') => {
+    if (tone === 'error') toast.error(msg);
+    else if (tone === 'success') toast.success(msg);
+    else toast.info(msg);
+  }, [toast]);
+
+  const applyProfile = useCallback(
+    (p: any) => {
+      setProfile(p);
+      setBusinessName(p.business_name || '');
+      setCategory(normalizeCategoryCode(p.category));
+      setZone(p.zone || '');
+      setAddress(p.address || '');
+      setDistrict(p.district || '');
+      setAvatarUrl(p.avatar_url ?? null);
+      setBillingSeries(p.billing?.series || 'B001');
+      setBillingEmail(p.billing?.email || '');
+      setBillingEnabled(p.billing?.enabled !== false);
+      if (p.settlement_account?.bank) setBank(p.settlement_account.bank);
+      if (p.settlement_account?.account_type) setAccountType(p.settlement_account.account_type);
+      onFormalStatusChange?.(Boolean(p.is_formal));
+    },
+    [onFormalStatusChange]
+  );
+
+  const loadProfile = useCallback(async () => {
+    try {
+      const p: any = await v2Api.getAccountProfile();
+      applyProfile(p);
+    } catch {
+      /* fallback silencioso */
+    }
+  }, [applyProfile]);
+
+  useEffect(() => {
+    let alive = true;
+    v2Api
+      .getAccountProfile()
+      .then((p: any) => {
+        if (alive) applyProfile(p);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [applyProfile]);
+
+  useEffect(() => {
+    void refreshListener().then(setListenerState);
+    return onListenerChange(() => setListenerState(listenerStatus()));
+  }, []);
+
   useEffect(() => {
     if (!isBiometricEnabled()) return;
     KuotaBiometric.status()
@@ -71,24 +220,50 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }
         if (!st.registered) {
           setBiometricEnabled(false);
           setBiometricOn(false);
-          showToast(st.invalidated ? 'Cambiaron las huellas del teléfono: registra tu huella de nuevo.' : 'Registra tu huella en Kuota para usar el desbloqueo biométrico.');
+          showToast(
+            st.invalidated
+              ? 'Cambiaron las huellas del teléfono: registra tu huella de nuevo.'
+              : 'Registra tu huella en Kuota para usar el desbloqueo biométrico.'
+          );
         }
       })
       .catch(() => {});
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
-  useEffect(() => {
-    void refreshListener().then(setListenerState);
-    return onListenerChange(() => setListenerState(listenerStatus()));
-  }, []);
+  }, [showToast]);
 
-  // Activar = registrar la huella (no es solo un interruptor); desactivar borra el registro del teléfono.
+  useEffect(() => {
+    if (activeModal === 'modal-subs') {
+      v2Api.getSubscriptions().then((r) => setSubscriptions(r.data ?? [])).catch(() => setSubscriptions([]));
+    } else if (activeModal === 'modal-invoices') {
+      v2Api.getKuotaInvoices().then((r) => setKuotaInvoices(r.items ?? [])).catch(() => setKuotaInvoices([]));
+    } else if (activeModal === 'modal-notif-prefs') {
+      api
+        .getNotificationPreferences()
+        .then((s: any) => {
+          setPushEnabled(Boolean(s.push_enabled));
+          if (s.channels) setChannels((prev) => ({ ...prev, ...s.channels }));
+        })
+        .catch(() => {});
+    } else if (activeModal === 'modal-team') {
+      v2Api.getTeam().then(setTeamData).catch(() => setTeamData(null));
+    } else if (activeModal === 'modal-faq') {
+      v2Api.getFaq().then((r) => setRemoteFaq(r.items ?? [])).catch(() => {});
+    }
+  }, [activeModal]);
+
+  const isFormal = Boolean(profile?.is_formal);
+  const listenerLabel = {
+    ACTIVE: 'Activo',
+    OFF: 'Inactivo',
+    NO_PERMISSION: 'Sin permiso',
+    UNSUPPORTED: 'Solo Android'
+  }[listenerState];
+
   const toggleBiometric = async () => {
     if (biometricEnabled) {
       await KuotaBiometric.disable().catch(() => {});
       setBiometricEnabled(false);
       setBiometricOn(false);
-      showToast('Huella desactivada y registro borrado del teléfono.');
+      showToast('Huella desactivada del teléfono.');
       return;
     }
     setBioSheet(true);
@@ -96,7 +271,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }
 
   const toggleListener = async () => {
     if (listenerState === 'UNSUPPORTED') {
-      showToast('La detección automática solo funciona en la app Android.');
+      showToast('El validador automático funciona en la app Android.');
       return;
     }
     if (isListenerActive) {
@@ -105,46 +280,19 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }
     }
     const r = await enableListener();
     setListenerState(listenerStatus());
-    showToast(r === 'ACTIVE' ? 'Listener Yape & Plin activado.' : 'En Ajustes, activa "Kuota" en Acceso a notificaciones y vuelve a la app.');
+    showToast(
+      r === 'ACTIVE'
+        ? 'Validador Yape y Plin activado.'
+        : 'En Ajustes, activa "Kuota" en Acceso a notificaciones y vuelve a la app.'
+    );
   };
 
-  const listenerLabel = { ACTIVE: 'Activo', OFF: 'Inactivo', NO_PERMISSION: 'Sin permiso', UNSUPPORTED: 'No disponible' }[listenerState];
-  const [catalogProducts, setCatalogProducts] = useState<any[] | null>(null);
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (activeModal === 'modal-productos' && catalogProducts === null) {
-      api.getProducts().then((data: any) => setCatalogProducts(data?.products ?? data ?? [])).catch(() => setCatalogProducts([]));
-    }
-  }, [activeModal, catalogProducts]);
-
-  useEffect(() => {
-    api.getWelcomeSummary().then((data: any) => {
-      if (!data?.business) return;
-      const b = data.business;
-      if (b.name) setBusinessName(b.name);
-      setAvatarUrl(b.avatar_url ?? null);
-      if (b.ruc) {
-        setRucNumber(b.ruc);
-        setSelectedRucType(b.ruc.startsWith('20') ? '20' : '10');
-      }
-      if (b.category) setRubro(b.category);
-      if (b.district) setZona(b.district);
-    }).catch(() => {});
-  }, []);
-
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3500);
-  };
-
-  // La foto se recorta y se reduce en el teléfono (sin datos de ubicación) y la ven quienes te pagan o te buscan.
   const handlePhoto = async (file: File) => {
     setAvatarBusy(true);
     try {
       const r = await api.setAvatar(await photoToAvatar(file));
       setAvatarUrl(r.avatar_url);
-      showToast('Foto actualizada. Ya la ven quienes te pagan.');
+      showToast('Foto actualizada.');
     } catch (err: any) {
       showToast(err?.message || 'No pudimos guardar la foto.');
     } finally {
@@ -165,6 +313,124 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }
     }
   };
 
+  const saveBusiness = async () => {
+    setBusy(true);
+    try {
+      await v2Api.updateBusiness({
+        business_name: businessName.trim(),
+        category,
+        zone: zone.trim(),
+        address: address.trim(),
+        district: district.trim()
+      });
+      await loadProfile();
+      showToast('Datos del negocio actualizados.');
+      setActiveModal(null);
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos guardar los datos.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveBilling = async () => {
+    setBusy(true);
+    try {
+      await v2Api.updateBilling({
+        billing_series: billingSeries.trim().toUpperCase() || 'B001',
+        billing_email: billingEmail.trim(),
+        billing_enabled: billingEnabled
+      });
+      await loadProfile();
+      showToast('Datos de facturación guardados.');
+      setActiveModal(null);
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos guardar tu facturación.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveSettlement = async () => {
+    const cleanCci = cci.replace(/\D/g, '');
+    if (cleanCci.length !== 20) {
+      showToast('Ingresa un CCI válido de 20 dígitos.', 'error');
+      return;
+    }
+    setBusy(true);
+    let savedMsg = 'Cuenta de abono actualizada.';
+    try {
+      await promptPin({
+        title: 'Cambiar cuenta de abono',
+        kind: 'action',
+        summary: `${bank} (${accountType}) · CCI •••• ${cleanCci.slice(-4)}`,
+        verify: async (pin) => {
+          const res = await v2Api.updateSettlementAccount({
+            bank,
+            account_type: accountType,
+            cci: cleanCci,
+            pin
+          });
+          if (res.message) savedMsg = res.message;
+        }
+      });
+      setCci('');
+      await loadProfile();
+      showToast(savedMsg, 'success');
+      setActiveModal(null);
+    } catch (e: any) {
+      if (!isCancelled(e)) {
+        showToast(e?.message || 'No pudimos actualizar tu cuenta de abono.', 'error');
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelPendingSettlementChange = async () => {
+    setBusy(true);
+    try {
+      await v2Api.cancelPendingSettlement();
+      await loadProfile();
+      showToast('Cambio de cuenta pendiente cancelado.');
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos cancelar el cambio pendiente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveNotifChannels = async () => {
+    setBusy(true);
+    try {
+      await v2Api.saveNotificationChannels({
+        push_enabled: pushEnabled,
+        workshop_reminder: false,
+        channels
+      });
+      showToast('Preferencias de notificaciones guardadas.');
+      setActiveModal(null);
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos guardar tus notificaciones.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteAccount = async () => {
+    setBusy(true);
+    try {
+      const res = await v2Api.requestAccountDeletion(deleteReason.trim() || 'USER_REQUESTED');
+      showToast(res.retention_note || 'Solicitud de eliminación registrada.');
+      setActiveModal(null);
+      onLogout?.();
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos procesar la solicitud.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const closeModal = () => setActiveModal(null);
   const modalRef = useRef<HTMLDivElement>(null);
   useDialog(modalRef, closeModal, { enabled: !!activeModal });
@@ -178,899 +444,1070 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({ onBack, onLogout }
             setBiometricEnabled(true);
             setBiometricOn(true);
             setBioSheet(false);
-            showToast('Huella registrada. Donde Kuota te pida el PIN, podrás usar tu huella.');
+            showToast('Huella registrada.');
           }}
         />
       )}
-      {photoSheet && <PhotoSourceSheet hasPhoto={!!avatarUrl} onFile={(f) => void handlePhoto(f)} onRemove={() => void removePhoto()} onClose={() => setPhotoSheet(false)} />}
-      {/* Toast Notification */}
-      <AnimatePresence>
-        {toastMessage && (
-          <motion.div
-            initial={{ opacity: 0, y: -20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -20 }}
-            className="fixed top-12 left-1/2 -translate-x-1/2 z-50 bg-[#00248b] text-white text-xs font-semibold px-4 py-2.5 rounded-full shadow-lg flex items-center gap-2 border border-blue-400/40"
-          >
-            <CheckCircle2 size={16} className="text-teal-300" />
-            <span>{toastMessage}</span>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {photoSheet && (
+        <PhotoSourceSheet
+          hasPhoto={!!avatarUrl}
+          onFile={(f) => void handlePhoto(f)}
+          onRemove={() => void removePhoto()}
+          onClose={() => setPhotoSheet(false)}
+        />
+      )}
 
       {/* Top Header */}
-      <div className="sticky top-0 z-30 bg-[#f9f9ff]/90 backdrop-blur-md border-b border-[#e7eefe] px-4 py-3 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+      <div className="sticky top-0 z-30 bg-[#f9f9ff]/95 backdrop-blur-md border-b border-[#e7eefe] px-4 py-3 flex items-center justify-between">
+        <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={onBack}
-            className="p-1.5 -ml-1 text-[#00248b] hover:bg-[#e7eefe] active:scale-95 rounded-xl transition cursor-pointer flex items-center"
-            title="Volver"
+            className="p-1.5 -ml-1 text-[#00248b] hover:bg-[#e7eefe] rounded-xl transition cursor-pointer"
+            aria-label="Volver al inicio"
           >
             <ArrowLeft size={20} />
           </button>
-          <span className="text-[#00248b] font-black text-xl tracking-tight">kuota</span>
+          <h1 className="text-base font-black text-[#0b2545]">Mi cuenta</h1>
         </div>
-        <h1 className="text-sm font-bold text-[#151c27] truncate max-w-[170px]">
-          Mi Perfil Y Negocio
-        </h1>
-        <div className="w-8 h-8 rounded-full bg-[#00248b] flex items-center justify-center text-white text-xs font-bold shadow-sm">
-          <span className="material-symbols-outlined text-[17px]">person</span>
-        </div>
+        <span
+          className={`px-2.5 py-0.5 rounded-full text-[10px] font-black ${
+            isFormal ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'
+          }`}
+        >
+          {isFormal ? `Formal · ${profile?.ruc_masked ?? 'RUC'}` : 'Informal · DNI'}
+        </span>
       </div>
 
-      {/* Main Body Content */}
       <div className="p-4 space-y-4">
-        {/* 2. Identidad y Datos del Negocio */}
-        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-3.5">
-          <div className="flex items-center gap-3.5">
-            <div className="relative">
-              <Avatar url={avatarUrl} name={businessName} size={52} className="shadow-inner" />
-              <button
-                type="button"
-                onClick={() => setPhotoSheet(true)}
-                disabled={avatarBusy}
-                aria-label={avatarUrl ? 'Cambiar foto de perfil' : 'Agregar foto de perfil'}
-                className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-white border border-[#c9d5f3] text-[#00248b] flex items-center justify-center shadow-sm cursor-pointer disabled:opacity-60"
-              >
-                <Camera size={13} />
-              </button>
-              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#00248b] text-white flex items-center justify-center shadow-sm">
-                <BadgeCheck size={14} />
+        {/* P1 · Encabezado del comercio */}
+        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] flex items-center gap-3.5">
+          <div className="relative">
+            <Avatar url={avatarUrl} name={businessName} size={54} />
+            <button
+              type="button"
+              onClick={() => setPhotoSheet(true)}
+              disabled={avatarBusy}
+              aria-label="Cambiar foto del negocio"
+              className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-white border border-[#c9d5f3] text-[#00248b] flex items-center justify-center shadow-sm cursor-pointer"
+            >
+              <Camera size={13} />
+            </button>
+            {isFormal && (
+              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-sm">
+                <BadgeCheck size={13} />
               </div>
-            </div>
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5">
-                <h2 className="text-sm font-black text-[#151c27] truncate">{businessName || 'Mi Negocio'}</h2>
-              </div>
-              <p className="text-[11px] text-[#4a5f7e] truncate mt-0.5">
-                {rubro} · {zona.split(' ')[0]}
-              </p>
-              <span className="inline-block px-2 py-0.5 mt-1 rounded-md bg-[#d8e2ff]/70 text-[#00248b] text-[10px] font-bold">
-                Cuenta Comercial &amp; Personal Unificada
-              </span>
-              <div className="flex items-center gap-3 mt-1.5 text-[11px] font-bold">
-                <button type="button" onClick={() => setPhotoSheet(true)} disabled={avatarBusy} className="py-1.5 text-[#1a3bb0] underline cursor-pointer disabled:opacity-60">
-                  {avatarBusy ? 'Guardando…' : avatarUrl ? 'Cambiar foto' : 'Agregar foto'}
-                </button>
-                {avatarUrl && !avatarBusy && (
-                  <button type="button" onClick={() => void removePhoto()} className="py-1.5 text-[#4a5f7e] underline cursor-pointer">Quitar</button>
-                )}
-              </div>
-              <p className="text-[10px] text-[#4a5f7e] leading-snug">Tu foto la ven quienes te pagan o te buscan por celular.</p>
-            </div>
+            )}
           </div>
-
-          {/* Chips / Opciones Interactivas */}
-          <div className="space-y-2 pt-1">
-            {/* Chip RUC */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-ruc')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <FileText size={18} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] text-[#4a5f7e]">Estado de formalidad</p>
-                  <p className="text-xs font-bold text-[#151c27] truncate">
-                    {selectedRucType === '10' && `RUC 10 · ${rucNumber || '—'}`}
-                    {selectedRucType === '20' && `RUC 20 · ${rucNumber || '—'}`}
-                    {selectedRucType === 'NONE' && 'Sin RUC (En proceso)'}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0 text-[#4a5f7e]">
-                <span className="text-[11px] text-[#00248b] font-bold">Editar</span>
-                <ChevronRight size={16} />
-              </div>
-            </button>
-
-            {/* Chip Rubro y Zona */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-rubro')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <Store size={18} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] text-[#4a5f7e]">Rubro y zona operativa</p>
-                  <p className="text-xs font-bold text-[#151c27] truncate">
-                    {rubro} · {zona}
-                  </p>
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0 text-[#4a5f7e]">
-                <span className="text-[11px] text-[#00248b] font-bold">Cambiar</span>
-                <ChevronRight size={16} />
-              </div>
-            </button>
-
-            {/* Chip Facturas y Boletas */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-facturas')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <span className="material-symbols-outlined text-[19px]">receipt_long</span>
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] text-[#4a5f7e]">Mis facturas y boletas</p>
-                  <p className="text-xs font-bold text-[#151c27] truncate">Comprobantes emitidos Kuota</p>
-                </div>
-              </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="px-2 py-0.5 rounded-full bg-[#d8e2ff] text-[#00248b] text-[10px] font-bold">
-                  Al día
-                </span>
-                <ChevronRight size={16} className="text-[#4a5f7e]" />
-              </div>
-            </button>
+          <div className="min-w-0 flex-1">
+            <h2 className="text-sm font-black text-[#0b2545] truncate">{businessName || 'Mi comercio'}</h2>
+            <p className="text-[11px] text-[#4a5f7e] truncate">
+              {[categoryLabel(category), zone || district].filter(Boolean).join(' · ') || 'Completa los datos de tu negocio'}
+            </p>
+            {profile?.phone && <p className="text-[10px] text-[#4a5f7e] mt-0.5">{formatPePhone(profile.phone)}</p>}
           </div>
         </section>
 
-        {/* 3. Crédito aKuotas! */}
-        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-black text-[#151c27] uppercase tracking-wider">aKuotas!</h3>
-          </div>
+        {/* Grupo 1 · NEGOCIO (P2, P3, V5) */}
+        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2">
+          <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">Negocio</h3>
+
           <button
             type="button"
-            onClick={() => setActiveModal('modal-pagos')}
-            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
+            onClick={() => setActiveModal('modal-business')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
           >
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                <CreditCard size={18} />
+                <Store size={17} />
               </div>
               <div className="min-w-0">
-                <p className="text-xs font-bold text-[#151c27] truncate">Mis pagos</p>
-                <p className="text-[10px] text-[#4a5f7e] truncate mt-0.5">mis pagos realizados a tiempo</p>
+                <p className="text-xs font-bold text-[#151c27]">Datos y ubicación</p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">
+                  {address || district || 'Nombre, rubro, dirección y distrito'}
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          {/* P3 · Formalidad y facturación (boletas automáticas) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!isFormal) {
+                onOpenFormalize?.();
+              } else {
+                setActiveModal('modal-formalidad');
+              }
+            }}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <FileText size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#151c27]">
+                  {isFormal ? 'Formalidad y facturación' : 'Formalizarme con RUC'}
+                </p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">
+                  {isFormal
+                    ? `RUC ${profile?.ruc} · Serie ${billingSeries} (boletas automáticas)`
+                    : 'Desbloquea Kuota POS (1%) y boletas electrónicas'}
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          {/* V5 · Mi catálogo */}
+          {onOpenCatalog && (
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                  <Package size={17} />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#151c27]">Mi catálogo</p>
+                  <p className="text-[10px] text-[#4a5f7e] truncate">Productos y precios para cobros y Agente</p>
+                </div>
+              </div>
+              <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+            </button>
+          )}
+        </section>
+
+        {/* Grupo 2 · PRODUCTOS Y COBROS (P4, P5, P6) */}
+        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2">
+          <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">Productos y cobros</h3>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-subs')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <LayoutGrid size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#151c27]">Mis productos y suscripciones</p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">Administra Kuota POS, Agente y planes</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-invoices')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <Receipt size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#151c27]">Facturas de Kuota</p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">Comprobantes por suscripciones y comisiones</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-team')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <Users size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#151c27]">Equipo y cajeros (Plan Pro)</p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">Invita hasta 5 usuarios con roles de caja</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          {/* P6 · Cuenta de abono */}
+          <button
+            type="button"
+            onClick={() => {
+              if (!isFormal) {
+                onOpenFormalize?.();
+              } else {
+                setActiveModal('modal-settlement');
+              }
+            }}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <Landmark size={17} />
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-[#151c27] flex items-center gap-1.5">
+                  Cuenta de abono
+                  {!isFormal && (
+                    <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[9px] font-black">
+                      <Lock size={9} /> Requiere RUC
+                    </span>
+                  )}
+                </p>
+                <p className="text-[10px] text-[#4a5f7e] truncate">
+                  {profile?.pending_settlement
+                    ? `Cambio pendiente (24 h): ${profile.pending_settlement.bank} · ${profile.pending_settlement.account_masked}`
+                    : profile?.settlement_account
+                      ? `${profile.settlement_account.bank} · ${profile.settlement_account.account_masked}`
+                      : isFormal
+                        ? 'Configura tu banco y CCI para abonos 48 h'
+                        : 'Disponible al formalizar tu negocio'}
+                </p>
               </div>
             </div>
             <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
           </button>
         </section>
 
-        {/* 4. Salud del Negocio */}
+        {/* Grupo 3 · PERMISOS Y NOTIFICACIONES (P7, P10) */}
         <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-black text-[#151c27] uppercase tracking-wider">Salud del negocio</h3>
-            <span className="text-[10px] font-semibold text-[#4a5f7e]">Este mes</span>
-          </div>
-          <div className="space-y-2">
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-dashboard')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <BarChart3 size={18} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#151c27] truncate">Dashboard financiero</p>
-                  <p className="text-[10px] text-[#4a5f7e] truncate mt-0.5">Ingresos, Yape/Plin y compras aKuotas</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-productos')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <Package size={18} />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#151c27] truncate">Mis productos</p>
-                  <p className="text-[10px] text-[#4a5f7e] truncate mt-0.5">Catálogo y lista de precios (48 items)</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
-            </button>
-          </div>
-        </section>
-
-        {/* 5. Permisos y Conexiones en Vivo */}
-        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-3">
-          <h3 className="text-xs font-black text-[#151c27] uppercase tracking-wider">
-            Permisos &amp; Conexiones en Vivo
+          <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">
+            Permisos y notificaciones
           </h3>
 
-          {/* Switch Listener Yape / Plin */}
-          <div className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-3 border border-transparent hover:border-blue-200">
-            <div className="flex items-start gap-3 min-w-0">
-              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0 mt-0.5">
-                <Radio size={18} className={isListenerActive ? 'animate-pulse text-[#00248b]' : 'text-slate-500'} />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5">
-                  <p className="text-xs font-bold text-[#151c27]">Listener Yape &amp; Plin</p>
-                  <span
-                    className={`px-1.5 py-0.2 rounded text-[10px] font-black uppercase ${
-                      isListenerActive ? 'bg-[#00248b]/10 text-[#00248b]' : 'bg-slate-200 text-slate-600'
-                    }`}
-                  >
-                    {listenerLabel}
-                  </span>
+          {/* P7 · Validador Yape y Plin */}
+          <div className="p-3 rounded-2xl bg-[#eff3ff] space-y-2.5">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                  <Radio size={17} className={isListenerActive ? 'text-[#00248b]' : 'text-slate-500'} />
                 </div>
-                <p className="text-[10px] text-[#4a5f7e] mt-0.5 leading-tight">
-                  Detección automática de abonos sin comprobantes falsos
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <p className="text-xs font-bold text-[#151c27]">Validador Yape y Plin</p>
+                    <span
+                      className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase ${
+                        isListenerActive ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
+                      }`}
+                    >
+                      {listenerLabel}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-[#4a5f7e] leading-snug">
+                    Solo lee notificaciones de Yape, Plin y bancos peruanos. Nunca chats personales.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                role="switch"
+                aria-checked={isListenerActive}
+                aria-label="Activar validador Yape y Plin"
+                onClick={() => void toggleListener()}
+                className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors ${
+                  isListenerActive ? 'bg-[#1a3bb0]' : 'bg-slate-300'
+                }`}
+              >
+                <span
+                  className={`inline-block h-6 w-6 transform rounded-full bg-white shadow transition ${
+                    isListenerActive ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => void openBatteryGuideSettings()}
+              className="w-full py-2 px-3 rounded-xl bg-white text-[11px] font-bold text-[#00248b] flex items-center justify-between cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <BatteryCharging size={14} /> Evitar que Android pause el validador (batería)
+              </span>
+              <ChevronRight size={14} />
+            </button>
+          </div>
+
+          {/* P10 · Preferencias de notificaciones */}
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-notif-prefs')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <Bell size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Notificaciones</p>
+                <p className="text-[10px] text-[#4a5f7e]">Elige alertas de pagos, POS, agente y liquidaciones</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e]" />
+          </button>
+        </section>
+
+        {/* Grupo 4 · SEGURIDAD (P8–P9) */}
+        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2">
+          <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">Seguridad</h3>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-pin')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <KeyRound size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Cambiar PIN</p>
+                <p className="text-[10px] text-[#4a5f7e]">Clave de 6 dígitos para acceso y cobros</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void toggleBiometric()}
+            role="switch"
+            aria-checked={biometricEnabled}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <Fingerprint size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Huella o rostro</p>
+                <p className="text-[10px] text-[#4a5f7e]">
+                  {biometricEnabled ? 'Activada en este teléfono' : 'Toca para registrar'}
                 </p>
               </div>
             </div>
+            <div className={`w-10 h-5 rounded-full ${biometricEnabled ? 'bg-[#1a3bb0]' : 'bg-slate-300'} flex items-center px-0.5`}>
+              <div className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${biometricEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
+            </div>
+          </button>
 
-            {/* Toggle button interactivo */}
-            <button
-              type="button"
-              aria-label="Cambiar estado del listener de notificaciones"
-              onClick={() => void toggleListener()}
-              role="switch"
-              aria-checked={isListenerActive}
-              className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full p-0.5 transition-colors duration-200 focus:outline-none ${
-                isListenerActive ? 'bg-[#1a3bb0]' : 'bg-slate-300'
-              }`}
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-dispositivos')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <Smartphone size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Dispositivos vinculados</p>
+                <p className="text-[10px] text-[#4a5f7e]">Cierra sesión en equipos que no reconozcas</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-limites')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <Gauge size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Límites de cobro</p>
+                <p className="text-[10px] text-[#4a5f7e]">Por operación y por día</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-actividad')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
+                <BellRing size={17} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Actividad de seguridad</p>
+                <p className="text-[10px] text-[#4a5f7e]">Accesos, cambios de PIN y cobros</p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e]" />
+          </button>
+        </section>
+
+        {/* Grupo 5 · SOPORTE, LEGAL Y CIERRE */}
+        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-2.5">
+          <h3 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">Ayuda y legal</h3>
+
+          <a
+            href={whatsappLink('Hola Kuota, necesito ayuda con mi cuenta de comercio.\nPantalla: Mi cuenta')}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-[#00248b] text-white text-xs font-bold shadow-sm"
+          >
+            <span className="flex items-center gap-2.5">
+              <Send size={16} />
+              <span>Soporte Kuota WhatsApp · {supportDisplay()}</span>
+            </span>
+            <ChevronRight size={16} />
+          </a>
+
+          <div className="space-y-1">
+            <a
+              href={`${API_ORIGIN}/legal/terminos`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] text-xs font-medium"
             >
-              <span
-                className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md transition duration-200 ${
-                  isListenerActive ? 'translate-x-5' : 'translate-x-0'
-                }`}
-              />
-            </button>
-          </div>
-
-          {/* Enlaces Legales & Reclamaciones */}
-          <div className="space-y-1 pt-1 border-t border-[#e7eefe]">
+              <span className="flex items-center gap-2">
+                <Shield size={15} className="text-[#4a5f7e]" /> Términos y condiciones
+              </span>
+              <ExternalLink size={14} className="text-[#4a5f7e]" />
+            </a>
             <a
               href={`${API_ORIGIN}/legal/privacidad`}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] transition text-left"
+              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] text-xs font-medium"
             >
-              <div className="flex items-center gap-2.5">
-                <Shield size={16} className="text-[#4a5f7e]" />
-                <span className="text-xs font-medium text-[#151c27]">
-                  Privacidad y Ley 29733 (Datos Personales)
-                </span>
-              </div>
+              <span className="flex items-center gap-2">
+                <Shield size={15} className="text-[#4a5f7e]" /> Privacidad y Ley 29733
+              </span>
               <ExternalLink size={14} className="text-[#4a5f7e]" />
             </a>
             <a
               href={`${API_ORIGIN}/reclamaciones`}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] transition text-left"
+              className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] text-xs font-medium"
             >
-              <div className="flex items-center gap-2.5">
-                <BookOpen size={16} className="text-[#4a5f7e]" />
-                <span className="text-xs font-medium text-[#151c27]">
-                  Libro de Reclamaciones Virtual
-                </span>
-              </div>
+              <span className="flex items-center gap-2">
+                <BookOpen size={15} className="text-[#4a5f7e]" /> Libro de Reclamaciones Virtual
+              </span>
               <ExternalLink size={14} className="text-[#4a5f7e]" />
             </a>
           </div>
-        </section>
-
-        <PlanPanel />
-
-        {/* 6. Seguridad */}
-        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-3">
-          <h3 className="text-xs font-black text-[#151c27] uppercase tracking-wider">Seguridad de la cuenta</h3>
-          <div className="space-y-2">
-            {/* Cambiar PIN */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-pin')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
-                  <KeyRound size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#151c27]">Cambiar PIN de seguridad</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Clave de 6 dígitos para autorizar cobros</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e]" />
-            </button>
-
-            {/* Huella / FaceID */}
-            <button
-              type="button"
-              onClick={() => void toggleBiometric()}
-              role="switch"
-              aria-checked={biometricEnabled}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
-                  <Fingerprint size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#151c27]">Huella digital</p>
-                  <p className="text-[10px] text-[#4a5f7e]">{biometricEnabled ? 'Registrada · úsala donde Kuota te pide el PIN' : 'Sin registrar · toca para registrar tu huella'}</p>
-                </div>
-              </div>
-              <div className={`w-10 h-5 rounded-full transition-colors ${biometricEnabled ? 'bg-[#1a3bb0]' : 'bg-slate-200'} flex items-center px-0.5`}>
-                <div className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${biometricEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
-              </div>
-            </button>
-
-            {/* Dispositivos Activos */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-dispositivos')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
-                  <Smartphone size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#151c27]">Dispositivos vinculados</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Revisa y desvincula los que no reconozcas</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e]" />
-            </button>
-            {/* Límites de cobro */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-limites')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
-                  <Gauge size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#151c27]">Límites de cobro</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Por cobro, por día y número de cobros</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e]" />
-            </button>
-
-            {/* Actividad de seguridad */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('modal-actividad')}
-              className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] active:scale-[0.99] transition text-left cursor-pointer border border-transparent hover:border-blue-200"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center">
-                  <BellRing size={18} />
-                </div>
-                <div>
-                  <p className="text-xs font-bold text-[#151c27]">Actividad de seguridad</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Cobros, dispositivos nuevos y cambios</p>
-                </div>
-              </div>
-              <ChevronRight size={16} className="text-[#4a5f7e]" />
-            </button>
-          </div>
-
-          <div className="p-3 rounded-xl bg-[#eff3ff] text-[10px] text-[#4a5f7e] flex items-start gap-2 border border-blue-100">
-            <Info size={15} className="text-[#00248b] shrink-0 mt-0.5" />
-            <span>
-              Esta cuenta opera con el correo <strong className="text-[#151c27]">lucho.confecciones@gmail.com</strong> para cobros y créditos.
-            </span>
-          </div>
-        </section>
-
-        {/* 7. Ayuda y Soporte */}
-        <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] space-y-3">
-          <h3 className="text-xs font-black text-[#151c27] uppercase tracking-wider">Ayuda y Soporte</h3>
-
-          {/* WhatsApp Oficial CTA */}
-          <a
-            href={whatsappLink('Hola Kuota, necesito ayuda con mi cuenta.\nPantalla: Mi cuenta')}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full flex items-center justify-between p-3.5 rounded-2xl bg-[#00248b] hover:bg-[#1a3bb0] text-white active:scale-[0.98] transition shadow-md shadow-blue-900/20"
-          >
-            <div className="flex items-center gap-3">
-              <div className="w-8 h-8 rounded-xl bg-white/20 flex items-center justify-center text-white">
-                <Send size={18} />
-              </div>
-              <div className="text-left">
-                <p className="text-xs font-bold">Soporte Kuota (WhatsApp oficial)</p>
-                <p className="text-[10px] text-blue-200">{supportDisplay()} · Atención inmediata</p>
-              </div>
-            </div>
-            <ChevronRight size={18} />
-          </a>
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button
               type="button"
               onClick={() => setActiveModal('modal-faq')}
-              className="p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] text-[#151c27] text-xs font-bold text-center transition cursor-pointer"
+              className="p-2.5 rounded-2xl bg-[#eff3ff] text-[#00248b] text-xs font-bold cursor-pointer"
             >
               Preguntas frecuentes
             </button>
             <button
               type="button"
               onClick={() => setActiveModal('modal-logout')}
-              className="p-3 rounded-2xl bg-red-50 text-red-700 hover:bg-red-100 text-xs font-bold text-center transition cursor-pointer"
+              className="p-2.5 rounded-2xl bg-slate-100 text-[#151c27] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
             >
-              Cerrar sesión
+              <LogOut size={14} /> Cerrar sesión
             </button>
           </div>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('modal-delete')}
+            className="w-full py-2 text-[11px] font-bold text-red-600 flex items-center justify-center gap-1 cursor-pointer"
+          >
+            <Trash2 size={13} /> Eliminar mi cuenta (Ley 29733)
+          </button>
         </section>
       </div>
 
-      {/* ================= MODALES Y POP-UPS ================= */}
+      {/* ================= MODALES ================= */}
       <AnimatePresence>
         {activeModal && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
-            {/* Scrim click outside */}
             <div className="absolute inset-0" onClick={closeModal} aria-hidden="true" />
-
-            {/* Modal Container */}
             <motion.div
               ref={modalRef}
               role="dialog"
               aria-modal="true"
-              aria-label="Editar datos del negocio"
-              initial={{ opacity: 0, y: 120 }}
+              aria-label="Configuración de cuenta"
+              initial={{ opacity: 0, y: 100 }}
               animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: 120 }}
+              exit={{ opacity: 0, y: 100 }}
               transition={{ type: 'spring', damping: 26, stiffness: 320 }}
-              className="relative w-full max-w-[390px] bg-white rounded-t-3xl p-5 shadow-2xl z-10 max-h-[85vh] overflow-y-auto"
+              className="relative w-full max-w-[430px] bg-white rounded-t-3xl p-5 shadow-2xl z-10 max-h-[85vh] overflow-y-auto space-y-4"
             >
-              <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto mb-4" />
+              <div className="w-12 h-1 bg-slate-300 rounded-full mx-auto" />
 
-              {/* 1. Modal RUC */}
-              {activeModal === 'modal-ruc' && (
-                <div className="space-y-4">
+              {/* P2 · Datos del negocio */}
+              {activeModal === 'modal-business' && (
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Estado de Formalidad</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
+                    <h4 className="text-base font-black text-[#0b2545]">Datos y ubicación</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
                       <X size={16} />
                     </button>
                   </div>
-                  <p className="text-xs text-[#4a5f7e]">
-                    Selecciona tu régimen fiscal ante SUNAT para sincronizar tus comprobantes electrónicos en Kuota.
-                  </p>
-                  <div className="space-y-2">
-                    <label
-                      onClick={() => setSelectedRucType('10')}
-                      className={`flex items-center justify-between p-3.5 rounded-2xl cursor-pointer border transition ${
-                        selectedRucType === '10'
-                          ? 'bg-[#d8e2ff]/50 border-[#1a3bb0]'
-                          : 'bg-[#eff3ff] border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-[#00248b]">person</span>
-                        <div>
-                          <p className="text-xs font-bold text-[#151c27]">RUC 10 (Persona con Negocio)</p>
-                          <p className="text-[10px] text-[#4a5f7e]">10428791024 · Don Lucho</p>
-                        </div>
-                      </div>
-                      <span className="material-symbols-outlined text-[#00248b]">
-                        {selectedRucType === '10' ? 'radio_button_checked' : 'radio_button_unchecked'}
-                      </span>
-                    </label>
-
-                    <label
-                      onClick={() => setSelectedRucType('20')}
-                      className={`flex items-center justify-between p-3.5 rounded-2xl cursor-pointer border transition ${
-                        selectedRucType === '20'
-                          ? 'bg-[#d8e2ff]/50 border-[#1a3bb0]'
-                          : 'bg-[#eff3ff] border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-[#4a5f7e]">business</span>
-                        <div>
-                          <p className="text-xs font-bold text-[#151c27]">RUC 20 (Empresa / SAC / EIRL)</p>
-                          <p className="text-[10px] text-[#4a5f7e]">Requiere ficha RUC y DNI del representante</p>
-                        </div>
-                      </div>
-                      <span className="material-symbols-outlined text-[#00248b]">
-                        {selectedRucType === '20' ? 'radio_button_checked' : 'radio_button_unchecked'}
-                      </span>
-                    </label>
-
-                    <label
-                      onClick={() => setSelectedRucType('NONE')}
-                      className={`flex items-center justify-between p-3.5 rounded-2xl cursor-pointer border transition ${
-                        selectedRucType === 'NONE'
-                          ? 'bg-[#d8e2ff]/50 border-[#1a3bb0]'
-                          : 'bg-[#eff3ff] border-transparent'
-                      }`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <span className="material-symbols-outlined text-[#4a5f7e]">store</span>
-                        <div>
-                          <p className="text-xs font-bold text-[#151c27]">Sin RUC (En proceso)</p>
-                          <p className="text-[10px] text-[#4a5f7e]">Límite operativo de S/ 2,000 mensuales</p>
-                        </div>
-                      </div>
-                      <span className="material-symbols-outlined text-[#00248b]">
-                        {selectedRucType === 'NONE' ? 'radio_button_checked' : 'radio_button_unchecked'}
-                      </span>
-                    </label>
-                  </div>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Nombre comercial</span>
+                    <input value={businessName} onChange={(e) => setBusinessName(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Rubro</span>
+                    <select value={category} onChange={(e) => setCategory(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold bg-white">
+                      {CATEGORY_OPTIONS.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Zona o emporio</span>
+                    <input value={zone} onChange={(e) => setZone(e.target.value)} placeholder="Ej. Gamarra, Mesa Redonda" className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Dirección</span>
+                    <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Av. / Jr. y número" className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Distrito</span>
+                    <input value={district} onChange={(e) => setDistrict(e.target.value)} placeholder="Ej. La Victoria" className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
+                  </label>
                   <button
                     type="button"
-                    onClick={() => {
-                      showToast('Estado de formalidad actualizado');
-                      closeModal();
-                    }}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
+                    disabled={busy}
+                    onClick={() => void saveBusiness()}
+                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
-                    Guardar cambios
+                    {busy ? 'Guardando…' : 'Guardar datos'}
                   </button>
                 </div>
               )}
 
-              {/* 2. Modal Rubro y Zona */}
-              {activeModal === 'modal-rubro' && (
-                <div className="space-y-4">
+              {/* P3 · Formalidad y facturación (boletas automáticas de Kuota Payments) */}
+              {activeModal === 'modal-formalidad' && (
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Rubro y Zona Operativa</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
+                    <h4 className="text-base font-black text-[#0b2545]">Formalidad y facturación</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
                       <X size={16} />
                     </button>
                   </div>
-                  <p className="text-xs text-[#4a5f7e]">
-                    Mejora las ofertas de financiamiento de proveedores locales ajustando tu zona.
-                  </p>
-                  <div className="space-y-3">
-                    <div>
-                      <label className="text-xs text-[#4a5f7e] font-semibold block mb-1">Rubro Comercial</label>
-                      <select
-                        value={rubro}
-                        onChange={(e) => setRubro(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#c5c5d6] text-xs font-semibold text-[#151c27] focus:outline-none focus:ring-2 focus:ring-[#00248b]"
-                      >
-                        <option>Textil y Confección</option>
-                        <option>Bodega y Minimarket</option>
-                        <option>Gastronomía y Cafetería</option>
-                        <option>Calzado y Cuero</option>
-                        <option>Tecnología y Accesorios</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="text-xs text-[#4a5f7e] font-semibold block mb-1">Zona Comercial Principal</label>
-                      <select
-                        value={zona}
-                        onChange={(e) => setZona(e.target.value)}
-                        className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#c5c5d6] text-xs font-semibold text-[#151c27] focus:outline-none focus:ring-2 focus:ring-[#00248b]"
-                      >
-                        <option>Gamarra (La Victoria)</option>
-                        <option>Mesa Redonda / Mercado Central</option>
-                        <option>Polvos Azules (Cercado)</option>
-                        <option>Huamantanga (Puente Piedra)</option>
-                        <option>Otro emporio o local independiente</option>
-                      </select>
-                    </div>
+                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
+                    <p className="text-[10px] font-black uppercase text-emerald-700">Comercio formal</p>
+                    <p className="font-black text-sm text-[#0b2545]">{profile?.razon_social || businessName || 'Mi negocio'}</p>
+                    <p className="font-bold text-emerald-900">RUC verificado: {profile?.ruc}</p>
+                    <p className="text-emerald-800">Estado SUNAT: Activo y Habido</p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      showToast('Datos de ubicación y rubro guardados');
-                      closeModal();
-                    }}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    Actualizar Datos
-                  </button>
-                </div>
-              )}
-
-              {/* 3. Modal Listener Alert */}
-              {activeModal === 'modal-listener-alert' && (
-                <div className="space-y-4 text-center">
-                  <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 flex items-center justify-center mx-auto">
-                    <AlertTriangle size={28} />
-                  </div>
-                  <h4 className="text-base font-black text-[#151c27]">¡Alerta Crítica!</h4>
                   <p className="text-xs text-[#4a5f7e] leading-relaxed">
-                    Desactivar el listener suspenderá tus cobros y validaciones automáticas de{' '}
-                    <strong className="text-[#151c27]">Yape y Plin en tiempo real</strong>. Tus clientes no podrán validar pagos por código QR sin intervención manual.
+                    Kuota Payments genera automáticamente una boleta electrónica por cada cobro confirmado. Configura tu serie y correo de copia:
                   </p>
-                  <div className="flex flex-col gap-2 pt-2">
-                    <button
-                      type="button"
-                      onClick={closeModal}
-                      className="w-full h-11 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                    >
-                      Mantener Listener Activo
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Serie de boleta (ej. B001)</span>
+                    <input
+                      value={billingSeries}
+                      onChange={(e) => setBillingSeries(e.target.value.toUpperCase().slice(0, 4))}
+                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-mono font-bold"
+                    />
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Correo para copias contables</span>
+                    <input
+                      type="email"
+                      value={billingEmail}
+                      onChange={(e) => setBillingEmail(e.target.value)}
+                      placeholder="contabilidad@minegocio.pe"
+                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold"
+                    />
+                  </label>
+                  <label className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-bold cursor-pointer">
+                    <span>Emitir boleta automática en Kuota Payments</span>
+                    <input
+                      type="checkbox"
+                      checked={billingEnabled}
+                      onChange={(e) => setBillingEnabled(e.target.checked)}
+                      className="w-4 h-4 accent-[#1a3bb0]"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void saveBilling()}
+                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                  >
+                    {busy ? 'Guardando…' : 'Guardar facturación'}
+                  </button>
+                </div>
+              )}
+
+              {/* P4 · Suscripciones */}
+              {activeModal === 'modal-subs' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-black text-[#0b2545]">Mis suscripciones</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
+                      <X size={16} />
                     </button>
+                  </div>
+                  {subscriptions.length === 0 ? (
+                    <p className="text-xs text-[#4a5f7e] py-4 text-center">
+                      Aún no tienes suscripciones pagas activas. Tu Validador Yape y Plin es gratis.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {subscriptions.map((s) => (
+                        <div key={s.id} className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-2">
+                          <div>
+                            <p className="text-xs font-black text-[#0b2545]">
+                              {s.product_code === 'KUOTA_POS' ? 'Kuota POS' : 'Agente WhatsApp'} · {s.plan_code}
+                            </p>
+                            <p className="text-[10px] text-[#4a5f7e]">
+                              {soles(s.price_cents)} · {s.billing_cycle === 'ANNUAL' ? 'Anual' : 'Mensual'} · {s.status === 'ACTIVE' ? 'Activa' : 'Cancelada'}
+                            </p>
+                            {s.status === 'ACTIVE' && s.next_billing_at && (
+                              <p className="text-[10px] font-bold text-[#1a3bb0] mt-0.5">
+                                Próximo cobro:{' '}
+                                {new Date(s.next_billing_at).toLocaleDateString('es-PE', {
+                                  day: '2-digit',
+                                  month: 'short',
+                                  year: 'numeric'
+                                })}
+                              </p>
+                            )}
+                          </div>
+                          {s.status === 'ACTIVE' && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  await v2Api.cancelSubscription(s.id);
+                                  const next = await v2Api.getSubscriptions();
+                                  setSubscriptions(next.data ?? []);
+                                  showToast('Suscripción cancelada.', 'info');
+                                } catch (e: any) {
+                                  showToast(e?.message || 'No pudimos cancelar la suscripción.', 'error');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className="px-2.5 py-1 rounded-full bg-red-100 text-red-700 text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                            >
+                              Cancelar
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  {onOpenProducts && (
                     <button
                       type="button"
                       onClick={() => {
-                        void disableListener().then(() => setListenerState(listenerStatus()));
                         closeModal();
-                        showToast('Listener suspendido');
+                        onOpenProducts();
                       }}
-                      className="w-full h-11 rounded-full bg-[#eff3ff] text-red-600 hover:bg-red-50 text-xs font-bold active:scale-95 transition cursor-pointer"
+                      className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer"
                     >
-                      Desactivar bajo mi riesgo
+                      Explorar Mis productos
                     </button>
-                  </div>
+                  )}
                 </div>
               )}
 
-              {/* 4. Cambiar PIN (backend real) */}
-              {activeModal === 'modal-pin' && <ChangePinPanel onClose={closeModal} />}
-
-              {/* 5. Dispositivos, límites y actividad de Kuota Payments */}
-              {activeModal === 'modal-dispositivos' && <DevicesPanel onClose={closeModal} />}
-              {activeModal === 'modal-limites' && <LimitsPanel onClose={closeModal} />}
-              {activeModal === 'modal-actividad' && <SecurityActivityPanel onClose={closeModal} />}
-
-              {/* 6. Modal Historial Pagos */}
-              {activeModal === 'modal-pagos' && (
-                <div className="space-y-4">
+              {/* P5 · Facturas de Kuota */}
+              {activeModal === 'modal-invoices' && (
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Historial de Cuotas aKuotas!</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
+                    <h4 className="text-base font-black text-[#0b2545]">Facturas de Kuota</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
                       <X size={16} />
                     </button>
                   </div>
-                  <p className="text-xs text-[#4a5f7e]">
-                    Tus pagos puntuales han aumentado tu línea en S/ 400 este trimestre.
-                  </p>
-                  <div className="space-y-2">
-                    <div className="p-3 rounded-2xl bg-[#eff3ff] flex justify-between items-center">
-                      <div>
-                        <p className="text-xs font-bold text-[#151c27]">Cuota 3/3 - Hilados del Sur</p>
-                        <p className="text-[10px] text-[#4a5f7e]">Pagado el 15 Oct · Débito automático</p>
-                      </div>
-                      <span className="text-xs font-extrabold text-[#00248b]">S/ 350.00</span>
+                  {kuotaInvoices.length === 0 ? (
+                    <p className="text-xs text-[#4a5f7e] py-4 text-center">
+                      Aún no tienes facturas emitidas por suscripciones o comisiones de Kuota.
+                    </p>
+                  ) : (
+                    <div className="space-y-2">
+                      {kuotaInvoices.map((inv) => (
+                        <div key={inv.id} className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-xs font-bold text-[#0b2545] truncate">{inv.description || inv.concept}</p>
+                            <p className="text-[10px] text-[#4a5f7e]">{inv.number ? `${inv.number} · ` : ''}{inv.issued_at?.slice(0, 10)} · {inv.status}</p>
+                          </div>
+                          <span className="text-xs font-black text-[#1a3bb0] shrink-0">{soles(inv.amount_cents)}</span>
+                        </div>
+                      ))}
                     </div>
+                  )}
+                </div>
+              )}
 
-                    <div className="p-3 rounded-2xl bg-[#eff3ff] flex justify-between items-center">
-                      <div>
-                        <p className="text-xs font-bold text-[#151c27]">Cuota 2/3 - Hilados del Sur</p>
-                        <p className="text-[10px] text-[#4a5f7e]">Pagado el 15 Sep · Débito automático</p>
-                      </div>
-                      <span className="text-xs font-extrabold text-[#00248b]">S/ 350.00</span>
+              {/* P6 · Cuenta de abono */}
+              {activeModal === 'modal-settlement' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-black text-[#0b2545]">Cuenta de abono (CCI)</h4>
+                    <button type="button" aria-label="Cerrar" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center cursor-pointer">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  {profile?.pending_settlement && (
+                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
+                      <p className="font-black text-amber-900">Cambio en espera de seguridad (24 h)</p>
+                      <p className="text-[11px] text-amber-800">
+                        Nueva cuenta: <strong>{profile.pending_settlement.bank}</strong> ({profile.pending_settlement.account_masked}).
+                        Rige desde {new Date(profile.pending_settlement.effective_at).toLocaleString('es-PE')}.
+                      </p>
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void cancelPendingSettlementChange()}
+                        className="w-full py-2 rounded-xl bg-white border border-amber-300 text-amber-900 font-bold text-[11px] cursor-pointer disabled:opacity-60"
+                      >
+                        Cancelar cambio pendiente
+                      </button>
                     </div>
-
-                    <div className="p-3 rounded-2xl bg-[#eff3ff] flex justify-between items-center">
-                      <div>
-                        <p className="text-xs font-bold text-[#151c27]">Cuota 1/3 - Hilados del Sur</p>
-                        <p className="text-[10px] text-[#4a5f7e]">Pagado el 15 Ago · Débito automático</p>
-                      </div>
-                      <span className="text-xs font-extrabold text-[#00248b]">S/ 350.00</span>
-                    </div>
+                  )}
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Banco</span>
+                    <select value={bank} onChange={(e) => setBank(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold bg-white">
+                      {BANKS.map((b) => <option key={b} value={b}>{b}</option>)}
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Tipo de cuenta</span>
+                    <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold bg-white">
+                      <option value="Ahorros Soles">Ahorros Soles</option>
+                      <option value="Corriente Soles">Corriente Soles</option>
+                    </select>
+                  </label>
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-bold text-[#4a5f7e]">Nuevo CCI (20 dígitos)</span>
+                    <input
+                      type="tel"
+                      inputMode="numeric"
+                      maxLength={20}
+                      value={cci}
+                      onChange={(e) => setCci(e.target.value.replace(/\D/g, '').slice(0, 20))}
+                      placeholder="00219100000000000000"
+                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-mono font-bold"
+                    />
+                  </label>
+                  <div className="p-3 rounded-2xl bg-[#eff3ff] text-[11px] text-[#0b2545] flex items-center gap-2">
+                    <Shield size={15} className="text-[#1a3bb0] shrink-0" />
+                    <span>Por seguridad, al guardar te pediremos tu <strong>PIN de 6 dígitos</strong> (o huella) y el cambio regirá en 24 h.</span>
                   </div>
                   <button
                     type="button"
-                    onClick={closeModal}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
+                    disabled={busy}
+                    onClick={() => void saveSettlement()}
+                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
-                    Entendido
+                    {busy ? 'Actualizando…' : 'Confirmar con mi PIN y guardar'}
                   </button>
                 </div>
               )}
 
-              {/* 7. Modal Dashboard Financiero */}
-              {activeModal === 'modal-dashboard' && (
-                <div className="space-y-4">
+              {/* P10 · Canales de notificaciones */}
+              {activeModal === 'modal-notif-prefs' && (
+                <div className="space-y-3">
                   <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Balance del Mes</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
+                    <h4 className="text-base font-black text-[#0b2545]">Notificaciones</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
                       <X size={16} />
                     </button>
                   </div>
-                  <div className="space-y-2.5">
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff]">
-                      <p className="text-[11px] text-[#4a5f7e]">Ingresos Kuota Payments</p>
-                      <p className="text-xl font-black text-[#00248b] mt-0.5">S/ 8,420.50</p>
-                      <p className="text-[10px] text-[#4a5f7e] mt-0.5">Cobros con tarjeta y links directos</p>
-                    </div>
-
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff]">
-                      <p className="text-[11px] text-[#4a5f7e]">Abonos Yape &amp; Plin (Listener)</p>
-                      <p className="text-xl font-black text-[#151c27] mt-0.5">S/ 5,110.00</p>
-                      <p className="text-[10px] text-[#4a5f7e] mt-0.5">142 transacciones validadas en tienda</p>
-                    </div>
-
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff]">
-                      <p className="text-[11px] text-[#4a5f7e]">Compras aKuotas! Insumos</p>
-                      <p className="text-xl font-black text-[#495e89] mt-0.5">S/ 1,050.00</p>
-                      <p className="text-[10px] text-[#4a5f7e] mt-0.5">Telas y cierres financiados</p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    Cerrar Balance
-                  </button>
-                </div>
-              )}
-
-              {/* 8. Modal Productos */}
-              {activeModal === 'modal-productos' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Catálogo de Productos</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    {catalogProducts === null && (
-                      <p className="text-xs text-[#4a5f7e] text-center py-4">Cargando catálogo…</p>
-                    )}
-                    {catalogProducts !== null && catalogProducts.length === 0 && (
-                      <p className="text-xs text-[#4a5f7e] text-center py-4">Aún no tienes productos registrados.</p>
-                    )}
-                    {catalogProducts !== null && catalogProducts.map((p: any) => (
-                      <div key={p.id} className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff]">
-                        <span className="text-xs font-bold text-[#151c27]">{p.name}</span>
-                        <span className="text-xs font-black text-[#00248b]">S/ {(p.price_cents / 100).toFixed(2)}</span>
-                      </div>
+                  <label className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-black cursor-pointer">
+                    <span>Notificaciones push activadas</span>
+                    <input type="checkbox" checked={pushEnabled} onChange={(e) => setPushEnabled(e.target.checked)} className="w-4 h-4 accent-[#1a3bb0]" />
+                  </label>
+                  <div className={`space-y-2 ${pushEnabled ? '' : 'opacity-50'}`}>
+                    {[
+                      { k: 'validated_payments', label: 'Pagos validados Yape y Plin' },
+                      { k: 'pos', label: 'Cobros Kuota Payments / POS' },
+                      { k: 'agent', label: 'Actividad del Agente WhatsApp' },
+                      { k: 'settlements', label: 'Liquidaciones y abonos 48 h' },
+                      { k: 'product_news', label: 'Lanzamiento de nuevos productos' }
+                    ].map((row) => (
+                      <label key={row.k} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 text-xs font-semibold cursor-pointer">
+                        <span>{row.label}</span>
+                        <input
+                          type="checkbox"
+                          disabled={!pushEnabled}
+                          checked={(channels as any)[row.k]}
+                          onChange={(e) => setChannels((prev) => ({ ...prev, [row.k]: e.target.checked }))}
+                          className="w-4 h-4 accent-[#1a3bb0]"
+                        />
+                      </label>
                     ))}
                   </div>
                   <button
                     type="button"
-                    onClick={closeModal}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
+                    disabled={busy}
+                    onClick={() => void saveNotifChannels()}
+                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
-                    Cerrar Catálogo
+                    {busy ? 'Guardando…' : 'Guardar preferencias'}
                   </button>
                 </div>
               )}
 
-              {/* 9. Modal Facturas y Boletas */}
-              {activeModal === 'modal-facturas' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Comprobantes Emitidos</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
-                      <X size={16} />
+              {/* Alerta desactivar validador */}
+              {activeModal === 'modal-listener-alert' && (
+                <div className="space-y-3 text-center">
+                  <div className="w-12 h-12 mx-auto rounded-full bg-amber-100 text-amber-700 flex items-center justify-center">
+                    <AlertTriangle size={24} />
+                  </div>
+                  <h4 className="text-base font-black text-[#0b2545]">¿Pausar el Validador Yape y Plin?</h4>
+                  <p className="text-xs text-[#4a5f7e]">
+                    Dejarás de recibir validación instantánea y registro automático de tus ventas por Yape y Plin.
+                  </p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={closeModal} className="flex-1 h-10 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer">
+                      Mantener activo
                     </button>
-                  </div>
-                  <div className="space-y-2.5">
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff] flex justify-between items-center">
-                      <div>
-                        <p className="text-xs font-bold text-[#151c27]">Boleta B001-00248</p>
-                        <p className="text-[10px] text-[#4a5f7e]">Hoy 11:32 AM · Validada SUNAT</p>
-                      </div>
-                      <span className="text-xs font-black text-[#00248b]">S/ 120.00</span>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff] flex justify-between items-center">
-                      <div>
-                        <p className="text-xs font-bold text-[#151c27]">Factura F001-00084</p>
-                        <p className="text-[10px] text-[#4a5f7e]">Ayer 04:15 PM · Validada SUNAT</p>
-                      </div>
-                      <span className="text-xs font-black text-[#00248b]">S/ 640.00</span>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    Entendido
-                  </button>
-                </div>
-              )}
-
-              {/* 10. Modal FAQ */}
-              {activeModal === 'modal-faq' && (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#151c27]">Preguntas Frecuentes</h4>
-                    <button
-                      onClick={closeModal}
-                      className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e]"
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <div className="space-y-2.5">
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff]">
-                      <p className="text-xs font-bold text-[#151c27]">¿Cómo funciona aKuotas!?</p>
-                      <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
-                        Te permite adquirir insumos textiles a 30, 60 y 90 días con 0% interés al pagar a tiempo.
-                      </p>
-                    </div>
-                    <div className="p-3.5 rounded-2xl bg-[#eff3ff]">
-                      <p className="text-xs font-bold text-[#151c27]">¿El listener lee mis mensajes privados?</p>
-                      <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
-                        No. Solo filtra las notificaciones push del sistema financiero de Yape y Plin para validar el monto depositado.
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={closeModal}
-                    className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-xs font-bold shadow-md active:scale-95 transition cursor-pointer"
-                  >
-                    Cerrar
-                  </button>
-                </div>
-              )}
-              {/* Modal Logout */}
-              {activeModal === 'modal-logout' && (
-                <div className="space-y-5">
-                  <div className="flex flex-col items-center text-center space-y-2 pt-2">
-                    <div className="w-14 h-14 rounded-full bg-red-50 flex items-center justify-center">
-                      <LogOut size={26} className="text-red-600" />
-                    </div>
-                    <h4 className="text-base font-black text-[#151c27]">Cerrar sesión</h4>
-                    <p className="text-xs text-[#4a5f7e] leading-relaxed">
-                      ¿Estás seguro que deseas cerrar tu sesión de Kuota? Tendrás que ingresar tus credenciales para volver a acceder.
-                    </p>
-                  </div>
-                  <div className="grid grid-cols-2 gap-3 pt-1">
                     <button
                       type="button"
-                      onClick={closeModal}
-                      className="h-12 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] text-[#151c27] text-xs font-bold transition cursor-pointer"
+                      onClick={async () => {
+                        await disableListener();
+                        setListenerState(listenerStatus());
+                        showToast('Validador pausado.');
+                        closeModal();
+                      }}
+                      className="flex-1 h-10 rounded-full bg-red-50 text-red-700 text-xs font-bold cursor-pointer"
                     >
+                      Pausar
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Paneles de seguridad reales */}
+              {activeModal === 'modal-pin' && <ChangePinPanel onClose={closeModal} />}
+              {activeModal === 'modal-dispositivos' && <DevicesPanel onClose={closeModal} />}
+              {activeModal === 'modal-limites' && <LimitsPanel onClose={closeModal} />}
+              {activeModal === 'modal-actividad' && <SecurityActivityPanel onClose={closeModal} />}
+
+              {/* APK-025 · Equipo y cajeros (Plan Pro · hasta 5 usuarios) */}
+              {activeModal === 'modal-team' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-black text-[#0b2545]">Equipo del comercio</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  {!teamData?.can_invite ? (
+                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+                      <p className="font-bold">Disponible en Plan Pro (S/ 120 + IGV/mes)</p>
+                      <p>Con el Plan Pro puedes invitar hasta 5 usuarios (Administrador, Cajero o Consulta) y usar cobranza masiva CSV.</p>
+                      {onOpenProducts && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            closeModal();
+                            onOpenProducts();
+                          }}
+                          className="w-full h-9 rounded-full bg-[#1a3bb0] text-white font-bold cursor-pointer"
+                        >
+                          Ver Plan Pro en Mis productos
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <>
+                      <p className="text-[11px] text-[#4a5f7e]">
+                        Usuarios activos: <strong>{teamData.members.length} / {teamData.max_users}</strong>
+                      </p>
+                      <div className="space-y-1.5">
+                        {teamData.members.map((m) => (
+                          <div key={m.id} className="p-2.5 rounded-xl bg-[#eff3ff] flex items-center justify-between gap-2 text-xs">
+                            <div>
+                              <p className="font-bold text-[#0b2545]">{m.full_name} · <span className="text-[#1a3bb0]">{m.role}</span></p>
+                              <p className="text-[10px] text-[#4a5f7e]">{m.phone}</p>
+                            </div>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={async () => {
+                                setBusy(true);
+                                try {
+                                  await v2Api.removeTeamMember(m.id);
+                                  setTeamData(await v2Api.getTeam());
+                                  showToast('Usuario retirado.', 'info');
+                                } catch (e: any) {
+                                  showToast(e?.message || 'No pudimos retirar al colaborador.', 'error');
+                                } finally {
+                                  setBusy(false);
+                                }
+                              }}
+                              className="text-[10px] font-bold text-red-600 px-2 py-1 cursor-pointer disabled:opacity-50"
+                            >
+                              Quitar
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                      {teamData.members.length < teamData.max_users && (
+                        <div className="space-y-2 pt-2 border-t border-[#e7eefe]">
+                          <input
+                            value={newMemberName}
+                            onChange={(e) => setNewMemberName(e.target.value)}
+                            placeholder="Nombre del colaborador"
+                            className="w-full h-10 px-3 rounded-xl border border-[#c5cfe8] text-xs"
+                          />
+                          <div className="grid grid-cols-2 gap-2">
+                            <input
+                              value={newMemberPhone}
+                              onChange={(e) => setNewMemberPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                              placeholder="Celular (9 dígitos)"
+                              className="h-10 px-3 rounded-xl border border-[#c5cfe8] text-xs"
+                            />
+                            <select
+                              value={newMemberRole}
+                              onChange={(e) => setNewMemberRole(e.target.value as any)}
+                              className="h-10 px-2 rounded-xl border border-[#c5cfe8] text-xs bg-white font-semibold"
+                            >
+                              <option value="CASHIER">Cajero</option>
+                              <option value="ADMIN">Admin</option>
+                              <option value="VIEWER">Solo lectura</option>
+                            </select>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={async () => {
+                              setBusy(true);
+                              try {
+                                await v2Api.addTeamMember({
+                                  full_name: newMemberName.trim(),
+                                  phone: newMemberPhone,
+                                  role: newMemberRole
+                                });
+                                setNewMemberName('');
+                                setNewMemberPhone('');
+                                setTeamData(await v2Api.getTeam());
+                                showToast('Colaborador agregado.');
+                              } catch (e: any) {
+                                showToast(e?.message || 'No pudimos agregar al colaborador.');
+                              } finally {
+                                setBusy(false);
+                              }
+                            }}
+                            className="w-full h-10 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer"
+                          >
+                            Invitar colaborador
+                          </button>
+                        </div>
+                      )}
+                    </>
+                  )}
+                </div>
+              )}
+
+              {/* FAQ v2 remota (APK-066) con respaldo local */}
+              {activeModal === 'modal-faq' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-black text-[#0b2545]">Preguntas frecuentes</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <div className="space-y-2.5 text-xs text-[#4a5f7e]">
+                    {(remoteFaq.length > 0
+                      ? remoteFaq
+                      : [
+                          {
+                            id: 'f1',
+                            question: '¿El Validador lee mis chats personales?',
+                            answer: 'No. Solo escucha notificaciones de Yape, Plin y bancos peruanos en lista blanca para confirmar pagos reales.'
+                          },
+                          {
+                            id: 'f2',
+                            question: '¿Cuándo necesito RUC?',
+                            answer: 'Puedes usar el Validador y el Agente QR solo con tu DNI. Cuando quieras cobrar con tarjeta al 1% y emitir boletas automáticas, formalizas en 2 minutos desde Cuenta.'
+                          },
+                          {
+                            id: 'f3',
+                            question: '¿Quién emite las boletas electrónicas?',
+                            answer: 'Kuota Payments las genera automáticamente en cada cobro confirmado para comercios formales. Las encuentras en Ventas → Boletas.'
+                          }
+                        ]
+                    ).map((item) => (
+                      <div key={item.id} className="p-3 rounded-2xl bg-[#eff3ff]">
+                        <p className="font-bold text-[#0b2545]">{item.question}</p>
+                        <p className="mt-1">{item.answer}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Cerrar sesión */}
+              {activeModal === 'modal-logout' && (
+                <div className="space-y-3 text-center">
+                  <h4 className="text-base font-black text-[#0b2545]">¿Cerrar sesión en este equipo?</h4>
+                  <p className="text-xs text-[#4a5f7e]">Volverás a necesitar tu celular y PIN de 6 dígitos para entrar.</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={closeModal} className="flex-1 h-11 rounded-full bg-[#eff3ff] text-[#00248b] text-xs font-bold cursor-pointer">
                       Cancelar
                     </button>
                     <button
                       type="button"
                       onClick={() => {
                         closeModal();
-                        if (onLogout) { onLogout(); } else { onBack(); }
+                        onLogout?.();
                       }}
-                      className="h-12 rounded-2xl bg-red-500 hover:bg-red-600 text-white text-xs font-bold transition cursor-pointer shadow-md shadow-red-200"
+                      className="flex-1 h-11 rounded-full bg-red-600 text-white text-xs font-bold cursor-pointer"
                     >
-                      Sí, cerrar sesión
+                      Cerrar sesión
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* APK-062 · Eliminación de cuenta ARCO */}
+              {activeModal === 'modal-delete' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-base font-black text-red-700">Eliminar mi cuenta</h4>
+                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-slate-100 flex items-center justify-center">
+                      <X size={16} />
+                    </button>
+                  </div>
+                  <p className="text-xs text-[#4a5f7e] leading-relaxed">
+                    En cumplimiento de la Ley 29733 (derechos ARCO) y políticas de Google Play, desactivaremos tu cuenta y tus datos personales. Los comprobantes financieros/tributarios se conservan únicamente por el plazo legal obligatorio.
+                  </p>
+                  <input
+                    type="text"
+                    value={deleteReason}
+                    onChange={(e) => setDeleteReason(e.target.value)}
+                    placeholder="Motivo (opcional)"
+                    className="w-full h-11 px-3 rounded-xl border border-red-200 text-xs"
+                  />
+                  <div className="flex gap-2">
+                    <button type="button" onClick={closeModal} className="flex-1 h-11 rounded-full bg-slate-100 text-xs font-bold text-[#4a5f7e] cursor-pointer">
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleDeleteAccount()}
+                      className="flex-1 h-11 rounded-full bg-red-600 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                    >
+                      {busy ? 'Procesando…' : 'Confirmar eliminación'}
                     </button>
                   </div>
                 </div>

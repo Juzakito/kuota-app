@@ -1,5 +1,16 @@
 import React, { useEffect, useState } from 'react';
-import { Wifi, Battery, ArrowLeft } from 'lucide-react';
+import {
+  ArrowLeft,
+  Battery,
+  Bot,
+  CreditCard,
+  Home,
+  Lock,
+  Receipt,
+  SlidersHorizontal,
+  User,
+  Wifi
+} from 'lucide-react';
 
 interface PhoneSimulatorProps {
   children: React.ReactNode;
@@ -11,16 +22,17 @@ interface PhoneSimulatorProps {
   activeTab?: string;
   onTabChange?: (tab: string) => void;
   showBottomNav?: boolean;
+  /** 'commerce' = 5 pestañas Comercio v2; 'buyer' = 3 pestañas Comprador en espera. */
+  navMode?: 'commerce' | 'buyer';
+  /** Muestra candado sobre el botón central Cobrar cuando el comercio es informal. */
+  isFormal?: boolean;
   /** Teléfono real (APK / navegador móvil): pantalla completa, sin marco ni barra de estado simulada. */
   bare?: boolean;
 }
 
-// Zonas seguras de Android/iOS: Capacitor inyecta --safe-area-inset-*; en navegador, env().
 const SAFE_TOP = 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))';
 const SAFE_BOTTOM = 'var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))';
 
-// El teléfono se dibuja siempre a 450×800 (9:16) y se escala al alto de la ventana:
-// así la interfaz conserva su layout de teléfono real y no se deforma al cambiar de tamaño.
 const FRAME_W = 450;
 const FRAME_H = 800;
 function useFitScale() {
@@ -43,10 +55,11 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   activeTab = 'inicio',
   onTabChange,
   showBottomNav = true,
+  navMode = 'commerce',
+  isFormal = false,
   bare = false,
 }) => {
-  // Durante todo el registro (incluido el PIN) no se muestra la barra del panel.
-  const isOnboarding = currentScreenKey.startsWith('onboarding');
+  const isOnboarding = currentScreenKey.startsWith('onboarding') || currentScreenKey === 'formalization';
   const scale = useFitScale();
 
   const frame = (
@@ -58,37 +71,30 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           : 'relative shrink-0 bg-slate-950 rounded-[44px] p-2.5 shadow-2xl border-[7px] border-slate-900 flex flex-col overflow-hidden select-none'
       }
     >
-      {/* Android Center Camera Punch-hole */}
       {!bare && (
         <div className="absolute top-2.5 left-1/2 -translate-x-1/2 w-3.5 h-3.5 rounded-full bg-black ring-1 ring-slate-800/60 z-50 flex items-center justify-center pointer-events-none shadow-xs">
-          <div className="w-1.5 h-1.5 rounded-full bg-[#0a1120] ring-1 ring-slate-900"></div>
+          <div className="w-1.5 h-1.5 rounded-full bg-[#0a1120] ring-1 ring-slate-900" />
         </div>
       )}
 
-      {/* Screen Content Wrapper.
-          El transform lo convierte en el bloque contenedor de todo `position: fixed`:
-          modales, sheets y toasts quedan dentro de la pantalla del teléfono (no del
-          navegador) y fijos aunque el contenido haga scroll. */}
       <div
         className={`relative w-full h-full bg-[#f9f9ff] flex flex-col overflow-hidden text-[#151c27] [transform:translateZ(0)] ${bare ? '' : 'rounded-[34px]'}`}
         style={bare ? { paddingTop: SAFE_TOP } : undefined}
       >
-        {/* Android Material Status Bar (solo en el simulador; el teléfono real tiene la suya) */}
         {!bare && (
-        <div aria-hidden="true" className="pt-2 px-5 pb-1 flex justify-between items-center text-[11px] font-semibold select-none text-slate-800 z-40 bg-transparent">
-          <span className="font-bold tracking-tight">12:30</span>
-          <div className="flex items-center gap-1.5 text-slate-700">
-            <span className="text-[10px] font-black tracking-tighter bg-slate-200/90 px-1 py-0.2 rounded text-slate-800">5G</span>
-            <Wifi size={12} strokeWidth={2.5} />
-            <div className="flex items-center gap-0.5">
-              <span className="text-[10px] font-bold">98%</span>
-              <Battery size={13} strokeWidth={2.5} />
+          <div aria-hidden="true" className="pt-2 px-5 pb-1 flex justify-between items-center text-[11px] font-semibold select-none text-slate-800 z-40 bg-transparent">
+            <span className="font-bold tracking-tight">12:30</span>
+            <div className="flex items-center gap-1.5 text-slate-700">
+              <span className="text-[10px] font-black tracking-tighter bg-slate-200/90 px-1 py-0.2 rounded text-slate-800">5G</span>
+              <Wifi size={12} strokeWidth={2.5} />
+              <div className="flex items-center gap-0.5">
+                <span className="text-[10px] font-bold">98%</span>
+                <Battery size={13} strokeWidth={2.5} />
+              </div>
             </div>
           </div>
-        </div>
         )}
 
-        {/* Top Header if back button is needed */}
         {showBack && (
           <div className="px-3.5 py-2 flex items-center justify-between border-b border-[#e7eefe] bg-white/95 backdrop-blur z-30 shadow-xs">
             <button
@@ -106,104 +112,123 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             ) : (
               <div />
             )}
-            <div className="w-8"></div>
+            <div className="w-8" />
           </div>
         )}
 
-        {/* Scrollable Screen Body */}
         <div className="flex-1 overflow-y-auto overflow-x-hidden relative flex flex-col">
           {children}
         </div>
 
-        {/* Bottom Navigation Bar for Dashboard (5 components: Home, Mis ventas, Botón azul Comprar/Vender, Crédito, Mi cuenta) */}
-        {showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login' && currentScreenKey !== 'provider_home' && (
-          <nav aria-label="Navegación principal" className="bg-white border-t border-[#e1e8f8] px-2 py-1.5 flex items-center justify-around z-40 shadow-lg">
-            {/* 1. Home */}
+        {/* Barra inferior v2 · Comercio (Inicio · Ventas · Cobrar · Agente · Cuenta) */}
+        {showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login' && navMode === 'commerce' && (
+          <nav aria-label="Navegación principal del comercio" className="bg-white border-t border-[#e1e8f8] px-1 py-1.5 grid grid-cols-5 items-center z-40 shadow-lg">
+            {/* 1. Inicio */}
             <button
               type="button"
               onClick={() => onTabChange?.('inicio')}
               aria-current={activeTab === 'inicio' ? 'page' : undefined}
-              className={`flex flex-col items-center gap-0.5 py-1 px-1.5 transition cursor-pointer active:scale-95 ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
                 activeTab === 'inicio' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <span aria-hidden="true" className={`material-symbols-outlined text-[23px] ${activeTab === 'inicio' ? 'material-symbols-filled text-[#1a3bb0]' : ''}`}>
-                home
-              </span>
-              <span className="text-[10px] tracking-tight">Home</span>
+              <Home size={21} strokeWidth={activeTab === 'inicio' ? 2.5 : 2} aria-hidden="true" />
+              <span className="text-[10px] tracking-tight truncate">Inicio</span>
             </button>
 
-            {/* 2. Mis Ventas */}
+            {/* 2. Ventas */}
             <button
               type="button"
               onClick={() => onTabChange?.('ventas')}
               aria-current={activeTab === 'ventas' ? 'page' : undefined}
-              className={`flex flex-col items-center gap-0.5 py-1 px-1.5 transition cursor-pointer active:scale-95 ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
                 activeTab === 'ventas' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <span aria-hidden="true" className={`material-symbols-outlined text-[23px] ${activeTab === 'ventas' ? 'material-symbols-filled text-[#1a3bb0]' : ''}`}>
-                payments
-              </span>
-              <span className="text-[10px] tracking-tight">Mis ventas</span>
+              <Receipt size={21} strokeWidth={activeTab === 'ventas' ? 2.5 : 2} aria-hidden="true" />
+              <span className="text-[10px] tracking-tight truncate">Ventas</span>
             </button>
 
-            {/* 3. Botón Central Azul: Comprar y Vender (Acción Kuotear / Selector doble) */}
+            {/* 3. Botón Central v2: Cobrar con tarjeta (V2-005 / V2-006) */}
             <button
               type="button"
-              onClick={() => onTabChange?.('kuotear')}
-              aria-haspopup="dialog"
-              className="relative -top-3.5 flex flex-col items-center group cursor-pointer active:scale-95 transition"
-              title="Comprar o Vender"
+              onClick={() => onTabChange?.('cobros')}
+              className="relative -top-3.5 flex flex-col items-center justify-center group cursor-pointer active:scale-95 transition min-w-0"
+              title={isFormal ? 'Cobrar con tarjeta' : 'Requiere RUC para cobrar con tarjeta'}
             >
-              <div className="w-13 h-13 p-3 bg-gradient-to-tr from-[#00248b] to-[#1a3bb0] text-white rounded-full shadow-lg shadow-blue-900/35 group-active:scale-95 transition flex items-center justify-center ring-4 ring-white">
-                <span aria-hidden="true" className="material-symbols-outlined text-2xl font-bold">
-                  swap_vert
-                </span>
+              <div className="relative w-12 h-12 bg-gradient-to-tr from-[#00248b] to-[#1a3bb0] text-white rounded-full shadow-lg shadow-blue-900/35 group-active:scale-95 transition flex items-center justify-center ring-4 ring-white">
+                <CreditCard size={22} strokeWidth={2.3} aria-hidden="true" />
+                {!isFormal && (
+                  <span
+                    aria-label="Requiere RUC"
+                    className="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-amber-400 text-[#0b2545] flex items-center justify-center ring-2 ring-white shadow-xs"
+                  >
+                    <Lock size={11} strokeWidth={2.8} />
+                  </span>
+                )}
               </div>
-              <span className="text-[10px] font-black text-[#1a3bb0] -mt-0.5 tracking-tight">
-                Comprar / Vender
+              <span className="text-[10px] font-black text-[#1a3bb0] mt-0.5 tracking-tight truncate">
+                Cobrar
               </span>
             </button>
 
-            {/* 4. Crédito */}
+            {/* 4. Agente */}
             <button
               type="button"
-              onClick={() => onTabChange?.('credito')}
-              aria-current={activeTab === 'credito' || activeTab === 'linea' ? 'page' : undefined}
-              className={`flex flex-col items-center gap-0.5 py-1 px-1.5 transition cursor-pointer active:scale-95 ${
-                activeTab === 'credito' || activeTab === 'linea' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
+              onClick={() => onTabChange?.('agente')}
+              aria-current={activeTab === 'agente' ? 'page' : undefined}
+              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+                activeTab === 'agente' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <span aria-hidden="true" className={`material-symbols-outlined text-[23px] ${(activeTab === 'credito' || activeTab === 'linea') ? 'material-symbols-filled text-[#1a3bb0]' : ''}`}>
-                account_balance_wallet
-              </span>
-              <span className="text-[10px] tracking-tight">Crédito</span>
+              <Bot size={21} strokeWidth={activeTab === 'agente' ? 2.5 : 2} aria-hidden="true" />
+              <span className="text-[10px] tracking-tight truncate">Agente</span>
             </button>
 
-            {/* 5. Mi Cuenta (Perfil) */}
+            {/* 5. Cuenta */}
             <button
               type="button"
               onClick={() => onTabChange?.('perfil')}
               aria-current={activeTab === 'perfil' || currentScreenKey === 'profile' ? 'page' : undefined}
-              className={`flex flex-col items-center gap-0.5 py-1 px-1.5 transition cursor-pointer active:scale-95 ${
+              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
                 activeTab === 'perfil' || currentScreenKey === 'profile' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <span aria-hidden="true" className={`material-symbols-outlined text-[23px] ${(activeTab === 'perfil' || currentScreenKey === 'profile') ? 'material-symbols-filled text-[#1a3bb0]' : ''}`}>
-                person
-              </span>
-              <span className="text-[10px] tracking-tight">Mi cuenta</span>
+              <User size={21} strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.5 : 2} aria-hidden="true" />
+              <span className="text-[10px] tracking-tight truncate">Cuenta</span>
             </button>
           </nav>
         )}
 
-        {/* Home Indicator Bar (simulador) / zona segura inferior (teléfono real) */}
+        {/* Barra inferior v2 · Comprador en lista de espera (U6 · U7 · U8) */}
+        {showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login' && navMode === 'buyer' && (
+          <nav aria-label="Navegación del comprador" className="bg-white border-t border-[#e1e8f8] px-2 py-2 grid grid-cols-3 items-center z-40 shadow-lg">
+            {[
+              { id: 'buyer_home', Icon: Home, label: 'Inicio' },
+              { id: 'buyer_prefs', Icon: SlidersHorizontal, label: 'Preferencias' },
+              { id: 'buyer_account', Icon: User, label: 'Cuenta' }
+            ].map(({ id, Icon, label }) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => onTabChange?.(id)}
+                aria-current={activeTab === id ? 'page' : undefined}
+                className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+                  activeTab === id ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
+                }`}
+              >
+                <Icon size={21} strokeWidth={activeTab === id ? 2.5 : 2} aria-hidden="true" />
+                <span className="text-[10px] tracking-tight truncate">{label}</span>
+              </button>
+            ))}
+          </nav>
+        )}
+
         {bare ? (
           <div aria-hidden="true" className="w-full bg-white shrink-0" style={{ height: SAFE_BOTTOM }} />
         ) : (
           <div aria-hidden="true" className="w-full flex justify-center pb-2 pt-1 bg-white">
-            <div className="w-32 h-1 bg-slate-300 rounded-full"></div>
+            <div className="w-32 h-1 bg-slate-300 rounded-full" />
           </div>
         )}
       </div>

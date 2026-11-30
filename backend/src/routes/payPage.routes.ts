@@ -13,6 +13,8 @@ function payHtml(sandbox: boolean): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#00248b">
 <title>Pagar con Kuota</title>
 <style>
@@ -134,7 +136,7 @@ var CLOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-wid
 var LOCK='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>';
 var SHIELD='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>';
 
-function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;")}
 function money(c){return (c/100).toLocaleString("es-PE",{minimumFractionDigits:2,maximumFractionDigits:2})}
 function lima(iso,opts){return new Date(iso).toLocaleString("es-PE",Object.assign({timeZone:"America/Lima"},opts))}
 function initials(n){var p=String(n||"K").trim().split(" ");return ((p[0]||"K").charAt(0)+(p[1]?p[1].charAt(0):"")).toUpperCase()}
@@ -173,15 +175,17 @@ function showReady(l){
     (l.concept?'<div class="concept">'+esc(l.concept)+'</div>':"")+
     '</div>'+
     '<div class="body">'+
-    '<div class="sec-label">Elige cómo pagar</div>'+
-    '<div class="methods" id="methods">'+methodHtml("YAPE")+methodHtml("PLIN")+methodHtml("CARD")+'</div>'+
-    '<div class="err" id="err"></div>'+
-    '<button type="button" class="pay" id="pay-btn">'+LOCK+'<span id="pay-txt">Pagar S/ '+money(l.amount_cents)+(SANDBOX?' (simulado)':'')+'</span></button>'+
+    (SANDBOX
+      ? '<div class="sec-label">Elige cómo pagar (simulador)</div>'+
+        '<div class="methods" id="methods">'+methodHtml("YAPE")+methodHtml("PLIN")+methodHtml("CARD")+'</div>'+
+        '<div class="err" id="err"></div>'+
+        '<button type="button" class="pay" id="pay-btn">'+LOCK+'<span id="pay-txt">Pagar S/ '+money(l.amount_cents)+' (simulado)</span></button>'
+      : '<div class="sec-label">Paga desde tu banco o billetera</div>')+
     '<div class="meta"><span>Válido hasta '+lima(l.expires_at,{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})+'</span><span>Pago único</span></div>'+
     '<div class="code"><div class="lbl">'+(l.payment_code?'Código de pago':'Código de este cobro')+'</div><div class="row"><span class="val" id="code-val">'+esc(l.payment_code||code)+'</span><button type="button" class="copy" id="copy-btn">Copiar</button></div></div>'+
     '<ol class="steps">'+
-      (l.payment_code
-        ?'<li>Abre la app de tu banco o billetera.</li><li>Entra a <b>Pagar servicios</b> y busca <b>Kuota</b>.</li><li>Pega el código de pago y confirma con tu cuenta o tarjeta.</li>'
+      (l.payment_code || !SANDBOX
+        ?'<li>Abre la app de tu banco o billetera (Yape, Plin, BCP, BBVA, Interbank o Scotiabank).</li><li>Entra a <b>Pagar servicios</b> y busca <b>Kuota</b>.</li><li>Pega el código de pago y confirma. Esta página se actualizará sola apenas llegue tu pago.</li>'
         :'<li>Elige cómo quieres pagar.</li><li>Toca <b>Pagar</b> y confirma.</li><li>Esta página te avisará cuando el pago se confirme.</li>')+
     '</ol>'+
     '<div class="live"><i></i>Esperando confirmación del pago…</div>'+
@@ -194,7 +198,8 @@ function showReady(l){
       Array.prototype.forEach.call(list,function(x){x.className="method"+(x.getAttribute("data-m")===method?" sel":"")});
     });
   });
-  document.getElementById("pay-btn").addEventListener("click",doPay);
+  var payBtn=document.getElementById("pay-btn");
+  if(payBtn&&SANDBOX)payBtn.addEventListener("click",doPay);
   var cb=document.getElementById("copy-btn");
   if(cb)cb.addEventListener("click",function(){copyText(document.getElementById("code-val").textContent,cb)});
   startPolling();
@@ -211,7 +216,7 @@ function stopPolling(){if(poll){clearInterval(poll);poll=null}}
 function startPolling(){
   stopPolling();
   poll=setInterval(function(){
-    fetch("/api/v1/payment-links/public/"+code).then(function(r){
+    fetch("/api/v1/payment-links/public/"+encodeURIComponent(code)).then(function(r){
       if(r.status===409){stopPolling();showPaid(link,null);return}
       if(r.status===404||r.status===410){stopPolling();showState("wait","Link no disponible","Este link venció o fue cancelado. Pide al comercio que genere uno nuevo.")}
     }).catch(function(){})
@@ -250,7 +255,7 @@ function doPay(){
   .catch(function(){setBusy(false);showErr("Error de red. Revisa tu conexión e inténtalo de nuevo.")});
 }
 
-fetch("/api/v1/payment-links/public/"+code)
+fetch("/api/v1/payment-links/public/"+encodeURIComponent(code))
   .then(function(r){
     if(r.status===404)throw {code:"LINK_NOT_FOUND"};
     return r.json();
@@ -284,5 +289,7 @@ payPageRouter.get('/:code', (_req, res) => {
   );
   res.removeHeader('Cache-Control');
   res.setHeader('Cache-Control', 'no-store');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
   res.type('html').send(payHtml(config.sandboxEnabled));
 });

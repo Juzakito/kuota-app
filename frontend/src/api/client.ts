@@ -76,7 +76,10 @@ export function setMerchantToken(token: string | null) {
 
 export function setMerchantId(id: string | null) {
   memoryMerchantId = id;
-  if (!id) setMerchantToken(null);
+  if (!id) {
+    setMerchantToken(null);
+    setRefreshToken(null);
+  }
   try {
     if (id) localStorage.setItem(MERCHANT_KEY, id);
     else localStorage.removeItem(MERCHANT_KEY);
@@ -147,26 +150,31 @@ async function tryRefreshMerchantToken(): Promise<boolean> {
   return refreshing;
 }
 
-export async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+export async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}, _retried = false): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
   const merchantId = getMerchantId();
   const providerId = getProviderId();
   const headers = {
     'Content-Type': 'application/json',
-    'X-App-Version-Code': '5',
+    'X-App-Version-Code': '7',
+    'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
-    ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string, 'X-Device-Id': deviceId() } : {}),
+    ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),
     ...(providerId ? { 'X-Provider-Id': providerId } : {}),
     ...(getProviderToken() ? { 'X-Provider-Token': getProviderToken() as string } : {}),
     ...(options.headers || {})
   };
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
+  let fallbackTimer: number | undefined;
 
   try {
-    const timeout = new Promise<never>((_, reject) =>
-      window.setTimeout(() => reject(Object.assign(new Error('timeout'), { name: 'AbortError' })), TIMEOUT_MS + 500)
-    );
+    const timeout = new Promise<never>((_, reject) => {
+      fallbackTimer = window.setTimeout(
+        () => reject(Object.assign(new Error('timeout'), { name: 'AbortError' })),
+        TIMEOUT_MS + 500
+      );
+    });
     const res = await Promise.race([fetch(url, { ...options, headers, signal: options.signal ?? controller.signal }), timeout]);
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
@@ -178,26 +186,31 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     // (PIN, límites, confirmaciones). Sin el cuerpo: puede traer datos del comercio.
     // El token de identidad venció o fue revocado: volver al inicio de sesión.
     if (err instanceof ApiError && endpoint !== '/providers/logout' && err.code === 'MERCHANT_AUTH_REQUIRED') {
-      // Intentar renovar el identity token con el refresh token antes de forzar logout.
-      const refreshed = await tryRefreshMerchantToken();
-      if (refreshed) {
-        // Reintentar la petición original con el token nuevo (un solo intento extra).
-        return apiRequest<T>(endpoint, options);
+      if (!_retried) {
+        // Intentar renovar el identity token con el refresh token antes de forzar logout (un solo reintento).
+        const refreshed = await tryRefreshMerchantToken();
+        if (refreshed) {
+          return apiRequest<T>(endpoint, options, true);
+        }
       }
       window.dispatchEvent(new CustomEvent('kuota:logout', { detail: { scope: 'ALL' } }));
     }
     if (err instanceof ApiError && endpoint !== '/providers/logout' && err.code === 'PROVIDER_AUTH_REQUIRED') {
       window.dispatchEvent(new CustomEvent('kuota:logout', { detail: { scope: 'PROVIDER' } }));
     }
+    if (err instanceof ApiError && err.code === 'BUYER_AUTH_REQUIRED') {
+      window.dispatchEvent(new CustomEvent('kuota:buyer-logout'));
+    }
     if (!(err instanceof ApiError) || err.status >= 500) {
       console.error(`API Call failed: ${endpoint}`, err?.code ?? err?.name ?? 'error');
     }
-    if (err?.name === 'AbortError' || err instanceof TypeError) {
+    if (!(err instanceof ApiError)) {
       throw new ApiError(0, 'NETWORK', 'No pudimos conectar con Kuota. Revisa tu conexión e inténtalo otra vez.');
     }
     throw err;
   } finally {
     clearTimeout(timer);
+    if (fallbackTimer !== undefined) clearTimeout(fallbackTimer);
   }
 }
 
@@ -236,15 +249,15 @@ export const api = {
   getProviderCategories: () => apiRequest('/catalogs/provider-categories'),
   getProviderSeniorityRanges: () => apiRequest('/catalogs/provider-seniority-ranges'),
 
-  // Onboarding
-  createSession: (role: 'MERCHANT' | 'PROVIDER') =>
+  // Onboarding (APK-055: device_id real del dispositivo y versiones 2026.2)
+  createSession: (role: 'MERCHANT' | 'PROVIDER' | 'BUYER') =>
     apiRequest('/onboarding/sessions', {
       method: 'POST',
       body: JSON.stringify({
         role,
-        device_id: 'web_simulator_01',
-        accepted_terms_version: '2026.1',
-        accepted_privacy_version: '2026.1'
+        device_id: deviceId(),
+        accepted_terms_version: '2026.2',
+        accepted_privacy_version: '2026.2'
       })
     }),
   lookupDni: (dni: string) => apiRequest(`/onboarding/reniec/${dni}`),
@@ -281,6 +294,7 @@ export const api = {
     }).then((res: any) => {
       if (res?.merchant_id) setMerchantId(res.merchant_id);
       if (res?.identity_token) setMerchantToken(res.identity_token);
+      if (res?.refresh_token) setRefreshToken(res.refresh_token);
       return res;
     }),
   setSecurityPin: (sessionId: string, pin: string) =>
@@ -290,6 +304,7 @@ export const api = {
       headers: { 'X-Device-Id': deviceId() }
     }).then((res: any) => {
       if (res?.identity_token) setMerchantToken(res.identity_token);
+      if (res?.refresh_token) setRefreshToken(res.refresh_token);
       return res;
     }),
 

@@ -4,6 +4,7 @@
 // Datos de la empresa (razón social, RUC, domicilio, correo) salen de variables de entorno:
 // KUOTA_COMPANY_NAME, KUOTA_COMPANY_RUC, KUOTA_COMPANY_ADDRESS, KUOTA_CONTACT_EMAIL.
 import { Router, type Request, type Response } from 'express';
+import { randomInt } from 'node:crypto';
 import { db } from '../db/database.js';
 import { randomId } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
@@ -24,7 +25,8 @@ const esc = (s: unknown) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 
 const STYLE = `
 :root{--brand:#00248b;--brand2:#1a3bb0;--ink:#0b1d4d;--mut:#5a6b8c;--line:#e1e8f8}
@@ -60,7 +62,7 @@ function page(title: string, subtitle: string, body: string, extraScript = ''): 
 <meta name="theme-color" content="#00248b"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
 <header><div class="brand"><i>K</i>Kuota</div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></header>
 <main>${body}</main>
-<footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
+<footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/legal/eliminar-cuenta">Eliminar cuenta</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
 ${extraScript ? `<script>${extraScript}</script>` : ''}</body></html>`;
 }
 
@@ -93,6 +95,7 @@ legalRouter.get('/legal/privacidad', (_req: Request, res: Response) => {
 <li><b>Contacto:</b> número de celular, correo electrónico y, si lo autorizas, ubicación del negocio.</li>
 <li><b>Verificación (KYC):</b> imagen del documento, selfie y prueba de vida, procesados por un proveedor de verificación de identidad.</li>
 <li><b>Financieros y comerciales:</b> ventas, cobros, cuentas de abono (CCI), línea de crédito, cuotas, historial de pagos y score.</li>
+<li><b>Notificaciones de abono (Validador Yape y Plin):</b> si otorgas el permiso de acceso a notificaciones en Android, Kuota filtra exclusivamente notificaciones de la lista blanca de apps financieras peruanas (Yape, Plin/Interbank, BCP, BBVA, Scotiabank, Lukita) para extraer monto, pagador y operación. <b>Nunca leemos mensajes privados, SMS personales ni chats de otras aplicaciones.</b></li>
 <li><b>Técnicos y de seguridad:</b> identificador y tipo de dispositivo, dirección IP, registros de acceso y de operaciones.</li>
 </ul>
 <h2>2. Para qué los usamos (finalidades)</h2>
@@ -273,7 +276,7 @@ legalRouter.post('/api/v1/complaints', rateLimit({ name: 'complaints', windowMs:
   const id = randomId('cmp', 8);
   let code = '';
   for (let attempt = 0; attempt < 5 && !code; attempt++) {
-    const candidate = `HR-${now.getUTCFullYear()}-${String(Math.floor(Math.random() * 1_000_000)).padStart(6, '0')}`;
+    const candidate = `HR-${now.getUTCFullYear()}-${String(randomInt(0, 1_000_000)).padStart(6, '0')}`;
     const inserted = await db.run(
       `INSERT INTO complaints (id, code, kind, full_name, doc_type, doc_number, phone, email, address, service, claim_amount_cents, description, request, merchant_id, status, created_at, due_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'RECEIVED', ?, ?) ON CONFLICT (code) DO NOTHING`,
@@ -291,4 +294,121 @@ legalRouter.post('/api/v1/complaints', rateLimit({ name: 'complaints', windowMs:
     service, description, request, claim_amount_cents: amount === null ? null : Math.round(amount * 100), due_label: dateLabel(due)
   }).catch(() => ({ customer: false, ops: false }));
   res.status(201).json({ code, kind, due_at: due.toISOString(), due_date_label: dateLabel(due), email_sent: mailed.customer });
+});
+
+// ------------------------------------------------ APK-062 · Eliminación web de cuenta (Google Play + Ley 29733 ARCO)
+const DELETE_SCRIPT = `
+(function(){
+var f=document.getElementById("df"),err=document.getElementById("err"),btn=document.getElementById("send");
+f.addEventListener("submit",function(e){
+  e.preventDefault();err.style.display="none";btn.disabled=true;btn.textContent="Registrando solicitud...";
+  var d={};new FormData(f).forEach(function(v,k){d[k]=v});
+  fetch("/api/v1/legal/eliminar-cuenta",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(d)})
+  .then(function(r){return r.json().then(function(j){return{s:r.status,j:j}})})
+  .then(function(x){
+    if(x.s===201){
+      var m=document.querySelector("main"),w=document.createElement("div"),h=document.createElement("h2"),c=document.createElement("div"),p1=document.createElement("p"),p2=document.createElement("p");
+      w.className="ok";h.textContent="Solicitud de eliminación registrada";c.className="code";c.textContent=String(x.j.request_id||"");
+      p1.textContent=String(x.j.retention_note||"");p2.textContent="Plazo máximo de atención: "+String(x.j.response_sla||"10 días hábiles")+" (Ley 29733).";
+      w.appendChild(h);w.appendChild(c);w.appendChild(p1);w.appendChild(p2);m.replaceChildren(w);
+      window.scrollTo(0,0);
+    }else{
+      err.textContent=(x.j&&x.j.error&&x.j.error.message)||"No pudimos registrar tu solicitud. Inténtalo de nuevo.";err.style.display="block";
+      btn.disabled=false;btn.textContent="Solicitar eliminación de cuenta";
+    }
+  })
+  .catch(function(){err.textContent="Error de red. Revisa tu conexión e inténtalo de nuevo.";err.style.display="block";btn.disabled=false;btn.textContent="Solicitar eliminación de cuenta"});
+});
+})();
+`;
+
+legalRouter.get('/legal/eliminar-cuenta', (_req: Request, res: Response) => {
+  const c = company();
+  send(
+    res,
+    page(
+      'Eliminar mi cuenta Kuota',
+      'Derecho de cancelación ARCO (Ley 29733) y política de eliminación de cuenta de Google Play',
+      `<div class="note"><b>${esc(c.name)}</b>${c.ruc ? ` · RUC ${esc(c.ruc)}` : ''}<br>
+Puedes solicitar la eliminación de tu cuenta desde la app (<b>Cuenta › Eliminar mi cuenta</b>) o mediante este formulario web aunque ya hayas desinstalado la aplicación.</div>
+<h2>¿Qué datos se eliminan y cuáles se conservan por ley?</h2>
+<ul>
+<li><b>Se eliminan / desactivan de inmediato tras validar tu identidad:</b> perfil de usuario, acceso con PIN, dispositivos vinculados, preferencias de comprador, catálogo de productos y sesiones activas.</li>
+<li><b>Se conservan bloqueados por obligación legal (5 años):</b> comprobantes de pago, boletas electrónicas, registros de cobros, liquidaciones y bitácora de prevención de lavado de activos (SUNAT y Ley 29733).</li>
+</ul>
+<form id="df" autocomplete="on">
+<div class="row">
+<div><label for="phone">Celular registrado en Kuota</label><input id="phone" name="phone" required inputmode="numeric" maxlength="9" placeholder="9XXXXXXXX" autocomplete="tel"></div>
+<div><label for="account_type">Tipo de cuenta</label><select id="account_type" name="account_type"><option value="BOTH">Comercio y Comprador</option><option value="MERCHANT">Solo Comercio</option><option value="BUYER">Solo Comprador</option></select></div>
+</div>
+<label for="email">Correo electrónico para enviarte la constancia (opcional)</label>
+<input id="email" name="email" type="email" maxlength="120" autocomplete="email" placeholder="nombre@correo.com">
+<label for="reason">Motivo de la solicitud (opcional)</label>
+<textarea id="reason" name="reason" maxlength="300" style="min-height:80px" placeholder="Ej. Ya no utilizaré el servicio"></textarea>
+<div class="err" id="err"></div>
+<button type="submit" id="send">Solicitar eliminación de cuenta</button>
+</form>`,
+      DELETE_SCRIPT
+    )
+  );
+});
+
+legalRouter.post('/api/v1/legal/eliminar-cuenta', rateLimit({ name: 'arco-delete-web', windowMs: 10 * 60_000, max: 5 }), async (req: Request, res: Response) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  const rawPhone = typeof b.phone === 'string' ? b.phone.replace(/\D/g, '') : '';
+  const p9 = rawPhone.length === 11 && rawPhone.startsWith('51') ? rawPhone.slice(2) : rawPhone;
+  if (!/^9\d{8}$/.test(p9)) {
+    return fail(res, 422, 'PHONE_INVALID', 'Ingresa el celular peruano de 9 dígitos asociado a tu cuenta.');
+  }
+  const phoneE164 = `+51${p9}`;
+  const reqType = b.account_type === 'MERCHANT' || b.account_type === 'BUYER' ? b.account_type : 'BOTH';
+  const email = typeof b.email === 'string' ? b.email.trim().toLowerCase().slice(0, 120) : '';
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) {
+    return fail(res, 422, 'EMAIL_INVALID', 'Ingresa un correo electrónico válido o déjalo vacío.');
+  }
+  const reasonBase = typeof b.reason === 'string' && b.reason.trim() ? b.reason.trim().slice(0, 220) : 'WEB_ARCO_REQUEST';
+  const reason = email ? `${reasonBase} | contacto:${email}` : reasonBase;
+  const now = new Date().toISOString();
+
+  const requestId = randomId('del', 8);
+  let recorded = 0;
+
+  if (reqType === 'MERCHANT' || reqType === 'BOTH') {
+    const m = (await db.get(
+      `SELECT m.id, m.user_id FROM merchant_profiles m
+       LEFT JOIN users u ON u.id = m.user_id
+       WHERE u.phone = ? OR m.phone = ? LIMIT 1`,
+      phoneE164,
+      p9
+    )) as { id: string; user_id: string | null } | undefined;
+    const actorId = m?.id ?? `web:${phoneE164}`;
+    await db.run(
+      "INSERT INTO account_deletion_requests (id, actor_type, actor_id, reason, status, source, requested_at) VALUES (?, 'MERCHANT', ?, ?, 'REQUESTED', 'WEB_PUBLIC', ?)",
+      requestId,
+      actorId,
+      reason.slice(0, 300),
+      now
+    );
+    recorded += 1;
+  }
+
+  if (reqType === 'BUYER' || reqType === 'BOTH') {
+    const bp = (await db.get('SELECT id FROM buyer_profiles WHERE phone = ? LIMIT 1', phoneE164)) as { id: string } | undefined;
+    const buyerReqId = recorded === 0 ? requestId : randomId('del', 8);
+    await db.run(
+      "INSERT INTO account_deletion_requests (id, actor_type, actor_id, reason, status, source, requested_at) VALUES (?, 'BUYER', ?, ?, 'REQUESTED', 'WEB_PUBLIC', ?)",
+      buyerReqId,
+      bp?.id ?? `web:${phoneE164}`,
+      reason.slice(0, 300),
+      now
+    );
+  }
+
+  res.status(201).json({
+    request_id: requestId,
+    status: 'REQUESTED',
+    response_sla: '10 días hábiles',
+    retention_note:
+      'Recibimos tu solicitud. Validaremos tu titularidad por WhatsApp/celular y eliminaremos tus datos personales y acceso. Los comprobantes tributarios y registros financieros se conservan bloqueados por 5 años conforme a ley.'
+  });
 });

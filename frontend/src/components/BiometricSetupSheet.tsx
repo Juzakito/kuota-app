@@ -3,6 +3,7 @@ import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { CheckCircle2, Fingerprint, KeyRound, Loader2, Settings, ShieldCheck, X } from 'lucide-react';
 import { KuotaBiometric, biometricReasonText, type BiometricStatus } from '../plugins/kuotaBiometric';
+import { useSecureScreen } from '../plugins/kuotaSecure';
 import { openSessionWithPin } from '../api/payments';
 import { useDialog } from '../hooks/useDialog';
 
@@ -26,6 +27,7 @@ export const BiometricSetupSheet: React.FC<{ onRegistered: () => void; onClose: 
   const [view, setView] = useState<View>('checking');
   const [status, setStatus] = useState<BiometricStatus | null>(null);
   const [message, setMessage] = useState('');
+  useSecureScreen(!pinOk);
   useDialog(ref, onClose, { enabled: view !== 'registering' && !pinBusy });
 
   useEffect(() => () => {

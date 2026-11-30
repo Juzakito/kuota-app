@@ -4,8 +4,8 @@ import { Router, type Request, type Response } from 'express';
 import { normalizeDoc } from '../security/identityDoc.js';
 import { paymentsDb as db, db as coreDb } from '../db/client.js';
 import { config, secrets } from '../security/config.js';
-import { createPublicKey, createVerify } from 'node:crypto';
-import { hashPin, hmac, pinProblem, randomId, randomToken, sha256Hex, verifyPin } from '../security/crypto.js';
+import { createPublicKey, createVerify, randomInt } from 'node:crypto';
+import { hashPin, hmac, pinProblem, randomId, randomToken, safeEqual, sha256Hex, verifyPin } from '../security/crypto.js';
 import { audit } from '../security/audit.js';
 import {
   checkPin,
@@ -23,6 +23,7 @@ import {
   issueRefreshToken,
   rotateRefreshToken,
   revokeAllRefreshTokens,
+  revokeDeviceRefreshTokens,
   merchantTokenRequired,
   revokeIdentityTokens,
   revokeSessions,
@@ -31,6 +32,8 @@ import {
   stepUpRequired
 } from '../security/auth.js';
 import { didit, diditRecoveryEnabled } from '../integrations/didit.js';
+import { sendOtpMessage } from '../integrations/messaging.js';
+import { verifyPlayIntegrityToken } from '../integrations/playIntegrity.js';
 import { checkAndLogDiditSession } from '../security/diditGuard.js';
 import { alertMerchant, alertProvider, recentAlerts } from '../security/events.js';
 import { optionalIdempotent, rateLimit } from '../security/guards.js';
@@ -445,21 +448,120 @@ async function providerLogin(req: Request, res: Response): Promise<boolean> {
 async function dualProviderLogin(phoneRaw: unknown, pin: unknown) {
   const phone = typeof phoneRaw === 'string' ? phoneRaw.replace(/[^0-9]/g, '').slice(-9) : '';
   if (phone.length !== 9 || typeof pin !== 'string') return null;
-  const prov = await coreDb.get<{ id: string; legal_name: string | null; kyc_status: string | null; pin_hash: string | null }>(
-    `SELECT id, legal_name, kyc_status, pin_hash FROM provider_profiles
+  const prov = await coreDb.get<{ id: string; legal_name: string | null; kyc_status: string | null; pin_hash: string | null; pin_locked_until: string | null }>(
+    `SELECT id, legal_name, kyc_status, pin_hash, pin_locked_until FROM provider_profiles
      WHERE right(regexp_replace(coalesce(whatsapp, ''), '[^0-9]', '', 'g'), 9) = ? ORDER BY created_at DESC LIMIT 1`,
     phone
   );
-  if (!prov?.pin_hash || !verifyPin(pin, prov.pin_hash)) return null;
+  if (!prov?.pin_hash || (prov.pin_locked_until && new Date(prov.pin_locked_until) > new Date())) return null;
+  if (!verifyPin(pin, prov.pin_hash)) return null;
   const token = randomToken(32);
   await coreDb.run('UPDATE provider_profiles SET access_token_hash = ?, provider_token_expires_at = ? WHERE id = ?', sha256Hex(token), addHours(new Date(), 90 * 24).toISOString(), prov.id);
   return { provider_id: prov.id, provider_token: token, business_name: prov.legal_name, kyc_status: prov.kyc_status };
+}
+
+// Login v2 de Comprador cuando el número solo tiene cuenta de comprador (o también tiene comercio → A3).
+async function buyerLoginDirect(req: Request, res: Response): Promise<boolean> {
+  const phone = typeof req.body?.phone === 'string' ? req.body.phone.replace(/[^0-9]/g, '').slice(-9) : '';
+  if (phone.length !== 9) return false;
+  const buyer = await coreDb.get<{
+    id: string; full_name: string; status: string; pin_hash: string;
+    pin_failed_attempts: number; pin_locked_until: string | null;
+  }>(
+    `SELECT id, full_name, status, pin_hash, pin_failed_attempts, pin_locked_until FROM buyer_profiles
+     WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ? AND status <> 'CLOSED' LIMIT 1`,
+    phone
+  );
+  if (!buyer) return false;
+  const now = new Date();
+  if (buyer.pin_locked_until && new Date(buyer.pin_locked_until) > now) {
+    const minutes = Math.ceil((new Date(buyer.pin_locked_until).getTime() - now.getTime()) / 60_000);
+    fail(res, 423, 'PIN_LOCKED', `Bloqueamos el PIN por varios intentos fallidos. Inténtalo en ${minutes} min.`, { locked_until: buyer.pin_locked_until });
+    return true;
+  }
+  const pin = req.body?.pin;
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !verifyPin(pin, buyer.pin_hash)) {
+    const bumped = await coreDb.get<{ pin_failed_attempts: number }>(
+      'UPDATE buyer_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts',
+      buyer.id
+    );
+    const attempts = bumped?.pin_failed_attempts ?? (buyer.pin_failed_attempts || 0) + 1;
+    if (attempts >= config.pinMaxAttempts) {
+      const lockedUntil = addMinutes(now, config.pinLockMinutes).toISOString();
+      await coreDb.run('UPDATE buyer_profiles SET pin_failed_attempts = 0, pin_locked_until = ? WHERE id = ?', lockedUntil, buyer.id);
+      fail(res, 423, 'PIN_LOCKED', `Bloqueamos el PIN por ${config.pinLockMinutes} min por varios intentos fallidos.`, { locked_until: lockedUntil });
+      return true;
+    }
+    const left = config.pinMaxAttempts - attempts;
+    fail(res, 401, 'PIN_INVALID', `PIN incorrecto. Te queda${left === 1 ? '' : 'n'} ${left} intento${left === 1 ? '' : 's'}.`, { attempts_left: left });
+    return true;
+  }
+  const reqDevId = typeof req.body?.device_id === 'string' && req.body.device_id.trim() ? req.body.device_id.trim().slice(0, 64) : null;
+  if (reqDevId) {
+    const existingDev = await coreDb.get<{ revoked_at: string | null }>(
+      'SELECT revoked_at FROM buyer_devices WHERE buyer_id = ? AND device_id = ?',
+      buyer.id,
+      reqDevId
+    );
+    if (existingDev?.revoked_at) {
+      fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta de comprador.');
+      return true;
+    }
+    const label = typeof req.body?.device_label === 'string' && req.body.device_label.trim() ? req.body.device_label.trim().slice(0, 60) : 'Este dispositivo';
+    await coreDb.run(
+      `INSERT INTO buyer_devices (id, buyer_id, device_id, device_label, last_ip, last_seen_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT (buyer_id, device_id) DO UPDATE SET last_ip = excluded.last_ip, last_seen_at = excluded.last_seen_at`,
+      randomId('bdev', 8),
+      buyer.id,
+      reqDevId,
+      label,
+      clientIp(req),
+      nowIso()
+    );
+  }
+  const token = randomToken(32);
+  await coreDb.run(
+    'UPDATE buyer_profiles SET access_token_hash = ?, token_expires_at = ?, pin_failed_attempts = 0, pin_locked_until = NULL WHERE id = ?',
+    sha256Hex(token),
+    addHours(now, 90 * 24).toISOString(),
+    buyer.id
+  );
+  res.status(201).json({
+    role: 'BUYER',
+    accounts: ['BUYER'],
+    buyer_id: buyer.id,
+    buyer_token: token,
+    buyer: { id: buyer.id, full_name: buyer.full_name, status: buyer.status }
+  });
+  return true;
+}
+
+async function dualBuyerLogin(phoneRaw: unknown, pin: unknown) {
+  const phone = typeof phoneRaw === 'string' ? phoneRaw.replace(/[^0-9]/g, '').slice(-9) : '';
+  if (phone.length !== 9 || typeof pin !== 'string') return null;
+  const buyer = await coreDb.get<{ id: string; full_name: string; status: string; pin_hash: string; pin_locked_until: string | null }>(
+    `SELECT id, full_name, status, pin_hash, pin_locked_until FROM buyer_profiles
+     WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ? AND status <> 'CLOSED' LIMIT 1`,
+    phone
+  );
+  if (!buyer?.pin_hash || (buyer.pin_locked_until && new Date(buyer.pin_locked_until) > new Date())) return null;
+  if (!verifyPin(pin, buyer.pin_hash)) return null;
+  const token = randomToken(32);
+  await coreDb.run(
+    'UPDATE buyer_profiles SET access_token_hash = ?, token_expires_at = ? WHERE id = ?',
+    sha256Hex(token),
+    addHours(new Date(), 90 * 24).toISOString(),
+    buyer.id
+  );
+  return { buyer_id: buyer.id, buyer_token: token, full_name: buyer.full_name, status: buyer.status };
 }
 
 authRouter.post('/sessions', authLimiter, async (req, res) => {
   const merchant = await resolveClaimedMerchant(req);
   if (!merchant) {
     if (await providerLogin(req, res)) return;
+    if (await buyerLoginDirect(req, res)) return;
     return fail(res, 404, 'MERCHANT_NOT_FOUND', 'No encontramos una cuenta con ese número.');
   }
   const { device_id: deviceId } = req.body ?? {};
@@ -485,7 +587,14 @@ authRouter.post('/sessions', authLimiter, async (req, res) => {
   await revokeAllRefreshTokens(merchant.id);
   const refreshToken = await issueRefreshToken(merchant.id, deviceId);
   await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'SESSION_OPEN', target: session.sessionId, result: 'OK', ip, deviceId, details: { new_device: device.isNew, sessions_closed_elsewhere: closedElsewhere } });
-  const dual = await dualProviderLogin((merchant as { phone?: string | null }).phone ?? req.body?.phone, req.body?.pin);
+  // H7: Derivar teléfono solo de la cuenta verificada del comercio (nunca req.body.phone).
+  const merchantUser = await coreDb.get<{ phone: string | null }>(
+    'SELECT u.phone FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
+    merchant.id
+  );
+  const verifiedPhone = (merchant as { phone?: string | null }).phone ?? merchantUser?.phone ?? null;
+  const dual = verifiedPhone ? await dualProviderLogin(verifiedPhone, req.body?.pin) : null;
+  const dualBuyer = verifiedPhone ? await dualBuyerLogin(verifiedPhone, req.body?.pin) : null;
   res.status(201).json({
     access_token: session.accessToken,
     token_type: 'Bearer',
@@ -494,7 +603,9 @@ authRouter.post('/sessions', authLimiter, async (req, res) => {
     identity_token: identityToken,
     refresh_token: refreshToken,
     profiles: dual ? ['EMPRENDEDOR', 'PROVIDER'] : ['EMPRENDEDOR'],
+    accounts: dualBuyer ? ['COMMERCE', 'BUYER'] : ['COMMERCE'],
     provider: dual,
+    buyer: dualBuyer,
     device: { new_device: device.isNew, cooldown_until: device.cooldownUntil ?? null }
   });
 });
@@ -504,6 +615,7 @@ authRouter.post('/sessions/others/close', requireMerchant, async (req, res) => {
   const auth = req.auth!;
   const closed = await revokeSessions(auth.merchantId, { exceptDeviceId: auth.deviceId });
   await revokeIdentityTokens(auth.merchantId, auth.deviceId);
+  await revokeAllRefreshTokens(auth.merchantId, auth.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'SESSIONS_CLOSED_ELSEWHERE', result: 'OK', ip: clientIp(req), deviceId: auth.deviceId, details: { sessions_closed: closed } });
   res.json({ success: true, sessions_closed: closed });
 });
@@ -511,6 +623,7 @@ authRouter.post('/sessions/others/close', requireMerchant, async (req, res) => {
 authRouter.delete('/sessions/current', requireMerchant, async (req, res) => {
   const auth = req.auth!;
   await db.prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(nowIso(), auth.sessionId);
+  await revokeDeviceRefreshTokens(auth.merchantId, auth.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'SESSION_CLOSE', target: auth.sessionId, result: 'OK', ip: clientIp(req), deviceId: auth.deviceId });
   res.status(204).end();
 });
@@ -559,6 +672,7 @@ authRouter.post('/pin/change', authLimiter, requireMerchant, async (req, res) =>
   );
   const closed = await revokeSessions(auth.merchantId, { exceptSessionId: auth.sessionId });
   await revokeIdentityTokens(auth.merchantId, auth.deviceId);
+  await revokeAllRefreshTokens(auth.merchantId, auth.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'PIN_CHANGED', result: 'OK', ip, deviceId: auth.deviceId, details: { sessions_closed: closed, cooldown_until: cooldownUntil } });
   await alertMerchant(
     auth.merchantId,
@@ -586,10 +700,7 @@ authRouter.post('/freeze', authLimiter, async (req, res) => {
       'SELECT id, user_id, access_token_hash, provider_token_expires_at FROM provider_profiles WHERE id = ?',
       providerId
     );
-    const tokenOk =
-      !!prov?.access_token_hash &&
-      prov.access_token_hash.length === sha256Hex(providerToken).length &&
-      Buffer.from(prov.access_token_hash).equals(Buffer.from(sha256Hex(providerToken)));
+    const tokenOk = !!prov?.access_token_hash && safeEqual(prov.access_token_hash, sha256Hex(providerToken));
     const fresh = !prov?.provider_token_expires_at || new Date(prov.provider_token_expires_at) > new Date();
     if (!tokenOk || !fresh) {
       return fail(res, 401, 'PROVIDER_AUTH_REQUIRED', 'No pudimos validar tu sesión de proveedor.');
@@ -717,7 +828,10 @@ authRouter.post('/biometric-verify', requireMerchant, async (req, res) => {
     valid = false;
   }
   const ip = clientIp(req);
-  await db.prepare("UPDATE biometric_challenges SET used_at = ? WHERE id = ?").run(nowIso(), challengeId);
+  const claimed = (
+    await db.prepare('UPDATE biometric_challenges SET used_at = ? WHERE id = ? AND used_at IS NULL').run(nowIso(), challengeId)
+  ).changes;
+  if (claimed !== 1) return fail(res, 409, 'CHALLENGE_ALREADY_USED', 'Este reto ya fue usado.');
   if (!valid) {
     await audit({ actorType: 'MERCHANT', actorId: merchantId, action: 'BIOMETRIC_VERIFY_FAILED', result: 'FAILED', ip, deviceId });
     return fail(res, 401, 'BIOMETRIC_SIGNATURE_INVALID', 'La firma biométrica no es válida.');
@@ -829,6 +943,7 @@ paymentSecurityRouter.delete('/devices/:deviceId', async (req, res) => {
   if (!consentId) return stepUpRequired(res, 'REVOKE_DEVICE', { device_id: deviceId });
   await db.prepare('UPDATE merchant_devices SET revoked_at = ? WHERE merchant_id = ? AND device_id = ?').run(nowIso(), auth.merchantId, deviceId);
   const closed = await revokeSessions(auth.merchantId, { deviceId });
+  await revokeDeviceRefreshTokens(auth.merchantId, deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'DEVICE_REVOKED', target: deviceId, result: 'OK', ip: clientIp(req), deviceId: auth.deviceId, details: { sessions_closed: closed, consent_id: consentId } });
   await alertMerchant(auth.merchantId, 'DEVICE_REVOKED', 'Desvinculaste un dispositivo', `${device.label ?? 'El dispositivo'} ya no puede operar tu cuenta.`);
   res.json({ success: true, sessions_closed: closed });
@@ -836,4 +951,217 @@ paymentSecurityRouter.delete('/devices/:deviceId', async (req, res) => {
 
 paymentSecurityRouter.get('/alerts', async (req, res) => {
   res.json({ data: await recentAlerts(req.auth!.merchantId) });
+});
+
+// ── APK-056 · Recuperación de PIN por OTP (alternativa sin depender solo de Didit) ──────────────
+authRouter.post('/pin/recover/otp/start', authLimiter, async (req, res) => {
+  const rawPhone = typeof req.body?.phone === 'string' ? req.body.phone.replace(/\D/g, '') : '';
+  const p9 = rawPhone.length === 11 && rawPhone.startsWith('51') ? rawPhone.slice(2) : rawPhone;
+  if (!/^9\d{8}$/.test(p9)) {
+    return fail(res, 422, 'PHONE_INVALID', 'Ingresa un celular peruano válido de 9 dígitos.');
+  }
+  const phone = `+51${p9}`;
+  const channel = req.body?.channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+  const code = String(randomInt(100000, 1000000));
+  const otpId = randomId('otp', 8);
+  const expiresAt = addMinutes(new Date(), 10).toISOString();
+  await coreDb
+    .prepare(
+      `INSERT INTO public.phone_otps (id, phone, purpose, code_hash, attempts, expires_at, created_at)
+       VALUES (?, ?, 'PIN_RECOVER', ?, 0, ?, ?)`
+    )
+    .run(otpId, phone, sha256Hex(`${otpId}:${code}`), expiresAt, nowIso());
+
+  const delivery = await sendOtpMessage(phone, code, channel);
+  if (config.isProd && !config.sandboxEnabled && !delivery.delivered) {
+    return fail(res, 502, 'OTP_DELIVERY_FAILED', 'No pudimos enviar el código de recuperación. Inténtalo en unos minutos.');
+  }
+
+  const exposeCode = process.env.NODE_ENV !== 'production' || config.sandboxEnabled;
+  res.status(201).json({
+    otp_id: otpId,
+    phone_masked: `+51 ••• ••• ${p9.slice(-3)}`,
+    channel,
+    delivered: delivery.delivered,
+    delivery_provider: delivery.provider,
+    expires_at: expiresAt,
+    ...(exposeCode ? { dev_code: code } : {})
+  });
+});
+
+authRouter.post('/pin/recover/otp/complete', authLimiter, async (req, res) => {
+  const otpId = typeof req.body?.otp_id === 'string' ? req.body.otp_id.trim() : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\D/g, '') : '';
+  const newPin = typeof req.body?.new_pin === 'string' ? req.body.new_pin : '';
+  const deviceId = req.body?.device_id;
+  const ip = clientIp(req);
+
+  if (!otpId || code.length !== 6) return fail(res, 422, 'OTP_INVALID', 'Ingresa el código OTP de 6 dígitos.');
+  if (!isValidDeviceId(deviceId)) return fail(res, 422, 'DEVICE_ID_INVALID', 'Identificador de dispositivo inválido.');
+
+  const row = (await coreDb.prepare("SELECT * FROM public.phone_otps WHERE id = ? AND purpose = 'PIN_RECOVER'").get(otpId)) as
+    | { id: string; phone: string; code_hash: string; attempts: number; expires_at: string; verified_at: string | null }
+    | undefined;
+  if (!row || row.verified_at) return fail(res, 404, 'OTP_NOT_FOUND', 'El código ya fue usado o no existe.');
+  if (new Date(row.expires_at) < new Date()) return fail(res, 410, 'OTP_EXPIRED', 'El código expiró. Pide uno nuevo.');
+  if (row.attempts >= 5) return fail(res, 429, 'OTP_LOCKED', 'Demasiados intentos incorrectos. Solicita otro código.');
+
+  if (!safeEqual(row.code_hash, sha256Hex(`${row.id}:${code}`))) {
+    await coreDb.prepare('UPDATE public.phone_otps SET attempts = attempts + 1 WHERE id = ? AND attempts < 5').run(row.id);
+    return fail(res, 401, 'OTP_MISMATCH', 'Código incorrecto. Revisa tu WhatsApp o SMS.');
+  }
+
+  // Buscar Comercio y/o Comprador asociados al teléfono ANTES de mutar estado
+  const shortPhone = row.phone.slice(3);
+  let merchantProfile = (await coreDb
+    .prepare('SELECT m.id, m.dni FROM public.merchant_profiles m JOIN public.users u ON u.id = m.user_id WHERE u.phone = ? LIMIT 1')
+    .get(row.phone)) as { id: string; dni: string | null } | undefined;
+  if (!merchantProfile) {
+    merchantProfile = (await coreDb
+      .prepare('SELECT id, dni FROM public.merchant_profiles WHERE phone = ? ORDER BY (user_id IS NOT NULL) DESC LIMIT 1')
+      .get(shortPhone)) as { id: string; dni: string | null } | undefined;
+  }
+  const buyerProfile = (await coreDb
+    .prepare("SELECT id FROM public.buyer_profiles WHERE phone = ? AND status <> 'CLOSED' LIMIT 1")
+    .get(row.phone)) as { id: string } | undefined;
+
+  if (!merchantProfile && !buyerProfile) {
+    return fail(res, 404, 'ACCOUNT_NOT_FOUND', 'No encontramos ninguna cuenta registrada con ese celular.');
+  }
+
+  const pinErr = pinProblem(newPin, { dni: merchantProfile?.dni ?? null, phone: shortPhone });
+  if (pinErr) return fail(res, 422, 'PIN_WEAK', pinErr);
+
+  // H2: Verificar revocación de dispositivo y congelamiento de cuenta ANTES de consumir OTP o mutar buyer_profiles.
+  if (merchantProfile) {
+    const existing = await getDevice(merchantProfile.id, deviceId);
+    if (existing?.revoked_at) {
+      return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
+    }
+    const cred = await credentialFor(merchantProfile.id);
+    if (cred?.locked_until && new Date(cred.locked_until).getTime() > Date.now() + 30 * 86_400_000) {
+      return fail(res, 403, 'ACCOUNT_FROZEN', 'Tu cuenta está congelada por seguridad. Reactívala con verificación biométrica Didit.');
+    }
+  }
+
+  // Consumir OTP atómicamente para evitar replay concurrente.
+  const otpClaimed = (
+    await coreDb.prepare('UPDATE public.phone_otps SET verified_at = ? WHERE id = ? AND verified_at IS NULL AND attempts < 5').run(nowIso(), row.id)
+  ).changes;
+  if (otpClaimed !== 1) return fail(res, 404, 'OTP_NOT_FOUND', 'El código ya fue usado o expiró.');
+
+  const accounts: ('COMMERCE' | 'BUYER')[] = [];
+  let buyerPayload: Record<string, unknown> | undefined;
+  if (buyerProfile) {
+    const bToken = randomToken(32);
+    await coreDb
+      .prepare('UPDATE public.buyer_profiles SET pin_hash = ?, access_token_hash = ?, token_expires_at = ?, pin_failed_attempts = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?')
+      .run(hashPin(newPin), sha256Hex(bToken), addHours(new Date(), 90 * 24).toISOString(), nowIso(), buyerProfile.id);
+    accounts.push('BUYER');
+    buyerPayload = { buyer_id: buyerProfile.id, buyer_token: bToken };
+  }
+
+  if (merchantProfile) {
+    const merchant = await getMerchant(merchantProfile.id);
+    if (merchant) {
+      const existing = await getDevice(merchant.id, deviceId);
+      if (existing?.revoked_at) {
+        return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
+      }
+      const cooldownUntil = addHours(new Date(), config.cooldownHours).toISOString();
+      await setMerchantPinHash(merchant.id, hashPin(newPin));
+      await db.prepare('UPDATE merchant_credentials SET cooldown_until = ? WHERE merchant_id = ?').run(cooldownUntil, merchant.id);
+      const closed = await revokeSessions(merchant.id);
+      await revokeIdentityTokens(merchant.id);
+      const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
+      const device = await linkDevice(merchant.id, deviceId, label, ip);
+      const sess = await issueSession(merchant.id, deviceId);
+      const identityToken = await issueIdentityToken(merchant.id, deviceId);
+      await revokeAllRefreshTokens(merchant.id);
+      const refreshToken = await issueRefreshToken(merchant.id, deviceId);
+      accounts.unshift('COMMERCE');
+      await audit({
+        actorType: 'MERCHANT',
+        actorId: merchant.id,
+        action: 'PIN_RESET',
+        result: 'OK',
+        ip,
+        deviceId,
+        details: { method: 'OTP_FALLBACK', sessions_closed: closed }
+      });
+      await alertMerchant(
+        merchant.id,
+        'PIN_CHANGED',
+        'Restableciste tu PIN mediante código OTP',
+        'Cerramos tus otras sesiones por seguridad. Si no fuiste tú, escríbenos de inmediato.'
+      );
+      return res.status(201).json({
+        access_token: sess.accessToken,
+        token_type: 'Bearer',
+        expires_at: sess.expiresAt,
+        merchant_id: merchant.id,
+        identity_token: identityToken,
+        refresh_token: refreshToken,
+        device: { new_device: device.isNew, cooldown_until: device.cooldownUntil ?? null },
+        accounts,
+        ...(buyerPayload ? { buyer: buyerPayload } : {})
+      });
+    }
+  }
+
+  return res.status(201).json({
+    role: 'BUYER',
+    accounts,
+    buyer: buyerPayload
+  });
+});
+
+// ── APK-067 · Verificación de Play Integrity / riesgo de dispositivo ────────────────────────────
+authRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
+  const auth = req.auth!;
+  const rooted = Boolean(req.body?.rooted);
+  const emulator = Boolean(req.body?.emulator);
+  const token = typeof req.body?.integrity_token === 'string' ? req.body.integrity_token : '';
+  const verification = await verifyPlayIntegrityToken({ token: token || undefined, rooted, emulator });
+  const verdict = verification.verdict;
+  const id = randomId('int', 8);
+
+  await db
+    .prepare(
+      `INSERT INTO public.device_integrity_checks (id, merchant_id, device_id, verdict, rooted, emulator, token_hash, checked_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, auth.merchantId, auth.deviceId, verdict, rooted, emulator, token ? sha256Hex(token) : null, nowIso());
+
+  if (verdict === 'BLOCK') {
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: auth.merchantId,
+      action: 'DEVICE_INTEGRITY_BLOCKED',
+      result: 'DENIED',
+      ip: clientIp(req),
+      deviceId: auth.deviceId,
+      details: {
+        rooted,
+        emulator,
+        mode: verification.mode,
+        app_verdict: verification.app_verdict ?? null,
+        device_verdicts: verification.device_verdicts ?? [],
+        reason: verification.reason ?? null
+      }
+    });
+  }
+
+  res.json({
+    check_id: id,
+    verdict,
+    mode: verification.mode,
+    app_verdict: verification.app_verdict ?? null,
+    device_verdicts: verification.device_verdicts ?? [],
+    allow_pos_charges: verdict !== 'BLOCK',
+    message:
+      verdict === 'BLOCK'
+        ? 'Detectamos un entorno no seguro (root/emulador o firma no reconocida). Por tu seguridad los cobros POS están bloqueados en este equipo.'
+        : 'Integridad del dispositivo verificada.'
+  });
 });

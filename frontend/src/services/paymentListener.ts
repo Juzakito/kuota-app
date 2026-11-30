@@ -1,22 +1,42 @@
-// Detección automática de abonos Yape/Plin a partir de las notificaciones del celular.
-//
-// Dos condiciones para estar ACTIVO:
-//   1. Permiso de Android "Acceso a notificaciones" concedido a Kuota (lo da la persona en Ajustes).
-//   2. Preferencia encendida (interruptor de Perfil).
-// Cada notificación de pago reconocida registra una venta DECLARADA (no verificada) en la cuenta:
-// una notificación no es un comprobante, así que no suma como venta verificada.
+// Validador Yape y Plin (Kuota App v2 · APK-001..007, V6):
+//   1. Lee notificaciones de la lista blanca financiera de Android (KuotaNotificationService).
+//   2. Encola en almacenamiento persistente local y sincroniza con POST /merchants/me/sales/ingest
+//      con client_id idempotente para no perder cobros sin red ni duplicarlos.
+//   3. Reproduce sonido de validación y dispara banner in-app V6 («Te yapearon S/ 25.00 · Validado»).
 import { Capacitor } from '@capacitor/core';
-import { api } from '../api/client';
-import { KuotaNotifications } from '../plugins/kuotaNotifications';
+import { getMerchantId } from '../api/client';
+import { v2Api } from '../api/v2';
+import { KuotaNotifications, type CapturedPaymentNotification } from '../plugins/kuotaNotifications';
 import { isListenerPreferred, onSettingsChange, setListenerPreferred } from './appSettings';
 
 export type ListenerStatus = 'UNSUPPORTED' | 'NO_PERMISSION' | 'OFF' | 'ACTIVE';
 
+export interface ValidatedPaymentAlert {
+  saleId: string | null;
+  amountCents: number;
+  source: 'YAPE' | 'PLIN' | 'BANK';
+  payerName?: string;
+}
+
+interface QueuedEvent {
+  client_id: string;
+  app_package: string;
+  amount_cents: number;
+  channel: 'YAPE' | 'PLIN' | 'BANK';
+  payer_name?: string;
+  operation_ref?: string;
+  raw_text?: string;
+  device_timestamp: number;
+}
+
 let granted = false;
 let handle: { remove: () => void } | null = null;
-let onCaptured: ((info: { amountCents: number; source: 'YAPE' | 'PLIN' }) => void) | null = null;
+let flushing = false;
+let onCaptured: ((info: ValidatedPaymentAlert) => void) | null = null;
+const telemetry = { received: 0, parsed: 0, failed: 0, packages: {} as Record<string, number> };
 const subscribers = new Set<() => void>();
 const SEEN_KEY = 'kuota.listener.seen';
+const QUEUE_KEY = 'kuota.listener.queue';
 
 const emit = () => subscribers.forEach((fn) => fn());
 export const onListenerChange = (fn: () => void) => {
@@ -29,10 +49,76 @@ export const setCaptureHandler = (fn: typeof onCaptured) => {
   onCaptured = fn;
 };
 
+let sharedAudioCtx: AudioContext | null = null;
+
+/** Reproduce un timbre corto de validación (V6 / K5) usando Web Audio API reutilizando un único AudioContext. */
+export function playPaymentChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    const ctx = sharedAudioCtx;
+    if (ctx.state === 'suspended') {
+      void ctx.resume().catch(() => {});
+    }
+    const now = ctx.currentTime;
+    const notes = [880, 1174.66]; // A5 -> D6
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
+      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
+      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.11 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + idx * 0.11);
+      osc.stop(now + idx * 0.11 + 0.24);
+    });
+  } catch {
+    /* entorno sin audio */
+  }
+}
+
+/** Limpia cola local y registros vistos al cerrar sesión para no mezclar comercios en el mismo equipo. */
+export function clearListenerState() {
+  try {
+    localStorage.removeItem(QUEUE_KEY);
+    localStorage.removeItem(SEEN_KEY);
+  } catch {
+    /* sin almacenamiento */
+  }
+  emit();
+}
+
 export function listenerStatus(): ListenerStatus {
   if (!Capacitor.isNativePlatform()) return 'UNSUPPORTED';
   if (!granted) return 'NO_PERMISSION';
   return isListenerPreferred() ? 'ACTIVE' : 'OFF';
+}
+
+function readQueue(): QueuedEvent[] {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(QUEUE_KEY) ?? '[]');
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeQueue(items: QueuedEvent[]) {
+  try {
+    localStorage.setItem(QUEUE_KEY, JSON.stringify(items.slice(-200)));
+  } catch {
+    /* sin almacenamiento */
+  }
+}
+
+export function pendingOfflineCount(): number {
+  return readQueue().length;
 }
 
 function seenBefore(key: string): boolean {
@@ -40,11 +126,48 @@ function seenBefore(key: string): boolean {
     const list: string[] = JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]');
     if (list.includes(key)) return true;
     list.push(key);
-    localStorage.setItem(SEEN_KEY, JSON.stringify(list.slice(-100)));
+    localStorage.setItem(SEEN_KEY, JSON.stringify(list.slice(-150)));
   } catch {
-    /* sin almacenamiento: se registra igual */
+    /* sin almacenamiento */
   }
   return false;
+}
+
+/** Envía al backend la cola offline persistente de notificaciones capturadas (APK-002). */
+export async function flushOfflineQueue(): Promise<void> {
+  if (flushing || !getMerchantId()) return;
+  const queue = readQueue();
+  if (!queue.length) return;
+  flushing = true;
+  try {
+    const res = await v2Api.ingestSales(queue.slice(0, 25));
+    const settled = new Set(
+      (res.results ?? [])
+        .filter((r) => r.status === 'VALIDATED' || r.status === 'DUPLICATE' || r.status === 'REJECTED')
+        .map((r) => r.client_id)
+    );
+    const remaining = readQueue().filter((item) => !settled.has(item.client_id));
+    writeQueue(remaining);
+    for (const r of res.results ?? []) {
+      if (r.status === 'VALIDATED') {
+        const orig = queue.find((q) => q.client_id === r.client_id);
+        if (orig) {
+          playPaymentChime();
+          onCaptured?.({
+            saleId: r.sale_id,
+            amountCents: orig.amount_cents,
+            source: orig.channel,
+            payerName: orig.payer_name
+          });
+        }
+      }
+    }
+    emit();
+  } catch {
+    /* sin red: permanece en cola persistente para el próximo intento */
+  } finally {
+    flushing = false;
+  }
 }
 
 function detach() {
@@ -52,30 +175,47 @@ function detach() {
   handle = null;
 }
 
-async function attach() {
-  if (handle) return;
-  handle = await KuotaNotifications.addListener('notificationCaptured', (data) => {
-    if (!isListenerPreferred() || !data.amountCents || data.amountCents <= 0) return;
-    // Android repite una notificación al actualizarla: se ignora la misma en el mismo minuto.
-    const minute = Math.floor(Date.now() / 60_000);
-    const key = `${data.appPackage}|${data.amountCents}|${(data.text ?? '').slice(0, 40)}|${minute}`;
-    if (seenBefore(key)) return;
-    const source: 'YAPE' | 'PLIN' = /yape/i.test(data.appPackage ?? '') ? 'YAPE' : 'PLIN';
-    api
-      .simulateOcr({
-        amount_cents: data.amountCents,
-        source,
-        concept: `Abono ${source === 'YAPE' ? 'Yape' : 'Plin'} detectado${data.title ? ` · ${data.title}`.slice(0, 60) : ''}`,
-        operation_ref: `NTF-${Date.now().toString(36).toUpperCase()}`
-      })
-      .then(() => onCaptured?.({ amountCents: data.amountCents, source }))
-      .catch(() => {
-        /* sin sesión o sin red: la venta se puede registrar a mano */
-      });
-  });
+function enqueueCapture(data: CapturedPaymentNotification) {
+  telemetry.received += 1;
+  const pkg = data.appPackage || 'unknown';
+  telemetry.packages[pkg] = (telemetry.packages[pkg] || 0) + 1;
+  if (!isListenerPreferred() || !data.amountCents || data.amountCents <= 0) {
+    telemetry.failed += 1;
+    if (telemetry.received % 5 === 0) void reportTelemetrySnapshot();
+    return;
+  }
+  telemetry.parsed += 1;
+  if (telemetry.received % 5 === 0) void reportTelemetrySnapshot();
+  const ts = data.deviceTimestamp || Date.now();
+  const bucket2m = Math.floor(ts / 120_000);
+  const key = `${data.appPackage}|${data.amountCents}|${data.operationRef || (data.text ?? '').slice(0, 40)}|${bucket2m}`;
+  if (seenBefore(key)) return;
+
+  const channel: 'YAPE' | 'PLIN' | 'BANK' =
+    data.channel ?? (/yape/i.test(data.appPackage ?? '') ? 'YAPE' : /plin|interbank|lukita/i.test(`${data.appPackage} ${data.text}`) ? 'PLIN' : 'BANK');
+
+  const ev: QueuedEvent = {
+    client_id: `ntf_${ts.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    app_package: data.appPackage || 'unknown',
+    amount_cents: data.amountCents,
+    channel,
+    payer_name: data.payerName || undefined,
+    operation_ref: data.operationRef || undefined,
+    raw_text: `${data.title || ''} ${data.text || ''}`.trim().slice(0, 240) || undefined,
+    device_timestamp: ts
+  };
+  const next = [...readQueue(), ev];
+  writeQueue(next);
+  emit();
+  void flushOfflineQueue();
 }
 
-/** Vuelve a leer el permiso del sistema y ajusta la suscripción. Llamar al abrir y al volver a la app. */
+async function attach() {
+  if (handle) return;
+  handle = await KuotaNotifications.addListener('notificationCaptured', enqueueCapture);
+}
+
+/** Vuelve a leer el permiso del sistema, drena pagos pendientes recibidos en segundo plano y sincroniza la cola offline. */
 export async function refreshListener(): Promise<ListenerStatus> {
   if (!Capacitor.isNativePlatform()) return 'UNSUPPORTED';
   try {
@@ -83,13 +223,25 @@ export async function refreshListener(): Promise<ListenerStatus> {
   } catch {
     granted = false;
   }
-  if (granted && isListenerPreferred()) await attach();
-  else detach();
+  if (granted && isListenerPreferred()) {
+    await attach();
+    try {
+      const drained = await KuotaNotifications.drainPending();
+      for (const item of drained?.items ?? []) {
+        enqueueCapture(item);
+      }
+    } catch {
+      /* best-effort */
+    }
+    void flushOfflineQueue();
+  } else {
+    detach();
+  }
   emit();
   return listenerStatus();
 }
 
-/** Enciende: sin permiso abre los ajustes de Android; con permiso, activa. */
+/** Enciende el validador: sin permiso abre Ajustes de notificaciones de Android. */
 export async function enableListener(): Promise<'ACTIVE' | 'NEEDS_PERMISSION'> {
   setListenerPreferred(true);
   await refreshListener();
@@ -100,9 +252,37 @@ export async function enableListener(): Promise<'ACTIVE' | 'NEEDS_PERMISSION'> {
   return 'ACTIVE';
 }
 
+/** Envía métricas de tasa de parseo del Validador al backend (APK-006). */
+export async function reportTelemetrySnapshot() {
+  if (telemetry.received === 0 || !getMerchantId()) return;
+  const snap = { ...telemetry, packages: { ...telemetry.packages } };
+  telemetry.received = 0;
+  telemetry.parsed = 0;
+  telemetry.failed = 0;
+  telemetry.packages = {};
+  try {
+    await v2Api.reportListenerTelemetry({
+      received_count: snap.received,
+      parsed_count: snap.parsed,
+      failed_count: snap.failed,
+      app_packages: snap.packages
+    });
+  } catch {
+    /* silencioso si no hay red */
+  }
+}
+
+export async function openBatteryGuideSettings() {
+  await KuotaNotifications.openBatterySettings().catch(() => {});
+}
+
 export async function disableListener() {
   setListenerPreferred(false);
   await refreshListener();
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => void flushOfflineQueue());
 }
 
 onSettingsChange(() => {

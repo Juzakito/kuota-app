@@ -26,6 +26,9 @@ const config: CapacitorConfig = {
       style: 'LIGHT',
       backgroundColor: '#f9f9ff',
       overlaysWebView: false
+    },
+    SystemBars: {
+      style: 'LIGHT'
     }
   }
 };

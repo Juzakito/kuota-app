@@ -1,438 +1,438 @@
-import React, { useState, useEffect } from 'react';
-import { motion, AnimatePresence, type Variants } from 'framer-motion';
-import { api } from '../../api/client';
-import { AnimatedNumber } from '../../components/AnimatedNumber';
-import { Bell, Sparkles } from 'lucide-react';
-import { useToast } from '../../components/toast-context';
-import { ProfileSwitcher } from '../../components/ProfileSwitcher';
+// I1 · Inicio del Comercio (Kuota App v2 · sin crédito, centrado en ventas hoy y Mis productos).
+import React, { useCallback, useEffect, useState } from 'react';
+import { v2Api, type V2HomeData } from '../../api/v2';
+import { Avatar } from '../../components/Avatar';
 import { LoadState } from '../../components/LoadState';
-import { dueText } from '../../utils/dates';
+import {
+  enableListener,
+  listenerStatus,
+  onListenerChange,
+  openBatteryGuideSettings,
+  pendingOfflineCount,
+  refreshListener,
+  type ListenerStatus
+} from '../../services/paymentListener';
+import {
+  AlertTriangle,
+  Bell,
+  Bot,
+  Calendar,
+  ChevronRight,
+  CreditCard,
+  LayoutGrid,
+  Lock,
+  Radio,
+  Receipt,
+  Sparkles,
+  Store,
+  Wallet
+} from 'lucide-react';
 
 interface HomeScreenProps {
   onNavigateTab: (tab: string) => void;
-  onOpenKuotear: () => void;
+  onOpenProducts: () => void;
+  onOpenFormalize: () => void;
+  onOpenCharge: () => void;
   onOpenProfile?: () => void;
   onOpenNotifications?: () => void;
-  /** true cuando el sheet de notificaciones ya las marcó como vistas. */
+  onFormalStatusChange?: (formal: boolean) => void;
+  onLogout?: () => void;
   notificationsSeen?: boolean;
 }
 
-const containerVariants: Variants = {
-  hidden: { opacity: 0 },
-  visible: {
-    opacity: 1,
-    transition: {
-      staggerChildren: 0.02,
-      delayChildren: 0.01
-    }
+const soles = (cents: number) =>
+  `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const channelLabel = (source: string) => {
+  switch (source) {
+    case 'YAPE': return 'Yape';
+    case 'PLIN': return 'Plin';
+    case 'PAYMENT_LINK': return 'Kuota Payments';
+    case 'AGENT_QR': return 'Agente · QR';
+    case 'AGENT_POS': return 'Agente · POS';
+    case 'BANK': return 'Banco';
+    default: return source;
   }
 };
 
-const itemVariants: Variants = {
-  hidden: { opacity: 0, y: 6 },
-  visible: {
-    opacity: 1,
-    y: 0,
-    transition: { type: 'spring', damping: 22, stiffness: 280 }
-  }
-};
-
-export const HomeScreen: React.FC<HomeScreenProps> = ({ onNavigateTab, onOpenProfile, onOpenNotifications, notificationsSeen }) => {
-  const toast = useToast();
-  const [data, setData] = useState<any>(null);
-  const [scoreData, setScoreData] = useState<any>(null);
+export const HomeScreen: React.FC<HomeScreenProps> = ({
+  onNavigateTab,
+  onOpenProducts,
+  onOpenFormalize,
+  onOpenCharge,
+  onOpenProfile,
+  onOpenNotifications,
+  onFormalStatusChange,
+  onLogout,
+  notificationsSeen
+}) => {
+  const [data, setData] = useState<V2HomeData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [paying, setPaying] = useState(false);
+  const [loadErrorMsg, setLoadErrorMsg] = useState<string | null>(null);
+  const [valStatus, setValStatus] = useState<ListenerStatus>(listenerStatus());
+  const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
 
-  const loadData = () => {
-    api.getHome()
-      .then((d) => { setData(d); setLoadError(false); })
-      .catch(() => setLoadError(true))
+  const loadData = useCallback(() => {
+    v2Api
+      .getV2Home()
+      .then((d) => {
+        setData(d);
+        setLoadError(false);
+        setLoadErrorMsg(null);
+        onFormalStatusChange?.(d.is_formal);
+      })
+      .catch((err: any) => {
+        setLoadError(true);
+        if (err?.status === 404) {
+          setLoadErrorMsg('El servidor aún no tiene publicada la API v2. Despliega el backend v2 o vuelve a iniciar sesión.');
+        } else {
+          setLoadErrorMsg(err?.message || null);
+        }
+      })
       .finally(() => setLoading(false));
-    api.getMyScore()
-      .then(setScoreData)
-      .catch(() => {/* score no crítico */});
-  };
+  }, [onFormalStatusChange]);
 
   useEffect(() => {
     loadData();
-  }, []);
-
-  const handlePayInstallment = async (installmentId: string) => {
-    setPaying(true);
-    try {
-      await api.payInstallment(installmentId);
-      loadData();
-    } catch (err: any) {
-      toast.error(err.message || 'Error al procesar el pago.');
-    } finally {
-      setPaying(false);
-    }
-  };
+    void refreshListener().then(setValStatus);
+    return onListenerChange(() => {
+      setValStatus(listenerStatus());
+      setOfflineQueued(pendingOfflineCount());
+    });
+  }, [loadData]);
 
   if (loading && !data) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center p-6 text-[#4a5f7e]">
-        <motion.div
-          animate={{ rotate: 360 }}
-          transition={{ repeat: Infinity, duration: 1, ease: 'linear' }}
-          className="w-9 h-9 border-3 border-[#1a3bb0] border-t-transparent rounded-full"
-        />
-        <span className="text-xs font-semibold mt-3 text-slate-500">Cargando Kuota...</span>
+        <div className="w-8 h-8 border-[3px] border-[#1a3bb0] border-t-transparent rounded-full motion-safe:animate-spin" />
+        <span className="text-xs font-semibold mt-3">Cargando tu comercio…</span>
       </div>
     );
   }
 
-  // Sin respuesta del servidor no se muestran cifras de ejemplo: error con reintento.
-  if (!data) return <LoadState error={loadError} onRetry={() => { setLoading(true); loadData(); }} />;
-
-  const unread = notificationsSeen ? 0 : data?.unread_notifications || 0;
-  const credit = data?.credit;
-  const nextInst = data?.next_installment;
-  const progress = data?.level_progress;
-
-  return (
-    <motion.div
-      variants={containerVariants}
-      initial="hidden"
-      animate="visible"
-      className="flex-1 p-4 space-y-4 bg-[#f9f9ff]"
-    >
-      {/* Top Bar: Greeting & Notifications */}
-      <motion.div variants={itemVariants} className="flex items-center justify-between pt-1">
-        <div className="flex items-center gap-2.5">
-          <motion.button
-            type="button"
-            onClick={onOpenProfile}
-            whileHover={{ scale: 1.1, rotate: 4 }}
-            whileTap={{ scale: 0.92 }}
-            animate={{
-              y: [0, -2, 0],
-              scale: [1, 1.03, 1]
-            }}
-            transition={{
-              repeat: Infinity,
-              duration: 3,
-              ease: 'easeInOut'
-            }}
-            title="Ver Mi Perfil Y Negocio"
-            className="cursor-pointer relative p-0.5 rounded-2xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] shadow-md shadow-blue-900/20 flex items-center justify-center shrink-0 border border-blue-400/30"
-          >
-            <img
-              src="/brand/LogoKuota_.png"
-              alt="Logo Kuota"
-              className="w-9 h-9 object-contain drop-shadow-sm rounded-xl"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = '/brand/Group Logokuotasvg.svg';
-              }}
-            />
-          </motion.button>
+  if (!data) {
+    return (
+      <div className="flex-1 flex flex-col items-center justify-center bg-[#f9f9ff] p-4 space-y-3">
+        <LoadState error={loadError} onRetry={() => { setLoading(true); loadData(); }} />
+        {loadError && loadErrorMsg && (
+          <p className="text-xs text-center text-[#4a5f7e] max-w-xs">{loadErrorMsg}</p>
+        )}
+        {loadError && onLogout && (
           <button
             type="button"
-            onClick={onOpenProfile}
-            className="cursor-pointer group select-none text-left rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#b8c3ff]"
-            title="Ver Mi Perfil Y Negocio"
+            onClick={onLogout}
+            className="px-5 py-2.5 rounded-full bg-white border border-[#c5cfe8] text-xs font-bold text-[#00248b] cursor-pointer"
           >
-            <div className="text-[10px] font-semibold text-[#4a5f7e] group-hover:text-[#1a3bb0] transition-colors flex items-center gap-1">
-              <span>{data?.greeting_prefix || 'Buenas noches'}</span>
-              <span className="text-[10px] bg-blue-100 text-[#00248b] px-1 py-0.2 rounded font-bold">Perfil</span>
-            </div>
-            <div className="text-lg font-black text-[#0b2545] tracking-tight group-hover:text-[#00248b] transition-colors">
-              {data?.greeting_name || ''}
-            </div>
+            Cerrar sesión e ingresar de nuevo
           </button>
-        </div>
-        <div className="flex items-center gap-2">
-          <ProfileSwitcher active="EMPRENDEDOR" />
-          <motion.button
-            type="button"
-            onClick={onOpenNotifications}
-            aria-label={unread > 0 ? `Abrir notificaciones (${unread} sin leer)` : 'Abrir notificaciones'}
-            aria-haspopup="dialog"
-            title="Notificaciones"
-            whileTap={{ scale: 0.9 }}
-            whileHover={{ scale: 1.05 }}
-            className="cursor-pointer w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#4a5f7e] relative hover:bg-slate-50 transition shadow-sm"
-          >
-            <Bell size={18} aria-hidden="true" />
-            <AnimatePresence>
-              {unread > 0 && (
-                <motion.span
-                  aria-hidden="true"
-                  initial={{ scale: 0 }}
-                  animate={{ scale: 1 }}
-                  exit={{ scale: 0 }}
-                  className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full ring-2 ring-white motion-safe:animate-pulse"
-                />
-              )}
-            </AnimatePresence>
-          </motion.button>
-        </div>
-      </motion.div>
-
-      {/* Hero Credit Card (PRD 05) with Shimmer & Floating Glow */}
-      <motion.div
-        variants={itemVariants}
-        whileHover={{ scale: 1.01 }}
-        transition={{ type: 'spring', damping: 20 }}
-        className="p-4.5 bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#254bdb] rounded-3xl text-white shadow-xl shadow-blue-900/25 space-y-3 relative overflow-hidden"
-      >
-        {/* Subtle Decorative Gradient Circles */}
-        <div className="absolute -right-8 -top-8 w-36 h-36 bg-blue-400/20 rounded-full blur-2xl pointer-events-none"></div>
-        <div className="absolute -left-8 -bottom-8 w-36 h-36 bg-indigo-500/20 rounded-full blur-2xl pointer-events-none"></div>
-
-        <div className="flex items-center justify-between relative z-10">
-          <span className="text-[11px] font-medium text-blue-200 uppercase tracking-wider">
-            Crédito disponible
-          </span>
-          <motion.span
-            animate={{ scale: [1, 1.03, 1] }}
-            transition={{ repeat: Infinity, duration: 3, ease: 'easeInOut' }}
-            className="px-2.5 py-0.5 rounded-full bg-white/20 backdrop-blur text-[10px] font-bold border border-white/20 whitespace-nowrap shrink-0"
-          >
-            Nivel {credit?.level} · {credit?.level_name}
-          </motion.span>
-        </div>
-
-        <div className="relative z-10">
-          <div className="text-3xl font-black tracking-tight flex items-baseline">
-            <span className="text-2xl mr-1 font-extrabold text-blue-200">S/</span>
-            <AnimatedNumber value={(credit?.available_cents || 0) / 100} decimals={2} />
-          </div>
-          <div className="flex items-center gap-2 text-xs text-blue-100 mt-0.5">
-            <span>Poder de compra:</span>
-            <span className="font-extrabold text-white">
-              S/ <AnimatedNumber value={(credit?.purchasing_power_cents || 0) / 100} decimals={2} />
-            </span>
-            <span className="text-[10px] bg-blue-500/40 px-1.5 py-0.2 rounded font-semibold">
-              {credit?.down_payment_pct}% inicial
-            </span>
-          </div>
-        </div>
-
-        {/* Animated Progress Bar */}
-        <div className="space-y-1 pt-1 relative z-10">
-          <div className="h-2 w-full bg-blue-950/40 rounded-full overflow-hidden p-0.5">
-            <motion.div
-              initial={{ width: 0 }}
-              animate={{
-                width: `${Math.min(100, Math.round(((credit?.available_cents || 0) / (credit?.total_limit_cents || 140000)) * 100))}%`
-              }}
-              transition={{ duration: 0.9, ease: 'easeOut', delay: 0.1 }}
-              className="h-full bg-gradient-to-r from-teal-300 to-emerald-400 rounded-full shadow-sm"
-            />
-          </div>
-          <div className="flex justify-between text-[10px] text-blue-200">
-            <span>Usado: S/ {((credit?.used_cents || 0) / 100).toFixed(2)}</span>
-            <span>Total: S/ {((credit?.total_limit_cents || 140000) / 100).toFixed(2)}</span>
-          </div>
-        </div>
-
-        <div className="pt-1 flex items-center justify-between border-t border-white/10 text-[10px] text-blue-200 relative z-10">
-          <span className="flex items-center gap-1.5">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400"></span>
-            </span>
-            Crédito rotativo activo
-          </span>
-        </div>
-      </motion.div>
-
-      {/* Próximo vencimiento card */}
-      <AnimatePresence>
-        {nextInst && (
-          <motion.div
-            variants={itemVariants}
-            whileHover={{ y: -2 }}
-            className="p-3.5 bg-white rounded-2xl border border-blue-100 shadow-sm flex items-center justify-between"
-          >
-            <div className="space-y-0.5">
-              <div className="text-[10px] font-bold uppercase tracking-wider text-[#1a3bb0]">
-                Próximo vencimiento · Cuota {nextInst.number} de {nextInst.total}
-              </div>
-              <div className="text-xs font-bold text-[#0b2545] truncate max-w-[190px]">
-                {nextInst.merchant_name}
-              </div>
-              {(() => {
-                const due = dueText(nextInst.due_date);
-                return <div className={`text-[11px] ${due.late ? 'text-red-600 font-bold' : 'text-[#4a5f7e]'}`}>{due.text}</div>;
-              })()}
-              <button
-                type="button"
-                onClick={() => onNavigateTab('calendario')}
-                className="py-2.5 -my-1.5 text-[11px] font-bold text-[#1a3bb0] underline cursor-pointer"
-              >
-                Ver calendario
-              </button>
-            </div>
-            <div className="text-right flex flex-col items-end gap-1.5">
-              <div className="text-sm font-black text-[#0b2545]">
-                S/ {(nextInst.amount_cents / 100).toFixed(2)}
-              </div>
-              <motion.button
-                whileTap={{ scale: 0.92 }}
-                onClick={() => handlePayInstallment(nextInst.installment_id)}
-                disabled={paying}
-                className="px-3.5 py-1.5 bg-white border-2 border-[#1a3bb0] text-[#00248b] rounded-xl text-xs font-black transition cursor-pointer"
-              >
-                {paying ? '...' : 'Pagar ahora'}
-              </motion.button>
-            </div>
-          </motion.div>
         )}
-      </AnimatePresence>
+      </div>
+    );
+  }
 
-      {/* Acción principal: un solo botón primario por pantalla. Comprar a crédito vive en el botón central de la barra. */}
-      <motion.div variants={itemVariants}>
-        <motion.button
-          whileTap={{ scale: 0.98 }}
-          onClick={() => onNavigateTab('cobros')}
-          className="w-full py-4 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-base shadow-lg shadow-blue-900/25 flex items-center justify-center gap-2.5 cursor-pointer"
+  const unread = notificationsSeen ? 0 : data.unread_notifications || 0;
+  const validatorAlert = valStatus === 'NO_PERMISSION' || valStatus === 'OFF';
+
+  return (
+    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff]">
+      {/* 1. Encabezado: avatar, saludo, negocio, chip de formalidad y campana */}
+      <div className="flex items-center justify-between pt-0.5 gap-2">
+        <button
+          type="button"
+          onClick={onOpenProfile}
+          className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer"
         >
-          <span className="material-symbols-outlined text-2xl">qr_code_2</span>
-          Nuevo cobro
-        </motion.button>
-      </motion.div>
+          <Avatar url={data.avatar_url} name={data.business_name} size={42} />
+          <div className="min-w-0">
+            <div className="text-[11px] font-semibold text-[#4a5f7e] truncate">
+              {data.greeting_prefix}, {data.greeting_name}
+            </div>
+            <div className="text-base font-black text-[#0b2545] truncate leading-tight">
+              {data.business_name}
+            </div>
+            <span
+              className={`inline-flex items-center gap-1 mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                data.is_formal
+                  ? 'bg-emerald-100 text-emerald-800'
+                  : 'bg-amber-100 text-amber-900'
+              }`}
+            >
+              {data.is_formal ? `Formal · RUC ${data.ruc?.slice(0, 4) ?? ''}…` : 'Informal'}
+            </span>
+          </div>
+        </button>
 
-      {/* Consejo Kuota Progress */}
-      <motion.div
-        variants={itemVariants}
-        whileHover={{ scale: 1.01 }}
-        className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] shadow-sm space-y-2"
+        <button
+          type="button"
+          onClick={onOpenNotifications}
+          aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
+          className="w-10 h-10 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#0b2545] relative shrink-0 cursor-pointer shadow-xs"
+        >
+          <Bell size={18} />
+          {unread > 0 && (
+            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">
+              {unread > 9 ? '9+' : unread}
+            </span>
+          )}
+        </button>
+      </div>
+
+      {/* 3. Alerta roja fija si el Validador Yape/Plin está apagado */}
+      {validatorAlert && (
+        <div role="alert" className="p-3.5 rounded-2xl bg-red-600 text-white shadow-md space-y-2">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={18} className="shrink-0 mt-0.5" />
+            <div className="flex-1 min-w-0">
+              <p className="text-xs font-black">Validador Yape y Plin desactivado</p>
+              <p className="text-[11px] text-red-100 leading-snug mt-0.5">
+                Sin el permiso de notificaciones no podemos validar tus depósitos automáticamente.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void enableListener().then(() => setValStatus(listenerStatus()))}
+              className="px-3.5 py-1.5 rounded-xl bg-white text-red-700 font-black text-xs cursor-pointer"
+            >
+              Activar ahora
+            </button>
+            <button
+              type="button"
+              onClick={() => void openBatteryGuideSettings()}
+              className="px-3 py-1.5 rounded-xl bg-red-700/80 text-white font-bold text-[11px] cursor-pointer"
+            >
+              Ajuste de batería
+            </button>
+          </div>
+        </div>
+      )}
+
+      {offlineQueued > 0 && (
+        <div className="px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
+          Subida pendiente: {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} en cola offline esperando conexión.
+        </div>
+      )}
+
+      {/* 2. Ventas de hoy (tarjeta principal) */}
+      <button
+        type="button"
+        onClick={() => onNavigateTab('ventas')}
+        className="w-full text-left p-4.5 bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#254bdb] rounded-3xl text-white shadow-xl shadow-blue-900/20 space-y-3 cursor-pointer active:scale-[0.99] transition"
       >
         <div className="flex items-center justify-between">
-          <div className="flex items-center gap-1.5 text-xs font-bold text-[#0b2545]">
-            <Sparkles size={16} className="text-amber-500 animate-spin-slow" />
-            <span>Camino al Nivel {progress?.next_level}</span>
-          </div>
-          <span className="text-[10px] font-bold text-[#1a3bb0]">
-            {progress?.consecutive_on_time} de {progress?.target} compras puntuales
+          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+            Ventas de hoy
+          </span>
+          <span className="text-[11px] font-bold bg-white/15 px-2.5 py-0.5 rounded-full">
+            {data.today_sales.count} validada{data.today_sales.count === 1 ? '' : 's'}
           </span>
         </div>
-        <div className="h-1.5 w-full bg-[#e1e8f8] rounded-full overflow-hidden">
-          <motion.div
-            initial={{ width: 0 }}
-            animate={{ width: `${Math.min(100, ((progress?.consecutive_on_time || 0) / (progress?.target || 3)) * 100)}%` }}
-            transition={{ duration: 0.8, ease: 'easeOut' }}
-            className="h-full bg-gradient-to-r from-[#1a3bb0] to-emerald-500 rounded-full"
-          />
-        </div>
-        <p className="text-[11px] text-[#4a5f7e]">
-          Al completar 3 compras consecutivas sin retrasos, asciendes a <strong>Nivel 2</strong> y tu inicial baja de 50% a 40%.
-        </p>
-      </motion.div>
 
-      {/* Score Kuota — Bloque 1 + 5 */}
-      {scoreData && (
-        <motion.div
-          variants={itemVariants}
-          whileHover={{ scale: 1.01 }}
-          className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] shadow-sm space-y-2"
+        <div className="text-3xl font-black tracking-tight tabular-nums">
+          {soles(data.today_sales.total_cents)}
+        </div>
+
+        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/15 text-[10px]">
+          <div>
+            <p className="text-blue-200">Yape / Plin</p>
+            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.yape_plin_cents)}</p>
+          </div>
+          <div>
+            <p className="text-blue-200">Kuota POS</p>
+            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.pos_cents)}</p>
+          </div>
+          <div>
+            <p className="text-blue-200">Agente</p>
+            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.agent_cents)}</p>
+          </div>
+        </div>
+
+        {data.is_formal && (
+          <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-emerald-200 font-bold">
+            <span>Te llega en 48 h: {soles(data.today_sales.pending_48h_cents)}</span>
+            <ChevronRight size={15} />
+          </div>
+        )}
+      </button>
+
+      {/* 4. Accesos rápidos (4) */}
+      <div className="grid grid-cols-4 gap-2">
+        <button
+          type="button"
+          onClick={onOpenCharge}
+          className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition relative"
         >
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-1.5 text-xs font-bold text-[#0b2545]">
-              <span className="material-symbols-outlined text-base text-[#1a3bb0]">speed</span>
-              <span>Score Kuota · {scoreData.label}</span>
-            </div>
-            <div className="flex items-center gap-1.5">
-              {scoreData.scoring_level >= 1 && (
-                <span className="text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 px-1.5 py-0.5 rounded-full">
-                  SUNAT ✓
-                </span>
-              )}
-              <span className="text-sm font-black text-[#1a3bb0]">
-                <AnimatedNumber value={scoreData.total} decimals={0} />
-              </span>
-            </div>
-          </div>
-          {(() => {
-            const LEVELS = [{ at: 450, name: 'Básico' }, { at: 600, name: 'Intermedio' }, { at: 750, name: 'Avanzado' }];
-            const total = scoreData.total as number;
-            const next = LEVELS.find((l) => l.at > total);
-            const start = [...LEVELS].reverse().find((l) => l.at <= total)?.at ?? 300;
-            const pct = next ? Math.max(4, Math.round(((total - start) / (next.at - start)) * 100)) : 100;
-            return (
-              <div className="space-y-1">
-                <div className="h-2.5 w-full bg-[#e1e8f8] rounded-full overflow-hidden" role="progressbar" aria-valuemin={start} aria-valuemax={next?.at ?? total} aria-valuenow={total}>
-                  <motion.div
-                    initial={{ width: 0 }}
-                    animate={{ width: `${pct}%` }}
-                    transition={{ duration: 0.9, ease: 'easeOut' }}
-                    className="h-full bg-gradient-to-r from-[#1a3bb0] to-teal-500 rounded-full"
-                  />
-                </div>
-                <p className="text-[11px] font-bold text-[#0b2545]">
-                  {next ? (
-                    <>Te faltan <span className="text-[#1a3bb0]">{next.at - total} pts</span> para llegar a {next.name} · mejor límite de crédito</>
-                  ) : (
-                    <>¡Tienes el puntaje más alto! Sigue pagando a tiempo para mantenerlo.</>
-                  )}
-                </p>
-              </div>
-            );
-          })()}
-          {/* Level 0 dimensions */}
-          <div className="grid grid-cols-3 gap-1 pt-0.5">
-            {[
-              { label: 'Pagos', val: scoreData.payment_behavior, max: 200 },
-              { label: 'Ventas', val: scoreData.sales_regularity, max: 150 },
-              { label: 'Clientes', val: scoreData.payer_diversity, max: 100 },
-            ].map(({ label, val, max }) => (
-              <div key={label} className="text-center">
-                <div className="text-[10px] text-[#4a5f7e] font-medium">{label}</div>
-                <div className="text-[10px] font-bold text-[#0b2545]">{val}/{max}</div>
-              </div>
-            ))}
-          </div>
-          {/* Level 1 dimensions — solo si hay datos externos */}
-          {scoreData.scoring_level >= 1 && (
-            <div className="grid grid-cols-3 gap-1 border-t border-[#f0f4ff] pt-1.5">
-              {[
-                { label: 'SUNAT', val: scoreData.sunat_activo, max: 80 },
-                { label: 'Formal', val: scoreData.formalizacion, max: 70 },
-                { label: 'Yape/Plin', val: scoreData.captura_pagos, max: 50 },
-              ].map(({ label, val, max }) => (
-                <div key={label} className="text-center">
-                  <div className="text-[10px] text-teal-600 font-medium">{label}</div>
-                  <div className="text-[10px] font-bold text-teal-800">{val}/{max}</div>
-                </div>
-              ))}
-            </div>
+          {!data.is_formal && (
+            <span className="absolute top-1.5 right-1.5 text-amber-600" title="Requiere RUC">
+              <Lock size={11} />
+            </span>
           )}
-        </motion.div>
+          <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
+            <CreditCard size={18} />
+          </div>
+          <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Cobrar tarjeta</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('agente')}
+          className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition"
+        >
+          <div className="w-9 h-9 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+            <Bot size={18} />
+          </div>
+          <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Mi agente</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => onNavigateTab('ventas')}
+          className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition"
+        >
+          <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
+            <Receipt size={18} />
+          </div>
+          <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Mis ventas</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenProducts}
+          className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition"
+        >
+          <div className="w-9 h-9 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+            <LayoutGrid size={18} />
+          </div>
+          <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Mis productos</span>
+        </button>
+      </div>
+
+      {/* 5. Tarjeta Mis productos (con los íconos de los 6 productos) */}
+      <button
+        type="button"
+        onClick={onOpenProducts}
+        className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex items-center justify-between gap-2 text-left cursor-pointer hover:border-[#b6ccfd] transition"
+      >
+        <div className="min-w-0 flex-1 space-y-2">
+          <div>
+            <p className="text-xs font-black text-[#0b2545]">Mis productos</p>
+            <p className="text-[11px] text-[#4a5f7e]">
+              {data.products_summary.active_count} activos · {data.products_summary.upcoming_count} próximamente
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <span title="Validador Yape y Plin" className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
+              <Radio size={14} />
+            </span>
+            <span title="Kuota POS" className={`w-7 h-7 rounded-lg border flex items-center justify-center ${data.pos_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#eff3ff] text-[#1a3bb0] border-[#d3dcf2]'}`}>
+              <CreditCard size={14} />
+            </span>
+            <span title="Agente WhatsApp" className={`w-7 h-7 rounded-lg border flex items-center justify-center ${data.agent_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#eff3ff] text-[#1a3bb0] border-[#d3dcf2]'}`}>
+              <Bot size={14} />
+            </span>
+            <span title="Tienda Agentic Commerce (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+              <Store size={14} />
+            </span>
+            <span title="BNPL diario (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+              <Sparkles size={14} />
+            </span>
+            <span title="Crédito por niveles (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+              <Wallet size={14} />
+            </span>
+          </div>
+        </div>
+        <ChevronRight size={17} className="text-[#4a5f7e] shrink-0" />
+      </button>
+
+      {/* 7. Banner Formalízate (solo informales) */}
+      {!data.is_formal && (
+        <button
+          type="button"
+          onClick={onOpenFormalize}
+          className="w-full p-3.5 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
+        >
+          <div className="min-w-0">
+            <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase text-amber-800">
+              <Lock size={11} /> Formalízate con tu RUC
+            </span>
+            <p className="text-xs font-bold text-[#0b2545] mt-0.5 leading-snug">
+              Acepta tarjetas al 1% y emite boletas automáticas: registra tu RUC.
+            </p>
+          </div>
+          <ChevronRight size={18} className="text-amber-700 shrink-0" />
+        </button>
       )}
 
-      {/* Beneficios: solo con promociones reales cargadas */}
-      {data?.promotions?.length > 0 && (
-      <motion.div variants={itemVariants} className="space-y-2 pb-2">
-        <div className="flex items-center justify-between text-xs font-bold text-[#0b2545]">
-          <span>Beneficios y Promociones</span>
+      {/* 6. Últimas ventas (5 más recientes) */}
+      <section className="space-y-2">
+        <div className="flex items-center justify-between">
+          <h2 className="text-xs font-black text-[#0b2545] uppercase tracking-wider">Últimas ventas</h2>
+          <button
+            type="button"
+            onClick={() => onNavigateTab('ventas')}
+            className="text-xs font-bold text-[#1a3bb0] cursor-pointer"
+          >
+            Ver todas
+          </button>
         </div>
 
-        <div className="space-y-2">
-          {data?.promotions?.map((promo: any) => (
-            <motion.div
-              key={promo.id}
-              whileHover={{ x: 2, scale: 1.01 }}
-              className="p-3 bg-white rounded-2xl border border-[#e1e8f8] shadow-sm flex items-center justify-between hover:border-blue-200 transition"
-            >
-              <div>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-blue-50 text-[#1a3bb0]">
-                  {promo.tag}
-                </span>
-                <div className="text-xs font-bold text-[#0b2545] mt-1">{promo.headline}</div>
-                <div className="text-[10px] text-[#4a5f7e]">{promo.partner_name} · {promo.description}</div>
-              </div>
-              <span className="text-[10px] font-bold text-amber-700 bg-amber-50 px-2 py-1 rounded-lg shrink-0">
-                {promo.ends_in_days}d restantes
-              </span>
-            </motion.div>
-          ))}
+        {data.recent_sales.length === 0 ? (
+          <div className="p-4 rounded-2xl bg-white border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
+            Aún no hay pagos validados. Cada Yape, Plin o cobro Kuota aparecerá aquí automáticamente.
+          </div>
+        ) : (
+          <div className="space-y-2">
+            {data.recent_sales.map((s) => {
+              const isPending = s.status === 'PENDING';
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onNavigateTab('ventas')}
+                  className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-bold text-[#0b2545] truncate">
+                      {s.concept || s.payer_name || 'Venta validada'}
+                    </p>
+                    <p className="text-[10px] text-[#4a5f7e] truncate">
+                      {channelLabel(s.source)} · {new Date(s.occurred_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' })}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="text-xs font-black text-[#0b2545] tabular-nums">{soles(s.amount_cents)}</p>
+                    <span
+                      className={`inline-block text-[10px] font-bold px-1.5 py-0.5 rounded-full ${
+                        isPending ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'
+                      }`}
+                    >
+                      {isPending ? 'Pendiente' : 'Validada'}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {/* 8. Banner del próximo taller de mentorías y formalización */}
+      {data.workshop && (
+        <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs flex items-start gap-3">
+          <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
+            <Calendar size={18} />
+          </div>
+          <div className="min-w-0 flex-1">
+            <span className="text-[10px] font-black uppercase text-[#1a3bb0]">Próximo taller gratuito</span>
+            <p className="text-xs font-bold text-[#0b2545] leading-snug mt-0.5">{data.workshop.title}</p>
+            <p className="text-[10px] text-[#4a5f7e] mt-0.5">
+              {data.workshop.channel} · {data.workshop.seats_note}
+            </p>
+          </div>
         </div>
-      </motion.div>
       )}
-    </motion.div>
+    </div>
   );
 };

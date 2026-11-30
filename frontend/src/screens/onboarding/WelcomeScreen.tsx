@@ -1,133 +1,128 @@
-import { API_ORIGIN } from '../../api/client';
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
+import { API_ORIGIN, api } from '../../api/client';
 import { FEE_PCT } from '../../config/fee';
-import { api } from '../../api/client';
-import { CheckCircle2, ShieldCheck, Sparkles, Building2, Store, KeyRound } from 'lucide-react';
+import { CheckCircle2, KeyRound, ShieldCheck, ShoppingBag, Sparkles, Store } from 'lucide-react';
 
 interface WelcomeScreenProps {
-  onSelectRole: (role: 'MERCHANT' | 'PROVIDER', sessionId: string) => void;
+  /** A1 v2: "Soy comercio" (MERCHANT) o "Quiero comprar" (BUYER). */
+  onSelectRole: (role: 'MERCHANT' | 'BUYER', sessionId: string) => void;
   onLogin: () => void;
-  /** El servidor devuelve el id real de la sesión de registro: la app debe usar ese, no el provisional. */
   onSessionResolved?: (sessionId: string) => void;
 }
 
 export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectRole, onLogin, onSessionResolved }) => {
   const [stats, setStats] = useState({ active_businesses: 18500 });
+  const [creatingRole, setCreatingRole] = useState<'MERCHANT' | 'BUYER' | null>(null);
 
   useEffect(() => {
-    api.getStats().then(setStats).catch(console.error);
+    api.getStats().then(setStats).catch(() => {});
   }, []);
 
-  const handleChoose = (role: 'MERCHANT' | 'PROVIDER') => {
-    // Instantaneous optimistic navigation (0ms tap lag)
-    const optimisticSessionId = `ses_${role.toLowerCase()}_${Date.now()}`;
-    onSelectRole(role, optimisticSessionId);
-
-    // Sync session creation in background
-    api
-      .createSession(role)
-      .then((res: any) => {
-        if (res?.session_id) onSessionResolved?.(res.session_id);
-      })
-      .catch((err) => {
-        console.warn('Session background sync note:', err);
-      });
+  const handleChoose = async (role: 'MERCHANT' | 'BUYER') => {
+    if (creatingRole) return;
+    if (role === 'BUYER') {
+      onSelectRole(role, `ses_buyer_${Date.now()}`);
+      return;
+    }
+    setCreatingRole(role);
+    try {
+      const res: any = await api.createSession(role);
+      const sid = res?.session_id || `ses_merchant_${Date.now()}`;
+      onSessionResolved?.(sid);
+      onSelectRole(role, sid);
+    } catch {
+      onSelectRole(role, `ses_merchant_${Date.now()}`);
+    } finally {
+      setCreatingRole(null);
+    }
   };
 
   return (
     <div className="flex-1 flex flex-col justify-between p-4.5 bg-gradient-to-b from-[#f9f9ff] via-[#eff3ff] to-[#e6edfd] overflow-y-auto">
-      {/* Top Brand & Community Badge */}
-      <div className="space-y-2.5 pt-1">
+      <div className="space-y-3 pt-1">
         <div className="flex items-center justify-between">
           <img
             src="/brand/Kuotalogotiposvg.svg"
             alt="Kuota"
-            className="h-9 object-contain drop-shadow-sm"
+            className="h-8 object-contain drop-shadow-sm"
           />
-        </div>
-
-        {/* Community counter */}
-        <div className="inline-flex items-center gap-1.5 px-3 py-1 bg-white/80 backdrop-blur rounded-full border border-[#c5c5d6]/50 shadow-xs">
-          <Sparkles size={13} className="text-[#1a3bb0]" />
-          <span className="text-[11px] font-semibold text-[#0b2545]">
-            Comunidad activa · +{stats.active_businesses.toLocaleString()} negocios
+          <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full bg-white/85 text-[#1a3bb0] border border-[#c5cfe8]">
+            <Sparkles size={11} /> +{stats.active_businesses.toLocaleString()} comercios
           </span>
         </div>
 
-        {/* Hero Title & Subtitle */}
-        <div className="pt-1">
-          <h1 className="text-2xl font-black text-[#0b2545] tracking-tight leading-tight">
-            El crédito inteligente para tu comercio
-          </h1>
-          <p className="text-xs text-[#4a5f7e] mt-1.5 leading-relaxed">
-            Financia mercadería con proveedores aliados, cobra a tus clientes al {FEE_PCT}% y haz crecer tu capital sin trámites bancarios.
-          </p>
+        {/* A1 · Imagen protagonista (ilustración vectorial nítida: validador + agente + POS 1%) */}
+        <div className="relative rounded-3xl bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#2e57e5] p-4 text-white overflow-hidden shadow-lg shadow-blue-900/20">
+          <div className="absolute -right-6 -top-6 w-28 h-28 rounded-full bg-white/10" aria-hidden="true" />
+          <div className="absolute -left-6 -bottom-8 w-24 h-24 rounded-full bg-emerald-400/20" aria-hidden="true" />
+          <div className="relative flex items-center gap-3.5">
+            <div className="w-16 h-16 rounded-2xl bg-white/15 backdrop-blur border border-white/25 flex flex-col items-center justify-center shrink-0 shadow-inner">
+              <CheckCircle2 size={28} className="text-emerald-300" />
+              <span className="text-[9px] font-black tracking-wider mt-0.5 text-blue-100">VALIDADO</span>
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[10px] font-black text-emerald-200">
+                <ShieldCheck size={11} /> Te yapearon S/ 45.00 · Validado
+              </div>
+              <p className="text-[11px] text-blue-100 leading-snug">
+                Validador Yape y Plin gratis, Agente WhatsApp y Kuota POS al {FEE_PCT}% desde una sola app.
+              </p>
+            </div>
+          </div>
         </div>
 
-        {/* Trust Badges */}
-        <div className="grid grid-cols-2 gap-2 pt-0.5">
-          <div className="p-2.5 bg-white/70 rounded-2xl border border-blue-100 flex items-center gap-2 shadow-xs">
-            <ShieldCheck size={18} className="text-[#1a3bb0] shrink-0" />
-            <div className="text-[10px] font-semibold text-[#0b2545] leading-tight">
-              Aprobación en 5 minutos
-            </div>
-          </div>
-          <div className="p-2.5 bg-white/70 rounded-2xl border border-blue-100 flex items-center gap-2 shadow-xs">
-            <CheckCircle2 size={18} className="text-emerald-700 shrink-0" />
-            <div className="text-[10px] font-semibold text-[#0b2545] leading-tight">
-              Cero aval · 100% digital
-            </div>
-          </div>
-        </div>
+        {/* Propuesta en una línea */}
+        <h1 className="text-xl font-black text-[#0b2545] tracking-tight leading-snug">
+          Valida tus pagos, vende por WhatsApp y cobra al {FEE_PCT}%.
+        </h1>
       </div>
 
-      {/* Role Selector Actions */}
-      <div className="space-y-2.5 pt-3 pb-1">
-        <div className="text-[11px] font-bold uppercase tracking-wider text-[#4a5f7e] text-center mb-0.5">
-          Elige cómo deseas operar
-        </div>
-
-        {/* Merchant Card */}
+      {/* A1: Dos caminos principales + Ya tengo cuenta */}
+      <div className="space-y-2.5 pt-4 pb-1">
+        {/* Primario: Soy comercio */}
         <button
-          onClick={() => handleChoose('MERCHANT')}
-          className="w-full text-left p-3.5 bg-white rounded-2xl border-2 border-transparent hover:border-[#1a3bb0] shadow-md shadow-blue-900/5 active:scale-[0.98] transition group relative overflow-hidden cursor-pointer"
+          type="button"
+          disabled={!!creatingRole}
+          onClick={() => void handleChoose('MERCHANT')}
+          className="w-full text-left p-4 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl shadow-lg shadow-blue-900/20 active:scale-[0.98] transition cursor-pointer disabled:opacity-70"
         >
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#eff3ff] group-hover:bg-[#1a3bb0] text-[#1a3bb0] group-hover:text-white transition flex items-center justify-center shrink-0">
+            <div className="w-11 h-11 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
               <Store size={22} />
             </div>
             <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm text-[#0b2545]">Soy emprendedor</span>
-                <span className="text-[10px] font-bold text-[#1a3bb0] bg-blue-50 px-2 py-0.5 rounded-full">
-                  Línea S/ 1,400
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-sm">Soy comercio</span>
+                <span className="text-[10px] font-bold bg-white/20 px-2 py-0.5 rounded-full">
+                  Gratis con DNI
                 </span>
               </div>
-              <p className="text-[11px] text-[#4a5f7e] mt-0.5 leading-snug">
-                Compro mercadería al crédito y cobro con link al {FEE_PCT}%
+              <p className="text-[11px] text-blue-100 mt-0.5 leading-snug">
+                Valido Yape y Plin con sonido, activo mi agente WhatsApp y cobro al {FEE_PCT}% con RUC
               </p>
             </div>
           </div>
         </button>
 
-        {/* Provider Card */}
+        {/* Secundario: Quiero comprar */}
         <button
-          onClick={() => handleChoose('PROVIDER')}
-          className="w-full text-left p-3.5 bg-white rounded-2xl border-2 border-transparent hover:border-[#1a3bb0] shadow-md shadow-blue-900/5 active:scale-[0.98] transition group relative overflow-hidden cursor-pointer"
+          type="button"
+          onClick={() => handleChoose('BUYER')}
+          className="w-full text-left p-3.5 bg-white rounded-2xl border-2 border-[#dce5fb] hover:border-[#1a3bb0] shadow-sm active:scale-[0.98] transition cursor-pointer"
         >
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-xl bg-[#eff3ff] group-hover:bg-[#0b2545] text-[#0b2545] group-hover:text-white transition flex items-center justify-center shrink-0">
-              <Building2 size={22} />
+            <div className="w-11 h-11 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
+              <ShoppingBag size={21} />
             </div>
             <div className="flex-1">
-              <div className="flex items-center justify-between">
-                <span className="font-bold text-sm text-[#0b2545]">Soy proveedor</span>
-                <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
-                  Tarifa {FEE_PCT}%
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-black text-sm text-[#0b2545]">Quiero comprar</span>
+                <span className="text-[10px] font-bold text-[#1a3bb0] bg-[#eff3ff] px-2 py-0.5 rounded-full">
+                  Lista de espera
                 </span>
               </div>
               <p className="text-[11px] text-[#4a5f7e] mt-0.5 leading-snug">
-                Vendo al por mayor y recibo abono inmediato garantizado
+                Crea tu perfil y dile a tu agente de compras qué te gustaría que consiga por ti
               </p>
             </div>
           </div>
@@ -143,8 +138,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectRole, onLo
           <span>Ya tengo cuenta · Iniciar sesión</span>
         </button>
 
-        {/* Legal disclaimer */}
-        <p className="text-[11.5px] leading-relaxed text-center text-[#4a5f7e] px-2 pb-1">
+        <p className="text-[11px] leading-relaxed text-center text-[#4a5f7e] px-2 pb-1">
           Al continuar, aceptas nuestros{' '}
           <a href={`${API_ORIGIN}/legal/terminos`} target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#1a3bb0] hover:text-[#00248b]">Términos</a> y la{' '}
           <a href={`${API_ORIGIN}/legal/privacidad`} target="_blank" rel="noopener noreferrer" className="underline font-semibold text-[#1a3bb0] hover:text-[#00248b]">Privacidad</a>.

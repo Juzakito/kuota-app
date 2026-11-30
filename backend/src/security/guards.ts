@@ -4,7 +4,7 @@
 // para compartir contadores entre todas las instancias Railway.
 import type { NextFunction, Request, Response } from 'express';
 import { paymentsDb as db } from '../db/client.js';
-import { canonicalJson, sha256Hex } from './crypto.js';
+import { canonicalJson, safeEqual, sha256Hex } from './crypto.js';
 import { clientIp, fail, headerString } from './http.js';
 import { nowIso } from './time.js';
 
@@ -154,9 +154,7 @@ declare global {
 
 function safeEqualToken(candidate: string, expected: string): boolean {
   if (!candidate || !expected) return false;
-  const a = Buffer.from(sha256Hex(candidate));
-  const b = Buffer.from(sha256Hex(expected));
-  return a.equals(b);
+  return safeEqual(sha256Hex(candidate), sha256Hex(expected));
 }
 
 /**
@@ -182,8 +180,8 @@ export function requireAdmin(adminToken: string) {
 
     if (!role) return fail(res, 401, 'ADMIN_REQUIRED', 'Credencial de operaciones requerida.');
 
-    // Un token READ solo puede hacer GET o disparar la conciliación programada.
-    if (role === 'READ' && req.method !== 'GET' && !req.path.startsWith('/reconciliation/')) {
+    // Un token READ solo puede hacer GET o disparar la conciliación programada (sin reportes arbitrarios).
+    if (role === 'READ' && req.method !== 'GET' && req.path !== '/reconciliation/scheduled') {
       return fail(res, 403, 'ADMIN_ROLE_FORBIDDEN', 'Este token es de solo lectura.');
     }
 

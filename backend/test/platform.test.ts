@@ -94,12 +94,16 @@ describe('Migraciones', () => {
         '0028_audit_hmac.sql',
         '0029_rate_limit_shared.sql',
         '0030_link_settlement.sql',
-        '0031_security_p1.sql'
+        '0031_security_p1.sql',
+        '0032_v2_commerce_agent_buyer.sql',
+        '0033_v2_1_pos_pro_ops.sql',
+        '0034_v2_2_integrations_ops.sql',
+        '0035_v2_3_security_hardening.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 31);
+    assert.equal(again!.n, 35);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {

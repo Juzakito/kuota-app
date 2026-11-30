@@ -1,14 +1,18 @@
 import { Router } from 'express';
+import { randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { sunatService } from '../services/sunat.service.js';
-import { hashPin, pinProblem, randomToken } from '../security/crypto.js';
+import { hashPin, pinProblem, randomToken, safeEqual, sha256Hex } from '../security/crypto.js';
 import { credentialFor, isValidDeviceId, issueIdentityToken, issueRefreshToken, linkDevice, setMerchantPinHash } from '../security/auth.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { getKycByPublicId, refreshFromProvider, startVerification } from '../services/kyc.service.js';
 import { DiditError, diditEnabled } from '../integrations/didit.js';
+import { sendOtpMessage } from '../integrations/messaging.js';
 import { config } from '../security/config.js';
 import { RUC_NOT_YOURS, rucOwnership } from '../security/rucOwnership.js';
+import { rateLimit } from '../security/guards.js';
+import { addMinutes, nowIso } from '../security/time.js';
 
 // IDs de solicitud KYC: randomToken(16) → 128 bits de entropía, no adivinables.
 const maskTail = (v: unknown, keep: number) => (typeof v === 'string' && v.length > keep ? '•'.repeat(v.length - keep) + v.slice(-keep) : v ?? null);
@@ -34,27 +38,37 @@ async function ensureSession(sessionId: string, role: 'MERCHANT' | 'PROVIDER' = 
   return session;
 }
 
-// PRD 01: Crear sesión de onboarding
+// PRD 01 / v2 A1: Crear sesión de onboarding (MERCHANT, PROVIDER o BUYER)
 onboardingRouter.post('/sessions', async (req, res) => {
   const { role, device_id, accepted_terms_version, accepted_privacy_version } = req.body;
 
-  if (!role || !['MERCHANT', 'PROVIDER'].includes(role)) {
+  if (!role || !['MERCHANT', 'PROVIDER', 'BUYER'].includes(role)) {
     return res.status(422).json({
-      error: { code: 'ROLE_INVALID', message: 'Elige un perfil válido (MERCHANT o PROVIDER).' }
+      error: { code: 'ROLE_INVALID', message: 'Elige un perfil válido (MERCHANT, BUYER o PROVIDER).' }
     });
   }
 
-  const termsVer = accepted_terms_version || '2026.1';
-  const privVer = accepted_privacy_version || '2026.1';
+  const termsVer = accepted_terms_version || '2026.2';
+  const privVer = accepted_privacy_version || '2026.2';
 
-  const sessionId = 'ses_' + uuidv4().substring(0, 12);
-  const nextStep = role === 'MERCHANT' ? 'merchant_identity' : 'provider_fiscal';
+  const sessionId = 'ses_' + randomToken(16);
+  const nextStep = role === 'MERCHANT' ? 'merchant_identity' : role === 'BUYER' ? 'buyer_phone' : 'provider_fiscal';
   const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
   await db.prepare(`
-    INSERT INTO onboarding_sessions (id, role, device_id, status, current_step, terms_version, privacy_version, accepted_at, expires_at)
-    VALUES (?, ?, ?, 'IN_PROGRESS', ?, ?, ?, utc_now_text(), ?)
-  `).run(sessionId, role, device_id || 'dev_unknown', nextStep, termsVer, privVer, expiresAt);
+    INSERT INTO onboarding_sessions (id, role, device_id, status, current_step, terms_version, privacy_version, accepted_at, ip, user_agent, expires_at)
+    VALUES (?, ?, ?, 'IN_PROGRESS', ?, ?, ?, utc_now_text(), ?, ?, ?)
+  `).run(
+    sessionId,
+    role,
+    typeof device_id === 'string' && device_id.trim() ? device_id.trim().slice(0, 64) : 'dev_unknown',
+    nextStep,
+    termsVer,
+    privVer,
+    clientIp(req),
+    headerString(req, 'user-agent')?.slice(0, 200) ?? null,
+    expiresAt
+  );
 
   res.status(201).json({
     session_id: sessionId,
@@ -62,6 +76,85 @@ onboardingRouter.post('/sessions', async (req, res) => {
     next_step: nextStep,
     expires_at: expiresAt
   });
+});
+
+// A4 / APK-052: Enviar y verificar OTP de celular (SMS o WhatsApp)
+const otpLimiter = rateLimit({ name: 'otp', windowMs: 60_000, max: 10 });
+const normPhone9 = (v: unknown) => {
+  const d = String(v ?? '').replace(/\D/g, '');
+  const n = d.length === 11 && d.startsWith('51') ? d.slice(2) : d;
+  return /^9\d{8}$/.test(n) ? n : null;
+};
+
+onboardingRouter.post('/otp/send', otpLimiter, async (req, res) => {
+  const p9 = normPhone9(req.body?.phone);
+  if (!p9) return fail(res, 422, 'PHONE_INVALID', 'Ingresa un celular peruano de 9 dígitos.');
+  const purpose = typeof req.body?.purpose === 'string' ? req.body.purpose.slice(0, 32) : 'REGISTER';
+  const channel = req.body?.channel === 'SMS' ? 'SMS' : 'WHATSAPP';
+  const code = String(randomInt(100000, 1000000));
+  const id = 'otp_' + randomToken(12);
+  const expiresAt = addMinutes(new Date(), 10).toISOString();
+  await db
+    .prepare('INSERT INTO phone_otps (id, phone, purpose, code_hash, attempts, expires_at, created_at) VALUES (?, ?, ?, ?, 0, ?, ?)')
+    .run(id, `+51${p9}`, purpose, sha256Hex(`${id}:${code}`), expiresAt, nowIso());
+  const delivery = await sendOtpMessage(`+51${p9}`, code, channel);
+  if (config.isProd && !config.sandboxEnabled && !delivery.delivered) {
+    return fail(res, 502, 'OTP_DELIVERY_FAILED', 'No pudimos enviar el código por WhatsApp ni SMS. Inténtalo nuevamente.');
+  }
+  const exposeCode = !config.isProd || config.sandboxEnabled;
+  res.status(201).json({
+    otp_id: id,
+    phone_masked: `+51 ••• ••• ${p9.slice(-3)}`,
+    channel,
+    delivered: delivery.delivered,
+    delivery_provider: delivery.provider,
+    expires_at: expiresAt,
+    // En desarrollo/sandbox explícito se devuelve dev_code para pruebas sin pasarela SMS/WhatsApp.
+    ...(exposeCode ? { dev_code: code } : {})
+  });
+});
+
+onboardingRouter.post('/otp/verify', otpLimiter, async (req, res) => {
+  const otpId = typeof req.body?.otp_id === 'string' ? req.body.otp_id : '';
+  const code = typeof req.body?.code === 'string' ? req.body.code.replace(/\D/g, '') : '';
+  if (!otpId || code.length !== 6) {
+    return fail(res, 422, 'OTP_INVALID', 'Ingresa el código de 6 dígitos que recibiste.');
+  }
+  const row = (await db.prepare('SELECT * FROM phone_otps WHERE id = ?').get(otpId)) as any;
+  if (!row) return fail(res, 404, 'OTP_NOT_FOUND', 'Código no encontrado. Solicita uno nuevo.');
+  if (row.verified_at) return res.json({ verified: true, phone: row.phone, otp_id: row.id });
+  if (new Date(row.expires_at) < new Date()) return fail(res, 410, 'OTP_EXPIRED', 'El código venció. Solicita uno nuevo.');
+  if (row.attempts >= 5) return fail(res, 429, 'OTP_LOCKED', 'Demasiados intentos incorrectos. Solicita un nuevo código.');
+
+  if (!safeEqual(sha256Hex(`${row.id}:${code}`), row.code_hash)) {
+    await db.prepare('UPDATE phone_otps SET attempts = attempts + 1 WHERE id = ? AND attempts < 5').run(row.id);
+    return fail(res, 401, 'OTP_MISMATCH', 'El código no coincide. Revísalo e inténtalo de nuevo.');
+  }
+  const claimed = (await db.prepare('UPDATE phone_otps SET verified_at = ? WHERE id = ? AND verified_at IS NULL AND attempts < 5').run(nowIso(), row.id)).changes;
+  if (claimed !== 1) return fail(res, 409, 'OTP_ALREADY_USED', 'El código ya fue usado. Solicita uno nuevo.');
+  res.json({ verified: true, phone: row.phone, otp_id: row.id });
+});
+
+// R4 · Ubicación del comercio durante el registro informal (GPS + zona + dirección + distrito)
+onboardingRouter.put('/sessions/:id/merchant-location', async (req, res) => {
+  const sessionId = req.params.id;
+  await ensureSession(sessionId, 'MERCHANT');
+  const b = (req.body ?? {}) as Record<string, any>;
+  const address = typeof b.address === 'string' ? b.address.trim().slice(0, 180) : '';
+  const zone = typeof b.zone === 'string' ? b.zone.trim().slice(0, 80) : null;
+  const district = typeof b.district === 'string' ? b.district.trim().slice(0, 80) : null;
+  const lat = Number.isFinite(Number(b.lat)) ? Number(b.lat) : null;
+  const lng = Number.isFinite(Number(b.lng)) ? Number(b.lng) : null;
+  if (!address) return fail(res, 422, 'ADDRESS_REQUIRED', 'Ingresa la dirección o puesto de tu negocio.');
+
+  const existing = (await db.prepare('SELECT id FROM merchant_profiles WHERE session_id = ?').get(sessionId)) as { id: string } | undefined;
+  if (existing) {
+    await db
+      .prepare('UPDATE merchant_profiles SET address = ?, zone = ?, district = ?, lat = ?, lng = ?, updated_at = utc_now_text() WHERE session_id = ?')
+      .run(address, zone, district, lat, lng, sessionId);
+  }
+  await db.prepare("UPDATE onboarding_sessions SET current_step = 'merchant_validator' WHERE id = ?").run(sessionId);
+  res.json({ saved: true, address, zone, district, lat, lng, next_step: 'merchant_validator' });
 });
 
 // Sugerencia de nombre por DNI. NO es una consulta a RENIEC (requiere convenio o un
@@ -514,10 +607,11 @@ onboardingRouter.put('/sessions/:id/merchant-activity', async (req, res) => {
 // PRD 03: Emprendedor - Añadir productos (Paso 2 de 3)
 onboardingRouter.put('/sessions/:id/products', async (req, res) => {
   const sessionId = req.params.id;
+  await ensureSession(sessionId, 'MERCHANT');
   const { products } = req.body;
 
-  if (!Array.isArray(products)) {
-    return res.status(422).json({ error: { code: 'INVALID_PAYLOAD', message: 'La lista de productos es requerida.' } });
+  if (!Array.isArray(products) || products.length > 50) {
+    return res.status(422).json({ error: { code: 'INVALID_PAYLOAD', message: 'Envía hasta 50 productos válidos.' } });
   }
 
   // Soft-delete previous products for this session
@@ -531,12 +625,13 @@ onboardingRouter.put('/sessions/:id/products', async (req, res) => {
   let validCount = 0;
   for (let i = 0; i < products.length; i++) {
     const p = products[i];
-    if (p.name && p.name.trim() && p.price_cents > 0) {
+    const price = Number(p?.price_cents);
+    if (typeof p?.name === 'string' && p.name.trim().length >= 2 && Number.isFinite(price) && price > 0 && price <= 100_000_000) {
       await insertStmt.run(
-        p.id || 'prod_' + uuidv4().substring(0, 10),
+        'prod_' + uuidv4().substring(0, 10),
         sessionId,
-        p.name.trim(),
-        Math.round(p.price_cents),
+        p.name.trim().slice(0, 80),
+        Math.round(price),
         p.is_frequent ? 1 : 0,
         i + 1
       );
@@ -605,15 +700,24 @@ onboardingRouter.post('/sessions/:id/complete', async (req, res) => {
     });
   }
 
-  const userId = 'usr_' + uuidv4().substring(0, 10);
+  let userId = 'usr_' + uuidv4().substring(0, 10);
   // El celular es el que el comercio registró en el paso de identidad.
   // Nunca el del body: si no, cualquiera registra (y bloquea) el número de otra persona.
   const declared = String(merchant.phone || (config.isProd ? '' : req.body.phone) || '').replace(/\D/g, '').slice(-9);
-  const phone = declared.length === 9 ? `+51${declared}` : '+519' + Math.floor(10000000 + Math.random() * 90000000);
-  if (await db.prepare('SELECT 1 FROM users WHERE phone = ?').get(phone)) {
-    return res.status(409).json({
-      error: { code: 'PHONE_ALREADY_REGISTERED', message: 'Este celular ya tiene una cuenta Kuota. Ingresa con tu PIN o usa otro número.' }
-    });
+  const phone = declared.length === 9 ? `+51${declared}` : '+519' + String(randomInt(10000000, 100000000));
+  const existingUser = (await db.prepare('SELECT id, role FROM users WHERE phone = ?').get(phone)) as { id: string; role: string } | undefined;
+  let reuseBuyerUser = false;
+  if (existingUser) {
+    // #16: Si el usuario solo se había registrado primero como Comprador (sin comercio aún), permitimos abrir su Comercio en el mismo celular (cuenta dual A3).
+    const existingMerchantForUser = await db.prepare('SELECT id FROM merchant_profiles WHERE user_id = ?').get(existingUser.id);
+    if (existingUser.role === 'BUYER' && !existingMerchantForUser) {
+      userId = existingUser.id;
+      reuseBuyerUser = true;
+    } else {
+      return res.status(409).json({
+        error: { code: 'PHONE_ALREADY_REGISTERED', message: 'Este celular ya tiene una cuenta Kuota. Ingresa con tu PIN o usa otro número.' }
+      });
+    }
   }
 
   // Atómico: users + merchant_profiles deben actualizarse juntos para que el
@@ -621,10 +725,12 @@ onboardingRouter.post('/sessions/:id/complete', async (req, res) => {
   // ruc y business_name se fijan solo desde el flujo de identidad/SUNAT, nunca desde el body.
   try {
   await db.tx(async () => {
-    await db.prepare(`
-      INSERT INTO users (id, phone, role, status, first_name, last_name, terms_accepted_at, privacy_accepted_at)
-      VALUES (?, ?, 'MERCHANT', 'ACTIVE', ?, 'Comerciante', utc_now_text(), utc_now_text())
-    `).run(userId, phone, req.body.first_name || String(merchant.full_name || 'Emprendedor').split(' ')[0]);
+    if (!reuseBuyerUser) {
+      await db.prepare(`
+        INSERT INTO users (id, phone, role, status, first_name, last_name, terms_accepted_at, privacy_accepted_at)
+        VALUES (?, ?, 'MERCHANT', 'ACTIVE', ?, 'Comerciante', utc_now_text(), utc_now_text())
+      `).run(userId, phone, req.body.first_name || String(merchant.full_name || 'Emprendedor').split(' ')[0]);
+    }
 
     await db.prepare('UPDATE merchant_profiles SET user_id = ? WHERE id = ?').run(userId, merchant.id);
   });

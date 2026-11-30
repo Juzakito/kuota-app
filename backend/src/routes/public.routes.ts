@@ -84,3 +84,47 @@ publicRouter.get('/avatar/:token', rateLimit({ name: 'public-avatar', windowMs: 
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.end(Buffer.from(row.image_b64, 'base64'));
 });
+
+// APK-066 · FAQ remota editable sin republicar APK (sin copy de crédito activo)
+publicRouter.get('/faq', (_req, res) => {
+  res.json({
+    version: '2026.2',
+    items: [
+      {
+        id: 'faq_validator_privacy',
+        category: 'Validador',
+        question: '¿El Validador Yape y Plin lee mis chats personales?',
+        answer:
+          'No. El servicio solo escucha notificaciones de aplicaciones financieras en lista blanca (Yape, Plin, BCP, Interbank, BBVA, Scotiabank, Lukita, BanBif y Caja Arequipa) e ignora mensajes privados y envíos salientes.'
+      },
+      {
+        id: 'faq_formalization',
+        category: 'Formalidad',
+        question: '¿Cuándo necesito registrar mi RUC?',
+        answer:
+          'Puedes registrarte solo con DNI para usar el Validador gratis y el Agente de venta con tu QR de Yape o Plin. Cuando quieras cobrar con tarjeta al 1% y emitir boletas electrónicas automáticas, formalizas tu negocio en 2 minutos desde Cuenta → Formalidad.'
+      },
+      {
+        id: 'faq_boletas',
+        category: 'Boletas',
+        question: '¿Quién genera las boletas electrónicas?',
+        answer:
+          'Kuota Payments genera la boleta electrónica automáticamente al confirmarse cada pago (solo comercios formales). El Agente WhatsApp no emite boletas; todas tus boletas viven en Ventas → Boletas.'
+      },
+      {
+        id: 'faq_settlement',
+        category: 'Liquidaciones',
+        question: '¿En cuánto tiempo llegan mis cobros con Kuota POS?',
+        answer:
+          'Los cobros con Kuota Payments se liquidan en 48 horas hábiles directo a la cuenta CCI verificada de tu negocio. Puedes revisar cada abono en Ventas → Liquidaciones.'
+      },
+      {
+        id: 'faq_credit_upcoming',
+        category: 'Productos',
+        question: '¿Cuándo llegan BNPL diario y Crédito por niveles?',
+        answer:
+          'Están programados para la Fase 4. Tus ventas validadas de hoy construyen tu historial de pre-scoring. Toca "Avísame cuando llegue" en Mis productos para recibir aviso prioritario.'
+      }
+    ]
+  });
+});

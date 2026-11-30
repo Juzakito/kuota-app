@@ -11,13 +11,15 @@ interface VaultPlugin {
   get(opts: { keys: string[] }): Promise<{ values: Record<string, string> }>;
   set(opts: { key: string; value: string }): Promise<void>;
   remove(opts: { key: string }): Promise<void>;
+  clearAll(): Promise<{ cleared: boolean }>;
+  rotateKey(): Promise<{ rotated: boolean; alias: string; reencrypted: number }>;
 }
 
 const Vault = registerPlugin<VaultPlugin>('KuotaVault');
 const native = Capacitor.isNativePlatform();
 const memory = new Map<string, string>();
 
-export const VAULT_KEYS = ['kuota.merchant_token', 'kuota.provider_token'];
+export const VAULT_KEYS = ['kuota.merchant_token', 'kuota.refresh_token', 'kuota.provider_token', 'kuota.buyer_token'];
 
 function webStore(): Storage | null {
   try {
@@ -79,5 +81,33 @@ export function vaultSet(key: string, value: string | null): void {
     else s?.removeItem(key);
   } catch {
     /* queda en memoria */
+  }
+}
+
+/** APK-070: Limpia por completo todos los secretos de la bóveda al cerrar sesión. */
+export function vaultClearAll(): void {
+  memory.clear();
+  if (native) {
+    Vault.clearAll().catch(() => {});
+    return;
+  }
+  const s = webStore();
+  for (const k of VAULT_KEYS) {
+    try {
+      s?.removeItem(k);
+    } catch {
+      /* sin almacenamiento */
+    }
+  }
+}
+
+/** APK-070: Rota la clave AES-256-GCM en Android Keystore recifrando todas las credenciales guardadas. */
+export async function vaultRotateKey(): Promise<{ rotated: boolean; alias?: string }> {
+  if (!native) return { rotated: false };
+  try {
+    const res = await Vault.rotateKey();
+    return { rotated: Boolean(res?.rotated), alias: res?.alias };
+  } catch {
+    return { rotated: false };
   }
 }

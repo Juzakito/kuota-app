@@ -244,7 +244,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                   Crea tu PIN de 6 dígitos
                 </h1>
                 <p className="text-xs text-[#4a5f7e] max-w-[310px] mt-1 leading-relaxed">
-                  Lo usarás para autorizar compras al crédito, transferencias y retiros seguros en Kuota.
+                  Lo usarás para cobrar con Kuota POS, cambiar tu cuenta de abono y proteger el acceso a tu app.
                 </p>
               </motion.div>
             ) : (
@@ -554,8 +554,8 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                     1
                   </div>
                   <div>
-                    <strong className="text-[#0b2545] block">Compras a crédito instantáneas</strong>
-                    Autoriza tus compras de mercadería con tus proveedores registrados en Kuota en menos de 1 segundo sin papeleos.
+                    <strong className="text-[#0b2545] block">Cobros protegidos con Kuota POS</strong>
+                    Se pide antes de cobrar con Kuota Payments para confirmar que eres tú quien emite el cobro.
                   </div>
                 </div>
 
@@ -564,8 +564,8 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                     2
                   </div>
                   <div>
-                    <strong className="text-[#0b2545] block">Retiros y abonos protegidos</strong>
-                    Tus saldos cobrados mediante link o terminal quedan blindados contra accesos no autorizados en tu teléfono.
+                    <strong className="text-[#0b2545] block">Cuenta de abono blindada</strong>
+                    Protege el registro y cualquier cambio de tu cuenta bancaria (CCI) donde llegan tus liquidaciones en 48 h.
                   </div>
                 </div>
 
@@ -574,8 +574,8 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                     3
                   </div>
                   <div>
-                    <strong className="text-[#0b2545] block">Cifrado de grado bancario</strong>
-                    Cumple con los estándares de encriptación de datos financieros regulados en Perú.
+                    <strong className="text-[#0b2545] block">Acceso tras inactividad</strong>
+                    Si dejas tu teléfono sin uso o cambias de equipo, tu PIN bloquea el acceso (5 intentos fallidos bloquean 5 minutos).
                   </div>
                 </div>
               </div>

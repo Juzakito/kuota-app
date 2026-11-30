@@ -190,7 +190,7 @@ class KuotaBiometricPlugin : Plugin() {
 
         activity.runOnUiThread {
             val host = activity as? FragmentActivity
-            if (host == null) {
+            if (host == null || host.isFinishing || host.isDestroyed) {
                 call.reject("No se pudo abrir la biometría.", "FAILED")
                 return@runOnUiThread
             }
@@ -254,7 +254,7 @@ class KuotaBiometricPlugin : Plugin() {
 
         activity.runOnUiThread {
             val host = activity as? FragmentActivity
-            if (host == null) {
+            if (host == null || host.isFinishing || host.isDestroyed) {
                 call.reject("No se pudo abrir la biometría.", "FAILED")
                 return@runOnUiThread
             }
@@ -350,8 +350,8 @@ class KuotaBiometricPlugin : Plugin() {
         val subtitle = call.getString("subtitle")
         val negative = call.getString("negativeText") ?: "Cancelar"
         val challengeHex = call.getString("challenge") ?: ""
-        if (challengeHex.isEmpty()) {
-            call.reject("Falta el reto a firmar.", "FAILED")
+        if (challengeHex.isEmpty() || challengeHex.length % 2 != 0) {
+            call.reject("El reto no es hex válido.", "FAILED")
             return
         }
         val challengeBytes = try {
@@ -362,6 +362,9 @@ class KuotaBiometricPlugin : Plugin() {
         }
         val host = activity as? FragmentActivity ?: return call.reject("Actividad no disponible.", "FAILED")
         host.runOnUiThread {
+            if (host.isFinishing || host.isDestroyed) {
+                return@runOnUiThread call.reject("Actividad no disponible.", "FAILED")
+            }
             val privateKey = try {
                 (keyStore().getEntry(signingAlias, null) as? KeyStore.PrivateKeyEntry)?.privateKey
                     ?: return@runOnUiThread call.reject("Llave de firma no registrada.", "NOT_REGISTERED")
@@ -373,6 +376,9 @@ class KuotaBiometricPlugin : Plugin() {
             }
             val sig = try {
                 Signature.getInstance("SHA256withECDSA").apply { initSign(privateKey) }
+            } catch (_: KeyPermanentlyInvalidatedException) {
+                try { keyStore().deleteEntry(signingAlias) } catch (_: Exception) {}
+                return@runOnUiThread call.reject("La llave fue invalidada. Regístrala de nuevo.", "INVALIDATED")
             } catch (e: Exception) {
                 return@runOnUiThread call.reject("No pudimos iniciar la firma.", "FAILED", e)
             }

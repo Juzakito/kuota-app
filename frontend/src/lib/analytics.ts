@@ -30,10 +30,21 @@ export function initAnalytics() {
   }
 }
 
-export function identifyUser(id: string, role: 'MERCHANT' | 'PROVIDER') {
+export function identifyUser(id: string, role: 'MERCHANT' | 'PROVIDER' | 'BUYER') {
   if (!initialized) return;
   try { posthog.identify(id, { role }); } catch { /* noop */ }
 }
+
+/** Embudos oficiales Kuota App v2 (APK-075). */
+export const V2_FUNNEL_EVENTS = {
+  COMMERCE_ONBOARDING_COMPLETED: 'commerce_onboarding_completed',
+  BUYER_WAITLIST_JOINED: 'buyer_waitlist_joined',
+  FORMALIZATION_GATE_HIT: 'formalization_gate_hit',
+  FORMALIZATION_COMPLETED: 'formalization_completed',
+  POS_CHARGE_CREATED: 'pos_charge_created',
+  POS_CHARGE_PAID: 'pos_charge_paid',
+  AGENT_ACTIVATED: 'agent_activated'
+} as const;
 
 export function resetUser() {
   if (!initialized) return;
