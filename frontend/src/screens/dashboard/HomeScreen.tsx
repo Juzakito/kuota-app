@@ -1,8 +1,10 @@
 // I1 · Inicio del Comercio (Kuota App v2 · sin crédito, centrado en ventas hoy y Mis productos).
 import React, { useCallback, useEffect, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { motion, useReducedMotion } from 'framer-motion';
 import { getMerchantId } from '../../api/client';
 import { v2Api, type V2HomeData } from '../../api/v2';
+import { KuotaNotifications } from '../../plugins/kuotaNotifications';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { Avatar } from '../../components/Avatar';
 import { CounterModeSheet } from '../../components/CounterModeSheet';
@@ -97,6 +99,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
   const [testerOpen, setTesterOpen] = useState(false);
+  const [batteryRisk, setBatteryRisk] = useState<{ ignoring: boolean; manufacturer: string } | null>(null);
+  const [batteryDismissed, setBatteryDismissed] = useState(false);
   const [expandAllTools, setExpandAllTools] = useState<boolean>(() => {
     try {
       return localStorage.getItem('kuota.home.expand_tools') === '1';
@@ -124,6 +128,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         setLoadError(false);
         setLoadErrorMsg(null);
         onFormalStatusChange?.(d.is_formal);
+        if (Capacitor.isNativePlatform()) {
+          const latest = d.recent_sales?.[0] as (V2HomeData['recent_sales'][number] & { operation_ref?: string | null }) | undefined;
+          const secMatch = latest?.operation_ref ? /SEG-(\d{3,4})/i.exec(latest.operation_ref) : null;
+          void KuotaNotifications.updateWidgetSummary({
+            todayTotalCents: d.today_sales?.total_cents ?? 0,
+            todayCount: d.today_sales?.count ?? 0,
+            lastChannel: latest?.source || 'YAPE',
+            lastAmountCents: latest?.amount_cents ?? 0,
+            lastPayer: latest?.payer_name || latest?.concept || '',
+            lastCode: secMatch?.[1] || ''
+          }).catch(() => {});
+        }
       })
       .catch((err: any) => {
         setLoadError(true);
@@ -139,10 +155,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   useEffect(() => {
     loadData();
     void refreshListener().then(setValStatus);
-    return onListenerChange(() => {
+    if (Capacitor.isNativePlatform()) {
+      void KuotaNotifications.getBatteryOptimizationStatus()
+        .then(setBatteryRisk)
+        .catch(() => {});
+    }
+    const openCounterEv = () => setCounterOpen(true);
+    window.addEventListener('kuota:open-counter', openCounterEv);
+    const unsub = onListenerChange(() => {
       setValStatus(listenerStatus());
       setOfflineQueued(pendingOfflineCount());
     });
+    return () => {
+      unsub();
+      window.removeEventListener('kuota:open-counter', openCounterEv);
+    };
   }, [loadData]);
 
   if (loading && !data) {
@@ -284,6 +311,39 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {offlineQueued > 0 && (
         <div className="px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
           Subida pendiente: {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} en cola offline esperando conexión.
+        </div>
+      )}
+
+      {Capacitor.isNativePlatform() && valStatus === 'ACTIVE' && batteryRisk && !batteryRisk.ignoring && !batteryDismissed && (
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-black text-amber-950">Protege el detector en segundo plano</p>
+            <p className="text-[10px] text-amber-800 leading-snug">
+              Evita que {batteryRisk.manufacturer || 'tu equipo'} pause los Yapes al apagar la pantalla.
+            </p>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                void KuotaNotifications.requestIgnoreBatteryOptimizations()
+                  .then(() => KuotaNotifications.getBatteryOptimizationStatus().then(setBatteryRisk))
+                  .catch(() => {});
+              }}
+              className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10.5px] font-black cursor-pointer"
+            >
+              Proteger
+            </button>
+            <button
+              type="button"
+              onClick={() => setBatteryDismissed(true)}
+              aria-label="Ocultar aviso de batería"
+              className="px-2 py-1.5 rounded-xl bg-white/80 text-amber-900 text-[10px] font-bold cursor-pointer"
+            >
+              Luego
+            </button>
+          </div>
         </div>
       )}
 

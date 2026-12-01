@@ -71,7 +71,7 @@ export async function syncNativeBackgroundSession(): Promise<void> {
     merchantToken: tok,
     refreshToken: getRefreshToken() || '',
     deviceId: deviceId(),
-    appVersionCode: '18'
+    appVersionCode: '19'
   }).catch(() => {});
 }
 
@@ -270,7 +270,9 @@ export async function reportTelemetrySnapshot() {
 }
 
 export async function openBatteryGuideSettings() {
-  await KuotaNotifications.openBatterySettings().catch(() => {});
+  await KuotaNotifications.requestIgnoreBatteryOptimizations().catch(() =>
+    KuotaNotifications.openBatterySettings().catch(() => {})
+  );
 }
 
 /** Abre Información de la app para habilitar "Permitir ajustes restringidos" en Android 13+ / Xiaomi Redmi / HyperOS. */

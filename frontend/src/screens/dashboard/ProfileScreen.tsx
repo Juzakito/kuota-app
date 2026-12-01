@@ -66,6 +66,8 @@ import {
 import { useDialog } from '../../hooks/useDialog';
 import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
+import { ProfileFaqModal } from '../../components/ProfileFaqModal';
+import { ProfileTeamModal } from '../../components/ProfileTeamModal';
 import { ChangePinPanel, DevicesPanel, LimitsPanel, SecurityActivityPanel } from './PaymentSecurityPanels';
 
 interface ProfileScreenProps {
@@ -145,9 +147,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [subscriptions, setSubscriptions] = useState<any[]>([]);
   const [kuotaInvoices, setKuotaInvoices] = useState<any[]>([]);
   const [teamData, setTeamData] = useState<{ plan: string; max_users: number; can_invite: boolean; members: any[] } | null>(null);
-  const [newMemberName, setNewMemberName] = useState('');
-  const [newMemberPhone, setNewMemberPhone] = useState('');
-  const [newMemberRole, setNewMemberRole] = useState<'ADMIN' | 'CASHIER' | 'VIEWER'>('CASHIER');
   const [remoteFaq, setRemoteFaq] = useState<Array<{ id: string; question: string; answer: string }>>([]);
 
   // P6 · Cuenta de abono (solo formal; confirma con teclado seguro A7)
@@ -1477,164 +1476,22 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               {activeModal === 'modal-limites' && <LimitsPanel onClose={closeModal} />}
               {activeModal === 'modal-actividad' && <SecurityActivityPanel onClose={closeModal} />}
 
-              {/* APK-025 · Equipo y cajeros (Plan Pro · hasta 5 usuarios) */}
+              {/* APK-025 + v3.8 · Equipo y Caja en Vivo para cajeros */}
               {activeModal === 'modal-team' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Equipo del comercio</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  {!teamData?.can_invite ? (
-                    <div className="p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
-                      <p className="font-bold">Disponible en Plan Pro (S/ 120 + IGV/mes)</p>
-                      <p>Con el Plan Pro puedes invitar hasta 5 usuarios (Administrador, Cajero o Consulta) y usar cobranza masiva CSV.</p>
-                      {onOpenProducts && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            closeModal();
-                            onOpenProducts();
-                          }}
-                          className="w-full h-9 rounded-full bg-[#1a3bb0] text-white font-bold cursor-pointer"
-                        >
-                          Ver Plan Pro en Mis productos
-                        </button>
-                      )}
-                    </div>
-                  ) : (
-                    <>
-                      <p className="text-[11px] text-[#4a5f7e]">
-                        Usuarios activos: <strong>{teamData.members.length} / {teamData.max_users}</strong>
-                      </p>
-                      <div className="space-y-1.5">
-                        {teamData.members.map((m) => (
-                          <div key={m.id} className="p-2.5 rounded-xl bg-[#eff3ff] flex items-center justify-between gap-2 text-xs">
-                            <div>
-                              <p className="font-bold text-[#0b2545]">{m.full_name} · <span className="text-[#1a3bb0]">{m.role}</span></p>
-                              <p className="text-[10px] text-[#4a5f7e]">{m.phone}</p>
-                            </div>
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                try {
-                                  await v2Api.removeTeamMember(m.id);
-                                  setTeamData(await v2Api.getTeam());
-                                  showToast('Usuario retirado.', 'info');
-                                } catch (e: any) {
-                                  showToast(e?.message || 'No pudimos retirar al colaborador.', 'error');
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}
-                              className="text-[10px] font-bold text-red-600 px-2 py-1 cursor-pointer disabled:opacity-50"
-                            >
-                              Quitar
-                            </button>
-                          </div>
-                        ))}
-                      </div>
-                      {teamData.members.length < teamData.max_users && (
-                        <div className="space-y-2 pt-2 border-t border-[#e7eefe]">
-                          <input
-                            value={newMemberName}
-                            onChange={(e) => setNewMemberName(e.target.value)}
-                            placeholder="Nombre del colaborador"
-                            className="w-full h-10 px-3 rounded-xl border border-[#c5cfe8] text-xs"
-                          />
-                          <div className="grid grid-cols-2 gap-2">
-                            <input
-                              value={newMemberPhone}
-                              onChange={(e) => setNewMemberPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
-                              placeholder="Celular (9 dígitos)"
-                              className="h-10 px-3 rounded-xl border border-[#c5cfe8] text-xs"
-                            />
-                            <select
-                              value={newMemberRole}
-                              onChange={(e) => setNewMemberRole(e.target.value as any)}
-                              className="h-10 px-2 rounded-xl border border-[#c5cfe8] text-xs bg-white font-semibold"
-                            >
-                              <option value="CASHIER">Cajero</option>
-                              <option value="ADMIN">Admin</option>
-                              <option value="VIEWER">Solo lectura</option>
-                            </select>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={async () => {
-                              setBusy(true);
-                              try {
-                                await v2Api.addTeamMember({
-                                  full_name: newMemberName.trim(),
-                                  phone: newMemberPhone,
-                                  role: newMemberRole
-                                });
-                                setNewMemberName('');
-                                setNewMemberPhone('');
-                                setTeamData(await v2Api.getTeam());
-                                showToast('Colaborador agregado.');
-                              } catch (e: any) {
-                                showToast(e?.message || 'No pudimos agregar al colaborador.');
-                              } finally {
-                                setBusy(false);
-                              }
-                            }}
-                            className="w-full h-10 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer"
-                          >
-                            Invitar colaborador
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
+                <ProfileTeamModal
+                  teamData={teamData}
+                  onTeamUpdated={setTeamData}
+                  onOpenProducts={onOpenProducts}
+                  onClose={closeModal}
+                  showToast={showToast}
+                />
               )}
 
               {/* Probador inteligente del detector Yape/Plin (Recibido vs. Pago saliente) */}
               {activeModal === 'modal-validator-tester' && <ValidatorTesterContent onClose={closeModal} />}
 
               {/* FAQ v2 remota (APK-066) con respaldo local */}
-              {activeModal === 'modal-faq' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Preguntas frecuentes</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <div className="space-y-2.5 text-xs text-[#4a5f7e]">
-                    {(remoteFaq.length > 0
-                      ? remoteFaq
-                      : [
-                          {
-                            id: 'f1',
-                            question: '¿El Validador lee mis chats personales?',
-                            answer: 'No. Solo escucha notificaciones de Yape, Plin y bancos peruanos en lista blanca para confirmar pagos reales.'
-                          },
-                          {
-                            id: 'f2',
-                            question: '¿Cuándo necesito RUC?',
-                            answer: 'Puedes usar el Validador y el Agente QR solo con tu DNI. Cuando quieras cobrar con tarjeta al 1% y emitir boletas automáticas, formalizas en 2 minutos desde Cuenta.'
-                          },
-                          {
-                            id: 'f3',
-                            question: '¿Quién emite las boletas electrónicas?',
-                            answer: 'Kuota Payments las genera automáticamente en cada cobro confirmado para comercios formales. Las encuentras en Ventas → Boletas.'
-                          }
-                        ]
-                    ).map((item) => (
-                      <div key={item.id} className="p-3 rounded-2xl bg-[#eff3ff]">
-                        <p className="font-bold text-[#0b2545]">{item.question}</p>
-                        <p className="mt-1">{item.answer}</p>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {activeModal === 'modal-faq' && <ProfileFaqModal items={remoteFaq} onClose={closeModal} />}
 
               {/* Cerrar sesión */}
               {activeModal === 'modal-logout' && (

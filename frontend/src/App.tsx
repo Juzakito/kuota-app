@@ -505,6 +505,11 @@ function AppShell() {
         setAppMode('commerce');
         goTo('dashboard');
         setActiveTab('agente');
+      } else if (tab === 'counter') {
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('inicio');
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('kuota:open-counter')), 120);
       } else if (tab === 'inicio') {
         setAppMode('commerce');
         goTo('dashboard');

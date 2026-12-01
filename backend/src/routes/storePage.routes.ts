@@ -21,6 +21,29 @@ function esc(v: unknown): string {
     .replace(/'/g, '&#39;');
 }
 
+storePageRouter.get('/:slug/og.svg', async (req, res) => {
+  const slug = String(req.params.slug || '').toLowerCase().trim();
+  const store = await getLiveStoreBySlug(slug);
+  const title = store?.title || 'Tienda Kuota';
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(store?.theme_color || '')) ? String(store?.theme_color) : '#1a3bb0';
+  const sub = String(store?.tagline || store?.description || 'Pide online y paga con Yape, Plin o tarjeta').slice(0, 68);
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.send(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">` +
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00248b"/><stop offset="100%" stop-color="${accent}"/></linearGradient></defs>` +
+      `<rect width="1200" height="630" fill="url(#g)"/>` +
+      `<circle cx="1060" cy="110" r="220" fill="rgba(255,255,255,0.08)"/>` +
+      `<rect x="72" y="72" width="210" height="48" rx="24" fill="rgba(255,255,255,0.18)"/>` +
+      `<text x="177" y="103" text-anchor="middle" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="22" font-weight="800">TIENDA KUOTA</text>` +
+      `<text x="72" y="295" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="68" font-weight="900">${esc(title.slice(0, 28))}</text>` +
+      `<text x="72" y="365" fill="rgba(255,255,255,0.9)" font-family="system-ui,Segoe UI,sans-serif" font-size="32" font-weight="600">${esc(sub)}</text>` +
+      `<rect x="72" y="470" width="430" height="68" rx="34" fill="#10b981"/>` +
+      `<text x="287" y="514" text-anchor="middle" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="28" font-weight="800">Yape · Plin · Tarjeta · Verificado</text>` +
+      `</svg>`
+  );
+});
+
 storePageRouter.get('/:slug', async (req, res) => {
   const slug = String(req.params.slug || '').toLowerCase().trim();
   const store = await getLiveStoreBySlug(slug);
@@ -43,6 +66,14 @@ storePageRouter.get('/:slug', async (req, res) => {
   const products = await getEnrichedStoreCatalog(String(store.merchant_id), { onlyVisible: true, forAgent: false });
   const accent = /^#[0-9a-fA-F]{6}$/.test(String(store.theme_color || '')) ? String(store.theme_color) : '#1a3bb0';
   const origin = requestOrigin(req);
+  const pageUrl = `${origin}/t/${encodeURIComponent(store.slug)}`;
+  const ogImage =
+    typeof store.logo_url === 'string' && /^https?:\/\//i.test(store.logo_url)
+      ? store.logo_url
+      : `${origin}/t/${encodeURIComponent(store.slug)}/og.svg`;
+  const ogTitle = `${store.title} · Tienda Kuota`;
+  const ogDescBase = String(store.tagline || store.description || 'Catálogo actualizado · Paga con Yape, Plin o tarjeta en Kuota.').trim();
+  const ogDesc = `${ogDescBase} (${products.length} ${products.length === 1 ? 'producto' : 'productos'})`.slice(0, 200);
   const manifestUrl = `${origin}/api/v1/store/public/${encodeURIComponent(store.slug)}/agent-manifest.json`;
   const ucpUrl = `${origin}/api/v1/ucp/stores/${encodeURIComponent(store.slug)}`;
   const cleanWa = String(store.whatsapp_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
@@ -56,7 +87,21 @@ storePageRouter.get('/:slug', async (req, res) => {
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <title>${esc(store.title)} · Tienda Kuota</title>
+  <meta name="theme-color" content="${accent}" />
+  <meta name="description" content="${esc(ogDesc)}" />
+  <link rel="canonical" href="${esc(pageUrl)}" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Kuota" />
+  <meta property="og:locale" content="es_PE" />
+  <meta property="og:title" content="${esc(ogTitle)}" />
+  <meta property="og:description" content="${esc(ogDesc)}" />
+  <meta property="og:url" content="${esc(pageUrl)}" />
+  <meta property="og:image" content="${esc(ogImage)}" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="${esc(ogTitle)}" />
+  <meta name="twitter:description" content="${esc(ogDesc)}" />
+  <meta name="twitter:image" content="${esc(ogImage)}" />
+  <title>${esc(ogTitle)}</title>
   <style>
     :root { --accent: ${accent}; }
     * { box-sizing: border-box; }

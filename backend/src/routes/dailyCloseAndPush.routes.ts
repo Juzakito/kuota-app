@@ -15,6 +15,12 @@ import {
   sendDailyCloseSummary
 } from '../services/dailyClose.service.js';
 import { buildSalesInsights } from '../services/salesInsights.service.js';
+import {
+  createOrRotateCashierLink,
+  getActiveCashierLink,
+  revokeCashierLinks
+} from '../services/cashierLink.service.js';
+import { requestOrigin } from './store.routes.js';
 
 export const dailyCloseAndPushRouter = Router();
 
@@ -80,4 +86,29 @@ dailyCloseAndPushRouter.get('/sales/insights', async (req, res) => {
   const days = req.query?.days ? Number(req.query.days) : 7;
   const insights = await buildSalesInsights(merchant.id, days);
   res.json(insights);
+});
+
+// v3.8 · Caja en Vivo multi-celular para cajeros (token revocable, sin saldos ni ajustes del dueño)
+dailyCloseAndPushRouter.get('/cashier-link', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const link = await getActiveCashierLink(merchant.id);
+  const origin = requestOrigin(req);
+  res.json({
+    link: link ? { ...link, url: `${origin}${link.path}` } : null
+  });
+});
+
+dailyCloseAndPushRouter.post('/cashier-link', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const label = typeof req.body?.label === 'string' ? req.body.label : undefined;
+  const link = await createOrRotateCashierLink(merchant.id, label);
+  const origin = requestOrigin(req);
+  res.status(201).json({
+    link: { ...link, url: `${origin}${link.path}` }
+  });
+});
+
+dailyCloseAndPushRouter.delete('/cashier-link', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  res.json(await revokeCashierLinks(merchant.id));
 });

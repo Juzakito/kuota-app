@@ -1,0 +1,268 @@
+// Pantalla pública "Caja en Vivo" para cajeros (/caja/:token + /api/v1/public/cashier/:token/feed) — Kuota v3.8.
+// Diseñada para el celular del cajero: sin login del dueño, sin totales diarios ni saldos;
+// incluye verificador instantáneo de código de 3 dígitos y voz parlante en español (es-PE).
+import { Router } from 'express';
+import { fail } from '../security/http.js';
+import { rateLimit } from '../security/guards.js';
+import { getCashierLiveFeed, resolveCashierToken } from '../services/cashierLink.service.js';
+
+export const cashierPublicApiRouter = Router();
+export const cashierPageRouter = Router();
+
+function esc(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+cashierPublicApiRouter.get(
+  '/:token/feed',
+  rateLimit({ name: 'cashier-feed', windowMs: 60_000, max: 120 }),
+  async (req, res) => {
+    const feed = await getCashierLiveFeed(String(req.params.token || ''));
+    if (!feed) {
+      return fail(res, 404, 'CASHIER_LINK_REVOKED', 'Este enlace de Caja en Vivo fue revocado o ya no es válido.');
+    }
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(feed);
+  }
+);
+
+cashierPageRouter.get(
+  '/:token',
+  rateLimit({ name: 'cashier-page', windowMs: 60_000, max: 60 }),
+  async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    const ctx = await resolveCashierToken(token);
+
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+    );
+
+    if (!ctx) {
+      return res.status(404).send(`<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex, nofollow"><title>Enlace revocado · Kuota</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#f4f7ff;color:#0b2545}
+.card{max-width:360px;background:#fff;border:1px solid #dce4f7;border-radius:24px;padding:28px;text-align:center;box-shadow:0 12px 30px rgba(0,36,139,.08)}
+h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.5;margin:0}</style>
+</head><body><div class="card"><h1>Enlace de caja revocado</h1><p>El dueño del comercio desactivó o rotó este acceso. Pídele el nuevo enlace o QR desde Modo Mostrador en Kuota.</p></div></body></html>`);
+    }
+
+    const encodedToken = encodeURIComponent(token);
+    const title = `${ctx.merchant_name} · ${ctx.label}`;
+
+    res.send(`<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#065f46">
+<title>${esc(title)} · Caja en Vivo Kuota</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f7ff;color:#0b2545;padding:max(14px,env(safe-area-inset-top)) 14px max(28px,env(safe-area-inset-bottom))}
+.wrap{max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
+.hero{background:linear-gradient(135deg,#065f46,#059669);color:#fff;border-radius:24px;padding:18px;box-shadow:0 12px 26px rgba(5,150,105,.24)}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;background:rgba(255,255,255,.18);padding:4px 10px;border-radius:999px}
+.dot{width:8px;height:8px;border-radius:50%;background:#6ee7b7;animation:pulse 1.6s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.hero h1{font-size:20px;font-weight:900;margin-top:10px;line-height:1.15}
+.hero p{font-size:12px;opacity:.9;margin-top:4px}
+.bar{background:#fff;border:1px solid #dce4f7;border-radius:18px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.bar b{display:block;font-size:13px}
+.bar span{font-size:11px;color:#4a5f7e}
+.btns{display:flex;gap:6px}
+.btn{border:1px solid #d4dff5;background:#eef3ff;color:#00248b;border-radius:12px;padding:8px 11px;font-size:11.5px;font-weight:800;cursor:pointer}
+.btn.on{background:#059669;border-color:#059669;color:#fff}
+.search{width:100%;padding:13px 15px;border-radius:16px;border:1.5px solid #cbd7f2;background:#fff;font-size:14px;font-weight:700;color:#0b2545;outline:none}
+.search:focus{border-color:#059669}
+.verdict{border-radius:18px;padding:14px;font-size:13px;font-weight:800;display:none}
+.verdict.ok{display:block;background:#059669;color:#fff;box-shadow:0 8px 18px rgba(5,150,105,.25)}
+.verdict.warn{display:block;background:#fef3c7;border:1px solid #fcd34d;color:#78350f}
+.sec{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:800;color:#4a5f7e;text-transform:uppercase;letter-spacing:.05em;padding:2px 4px}
+.list{display:flex;flex-direction:column;gap:9px}
+.item{background:#fff;border:1px solid #e1e8f8;border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 6px rgba(11,37,69,.04)}
+.item.fresh{border-color:#10b981;background:#ecfdf5}
+.amt{font-size:21px;font-weight:900;font-variant-numeric:tabular-nums}
+.payer{font-size:13px;font-weight:700;color:#304670;margin-top:2px}
+.meta{font-size:11px;color:#5a6b8c;margin-top:2px}
+.codebox{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:14px;padding:7px 11px;text-align:center;flex-shrink:0}
+.codebox small{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
+.codebox b{font-family:Consolas,monospace;font-size:18px;font-weight:900}
+.empty{background:#fff;border:1.5px dashed #cbd7f2;border-radius:18px;padding:28px 18px;text-align:center;font-size:13px;color:#4a5f7e}
+.foot{text-align:center;font-size:11px;color:#64748b;margin-top:6px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="hero">
+    <div class="hero-top">
+      <span class="pill"><span class="dot" id="dot"></span> <span id="statusTxt">En vivo</span></span>
+      <span class="pill">Solo pagos · Sin saldo</span>
+    </div>
+    <h1>${esc(ctx.merchant_name)}</h1>
+    <p>${esc(ctx.label)} · Verificador antifraude de Yape y Plin</p>
+  </div>
+
+  <div class="bar">
+    <div>
+      <b>Yape Parlante (voz)</b>
+      <span>Lee cada pago nuevo en voz alta</span>
+    </div>
+    <div class="btns">
+      <button type="button" class="btn" id="testBtn">Probar</button>
+      <button type="button" class="btn on" id="voiceBtn">Voz ON</button>
+    </div>
+  </div>
+
+  <input id="q" class="search" type="search" inputmode="search" placeholder="Buscar cód. seguridad (ej. 482), monto o nombre…">
+  <div id="verdict" class="verdict"></div>
+
+  <div class="sec"><span>Últimos pagos reales de hoy</span><span id="countTxt">0 visibles</span></div>
+  <div id="list" class="list"><div class="empty">Cargando pagos en vivo…</div></div>
+  <div class="foot">Acceso revocable por el propietario · Kuota Caja en Vivo</div>
+</div>
+
+<script>
+(function(){
+  var FEED_URL = '/api/v1/public/cashier/${encodedToken}/feed';
+  var items = [];
+  var seenIds = {};
+  var initialized = false;
+  var voiceOn = true;
+
+  var qEl = document.getElementById('q');
+  var listEl = document.getElementById('list');
+  var verdictEl = document.getElementById('verdict');
+  var countEl = document.getElementById('countTxt');
+  var statusEl = document.getElementById('statusTxt');
+  var voiceBtn = document.getElementById('voiceBtn');
+  var testBtn = document.getElementById('testBtn');
+
+  function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function fmtSoles(c){ return 'S/ ' + (Number(c||0)/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  function relTime(iso){
+    var sec = Math.max(0, Math.floor((Date.now() - Date.parse(iso))/1000));
+    if (sec < 60) return 'Hace ' + sec + ' s';
+    var m = Math.floor(sec/60);
+    if (m < 60) return 'Hace ' + m + ' min';
+    return 'Hace ' + Math.floor(m/60) + ' h';
+  }
+  function speakPayment(it){
+    if (!voiceOn || !('speechSynthesis' in window)) return;
+    try {
+      var soles = Math.floor(Number(it.amount_cents||0)/100);
+      var cents = Number(it.amount_cents||0) % 100;
+      var amt = cents > 0 ? (soles + ' soles con ' + cents + ' céntimos') : (soles + ' soles');
+      var ch = it.source === 'PLIN' ? 'Plin' : (it.source === 'YAPE' ? 'Yape' : 'Pago');
+      var txt = ch + ' recibido de ' + amt;
+      if (it.payer_name) txt += ', de ' + it.payer_name;
+      if (it.security_code) txt += '. Código ' + String(it.security_code).split('').join(' ');
+      window.speechSynthesis.cancel();
+      var u = new SpeechSynthesisUtterance(txt);
+      u.lang = 'es-PE';
+      u.rate = 1.02;
+      window.speechSynthesis.speak(u);
+    } catch(_e){}
+  }
+
+  voiceBtn.addEventListener('click', function(){
+    voiceOn = !voiceOn;
+    voiceBtn.textContent = voiceOn ? 'Voz ON' : 'Voz OFF';
+    voiceBtn.classList.toggle('on', voiceOn);
+  });
+  testBtn.addEventListener('click', function(){
+    speakPayment({ source:'YAPE', amount_cents:2500, payer_name:'Juan Pérez', security_code:'482' });
+  });
+
+  function render(){
+    var raw = String(qEl.value || '').trim().toLowerCase();
+    var num = raw.replace(/[^0-9.]/g,'');
+    var filtered = items.filter(function(it){
+      if (!raw) return true;
+      var sec = String(it.security_code || '').toLowerCase();
+      var op = String(it.operation_ref || '').toLowerCase();
+      var payer = String(it.payer_name || it.concept || '').toLowerCase();
+      var amt = (Number(it.amount_cents||0)/100).toFixed(2);
+      return (sec && sec.indexOf(raw) !== -1) || op.indexOf(raw) !== -1 || payer.indexOf(raw) !== -1 || (num && amt.indexOf(num) !== -1);
+    });
+
+    if (/^\\d{3,4}$/.test(raw)) {
+      var exact = filtered.find(function(it){ return String(it.security_code||'') === raw || String(it.operation_ref||'').endsWith(raw); });
+      if (exact) {
+        verdictEl.className = 'verdict ok';
+        verdictEl.innerHTML = 'Pago real confirmado · Cód. ' + escHtml(raw) + '<br>' + escHtml(fmtSoles(exact.amount_cents)) + ' · ' + escHtml(exact.payer_name || exact.concept || 'Validado');
+      } else {
+        verdictEl.className = 'verdict warn';
+        verdictEl.textContent = 'Código ' + raw + ' no encontrado hoy. Espera unos segundos o verifica que no sea un pantallazo falso.';
+      }
+    } else {
+      verdictEl.className = 'verdict';
+      verdictEl.textContent = '';
+    }
+
+    countEl.textContent = filtered.length + ' visible(s)';
+    if (!filtered.length) {
+      listEl.innerHTML = '<div class="empty">' + (raw ? 'Ningún pago de hoy coincide con esa búsqueda.' : 'Esperando pagos… Cada Yape o Plin real aparecerá aquí al instante.') + '</div>';
+      return;
+    }
+    listEl.innerHTML = filtered.map(function(it){
+      var codeHtml = it.security_code
+        ? '<div class="codebox"><small>Cód. Yape</small><b>' + escHtml(it.security_code) + '</b></div>'
+        : '<div class="codebox"><small>Estado</small><b style="font-size:13px">REAL</b></div>';
+      return '<div class="item' + (it._fresh ? ' fresh' : '') + '"><div><div class="amt">' + escHtml(fmtSoles(it.amount_cents)) + '</div><div class="payer">' + escHtml(it.payer_name || it.concept || 'Pago validado') + '</div><div class="meta">' + escHtml(it.source) + ' · ' + escHtml(relTime(it.occurred_at)) + '</div></div>' + codeHtml + '</div>';
+    }).join('');
+  }
+
+  qEl.addEventListener('input', render);
+
+  function poll(){
+    fetch(FEED_URL, { cache: 'no-store' })
+      .then(function(r){
+        if (r.status === 404) {
+          statusEl.textContent = 'Enlace revocado';
+          listEl.innerHTML = '<div class="empty">Este enlace fue desactivado por el propietario.</div>';
+          return null;
+        }
+        return r.json();
+      })
+      .then(function(data){
+        if (!data || !Array.isArray(data.items)) return;
+        statusEl.textContent = 'En vivo';
+        var incoming = data.items;
+        if (initialized) {
+          incoming.forEach(function(it){
+            if (!seenIds[it.id]) {
+              it._fresh = true;
+              speakPayment(it);
+            }
+          });
+        }
+        incoming.forEach(function(it){ seenIds[it.id] = true; });
+        initialized = true;
+        items = incoming;
+        render();
+      })
+      .catch(function(){
+        statusEl.textContent = 'Reconectando…';
+      });
+  }
+
+  poll();
+  setInterval(poll, 3500);
+})();
+</script>
+</body>
+</html>`);
+  }
+);

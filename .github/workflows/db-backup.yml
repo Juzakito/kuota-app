@@ -1,0 +1,62 @@
+name: Kuota Postgres Nightly Backup
+
+on:
+  schedule:
+    # 08:00 UTC = 03:00 hora de Lima (PE)
+    - cron: '0 8 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pg-dump:
+    name: Backup lógico Postgres (30 días)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verificar secreto PROD_DATABASE_URL
+        id: check
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+        run: |
+          if [ -z "$PROD_DATABASE_URL" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Configura el secreto PROD_DATABASE_URL en Settings -> Secrets -> Actions para activar backups automáticos diarios de Postgres."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Instalar cliente PostgreSQL 18
+        if: steps.check.outputs.configured == 'true'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common ca-certificates curl
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Generar respaldo comprimido (pg_dump custom)
+        if: steps.check.outputs.configured == 'true'
+        env:
+          PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+        run: |
+          STAMP=$(date -u +%Y%m%d-%H%M%S)
+          mkdir -p backups
+          OUT="backups/kuota-pg-${STAMP}.dump"
+          pg_dump "$PROD_DATABASE_URL" --format=custom --compress=9 --no-owner --no-acl -f "$OUT"
+          if [ -n "$BACKUP_PASSPHRASE" ]; then
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in "$OUT" -out "${OUT}.enc" -pass env:BACKUP_PASSPHRASE
+            rm -f "$OUT"
+            echo "Respaldo cifrado generado: ${OUT}.enc"
+          else
+            echo "Respaldo generado: ${OUT} (opcional: agrega BACKUP_PASSPHRASE para cifrado AES-256)."
+          fi
+          ls -lh backups/
+
+      - name: Subir artefacto con retención de 30 días
+        if: steps.check.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuota-postgres-backup-${{ github.run_id }}
+          path: backups/
+          retention-days: 30

@@ -1,11 +1,28 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { CheckCircle2, Search, ShieldAlert, ShieldCheck, Volume2, VolumeX, X } from 'lucide-react';
-import { v2Api } from '../api/v2';
+import {
+  CheckCircle2,
+  Copy,
+  Lock,
+  LockOpen,
+  QrCode as QrIcon,
+  RefreshCw,
+  Search,
+  Share2,
+  ShieldAlert,
+  ShieldCheck,
+  Trash2,
+  Volume2,
+  VolumeX,
+  X
+} from 'lucide-react';
+import { v2Api, type CashierLinkPayload } from '../api/v2';
+import { isCancelled, openSessionWithPin, promptPin } from '../api/payments';
 import { KuotaNotifications } from '../plugins/kuotaNotifications';
 import { onListenerChange } from '../services/paymentListener';
-import { hapticLight, hapticSuccess } from '../lib/haptics';
+import { hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
 import { useDialog } from '../hooks/useDialog';
+import { QrCode } from './QrCode';
 
 interface CounterModeSheetProps {
   open: boolean;
@@ -33,20 +50,59 @@ function relativeTime(iso: string): string {
 }
 
 /**
- * Modo Mostrador Antifraude (Kuota v3.7):
+ * Modo Mostrador Antifraude (Kuota v3.7–v3.8):
  * - Privacidad para caja: muestra SOLO los últimos Yapes/Plin/abonos reales (sin totales diarios ni ajustes).
- * - Buscador instantáneo por código de seguridad de 3 dígitos (ej. 482) o monto para detectar pantallazos falsos.
- * - Control directo de "Yape Parlante" (voz en español es-PE).
+ * - Candado PIN para salida: si prestas tu celular al cajero, salir exige tu PIN/huella de propietario.
+ * - Caja en Vivo multi-celular: genera enlace + QR revocable en 1 toque para que el cajero vea y escuche pagos
+ *   en su propio celular sin entrar a tu cuenta.
  */
 export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClose }) => {
   const reduced = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
-  useDialog(sheetRef, onClose, { enabled: open });
 
   const [sales, setSales] = useState<any[]>([]);
   const [query, setQuery] = useState('');
   const [voiceOn, setVoiceOn] = useState(true);
   const [speaking, setSpeaking] = useState(false);
+
+  // v3.8 · Candado PIN al salir (kiosk lock)
+  const [pinLocked, setPinLocked] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+
+  // v3.8 · Caja en Vivo para celular del cajero
+  const [showCashierShare, setShowCashierShare] = useState(false);
+  const [cashierLink, setCashierLink] = useState<CashierLinkPayload | null>(null);
+  const [cashierBusy, setCashierBusy] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const requestSafeClose = useCallback(() => {
+    if (!pinLocked) {
+      onClose();
+      return;
+    }
+    if (unlocking) return;
+    setUnlocking(true);
+    hapticMedium();
+    promptPin({
+      title: 'Salir de Modo Mostrador',
+      kind: 'action',
+      summary: 'Ingresa tu PIN de dueño para desbloquear tu cuenta completa.',
+      verify: openSessionWithPin
+    })
+      .then(() => {
+        setPinLocked(false);
+        hapticSuccess();
+        onClose();
+      })
+      .catch((err) => {
+        if (!isCancelled(err)) {
+          /* PinPrompt ya muestra el error */
+        }
+      })
+      .finally(() => setUnlocking(false));
+  }, [pinLocked, unlocking, onClose]);
+
+  useDialog(sheetRef, requestSafeClose, { enabled: open });
 
   const loadRecent = useCallback(() => {
     v2Api
@@ -60,6 +116,10 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
     loadRecent();
     KuotaNotifications.getVoiceAnnouncement()
       .then((r) => setVoiceOn(Boolean(r?.enabled)))
+      .catch(() => {});
+    v2Api
+      .getCashierLink()
+      .then((r) => setCashierLink(r?.link || null))
       .catch(() => {});
     const unsub = onListenerChange(loadRecent);
     const poll = window.setInterval(loadRecent, 5000);
@@ -86,6 +146,73 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
       securityCode: '482'
     }).catch(() => {});
     window.setTimeout(() => setSpeaking(false), 1200);
+  };
+
+  const togglePinLock = () => {
+    if (!pinLocked) {
+      setPinLocked(true);
+      setShowCashierShare(false);
+      hapticSuccess();
+      return;
+    }
+    if (unlocking) return;
+    setUnlocking(true);
+    promptPin({
+      title: 'Quitar candado PIN',
+      kind: 'action',
+      summary: 'Confirma tu PIN para desbloquear la salida de Modo Mostrador.',
+      verify: openSessionWithPin
+    })
+      .then(() => {
+        setPinLocked(false);
+        hapticSuccess();
+      })
+      .catch(() => {})
+      .finally(() => setUnlocking(false));
+  };
+
+  const handleCreateOrRotateLink = async () => {
+    setCashierBusy(true);
+    try {
+      const res = await v2Api.createCashierLink('Caja principal');
+      setCashierLink(res.link);
+      hapticSuccess();
+    } catch {
+      /* noop */
+    } finally {
+      setCashierBusy(false);
+    }
+  };
+
+  const handleRevokeLink = async () => {
+    setCashierBusy(true);
+    try {
+      await v2Api.revokeCashierLink();
+      setCashierLink(null);
+      hapticMedium();
+    } catch {
+      /* noop */
+    } finally {
+      setCashierBusy(false);
+    }
+  };
+
+  const handleCopyLink = async () => {
+    if (!cashierLink?.url) return;
+    try {
+      await navigator.clipboard.writeText(cashierLink.url);
+      setCopied(true);
+      hapticLight();
+      window.setTimeout(() => setCopied(false), 1800);
+    } catch {
+      /* noop */
+    }
+  };
+
+  const handleShareWhatsapp = () => {
+    if (!cashierLink?.url) return;
+    const msg = `Abre este enlace en tu celular para ver y escuchar en vivo los Yapes/Plin que lleguen a caja (sin contraseña):\n${cashierLink.url}`;
+    window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener,noreferrer');
   };
 
   const trimmed = query.trim().toLowerCase();
@@ -118,7 +245,7 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
           exit={reduced ? undefined : { opacity: 0 }}
           transition={{ duration: 0.16 }}
           className="fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
-          onClick={onClose}
+          onClick={requestSafeClose}
         >
           <motion.div
             ref={sheetRef}
@@ -130,7 +257,7 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
             exit={reduced ? undefined : { y: '100%' }}
             transition={{ type: 'spring', stiffness: 400, damping: 34 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[90dvh] overflow-y-auto bg-[#f9f9ff] rounded-t-3xl p-5 pb-7 space-y-3.5"
+            className="w-full max-w-md max-h-[92dvh] overflow-y-auto bg-[#f9f9ff] rounded-t-3xl p-5 pb-7 space-y-3.5"
           >
             {/* Header */}
             <div className="flex items-center justify-between gap-2">
@@ -140,17 +267,34 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
                 </span>
                 <div>
                   <h3 className="text-base font-black text-[#0b2545] leading-tight">Modo Mostrador</h3>
-                  <p className="text-[10.5px] text-[#4a5f7e]">Verifica Yapes reales sin mostrar tu saldo</p>
+                  <p className="text-[10.5px] text-[#4a5f7e]">
+                    {pinLocked ? 'Bloqueado con PIN · Seguro para cajero' : 'Verifica Yapes reales sin mostrar tu saldo'}
+                  </p>
                 </div>
               </div>
-              <button
-                type="button"
-                aria-label="Cerrar mostrador"
-                onClick={onClose}
-                className="w-8 h-8 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
-              >
-                <X size={16} />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={togglePinLock}
+                  title={pinLocked ? 'Desbloquear con PIN' : 'Bloquear salida con PIN'}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[10.5px] font-black border cursor-pointer transition-colors ${
+                    pinLocked
+                      ? 'bg-[#00248b] text-white border-[#00248b]'
+                      : 'bg-white text-[#0b2545] border-[#d3dcf2]'
+                  }`}
+                >
+                  {pinLocked ? <Lock size={12} /> : <LockOpen size={12} />}
+                  {pinLocked ? 'PIN activo' : 'Bloquear'}
+                </button>
+                <button
+                  type="button"
+                  aria-label={pinLocked ? 'Desbloquear y cerrar mostrador' : 'Cerrar mostrador'}
+                  onClick={requestSafeClose}
+                  className="w-8 h-8 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
+                >
+                  {pinLocked ? <Lock size={14} /> : <X size={16} />}
+                </button>
+              </div>
             </div>
 
             {/* Barra de Yape Parlante (voz en español) */}
@@ -191,6 +335,98 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
                 </button>
               </div>
             </div>
+
+            {/* v3.8 · Caja en Vivo para el celular del cajero (solo visible cuando no está bloqueado) */}
+            {!pinLocked && (
+              <div className="rounded-2xl bg-white border border-[#e1e8f8] overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => {
+                    hapticLight();
+                    setShowCashierShare((v) => !v);
+                  }}
+                  className="w-full p-3 flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-[#eef3ff] text-[#00248b] flex items-center justify-center shrink-0">
+                      <QrIcon size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-[#0b2545]">Caja en Vivo para tu cajero</p>
+                      <p className="text-[10px] text-[#4a5f7e] truncate">
+                        {cashierLink ? 'Enlace activo · Revocable en 1 toque' : 'Tu cajero ve los Yapes en su propio celular'}
+                      </p>
+                    </div>
+                  </div>
+                  <span className="text-[10.5px] font-black text-[#1a3bb0] shrink-0">
+                    {showCashierShare ? 'Ocultar' : cashierLink ? 'Ver QR' : 'Crear'}
+                  </span>
+                </button>
+
+                {showCashierShare && (
+                  <div className="px-3.5 pb-3.5 pt-1 border-t border-[#eef2fb] space-y-2.5">
+                    {cashierLink ? (
+                      <>
+                        <div className="flex flex-col items-center gap-2 py-2 bg-[#f8faff] rounded-2xl border border-[#e1e8f8]">
+                          <QrCode value={cashierLink.url} size={140} label="QR Caja en Vivo para cajero" />
+                          <p className="text-[10px] text-[#4a5f7e] text-center px-3">
+                            Escanea con el celular del cajero. Solo ve pagos reales de hoy y códigos de 3 dígitos (nunca tu saldo).
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2">
+                          <button
+                            type="button"
+                            onClick={handleShareWhatsapp}
+                            className="py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Share2 size={13} /> Enviar por WhatsApp
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyLink()}
+                            className="py-2 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                          >
+                            <Copy size={13} /> {copied ? '¡Copiado!' : 'Copiar link'}
+                          </button>
+                        </div>
+                        <div className="flex items-center justify-between gap-2 pt-1">
+                          <button
+                            type="button"
+                            disabled={cashierBusy}
+                            onClick={() => void handleCreateOrRotateLink()}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-bold text-[#1a3bb0] cursor-pointer"
+                          >
+                            <RefreshCw size={12} /> Rotar enlace
+                          </button>
+                          <button
+                            type="button"
+                            disabled={cashierBusy}
+                            onClick={() => void handleRevokeLink()}
+                            className="inline-flex items-center gap-1 text-[10.5px] font-bold text-rose-600 cursor-pointer"
+                          >
+                            <Trash2 size={12} /> Revocar acceso
+                          </button>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="space-y-2">
+                        <p className="text-[11px] text-[#4a5f7e] leading-snug">
+                          Genera un enlace privado para que tu empleado o cajero confirme Yapes y Plin desde su propio celular sin entrar a tu cuenta.
+                        </p>
+                        <button
+                          type="button"
+                          disabled={cashierBusy}
+                          onClick={() => void handleCreateOrRotateLink()}
+                          className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-60"
+                        >
+                          {cashierBusy ? 'Generando enlace…' : 'Activar enlace de Caja en Vivo'}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Verificador instantáneo por código de 3 dígitos o monto */}
             <div className="relative">

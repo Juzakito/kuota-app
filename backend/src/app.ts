@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
-import { initDatabase } from './db/database.js';
+import { db, initDatabase } from './db/database.js';
 import { publicRouter } from './routes/public.routes.js';
 import { onboardingRouter } from './routes/onboarding.routes.js';
 import { merchantRouter } from './routes/merchant.routes.js';
@@ -12,6 +12,7 @@ import { sandboxRouter, webhookRouter } from './routes/webhook.routes.js';
 import { internalRouter } from './routes/internal.routes.js';
 import { opsPageRouter } from './routes/opsPage.routes.js';
 import { payPageRouter } from './routes/payPage.routes.js';
+import { cashierPageRouter, cashierPublicApiRouter } from './routes/cashierPage.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
 import { providerPaymentsRouter } from './routes/providerPayments.routes.js';
@@ -23,6 +24,7 @@ import { mcpRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
 import { rateLimit } from './security/guards.js';
+import { httpCompression } from './security/compression.js';
 
 export async function createApp() {
   assertProductionEnv(); // P0-9: falla antes de aceptar tráfico si faltan vars críticas
@@ -33,6 +35,7 @@ export async function createApp() {
   // En Railway siempre hay un proxy delante: sin esto todas las peticiones comparten la IP del proxy
   // (los límites por IP se agotan para todos los usuarios a la vez y la bitácora registra IPs falsas).
   if (process.env.KUOTA_TRUST_PROXY === '1' || (process.env.RAILWAY_ENVIRONMENT && process.env.KUOTA_TRUST_PROXY !== '0')) app.set('trust proxy', 1);
+  app.use(httpCompression());
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -82,6 +85,7 @@ export async function createApp() {
     next();
   });
 
+  app.use('/api/v1/public/cashier', cashierPublicApiRouter);
   app.use('/api/v1', publicRouter);
   app.use('/api/v1/public', publicRouter);
   app.use('/api/v1/catalogs', publicRouter);
@@ -110,15 +114,60 @@ export async function createApp() {
 
   if (!config.isProd) app.use('/api/v1/dev', devRouter);
 
-  app.get('/api/v1/health', (_req: Request, res: Response) => {
-    res.json({
-      status: 'ok',
+  app.get('/api/v1/health', async (_req: Request, res: Response) => {
+    const t0 = Date.now();
+    let dbOk = true;
+    try {
+      await db.get('SELECT 1 AS ok');
+    } catch {
+      dbOk = false;
+    }
+    const dbLatencyMs = Date.now() - t0;
+    const status = dbOk ? 'ok' : 'degraded';
+    res.status(dbOk ? 200 : 503).json({
+      status,
       app: 'Kuota Backend API',
-      version: '3.7.0',
+      version: '3.8.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
+      db: dbOk ? 'ok' : 'down',
+      db_latency_ms: dbLatencyMs,
       currency: 'PEN',
       sandbox: config.sandboxEnabled,
       fee_bps: config.feeBps,
+      timestamp: new Date().toISOString()
+    });
+  });
+
+  app.get('/api/v1/health/deep', async (_req: Request, res: Response) => {
+    const t0 = Date.now();
+    let dbOk = true;
+    try {
+      await db.get('SELECT 1 AS ok');
+    } catch {
+      dbOk = false;
+    }
+    const dbLatencyMs = Date.now() - t0;
+    const openwaBase = String(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL || '').trim().replace(/\/+$/, '');
+    let openwa: 'ok' | 'degraded' | 'not_configured' = 'not_configured';
+    if (openwaBase) {
+      try {
+        const ctrl = new AbortController();
+        const timer = setTimeout(() => ctrl.abort(), 2000);
+        const r = await fetch(`${openwaBase}/health`, { signal: ctrl.signal }).catch(() => fetch(openwaBase, { signal: ctrl.signal }));
+        clearTimeout(timer);
+        openwa = r.status < 500 ? 'ok' : 'degraded';
+      } catch {
+        openwa = 'degraded';
+      }
+    }
+    res.status(dbOk ? 200 : 503).json({
+      status: dbOk ? 'ok' : 'degraded',
+      version: '3.8.0',
+      checks: {
+        postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
+        openwa_gateway: { status: openwa }
+      },
+      uptime_sec: Math.round(process.uptime()),
       timestamp: new Date().toISOString()
     });
   });
@@ -139,6 +188,8 @@ export async function createApp() {
 
   // Página de cobro para clientes (sin sesión, HTML)
   app.use('/pay', payPageRouter);
+  // Pantalla "Caja en Vivo" multi-celular para cajeros (token revocable, sin saldos ni ajustes)
+  app.use('/caja', cashierPageRouter);
   // Fase 3 · Tienda pública Agentic Commerce (/t/:slug oficial ACTPRD + /tienda/:slug compatible)
   app.use('/t', storePageRouter);
   app.use('/tienda', storePageRouter);

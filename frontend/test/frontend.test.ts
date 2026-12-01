@@ -8,6 +8,7 @@ import {
   humanDirectionReason
 } from '../src/services/paymentNotificationClassifier.ts';
 import { clearAllSwr, invalidateSwr, readSwr, writeSwr } from '../src/lib/swrCache.ts';
+import { buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
 
 describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
   test('Clasifica correctamente ingresos reales vs yapeos de pago salientes vs promociones', () => {
@@ -75,5 +76,25 @@ describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
     // Limpieza total en logout
     clearAllSwr();
     assert.equal(readSwr('home_v2', 'mer_B'), null);
+  });
+
+  test('Genera ticket térmico 58mm seguro (escapado HTML) y formatea soles', () => {
+    assert.equal(formatReceiptSoles(4550), 'S/ 45.50');
+    const html = buildThermalTicket58mmHtml({
+      businessName: 'Bodega <Sol> & Luna',
+      amountCents: 4550,
+      channelLabel: 'Yape',
+      statusLabel: 'Validada',
+      concept: 'Arroz y azúcar',
+      payerName: 'María <script>alert(1)</script>',
+      operationRef: 'SEG-482',
+      occurredAt: '2026-12-01T15:30:00.000Z',
+      saleId: 'sale_test_123456'
+    });
+    assert.ok(html.includes('size: 58mm auto'));
+    assert.ok(html.includes('S/ 45.50'));
+    assert.ok(html.includes('SEG-482'));
+    assert.ok(!html.includes('<script>alert(1)</script>'));
+    assert.ok(html.includes('&lt;script&gt;'));
   });
 });

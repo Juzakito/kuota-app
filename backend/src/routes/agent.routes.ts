@@ -3,50 +3,30 @@
 // el agente responde con mensajes interactivos (botones) en WhatsApp, cobra con QR Yape/Plin o
 // Kuota Payments (solo formales), concilia automáticamente en Ventas (V1) y la app Kuota actúa
 // como panel de control, monitoreo y toma de control ("Abrir en WhatsApp" o envío vía Meta API).
-import { Router, type Request } from 'express';
+import { Router } from 'express';
 import { randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { config } from '../security/config.js';
-import { decryptSecret, encryptSecret, safeEqual } from '../security/crypto.js';
+import { encryptSecret, safeEqual } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { fail, headerString } from '../security/http.js';
 import {
-  exchangeMetaEmbeddedSignupCode,
   markWhatsAppAsRead,
   sanitizeMetaAccessToken,
-  sendWhatsAppImage,
-  sendWhatsAppInteractiveButtons,
-  sendWhatsAppTemplate,
-  sendWhatsAppText,
   verifyMetaCloudCredentials,
   verifyMetaSignature,
   whatsappCloudEnabled,
-  type MessagingResult,
-  type MetaCloudCredentials,
   type WhatsAppReplyButton
 } from '../integrations/messaging.js';
 import {
-  buildOpenWaSessionName,
-  formatButtonsAsOpenWaText,
   isRecentBotOutboundEcho,
-  openWaCreateOrGetSession,
-  openWaEnsureWebhook,
-  openWaGetQr,
-  openWaGetSession,
-  openWaLogoutSession,
-  openWaRequestPairingCode,
-  openWaSendImage,
-  openWaSendText,
-  openWaStartSession,
   platformOpenWaEnabled,
   resolveOpenWaGateway,
-  validateCustomOpenWaUrl,
-  verifyOpenWaSignature,
-  type OpenWaGatewayConfig
+  verifyOpenWaSignature
 } from '../integrations/openwa.js';
 import { createAgenticOrder, getEnrichedStoreCatalog } from '../services/agenticCommerce.service.js';
 import {
@@ -58,94 +38,33 @@ import {
   parseKeywordList,
   parsePhoneList
 } from '../services/agentBrain.service.js';
+import {
+  cleanPhone,
+  ensureAgentConfig as ensureConfig,
+  merchantMetaCreds,
+  merchantOpenWaReady,
+  requestOrigin,
+  sendMerchantWhatsAppImage,
+  sendMerchantWhatsAppInteractive,
+  sendMerchantWhatsAppText
+} from '../services/agentMessaging.service.js';
+import { agentOpenWaRouter } from './agentOpenWa.routes.js';
+import { agentMetaSignupRouter } from './agentMetaSignup.routes.js';
+
+export {
+  merchantMetaCreds,
+  merchantOpenWaReady,
+  sendMerchantWhatsAppText,
+  sendMerchantWhatsAppInteractive,
+  sendMerchantWhatsAppImage
+};
 
 export const agentRouter = Router();
+agentRouter.use(agentOpenWaRouter);
+agentRouter.use(agentMetaSignupRouter);
 
 const agentMsgLimiter = rateLimit({ name: 'agent-outbound', windowMs: 60_000, max: 30 });
 const agentWebhookLimiter = rateLimit({ name: 'agent-webhook', windowMs: 60_000, max: 300 });
-
-const cleanPhone = (v: unknown) => String(v ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-function requestOrigin(req: Request): string {
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-app-production.up.railway.app').split(',')[0].trim();
-  return `${proto}://${host}`;
-}
-
-export function merchantMetaCreds(cfg: Record<string, any> | undefined): MetaCloudCredentials | undefined {
-  if (!cfg?.meta_phone_number_id || !cfg?.meta_access_token_enc) return undefined;
-  const tok = decryptSecret(String(cfg.meta_access_token_enc));
-  if (!tok) return undefined;
-  return { phoneNumberId: String(cfg.meta_phone_number_id), accessToken: tok };
-}
-
-export function merchantOpenWaReady(cfg: Record<string, any> | undefined): { gw: OpenWaGatewayConfig; sessionId: string } | null {
-  if (!cfg?.openwa_session_id || cfg?.openwa_status !== 'ready') return null;
-  const gw = resolveOpenWaGateway(cfg);
-  if (!gw) return null;
-  return { gw, sessionId: String(cfg.openwa_session_id) };
-}
-
-/** Envía un texto WhatsApp por el canal activo del comercio: OpenWA (si está vinculado) → Meta Cloud API → Sandbox. */
-export async function sendMerchantWhatsAppText(
-  cfg: Record<string, any> | undefined,
-  toPhone: string,
-  text: string
-): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendText(owa.gw, owa.sessionId, toPhone, text);
-  }
-  return sendWhatsAppText(toPhone, text, merchantMetaCreds(cfg));
-}
-
-/** Envía opciones interactivas: menú numerado vía OpenWA o botones nativos vía Meta Cloud API. */
-export async function sendMerchantWhatsAppInteractive(
-  cfg: Record<string, any> | undefined,
-  toPhone: string,
-  body: string,
-  buttons: WhatsAppReplyButton[],
-  footer?: string
-): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendText(owa.gw, owa.sessionId, toPhone, formatButtonsAsOpenWaText(body, buttons, footer));
-  }
-  return sendWhatsAppInteractiveButtons(toPhone, body, buttons, footer, merchantMetaCreds(cfg));
-}
-
-/** Envía una imagen de producto por el canal activo del comercio (OpenWA o Meta Cloud API). */
-export async function sendMerchantWhatsAppImage(
-  cfg: Record<string, any> | undefined,
-  toPhone: string,
-  imageUrl: string,
-  caption: string
-): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendImage(owa.gw, owa.sessionId, toPhone, imageUrl, caption);
-  }
-  return sendWhatsAppImage(toPhone, imageUrl, caption, merchantMetaCreds(cfg));
-}
-
-async function ensureConfig(merchantId: string) {
-  let cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchantId)) as Record<string, any> | undefined;
-  if (!cfg) {
-    const sub = (await db
-      .prepare("SELECT plan_code FROM merchant_subscriptions WHERE merchant_id = ? AND product_code = 'SALES_AGENT' AND status = 'ACTIVE' ORDER BY started_at DESC LIMIT 1")
-      .get(merchantId)) as { plan_code: string } | undefined;
-    const plan = agentPlanOf(sub?.plan_code);
-    await db
-      .prepare(
-        `INSERT INTO agent_configs (merchant_id, active, paused, plan_code, monthly_conversation_limit)
-         VALUES (?, ?, FALSE, ?, ?) ON CONFLICT (merchant_id) DO NOTHING`
-      )
-      .run(merchantId, !!sub, plan.id, plan.monthly_conversations);
-    cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchantId)) as Record<string, any>;
-  }
-  return cfg;
-}
 
 // G3 · Panel principal del agente (incluye estado real de Meta Cloud API)
 agentRouter.get('/overview', async (req, res) => {
@@ -412,396 +331,7 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
   });
 });
 
-// ── G1-OPENWA · Conexión directa con OpenWA (QR real o Código de 8 dígitos · Sin Meta) ─────────
-agentRouter.post('/openwa/connect', agentMsgLimiter, async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  let cfg = await ensureConfig(merchant.id);
-  const b = (req.body ?? {}) as Record<string, any>;
-
-  // Opcional: guardar instancia propia de OpenWA del comercio (HTTPS pública)
-  if (typeof b.custom_base_url === 'string' && b.custom_base_url.trim()) {
-    const validUrl = validateCustomOpenWaUrl(b.custom_base_url);
-    if (!validUrl.ok) return fail(res, 422, 'OPENWA_URL_INVALID', validUrl.error);
-    const apiKey = typeof b.custom_api_key === 'string' ? b.custom_api_key.trim() : '';
-    if (apiKey.length < 8 || apiKey.length > 512) {
-      return fail(res, 422, 'OPENWA_API_KEY_INVALID', 'Ingresa la X-API-Key válida de tu servidor OpenWA.');
-    }
-    await db
-      .prepare('UPDATE agent_configs SET openwa_base_url = ?, openwa_api_key_enc = ?, updated_at = ? WHERE merchant_id = ?')
-      .run(validUrl.url, encryptSecret(apiKey), nowIso(), merchant.id);
-    cfg = await ensureConfig(merchant.id);
-  }
-
-  const gw = resolveOpenWaGateway(cfg);
-  if (!gw) {
-    return fail(
-      res,
-      503,
-      'OPENWA_NOT_CONFIGURED',
-      'El gateway OpenWA aún no está activo en el servidor. Activa el servicio openwa-gateway en Railway o ingresa tu propia URL + API Key de OpenWA.'
-    );
-  }
-
-  const sessionName = cfg.openwa_session_name || buildOpenWaSessionName(String(merchant.id));
-  const created = await openWaCreateOrGetSession(gw, sessionName, cfg.openwa_session_id);
-  if (!created.ok) {
-    return fail(res, 502, 'OPENWA_SESSION_FAILED', created.error);
-  }
-  let session = created.session;
-
-  // Registrar webhook firmado apuntando al backend de Kuota
-  const webhookUrl = `${requestOrigin(req)}/api/v1/agent/webhook/openwa`;
-  const wh = await openWaEnsureWebhook(gw, session.id, webhookUrl, cfg.openwa_webhook_id);
-  const webhookId = wh.ok ? wh.webhookId : (cfg.openwa_webhook_id ?? null);
-
-  // Iniciar la sesión si no está lista ni esperando QR
-  if (!['ready', 'qr_ready', 'authenticating'].includes(session.status)) {
-    const started = await openWaStartSession(gw, session.id);
-    if (!started.ok) {
-      return fail(res, 502, 'OPENWA_START_FAILED', started.error);
-    }
-    session = started.session;
-  }
-
-  // Si aún está inicializando, esperamos brevemente hasta 2.4 s para entregar QR inmediato
-  let qrCode: string | null = null;
-  if (session.status !== 'ready') {
-    const attempts = process.env.NODE_ENV === 'test' ? 1 : 3;
-    for (let i = 0; i < attempts; i++) {
-      const qr = await openWaGetQr(gw, session.id);
-      if (qr?.qrCode) {
-        qrCode = qr.qrCode;
-        session.status = qr.status;
-        break;
-      }
-      const fresh = await openWaGetSession(gw, session.id);
-      if (fresh.ok) {
-        session = fresh.session;
-        if (session.status === 'ready') break;
-      }
-      if (i < attempts - 1) await sleep(800);
-    }
-  }
-
-  // Opcional: solicitar inmediatamente código de 8 dígitos para vincular desde el mismo celular
-  let pairingCode: string | null = null;
-  let formattedPairingCode: string | null = null;
-  const phone9 = cleanPhone(b.phone_number || cfg.whatsapp_phone || merchant.phone);
-  if (b.request_pairing_code === true && session.status !== 'ready') {
-    if (phone9.length !== 9) {
-      return fail(res, 422, 'PHONE_INVALID', 'Ingresa un número peruano de 9 dígitos para obtener el código de vinculación.');
-    }
-    const pair = await openWaRequestPairingCode(gw, session.id, `51${phone9}`);
-    if (pair.ok) {
-      pairingCode = pair.result.pairingCode;
-      formattedPairingCode = pair.result.formattedCode;
-    }
-  }
-
-  const ts = nowIso();
-  const isReady = session.status === 'ready';
-  await db
-    .prepare(
-      `UPDATE agent_configs
-       SET active = TRUE,
-           paused = FALSE,
-           wa_provider = 'OPENWA',
-           whatsapp_connected = CASE WHEN ? THEN TRUE ELSE whatsapp_connected END,
-           whatsapp_phone = CASE WHEN ? <> '' THEN ? ELSE whatsapp_phone END,
-           openwa_session_id = ?,
-           openwa_session_name = ?,
-           openwa_status = ?,
-           openwa_phone = COALESCE(?, openwa_phone),
-           openwa_push_name = COALESCE(?, openwa_push_name),
-           openwa_webhook_id = COALESCE(?, openwa_webhook_id),
-           openwa_connected_at = CASE WHEN ? THEN COALESCE(openwa_connected_at, ?) ELSE openwa_connected_at END,
-           updated_at = ?
-       WHERE merchant_id = ?`
-    )
-    .run(
-      isReady,
-      phone9,
-      phone9 ? `+51${phone9}` : null,
-      session.id,
-      session.name || sessionName,
-      session.status,
-      session.phone,
-      session.pushName,
-      webhookId,
-      isReady,
-      ts,
-      ts,
-      merchant.id
-    );
-
-  res.json({
-    connected: isReady,
-    gateway_source: gw.source,
-    session_id: session.id,
-    session_name: session.name || sessionName,
-    status: session.status,
-    qr_code: qrCode,
-    pairing_code: pairingCode,
-    formatted_pairing_code: formattedPairingCode,
-    phone: session.phone,
-    push_name: session.pushName,
-    webhook_registered: wh.ok,
-    webhook_url: webhookUrl
-  });
-});
-
-agentRouter.get('/openwa/status', async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const cfg = await ensureConfig(merchant.id);
-  const gw = resolveOpenWaGateway(cfg);
-  if (!gw || !cfg.openwa_session_id) {
-    return res.json({
-      gateway_configured: Boolean(gw),
-      session_id: null,
-      status: 'disconnected',
-      connected: false,
-      qr_code: null,
-      phone: null,
-      push_name: null,
-      last_error: null
-    });
-  }
-
-  const info = await openWaGetSession(gw, String(cfg.openwa_session_id));
-  if (!info.ok) {
-    return res.json({
-      gateway_configured: true,
-      session_id: cfg.openwa_session_id,
-      status: cfg.openwa_status || 'disconnected',
-      connected: cfg.openwa_status === 'ready',
-      qr_code: null,
-      phone: cfg.openwa_phone ?? null,
-      push_name: cfg.openwa_push_name ?? null,
-      last_error: info.error
-    });
-  }
-
-  const session = info.session;
-  const isReady = session.status === 'ready';
-  let qrCode: string | null = null;
-  if (!isReady && ['qr_ready', 'initializing', 'created'].includes(session.status)) {
-    const qr = await openWaGetQr(gw, session.id);
-    if (qr?.qrCode) qrCode = qr.qrCode;
-  }
-
-  const ts = nowIso();
-  await db
-    .prepare(
-      `UPDATE agent_configs
-       SET openwa_status = ?,
-           openwa_phone = COALESCE(?, openwa_phone),
-           openwa_push_name = COALESCE(?, openwa_push_name),
-           whatsapp_connected = CASE WHEN ? THEN TRUE ELSE whatsapp_connected END,
-           openwa_connected_at = CASE WHEN ? THEN COALESCE(openwa_connected_at, ?) ELSE openwa_connected_at END,
-           updated_at = ?
-       WHERE merchant_id = ?`
-    )
-    .run(session.status, session.phone, session.pushName, isReady, isReady, ts, ts, merchant.id);
-
-  res.json({
-    gateway_configured: true,
-    session_id: session.id,
-    status: session.status,
-    connected: isReady,
-    qr_code: qrCode,
-    phone: session.phone ?? cfg.openwa_phone ?? null,
-    push_name: session.pushName ?? cfg.openwa_push_name ?? null,
-    last_error: session.lastError
-  });
-});
-
-agentRouter.post('/openwa/pairing-code', agentMsgLimiter, async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  let cfg = await ensureConfig(merchant.id);
-  const b = (req.body ?? {}) as Record<string, any>;
-
-  const phone9 = cleanPhone(b.phone_number || cfg.whatsapp_phone || merchant.phone);
-  if (phone9.length !== 9 || !phone9.startsWith('9')) {
-    return fail(res, 422, 'PHONE_INVALID', 'Ingresa un número de WhatsApp peruano de 9 dígitos (ej. 933643445).');
-  }
-
-  if (typeof b.custom_base_url === 'string' && b.custom_base_url.trim()) {
-    const validUrl = validateCustomOpenWaUrl(b.custom_base_url);
-    if (!validUrl.ok) return fail(res, 422, 'OPENWA_URL_INVALID', validUrl.error);
-    const apiKey = typeof b.custom_api_key === 'string' ? b.custom_api_key.trim() : '';
-    if (apiKey.length < 8 || apiKey.length > 512) {
-      return fail(res, 422, 'OPENWA_API_KEY_INVALID', 'Ingresa la X-API-Key válida de tu servidor OpenWA.');
-    }
-    await db
-      .prepare('UPDATE agent_configs SET openwa_base_url = ?, openwa_api_key_enc = ?, updated_at = ? WHERE merchant_id = ?')
-      .run(validUrl.url, encryptSecret(apiKey), nowIso(), merchant.id);
-    cfg = await ensureConfig(merchant.id);
-  }
-
-  const gw = resolveOpenWaGateway(cfg);
-  if (!gw) {
-    return fail(
-      res,
-      503,
-      'OPENWA_NOT_CONFIGURED',
-      'El gateway OpenWA aún no está activo en el servidor. Activa el servicio openwa-gateway en Railway o configura tu servidor OpenWA propio.'
-    );
-  }
-
-  const sessionName = cfg.openwa_session_name || buildOpenWaSessionName(String(merchant.id));
-  const created = await openWaCreateOrGetSession(gw, sessionName, cfg.openwa_session_id);
-  if (!created.ok) return fail(res, 502, 'OPENWA_SESSION_FAILED', created.error);
-  let session = created.session;
-
-  const webhookUrl = `${requestOrigin(req)}/api/v1/agent/webhook/openwa`;
-  const wh = await openWaEnsureWebhook(gw, session.id, webhookUrl, cfg.openwa_webhook_id);
-
-  if (!['ready', 'qr_ready', 'authenticating'].includes(session.status)) {
-    const started = await openWaStartSession(gw, session.id);
-    if (!started.ok) return fail(res, 502, 'OPENWA_START_FAILED', started.error);
-    session = started.session;
-  }
-
-  await db
-    .prepare(
-      `UPDATE agent_configs
-       SET active = TRUE,
-           paused = FALSE,
-           wa_provider = 'OPENWA',
-           whatsapp_phone = ?,
-           openwa_session_id = ?,
-           openwa_session_name = ?,
-           openwa_status = ?,
-           openwa_webhook_id = COALESCE(?, openwa_webhook_id),
-           updated_at = ?
-       WHERE merchant_id = ?`
-    )
-    .run(`+51${phone9}`, session.id, session.name || sessionName, session.status, wh.ok ? wh.webhookId : null, nowIso(), merchant.id);
-
-  if (session.status === 'ready') {
-    return res.json({
-      already_connected: true,
-      session_id: session.id,
-      status: 'ready',
-      phone: session.phone ?? `+51${phone9}`,
-      pairing_code: null,
-      formatted_code: null
-    });
-  }
-
-  let pair = await openWaRequestPairingCode(gw, session.id, `51${phone9}`);
-  if (!pair.ok && process.env.NODE_ENV !== 'test') {
-    await sleep(1500);
-    pair = await openWaRequestPairingCode(gw, session.id, `51${phone9}`);
-  }
-  if (!pair.ok) {
-    return fail(res, 502, 'OPENWA_PAIRING_FAILED', pair.error);
-  }
-
-  res.json({
-    already_connected: false,
-    session_id: session.id,
-    status: pair.result.status,
-    phone: `+51${phone9}`,
-    pairing_code: pair.result.pairingCode,
-    formatted_code: pair.result.formattedCode
-  });
-});
-
-agentRouter.post('/openwa/disconnect', agentMsgLimiter, async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const cfg = await ensureConfig(merchant.id);
-  const gw = resolveOpenWaGateway(cfg);
-  if (gw && cfg.openwa_session_id) {
-    await openWaLogoutSession(gw, String(cfg.openwa_session_id)).catch(() => false);
-  }
-  const clearCustom = req.body?.clear_custom === true;
-  await db
-    .prepare(
-      `UPDATE agent_configs
-       SET openwa_status = 'disconnected',
-           openwa_phone = NULL,
-           openwa_push_name = NULL,
-           openwa_connected_at = NULL,
-           openwa_base_url = CASE WHEN ? THEN NULL ELSE openwa_base_url END,
-           openwa_api_key_enc = CASE WHEN ? THEN NULL ELSE openwa_api_key_enc END,
-           updated_at = ?
-       WHERE merchant_id = ?`
-    )
-    .run(clearCustom, clearCustom, nowIso(), merchant.id);
-
-  res.json({ disconnected: true, status: 'disconnected' });
-});
-
-// G1-TEST · Enviar un mensaje de prueba real vía OpenWA (preferido) o Meta Cloud API
-agentRouter.post('/whatsapp/test', agentMsgLimiter, async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const cfg = await ensureConfig(merchant.id);
-  const target9 = cleanPhone(req.body?.to_phone || cfg.openwa_phone || cfg.whatsapp_phone || merchant.phone);
-  if (target9.length !== 9) {
-    return fail(res, 422, 'PHONE_INVALID', 'Configura primero un número de WhatsApp peruano de 9 dígitos.');
-  }
-  const toE164 = `+51${target9}`;
-  const owaReady = merchantOpenWaReady(cfg);
-  const creds = merchantMetaCreds(cfg);
-  const text = `Hola ${merchant.business_name || 'comercio'}! Tu agente de ventas Kuota está conectado a WhatsApp${owaReady ? ' (vía OpenWA)' : ' Business Cloud API'} y listo para atender pedidos.`;
-
-  let usedTemplate: string | null = null;
-  let result: MessagingResult;
-
-  if (owaReady) {
-    // OpenWA envía texto libre directo sin ventana de 24 h ni plantillas obligatorias
-    result = await openWaSendText(owaReady.gw, owaReady.sessionId, toE164, text);
-  } else {
-    const metaLive = whatsappCloudEnabled(creds);
-    if (metaLive && req.body?.mode !== 'text') {
-      // Verifica si ya existe una ventana activa de 24 h (el usuario escribió primero al bot)
-      const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-      const recentInbound = (await db
-        .prepare(
-          `SELECT m.id
-           FROM agent_messages m
-           JOIN agent_conversations c ON c.id = m.conversation_id
-           WHERE c.merchant_id = ? AND c.customer_phone = ? AND m.sender = 'CUSTOMER' AND m.created_at >= ?
-           LIMIT 1`
-        )
-        .get(merchant.id, toE164, sinceIso)) as { id: string } | undefined;
-
-      if (recentInbound) {
-        result = await sendWhatsAppText(toE164, text, creds);
-      } else {
-        // Sin ventana de 24 h abierta: usa la plantilla oficial `hello_world` de Meta para garantizar entrega real
-        usedTemplate = 'hello_world';
-        result = await sendWhatsAppTemplate(toE164, 'hello_world', 'en_US', creds);
-        if (!result.delivered && result.error_code === 132001) {
-          usedTemplate = null;
-          result = await sendWhatsAppText(toE164, text, creds);
-        }
-      }
-    } else {
-      result = await sendWhatsAppText(toE164, text, creds);
-    }
-  }
-
-  const note =
-    result.delivered && result.provider === 'OPENWA'
-      ? `Mensaje real enviado a ${toE164} vía OpenWA (sin Meta ni ventana de 24 h).`
-      : result.delivered && usedTemplate === 'hello_world'
-        ? `Enviamos la plantilla oficial "${usedTemplate}" de Meta a ${toE164} para abrir la ventana de 24 h. Respóndele «Hola» o «Catálogo» desde tu WhatsApp y tu agente Kuota te contestará al instante.`
-        : null;
-
-  res.json({
-    to: toE164,
-    delivered: result.delivered,
-    provider: result.provider,
-    message_id: result.message_id ?? null,
-    used_template: usedTemplate,
-    note,
-    error: result.error ?? null,
-    error_code: result.error_code ?? null,
-    whatsapp_url: `https://wa.me/51${target9}?text=${encodeURIComponent(text)}`
-  });
-});
+// G1-OPENWA y G1-TEST delegados a agentOpenWa.routes.ts (montado en agentRouter).
 
 // G2 & G9 · Configura / edita tu agente (IA generativa, horarios Lima, filtro personales vs clientes)
 agentRouter.put('/config', async (req, res) => {
@@ -2029,101 +1559,4 @@ agentRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (req, res)
   res.status(201).json({ sandbox: true, result });
 });
 
-// ── Meta Embedded Signup (Tech Provider · 1-clic para comercios sin tocar Meta for Developers) ──
-agentRouter.get('/meta/embedded-signup/config', async (req, res) => {
-  await getMerchantProfile(req);
-  const origin = requestOrigin(req);
-  const appId = (process.env.META_APP_ID || '').trim();
-  const configId = (process.env.META_EMBEDDED_SIGNUP_CONFIG_ID || '').trim();
-  const graphVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
-  const redirectUri = `${origin}/api/v1/agent/meta/embedded-signup/callback`;
-  const configured = Boolean(appId && configId);
-  const oauthUrl = configured
-    ? `https://www.facebook.com/${graphVersion}/dialog/oauth?client_id=${encodeURIComponent(appId)}&config_id=${encodeURIComponent(configId)}&response_type=code&override_default_response_type=true&redirect_uri=${encodeURIComponent(redirectUri)}`
-    : null;
-
-  res.json({
-    configured,
-    app_id: appId || null,
-    config_id: configId || null,
-    graph_version: graphVersion,
-    redirect_uri: redirectUri,
-    oauth_url: oauthUrl,
-    webhook_url: `${origin}/api/v1/agent/webhook/whatsapp`,
-    verify_token_hint: process.env.WHATSAPP_VERIFY_TOKEN || (config.isProd ? 'Configurar WHATSAPP_VERIFY_TOKEN' : 'kuota_wa_verify')
-  });
-});
-
-// Callback HTML ligero para capturar `code` tras Facebook Login for Business en navegador/WebView
-agentRouter.get('/meta/embedded-signup/callback', (req, res) => {
-  const code = typeof req.query.code === 'string' ? req.query.code.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 400) : '';
-  res.setHeader('Content-Type', 'text/html; charset=utf-8');
-  res.send(
-    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meta Embedded Signup · Kuota</title><style>body{font-family:system-ui,sans-serif;background:#f5f7ff;color:#0b2545;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px}.card{background:#fff;border:1px solid #dbe3f6;border-radius:20px;padding:24px;max-width:420px;width:100%;text-align:center}.code{font-family:monospace;background:#eff3ff;padding:12px;border-radius:12px;word-break:break-all;font-size:12px;margin:12px 0}</style></head><body><div class="card"><h2>${code ? '¡Autorización de Meta lista!' : 'No se recibió código OAuth'}</h2><p style="font-size:13px;color:#4a5f7e">${code ? 'Copia este código y pégalo en Kuota → Agente → Configurar (G1) para terminar la conexión automática:' : 'Vuelve a intentarlo desde la app Kuota.'}</p>${code ? `<div class="code">${code}</div>` : ''}</div></body></html>`
-  );
-});
-
-agentRouter.post('/meta/embedded-signup/exchange', agentMsgLimiter, async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  await ensureConfig(merchant.id);
-  const b = (req.body ?? {}) as Record<string, any>;
-  const code = typeof b.code === 'string' ? b.code.trim() : '';
-  if (!code) return fail(res, 422, 'OAUTH_CODE_REQUIRED', 'Ingresa el código devuelto por Meta Embedded Signup.');
-
-  const exchanged = await exchangeMetaEmbeddedSignupCode({
-    code,
-    wabaId: typeof b.waba_id === 'string' ? b.waba_id : undefined,
-    phoneNumberId: typeof b.phone_number_id === 'string' ? b.phone_number_id : undefined,
-    displayPhone: typeof b.display_phone === 'string' ? b.display_phone : undefined
-  });
-  if (!exchanged.ok) {
-    return fail(res, 422, 'META_EMBEDDED_SIGNUP_FAILED', exchanged.error);
-  }
-
-  const taken = (await db
-    .prepare('SELECT merchant_id FROM agent_configs WHERE meta_phone_number_id = ? AND merchant_id <> ? LIMIT 1')
-    .get(exchanged.phoneNumberId, merchant.id)) as { merchant_id: string } | undefined;
-  if (taken) {
-    return fail(res, 409, 'META_PHONE_IN_USE', 'Ese número de WhatsApp Business ya está vinculado a otro comercio en Kuota.');
-  }
-
-  const ts = nowIso();
-  const encToken = encryptSecret(exchanged.accessToken);
-  const cleanDisplay = exchanged.displayPhone ? cleanPhone(exchanged.displayPhone) : null;
-  await db
-    .prepare(
-      `UPDATE agent_configs
-       SET active = TRUE,
-           paused = FALSE,
-           wa_provider = 'META_CLOUD',
-           whatsapp_connected = TRUE,
-           whatsapp_phone = COALESCE(?, whatsapp_phone),
-           meta_phone_number_id = ?,
-           meta_waba_id = ?,
-           meta_access_token_enc = ?,
-           meta_display_phone = ?,
-           meta_connected_at = ?,
-           updated_at = ?
-       WHERE merchant_id = ?`
-    )
-    .run(
-      cleanDisplay && cleanDisplay.length === 9 ? `+51${cleanDisplay}` : null,
-      exchanged.phoneNumberId,
-      exchanged.wabaId || null,
-      encToken,
-      exchanged.displayPhone,
-      ts,
-      ts,
-      merchant.id
-    );
-
-  res.json({
-    connected: true,
-    mode: 'MERCHANT_META_CLOUD',
-    phone_number_id: exchanged.phoneNumberId,
-    waba_id: exchanged.wabaId || null,
-    display_phone: exchanged.displayPhone,
-    webhook_subscribed: exchanged.webhookSubscribed,
-    webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`
-  });
-});
+// Meta Embedded Signup delegado a agentMetaSignup.routes.ts (montado en agentRouter).

@@ -711,5 +711,26 @@ export const v2Api = {
       '/merchants/me/devices/push-status'
     ),
   getSalesInsights: (days = 7) =>
-    apiRequest<SalesInsightsResponse>(`/merchants/me/sales/insights?days=${days}`)
+    apiRequest<SalesInsightsResponse>(`/merchants/me/sales/insights?days=${days}`),
+  // v3.8 · Caja en Vivo multi-celular para cajeros
+  getCashierLink: () =>
+    apiRequest<{ link: CashierLinkPayload | null }>('/merchants/me/cashier-link'),
+  createCashierLink: (label?: string) =>
+    apiRequest<{ link: CashierLinkPayload }>('/merchants/me/cashier-link', {
+      method: 'POST',
+      body: JSON.stringify(label ? { label } : {})
+    }),
+  revokeCashierLink: () =>
+    apiRequest<{ revoked: boolean }>('/merchants/me/cashier-link', { method: 'DELETE' })
 };
+
+export interface CashierLinkPayload {
+  id: string;
+  label: string;
+  token: string;
+  path: string;
+  url: string;
+  active: boolean;
+  created_at: string;
+  last_used_at: string | null;
+}

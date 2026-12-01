@@ -79,6 +79,16 @@ export interface KuotaNotificationsPlugin {
     channel?: 'YAPE' | 'PLIN' | 'BANK';
   }): Promise<{ spoken: boolean; phrase?: string }>;
   hapticFeedback(options?: { style?: 'light' | 'medium' | 'success' }): Promise<{ ok: boolean }>;
+  getBatteryOptimizationStatus(): Promise<{ ignoring: boolean; manufacturer: string }>;
+  requestIgnoreBatteryOptimizations(): Promise<{ requested?: boolean; ignoring?: boolean }>;
+  updateWidgetSummary(options: {
+    todayTotalCents: number;
+    todayCount: number;
+    lastChannel?: string;
+    lastAmountCents?: number;
+    lastPayer?: string;
+    lastCode?: string;
+  }): Promise<{ updated: boolean }>;
   openSettings(): Promise<void>;
   openAppNotificationSettings(): Promise<void>;
   openAppInfoSettings(): Promise<void>;
@@ -174,6 +184,9 @@ export const KuotaNotifications = registerPlugin<KuotaNotificationsPlugin>('Kuot
       }
       return { ok: true };
     },
+    getBatteryOptimizationStatus: async () => ({ ignoring: true, manufacturer: '' }),
+    requestIgnoreBatteryOptimizations: async () => ({ requested: false, ignoring: true }),
+    updateWidgetSummary: async () => ({ updated: false }),
     openSettings: async () => {},
     openAppNotificationSettings: async () => {},
     openAppInfoSettings: async () => {},

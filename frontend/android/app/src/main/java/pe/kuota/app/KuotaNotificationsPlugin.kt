@@ -9,6 +9,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -252,7 +253,7 @@ class KuotaNotificationsPlugin : Plugin() {
         val merchantToken = call.getString("merchantToken")?.trim().orEmpty()
         val refreshToken = call.getString("refreshToken")?.trim().orEmpty()
         val deviceId = call.getString("deviceId")?.trim().orEmpty()
-        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "18" }
+        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "19" }
 
         if (apiBase.isBlank() || merchantId.isBlank() || merchantToken.isBlank()) {
             call.resolve(JSObject().put("synced", false))
@@ -414,6 +415,68 @@ class KuotaNotificationsPlugin : Plugin() {
             call.resolve()
         } catch (e: Exception) {
             call.reject("No pudimos abrir Información de la app.", "FAILED", e)
+        }
+    }
+
+    @PluginMethod
+    fun getBatteryOptimizationStatus(call: PluginCall) {
+        val ignoring = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            pm?.isIgnoringBatteryOptimizations(context.packageName) ?: true
+        } else {
+            true
+        }
+        call.resolve(
+            JSObject()
+                .put("ignoring", ignoring)
+                .put("manufacturer", Build.MANUFACTURER ?: "")
+        )
+    }
+
+    @PluginMethod
+    fun requestIgnoreBatteryOptimizations(call: PluginCall) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+                if (pm?.isIgnoringBatteryOptimizations(context.packageName) == true) {
+                    call.resolve(JSObject().put("requested", false).put("ignoring", true))
+                    return
+                }
+                val intent = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                    data = Uri.parse("package:${activity.packageName}")
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+                activity.startActivity(intent)
+                call.resolve(JSObject().put("requested", true).put("ignoring", false))
+                return
+            } catch (_: Exception) {
+                // Fallback a la lista general de optimización de batería
+            }
+        }
+        openBatterySettings(call)
+    }
+
+    @PluginMethod
+    fun updateWidgetSummary(call: PluginCall) {
+        val todayTotalCents = call.getInt("todayTotalCents", 0) ?: 0
+        val todayCount = call.getInt("todayCount", 0) ?: 0
+        val lastChannel = call.getString("lastChannel") ?: "YAPE"
+        val lastAmountCents = call.getInt("lastAmountCents", 0) ?: 0
+        val lastPayer = call.getString("lastPayer") ?: ""
+        val lastCode = call.getString("lastCode") ?: ""
+        try {
+            KuotaWidgetProvider.saveDashboardSummary(
+                context.applicationContext,
+                todayTotalCents,
+                todayCount,
+                lastChannel,
+                lastAmountCents,
+                lastPayer,
+                lastCode
+            )
+            call.resolve(JSObject().put("updated", true))
+        } catch (_: Exception) {
+            call.resolve(JSObject().put("updated", false))
         }
     }
 

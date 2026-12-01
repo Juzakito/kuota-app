@@ -1551,4 +1551,72 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(Array.isArray(insights.body.top_customers) && insights.body.top_customers.length >= 1);
     assert.ok((insights.body.top_customers as Json[]).some((c) => c.name === 'Juan Carlos Pérez'));
   });
+
+  test('v3.8 · Health real de BD, compresión gzip, Caja en Vivo revocable y OpenGraph en /t y /pay', async () => {
+    const originBase = base.replace(/\/api\/v1$/, '');
+
+    // 1. Health con verificación real de Postgres + /health/deep
+    const h = await call('GET', '/health');
+    assert.equal(h.status, 200);
+    assert.equal(h.body.version, '3.8.0');
+    assert.equal(h.body.db, 'ok');
+    assert.equal(typeof h.body.db_latency_ms, 'number');
+
+    const hd = await call('GET', '/health/deep');
+    assert.equal(hd.status, 200);
+    assert.equal(hd.body.checks.postgres.status, 'ok');
+
+    // 2. Caja en Vivo multi-celular: crear, leer feed sin totales, HTML /caja/:token y revocar
+    const createdLink = await call('POST', '/merchants/me/cashier-link', { label: 'Caja Turno Mañana' }, merchantA.headers);
+    assert.equal(createdLink.status, 201);
+    assert.ok(createdLink.body.link.token.length >= 16);
+    assert.equal(createdLink.body.link.label, 'Caja Turno Mañana');
+
+    const fetchedLink = await call('GET', '/merchants/me/cashier-link', undefined, merchantA.headers);
+    assert.equal(fetchedLink.status, 200);
+    assert.equal(fetchedLink.body.link.token, createdLink.body.link.token);
+
+    const token = String(createdLink.body.link.token);
+    const feed = await call('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
+    assert.equal(feed.status, 200);
+    assert.equal(feed.body.label, 'Caja Turno Mañana');
+    assert.equal(feed.body.total_cents, undefined); // Privacidad estricta: nunca expone saldo ni total diario
+    assert.ok(Array.isArray(feed.body.items) && feed.body.items.length >= 1);
+    assert.ok((feed.body.items as Json[]).some((i) => i.payer_name === 'Juan Carlos Pérez' && i.security_code === '482'));
+
+    const cajaRes = await fetch(`${originBase}/caja/${encodeURIComponent(token)}`, {
+      headers: { 'Accept-Encoding': 'gzip' }
+    });
+    assert.equal(cajaRes.status, 200);
+    const cajaHtml = await cajaRes.text();
+    assert.ok(cajaHtml.includes('Caja Turno Mañana'));
+    assert.ok(cajaHtml.includes('Yape Parlante'));
+
+    // Revocar enlace en 1 toque -> deja de funcionar al instante
+    const revoked = await call('DELETE', '/merchants/me/cashier-link', undefined, merchantA.headers);
+    assert.equal(revoked.status, 200);
+    const afterRevoke = await call('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
+    assert.equal(afterRevoke.status, 404);
+    assert.equal(afterRevoke.body.error.code, 'CASHIER_LINK_REVOKED');
+
+    // 3. OpenGraph dinámico en /t/:slug y /t/:slug/og.svg + /pay/:code/og.svg
+    const storeRes = await fetch(`${originBase}/t/${storeSlug}`);
+    assert.equal(storeRes.status, 200);
+    const storeHtml = await storeRes.text();
+    assert.ok(storeHtml.includes('property="og:title"'));
+    assert.ok(storeHtml.includes('property="og:image"'));
+    assert.ok(storeHtml.includes('twitter:card'));
+
+    const ogSvgRes = await fetch(`${originBase}/t/${storeSlug}/og.svg`);
+    assert.equal(ogSvgRes.status, 200);
+    assert.ok((ogSvgRes.headers.get('content-type') || '').includes('image/svg+xml'));
+    const ogSvg = await ogSvgRes.text();
+    assert.ok(ogSvg.includes('TIENDA KUOTA'));
+
+    const payRes = await fetch(`${originBase}/pay/codigo-inexistente`);
+    assert.equal(payRes.status, 200);
+    const payHtml = await payRes.text();
+    assert.ok(payHtml.includes('property="og:title"'));
+    assert.ok(payHtml.includes('/pay/codigo-inexistente/og.svg'));
+  });
 });

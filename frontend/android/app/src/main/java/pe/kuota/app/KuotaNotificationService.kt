@@ -534,6 +534,14 @@ class KuotaNotificationService : NotificationListenerService() {
                 result.payerName,
                 result.securityCode
             )
+            // v3.8 · Actualizar Widget de pantalla de inicio al instante.
+            KuotaWidgetProvider.recordIncomingPayment(
+                applicationContext,
+                result.channel,
+                result.amountCents,
+                result.payerName,
+                result.securityCode
+            )
         }
     }
 

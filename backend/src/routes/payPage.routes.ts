@@ -4,10 +4,47 @@
 // "${" ni barras invertidas dentro de él.
 import { Router } from 'express';
 import { config } from '../security/config.js';
+import { getMerchant } from '../security/auth.js';
+import { getLinkByToken, linkSignatureValid, merchantPublicIdentity, tokenFromPublicCode } from '../security/links.js';
+import { formatSoles } from '../security/time.js';
+import { requestOrigin } from './store.routes.js';
 
 export const payPageRouter = Router();
 
-function payHtml(sandbox: boolean): string {
+interface PayOgMeta {
+  title: string;
+  description: string;
+  url: string;
+  imageUrl: string;
+}
+
+function escMeta(v: unknown): string {
+  return String(v ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function payHtml(sandbox: boolean, og?: PayOgMeta): string {
+  const title = og?.title || 'Pagar con Kuota';
+  const desc = og?.description || 'Paga de forma rápida y segura con Yape, Plin o tarjeta a través de Kuota.';
+  const ogTags = og
+    ? `
+<meta name="description" content="${escMeta(desc)}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Kuota">
+<meta property="og:locale" content="es_PE">
+<meta property="og:title" content="${escMeta(title)}">
+<meta property="og:description" content="${escMeta(desc)}">
+<meta property="og:url" content="${escMeta(og.url)}">
+<meta property="og:image" content="${escMeta(og.imageUrl)}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="${escMeta(title)}">
+<meta name="twitter:description" content="${escMeta(desc)}">
+<meta name="twitter:image" content="${escMeta(og.imageUrl)}">`
+    : '';
   return `<!DOCTYPE html>
 <html lang="es">
 <head>
@@ -15,8 +52,8 @@ function payHtml(sandbox: boolean): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#00248b">
-<title>Pagar con Kuota</title>
+<meta name="theme-color" content="#00248b">${ogTags}
+<title>${escMeta(title)}</title>
 <style>
 :root{--brand:#00248b;--brand2:#1a3bb0;--ink:#0b1d4d;--mut:#5a6b8c;--line:#e1e8f8;--bg:#eef2ff;--ok:#0e9f6e;--err:#d92d20}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -279,8 +316,61 @@ fetch("/api/v1/payment-links/public/"+encodeURIComponent(code))
 </html>`;
 }
 
-// GET /pay/:code — página HTML sin sesión
-payPageRouter.get('/:code', (_req, res) => {
+async function resolvePayOgData(code: string) {
+  try {
+    const token = tokenFromPublicCode(code);
+    if (!token) return null;
+    const found = await getLinkByToken(token);
+    if (!found || !linkSignatureValid(found)) return null;
+    const merchant = await getMerchant(found.merchant_id);
+    const identity = merchant ? merchantPublicIdentity(merchant) : null;
+    return {
+      merchantName: identity?.name || 'Comercio verificado',
+      amountText: formatSoles(found.amount_cents),
+      concept: String(found.concept || 'Cobro verificado').slice(0, 80)
+    };
+  } catch {
+    return null;
+  }
+}
+
+payPageRouter.get('/:code/og.svg', async (req, res) => {
+  const info = await resolvePayOgData(String(req.params.code || ''));
+  const merchantName = info?.merchantName || 'Comercio Kuota';
+  const amountText = info?.amountText || 'Pago seguro';
+  const concept = info?.concept || 'Paga con Yape, Plin o tarjeta';
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-store');
+  res.send(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">` +
+      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00248b"/><stop offset="100%" stop-color="#1a3bb0"/></linearGradient></defs>` +
+      `<rect width="1200" height="630" fill="url(#g)"/>` +
+      `<circle cx="1040" cy="120" r="210" fill="rgba(255,255,255,0.08)"/>` +
+      `<rect x="72" y="72" width="240" height="48" rx="24" fill="rgba(16,185,129,0.28)"/>` +
+      `<text x="192" y="103" text-anchor="middle" fill="#a7f3d0" font-family="system-ui,Segoe UI,sans-serif" font-size="22" font-weight="800">COBRO VERIFICADO</text>` +
+      `<text x="72" y="245" fill="rgba(255,255,255,0.88)" font-family="system-ui,Segoe UI,sans-serif" font-size="38" font-weight="700">${escMeta(merchantName.slice(0, 36))}</text>` +
+      `<text x="72" y="365" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="96" font-weight="900">${escMeta(amountText)}</text>` +
+      `<text x="72" y="435" fill="rgba(255,255,255,0.88)" font-family="system-ui,Segoe UI,sans-serif" font-size="30" font-weight="600">${escMeta(concept.slice(0, 56))}</text>` +
+      `<rect x="72" y="490" width="400" height="64" rx="32" fill="#10b981"/>` +
+      `<text x="272" y="532" text-anchor="middle" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="26" font-weight="800">Pagar con Yape · Plin · Tarjeta</text>` +
+      `</svg>`
+  );
+});
+
+// GET /pay/:code — página HTML sin sesión con OpenGraph dinámico para WhatsApp
+payPageRouter.get('/:code', async (req, res) => {
+  const code = String(req.params.code || '').trim();
+  const origin = requestOrigin(req);
+  const info = await resolvePayOgData(code);
+  const og: PayOgMeta = {
+    title: info ? `Pagar ${info.amountText} a ${info.merchantName} · Kuota` : 'Pagar con Kuota',
+    description: info
+      ? `${info.concept} · Paga con Yape, Plin o tarjeta de forma segura con Kuota.`
+      : 'Paga de forma rápida y segura con Yape, Plin o tarjeta a través de Kuota.',
+    url: `${origin}/pay/${encodeURIComponent(code)}`,
+    imageUrl: `${origin}/pay/${encodeURIComponent(code)}/og.svg`
+  };
+
   // Headers específicos para la página web del cliente (distinto del API)
   res.removeHeader('Content-Security-Policy');
   res.setHeader(
@@ -291,5 +381,5 @@ payPageRouter.get('/:code', (_req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.type('html').send(payHtml(config.sandboxEnabled));
+  res.type('html').send(payHtml(config.sandboxEnabled, og));
 });

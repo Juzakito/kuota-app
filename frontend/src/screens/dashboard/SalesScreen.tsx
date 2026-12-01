@@ -15,7 +15,9 @@ import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { readSwr, writeSwr } from '../../lib/swrCache';
 import { useDialog } from '../../hooks/useDialog';
-import { exportOrShareTextFile } from '../../plugins/kuotaFiles';
+import { exportOrShareImageDataUrl, exportOrShareTextFile } from '../../plugins/kuotaFiles';
+import { buildThermalTicket58mmHtml, renderReceiptPngDataUrl } from '../../lib/receiptCanvas';
+import { hapticLight, hapticSuccess } from '../../lib/haptics';
 import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
 import {
   BarChart3,
@@ -23,12 +25,14 @@ import {
   CreditCard,
   Download,
   FileText,
+  Image as ImageIcon,
   Landmark,
   Lock,
   MessageCircle,
   Package,
   Pencil,
   Plus,
+  Printer,
   Search,
   Send,
   Share2,
@@ -332,6 +336,77 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       toast.success('Comprobante listo.');
     } catch {
       toast.error('No pudimos compartir el comprobante.');
+    }
+  };
+
+  const buildReceiptFromSale = (sale: any) => {
+    const cachedHome = readSwr<{ business_name?: string }>('home_v2', getMerchantId() || 'anon');
+    return {
+      businessName: cachedHome?.business_name || 'Comercio Kuota',
+      amountCents: Number(sale.amount_cents || 0),
+      channelLabel: saleChannelLabel(sale.source),
+      statusLabel: sale.status === 'PENDING' ? 'Pendiente' : 'Validada',
+      concept: sale.matched_product?.name || sale.concept || 'Venta validada',
+      payerName: sale.payer_name || null,
+      operationRef: sale.operation_ref || null,
+      boletaNumber: sale.boleta?.number || null,
+      occurredAt: sale.occurred_at || new Date().toISOString(),
+      saleId: String(sale.id || 'venta')
+    };
+  };
+
+  const handleShareReceiptPng = async (sale: any) => {
+    try {
+      hapticLight();
+      const receipt = buildReceiptFromSale(sale);
+      const dataUrl = await renderReceiptPngDataUrl(receipt);
+      const safeId = receipt.saleId.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 14) || 'pago';
+      await exportOrShareImageDataUrl({
+        filename: `comprobante-kuota-${safeId}.png`,
+        dataUrl,
+        mimeType: 'image/png',
+        title: 'Enviar comprobante por WhatsApp',
+        text: `Comprobante ${soles(receipt.amountCents)} · ${receipt.businessName}`
+      });
+      hapticSuccess();
+      toast.success(Capacitor.isNativePlatform() ? 'Comprobante PNG listo para WhatsApp.' : 'Comprobante PNG descargado.');
+    } catch {
+      toast.error('No pudimos generar la imagen del comprobante.');
+    }
+  };
+
+  const handlePrintThermalTicket = async (sale: any) => {
+    try {
+      hapticLight();
+      const receipt = buildReceiptFromSale(sale);
+      const html = buildThermalTicket58mmHtml(receipt);
+      if (Capacitor.isNativePlatform()) {
+        await exportOrShareTextFile({
+          filename: `ticket-58mm-${receipt.saleId.slice(0, 10)}.html`,
+          content: html,
+          mimeType: 'text/html',
+          title: 'Imprimir ticket térmico 58mm'
+        });
+        toast.success('Ticket 58mm listo para imprimir o compartir.');
+        return;
+      }
+      const w = window.open('', '_blank', 'width=340,height=600');
+      if (w) {
+        w.document.open();
+        w.document.write(html);
+        w.document.close();
+        w.focus();
+        window.setTimeout(() => w.print(), 250);
+      } else {
+        await exportOrShareTextFile({
+          filename: `ticket-58mm-${receipt.saleId.slice(0, 10)}.html`,
+          content: html,
+          mimeType: 'text/html',
+          title: 'Ticket térmico 58mm'
+        });
+      }
+    } catch {
+      toast.error('No pudimos preparar el ticket térmico.');
     }
   };
 
@@ -920,6 +995,24 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                 {detail.payer_name && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Cliente</span><strong className="text-[#0b2545] text-right">{detail.payer_name}</strong></div>}
                 {detail.operation_ref && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Operación</span><strong className="font-mono text-[#0b2545]">{detail.operation_ref}</strong></div>}
                 <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Fecha y hora</span><strong className="text-[#0b2545]">{new Date(detail.occurred_at).toLocaleString('es-PE')}</strong></div>
+              </div>
+
+              {/* v3.8 · Comprobante visual PNG (WhatsApp) + Ticket térmico 58mm */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => void handleShareReceiptPng(detail)}
+                  className="py-2.5 px-3 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm cursor-pointer"
+                >
+                  <ImageIcon size={14} /> Comprobante PNG
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handlePrintThermalTicket(detail)}
+                  className="py-2.5 px-3 rounded-2xl bg-[#eff3ff] border border-[#d3dcf2] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Printer size={14} /> Ticket 58 mm
+                </button>
               </div>
 
               {detail.boleta && (
