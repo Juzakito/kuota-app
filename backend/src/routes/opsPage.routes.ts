@@ -247,7 +247,7 @@ const OPS_HTML = `<!doctype html>
           return;
         }
         $('panel-complaints').innerHTML = '<h3 style="margin-top:0;">Libro de Reclamaciones (' + rows.length + ')</h3><table><thead><tr><th>Código</th><th>Consumidor</th><th>Detalle</th><th>Estado</th><th>Acción</th></tr></thead><tbody>' +
-          rows.map((c) => '<tr><td class="mono"><strong>' + esc(c.code) + '</strong></td><td>' + esc(c.full_name) + '<div class="muted">' + esc(c.email) + '</div></td><td>' + esc(c.detail) + '</td><td><span class="badge ' + (c.status === 'RESPONDED' ? 'b-ok' : 'b-warn') + '">' + esc(c.status) + '</span></td><td>' +
+          rows.map((c) => '<tr><td class="mono"><strong>' + esc(c.code) + '</strong></td><td>' + esc(c.full_name) + '<div class="muted">' + esc(c.email) + '</div></td><td>' + esc(c.description || c.detail || '—') + '</td><td><span class="badge ' + (c.status === 'RESPONDED' ? 'b-ok' : 'b-warn') + '">' + esc(c.status) + '</span></td><td>' +
             (c.status === 'RECEIVED' ? '<button type="button" class="btn-primary" data-comp-code="' + esc(c.code) + '">Responder</button>' : '<span class="muted">Respondido</span>') +
           '</td></tr>').join('') + '</tbody></table>';
       }

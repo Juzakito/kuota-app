@@ -7,9 +7,11 @@ import { isCancelled, newIdempotencyKey, paymentsApi } from '../../api/payments'
 import { v2Api, type AgentOverview } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { AgentBotStudio, type BotStudioTab } from './AgentBotStudio';
 import {
   ArrowLeft,
   Bot,
+  Brain,
   CheckCheck,
   CheckCircle2,
   Clock,
@@ -20,6 +22,7 @@ import {
   QrCode,
   Send,
   Settings,
+  Shield,
   Sparkles,
   UserCheck,
   XCircle
@@ -43,6 +46,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [view, setView] = useState<'G3' | 'G1' | 'G2' | 'G4' | 'G5' | 'G6' | 'G8' | 'G9'>('G3');
+  const [studioTab, setStudioTab] = useState<BotStudioTab>('ai');
 
   // G1 · OpenWA (principal) + Meta WhatsApp Business Cloud API (avanzado)
   const [waPhone, setWaPhone] = useState('');
@@ -76,6 +80,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
     payment_request: any | null;
     whatsapp_chat_url?: string | null;
     meta_cloud_live?: boolean;
+    active_provider?: 'OPENWA' | 'META_WHATSAPP' | 'SANDBOX';
   } | null>(null);
   const [replyText, setReplyText] = useState('');
 
@@ -335,8 +340,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   const handleSendCharge = async (e: React.FormEvent) => {
     e.preventDefault();
     const cents = Math.round((parseFloat(chargeAmount) || 0) * 100);
-    if (cents < 100) {
-      toast.error('Ingresa un monto válido.');
+    const minCents = chargeMethod === 'KUOTA_PAYMENTS' ? 1000 : 100;
+    if (cents < minCents) {
+      toast.error(
+        chargeMethod === 'KUOTA_PAYMENTS'
+          ? 'Con Kuota Payments el monto mínimo es S/ 10.00.'
+          : 'Ingresa un monto válido (mín. S/ 1.00).'
+      );
       return;
     }
     setBusy(true);
@@ -547,17 +557,17 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           </div>
           <div>
             <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black mb-1">
-              Activo en v2 · Desde S/ 17/mes
+              IA Generativa · Desde S/ 17/mes
             </span>
             <h1 className="text-2xl font-black text-[#0b2545]">Agente de venta WhatsApp</h1>
             <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
-              Atiende a tus clientes por WhatsApp, envía el cobro correcto, confirma automáticamente cuando llega el depósito y concilia tus ventas físicas y online en Ventas (V1).
+              Atiende clientes 24/7 con IA en tu WhatsApp, filtra chats personales, cobra y registra tus ventas automáticamente.
             </p>
           </div>
           <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] space-y-2.5 text-xs text-[#0b2545]">
             <div className="flex items-start gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" /> <span><strong>Informal:</strong> cobra y confirma depósitos con tu QR de Yape o Plin.</span></div>
-            <div className="flex items-start gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" /> <span><strong>Formal (RUC):</strong> además cobra con Kuota Payments y la boleta se genera sola en Ventas (V7).</span></div>
-            <div className="flex items-start gap-2"><Sparkles size={15} className="text-[#1a3bb0] shrink-0 mt-0.5" /> <span><strong>Plan anual:</strong> incluye implementación presencial.</span></div>
+            <div className="flex items-start gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" /> <span><strong>Formal (RUC):</strong> cobra con 360 Pay y emite boleta electrónica automática.</span></div>
+            <div className="flex items-start gap-2"><Sparkles size={15} className="text-[#1a3bb0] shrink-0 mt-0.5" /> <span><strong>Escudo personal:</strong> distingue clientes de familia/amigos y respeta tu horario.</span></div>
           </div>
         </div>
         <button
@@ -615,8 +625,8 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               </span>
             </div>
 
-            <p className="text-[11px] text-[#4a5f7e] leading-relaxed">
-              Vincula tu <strong>WhatsApp normal o WhatsApp Business</strong> igual que WhatsApp Web con <strong>OpenWA</strong>: sin Meta for Developers, sin tokens y sin límite de 24 h. Sincronizado con tu tienda <strong>/t/slug</strong>, stock real y pedidos <strong>O1 (360 Pay)</strong>.
+            <p className="text-[11px] text-[#4a5f7e] leading-snug">
+              Vincula tu <strong>WhatsApp o WhatsApp Business</strong> en 10 segundos igual que WhatsApp Web. Sincronizado con tu catálogo, stock y pedidos.
             </p>
 
             {overview.openwa?.live ? (
@@ -632,7 +642,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                   <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
                 </div>
                 <p className="text-[10.5px] text-emerald-900/90 leading-snug">
-                  Tu agente responde automáticamente en WhatsApp real, comparte fotos y precios con stock actualizado y registra pedidos en Ventas → Pedidos (O1).
+                  Tu bot responde automáticamente en tu WhatsApp, muestra fotos y stock real, y registra tus pedidos.
                 </p>
                 <div className="flex gap-2">
                   <button
@@ -657,7 +667,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               <>
                 {!overview.openwa?.gateway_configured && (
                   <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[10.5px] text-amber-950 leading-snug">
-                    <strong>Gateway OpenWA listo para activar:</strong> aplica el despliegue de <code className="font-mono font-bold">openwa-gateway</code> en Railway (1 clic) o conecta tu servidor OpenWA propio abajo.
+                    El servidor de WhatsApp está iniciando. Intenta en unos segundos o configura un servidor propio abajo.
                   </div>
                 )}
 
@@ -858,7 +868,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                     </>
                   ) : (
                     <p className="text-[10px] text-emerald-900/90 leading-snug">
-                      Requiere <code className="font-mono font-bold">META_APP_ID</code> y <code className="font-mono font-bold">META_EMBEDDED_SIGNUP_CONFIG_ID</code> en Railway. Para pruebas sin Meta usa <strong>OpenWA</strong> arriba.
+                      Conexión directa recomendada: vincula tu WhatsApp arriba con código de 8 dígitos o QR (no requiere cuenta Meta Developer).
                     </p>
                   )}
                 </div>
@@ -953,12 +963,12 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           <button
             type="button"
             onClick={() => {
-              setG2Step(1);
-              setView('G2');
+              setStudioTab('ai');
+              setView('G9');
             }}
             className="w-full py-3 rounded-2xl bg-white border border-[#c5cfe8] text-[#00248b] font-black text-xs cursor-pointer"
           >
-            Continuar a configurar tono, horario y catálogo (G2)
+            Configurar IA, horarios y escudo personal →
           </button>
         </div>
       )}
@@ -1013,8 +1023,8 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           {g2Step === 3 && (
             <div className="space-y-3">
               <div>
-                <h2 className="text-sm font-black text-[#0b2545]">Mi catálogo (V5)</h2>
-                <p className="text-[11px] text-[#4a5f7e]">Tu agente consulta precios y disponibilidad desde Mi catálogo.</p>
+                <h2 className="text-sm font-black text-[#0b2545]">Tu catálogo de productos</h2>
+                <p className="text-[11px] text-[#4a5f7e]">Tu agente consulta precios y disponibilidad desde tu catálogo.</p>
               </div>
               <div className={`p-3.5 rounded-2xl border text-xs space-y-2 ${overview.metrics.catalog_items === 0 ? 'bg-amber-50 border-amber-200' : 'bg-emerald-50 border-emerald-200'}`}>
                 <p className="font-black text-[#0b2545]">
@@ -1024,7 +1034,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 </p>
                 <p className="text-[11px] text-[#4a5f7e]">
                   {overview.metrics.catalog_items === 0
-                    ? 'Agrega al menos tus productos principales en V5 para que el agente cotice y cobre automáticamente.'
+                    ? 'Agrega tus productos principales para que el bot cotice y cobre automáticamente.'
                     : 'Puedes editar precios o agregar más productos cuando quieras.'}
                 </p>
                 <button
@@ -1032,7 +1042,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                   onClick={onOpenCatalog}
                   className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer"
                 >
-                  {overview.metrics.catalog_items === 0 ? 'Abrir Mi catálogo (V5) ahora' : 'Ver o editar Mi catálogo (V5)'}
+                  {overview.metrics.catalog_items === 0 ? 'Abrir mi catálogo ahora' : 'Ver o editar mi catálogo'}
                 </button>
               </div>
             </div>
@@ -1042,7 +1052,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
             <div className="space-y-3 text-xs">
               <div>
                 <h2 className="text-sm font-black text-[#0b2545]">Medios de cobro del agente</h2>
-                <p className="text-[11px] text-[#4a5f7e]">Las boletas electrónicas las genera Kuota Payments automáticamente (V7).</p>
+                <p className="text-[11px] text-[#4a5f7e]">Las boletas electrónicas se generan automáticamente al confirmar el pago.</p>
               </div>
               <label className="flex items-center justify-between p-3 rounded-xl bg-[#f7f9ff] cursor-pointer">
                 <span>QR de Yape o Plin del comercio</span>
@@ -1050,7 +1060,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               </label>
               {overview.is_formal ? (
                 <label className="flex items-center justify-between p-3 rounded-xl bg-[#f7f9ff] cursor-pointer">
-                  <span>Kuota Payments (boleta automática en V7)</span>
+                  <span>360 Pay / Kuota Payments (boleta automática)</span>
                   <input type="checkbox" checked={acceptPos} onChange={(e) => setAcceptPos(e.target.checked)} />
                 </label>
               ) : (
@@ -1079,7 +1089,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                   const next = (g2Step + 1) as 2 | 3 | 4;
                   setG2Step(next);
                   if (next === 3 && overview.metrics.catalog_items === 0) {
-                    toast.info('Tu catálogo está vacío: agrega tus productos en Mi catálogo (V5).');
+                    toast.info('Tu catálogo está vacío: agrega tus productos primero.');
                     onOpenCatalog();
                   }
                 }}
@@ -1096,56 +1106,22 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         </div>
       )}
 
-      {/* ── G9 · Ajustes del agente (edición directa + desconectar WhatsApp; sin boletas) */}
+      {/* ── G9 · Estudio completo del Bot (IA Generativa, Horarios, Escudo Personales y Probador) */}
       {view === 'G9' && (
-        <div className="space-y-3.5 bg-white p-4 rounded-3xl border border-[#e1e8f8]">
-          <div>
-            <label className="text-xs font-bold text-[#0b2545]">Nombre del agente</label>
-            <input type="text" value={agentName} onChange={(e) => setAgentName(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
-          </div>
-          <div>
-            <label className="text-xs font-bold text-[#0b2545]">Tono de respuesta</label>
-            <div className="grid grid-cols-3 gap-1.5 mt-1">
-              {(['CERCANO', 'PROFESIONAL', 'DIRECTO'] as const).map((t) => (
-                <button key={t} type="button" onClick={() => setTone(t)} className={`py-2 rounded-xl text-[11px] font-bold border cursor-pointer ${tone === t ? 'bg-[#eff3ff] border-[#1a3bb0] text-[#00248b]' : 'border-[#e1e8f8] text-[#4a5f7e]'}`}>
-                  {t}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div>
-            <label className="text-xs font-bold text-[#0b2545]">Horario de atención</label>
-            <input type="text" value={schedule} onChange={(e) => setSchedule(e.target.value)} className="w-full mt-1 px-3 py-2.5 rounded-xl border border-[#c5cfe8] text-xs font-semibold" />
-          </div>
-          <div className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between text-xs">
-            <span>Catálogo conectado: <strong>{overview.metrics.catalog_items} productos</strong></span>
-            <button type="button" onClick={onOpenCatalog} className="text-[#1a3bb0] font-bold underline cursor-pointer">Editar V5</button>
-          </div>
-          <div className="space-y-2 text-xs">
-            <p className="font-bold text-[#0b2545]">Medios de cobro</p>
-            <label className="flex items-center justify-between p-2.5 rounded-xl bg-[#f7f9ff] cursor-pointer">
-              <span>QR de Yape o Plin del comercio</span>
-              <input type="checkbox" checked={acceptYape} onChange={(e) => setAcceptYape(e.target.checked)} />
-            </label>
-            {overview.is_formal ? (
-              <label className="flex items-center justify-between p-2.5 rounded-xl bg-[#f7f9ff] cursor-pointer">
-                <span>Kuota Payments (boleta automática en V7)</span>
-                <input type="checkbox" checked={acceptPos} onChange={(e) => setAcceptPos(e.target.checked)} />
-              </label>
-            ) : (
-              <button type="button" onClick={onOpenFormalize} className="w-full p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center justify-between text-left cursor-pointer">
-                <span className="text-amber-900 font-bold">Kuota Payments · Requiere RUC</span>
-                <Lock size={14} className="text-amber-700" />
-              </button>
-            )}
-          </div>
-          <button type="button" disabled={busy} onClick={() => void handleSaveConfig(false)} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer">
-            Guardar configuración
-          </button>
-          <button type="button" disabled={busy} onClick={() => void handleSaveConfig(true)} className="w-full py-2.5 rounded-xl bg-red-50 text-red-700 font-bold text-xs cursor-pointer">
-            Desconectar WhatsApp
-          </button>
-        </div>
+        <AgentBotStudio
+          overview={overview}
+          initialTab={studioTab}
+          onSaved={() => loadOverview()}
+          onOpenCatalog={onOpenCatalog}
+          onOpenFormalize={onOpenFormalize}
+          onDisconnectWhatsApp={() => {
+            if (overview.openwa?.live) {
+              void handleDisconnectOpenWa();
+            } else {
+              void handleSaveConfig(true);
+            }
+          }}
+        />
       )}
 
       {/* ── G3 · Mi agente (pestaña principal) ─────────────────────────────────────────── */}
@@ -1167,7 +1143,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
             </button>
           </div>
 
-          {/* Estado de conexión WhatsApp (OpenWA principal / Meta Cloud API opcional) */}
+          {/* Estado de conexión WhatsApp */}
           <button
             type="button"
             onClick={() => setView('G1')}
@@ -1180,21 +1156,79 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
             <div className="min-w-0">
               <p className="text-xs font-black">
                 {overview.openwa?.live
-                  ? 'WhatsApp OpenWA · Conectado en vivo'
+                  ? 'WhatsApp conectado en vivo'
                   : overview.meta_cloud?.live
-                    ? 'Meta WhatsApp Cloud API · Conectado'
-                    : 'Conectar WhatsApp con OpenWA (QR / Código)'}
+                    ? 'WhatsApp Business · Conectado'
+                    : 'Conectar tu WhatsApp (QR o código)'}
               </p>
               <p className="text-[10px] opacity-85 truncate">
                 {overview.openwa?.live || overview.meta_cloud?.live
-                  ? 'El agente atiende, verifica stock y cierra ventas directo en WhatsApp.'
-                  : 'Vincula tu WhatsApp en 10 s con código de 8 dígitos o QR (sin Meta).'}
+                  ? 'Responde clientes, verifica stock y cierra ventas en WhatsApp.'
+                  : 'Vincula tu WhatsApp en 10 segundos con código de 8 dígitos o QR.'}
               </p>
             </div>
             <span className="text-[11px] font-black shrink-0 underline">
               {overview.openwa?.live || overview.meta_cloud?.live ? 'Gestionar' : 'Conectar'}
             </span>
           </button>
+
+          {/* Control rápido del Cerebro IA · Horarios · Escudo personal */}
+          <div className="grid grid-cols-3 gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab('ai');
+                setView('G9');
+              }}
+              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+            >
+              <Brain size={15} className="text-[#1a3bb0]" />
+              <p className="text-[10px] font-black text-[#0b2545]">Cerebro IA</p>
+              <p className="text-[9.5px] font-bold text-emerald-700 truncate">
+                {overview.ai_brain?.active_engine === 'GEMINI'
+                  ? 'Gemini activo'
+                  : overview.ai_brain?.active_engine === 'OPENAI'
+                    ? 'OpenAI activo'
+                    : 'IA Kuota'}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab('schedule');
+                setView('G9');
+              }}
+              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+            >
+              <Clock size={15} className="text-[#1a3bb0]" />
+              <p className="text-[10px] font-black text-[#0b2545]">Horario</p>
+              <p className="text-[9.5px] font-bold text-[#4a5f7e] truncate">
+                {overview.schedule?.enabled
+                  ? overview.schedule.now_eval?.isOpen
+                    ? 'Abierto ahora'
+                    : 'Fuera de hora'
+                  : 'Activo 24/7'}
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab('filter');
+                setView('G9');
+              }}
+              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+            >
+              <Shield size={15} className="text-[#1a3bb0]" />
+              <p className="text-[10px] font-black text-[#0b2545]">Escudo</p>
+              <p className="text-[9.5px] font-bold text-[#4a5f7e] truncate">
+                {overview.contact_filter?.mode === 'ALLOWLIST_ONLY'
+                  ? 'Solo pruebas'
+                  : overview.contact_filter?.mode === 'ALL_EXCEPT_EXCLUDED'
+                    ? `${overview.contact_filter.excluded_phones.length} excluidos`
+                    : 'Solo clientes'}
+              </p>
+            </button>
+          </div>
 
           {/* Uso de conversaciones mensuales (V2-015) */}
           <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-1.5">
@@ -1256,15 +1290,22 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               <span className="text-xs font-bold text-[#1a3bb0]">{overview.metrics.payments_pending_count}</span>
             </button>
 
-            <button type="button" onClick={() => setView('G9')} className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between cursor-pointer">
+            <button
+              type="button"
+              onClick={() => {
+                setStudioTab('ai');
+                setView('G9');
+              }}
+              className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between cursor-pointer"
+            >
               <div className="flex items-center gap-3">
                 <Settings size={18} className="text-[#4a5f7e]" />
                 <div className="text-left">
-                  <p className="text-xs font-black text-[#0b2545]">Ajustes del agente</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Horario, tono, catálogo y medios de pago</p>
+                  <p className="text-xs font-black text-[#0b2545]">Estudio del bot (IA, Horarios y Escudo)</p>
+                  <p className="text-[10px] text-[#4a5f7e]">IA generativa, filtro personal y probador en vivo</p>
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#1a3bb0]">Editar</span>
+              <span className="text-xs font-bold text-[#1a3bb0]">Configurar</span>
             </button>
           </div>
         </>
@@ -1300,17 +1341,27 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         </div>
       )}
 
-      {/* ── G5 · Monitor en vivo del chat en WhatsApp (Meta Cloud API) ─────────────────── */}
+      {/* ── G5 · Monitor en vivo del chat en WhatsApp ─────────────────── */}
       {view === 'G5' && activeConv && (
         <div className="space-y-3">
           {/* Banner claro: la conversación ocurre en WhatsApp real */}
           <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="text-[11px] font-black text-emerald-900 flex items-center gap-1">
-                <MessageCircle size={13} /> Chat activo en WhatsApp (Meta Cloud API)
+                <MessageCircle size={13} />{' '}
+                {activeConv.active_provider === 'OPENWA'
+                  ? 'WhatsApp en vivo (OpenWA)'
+                  : activeConv.active_provider === 'META_WHATSAPP'
+                    ? 'WhatsApp Business (Meta API)'
+                    : 'Chat WhatsApp (Sandbox)'}
               </p>
               <p className="text-[10px] text-emerald-800 truncate">
-                {activeConv.conversation.customer_phone} · {activeConv.meta_cloud_live ? 'Envío automático Meta v21' : 'Modo Sandbox'}
+                {activeConv.conversation.customer_phone} ·{' '}
+                {activeConv.active_provider === 'OPENWA'
+                  ? 'Envío directo conectado'
+                  : activeConv.meta_cloud_live
+                    ? 'Envío automático activo'
+                    : 'Modo prueba'}
               </p>
             </div>
             {activeConv.whatsapp_chat_url && (
@@ -1368,10 +1419,10 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                         : m.delivery_status === 'DELIVERED'
                           ? 'Entregado'
                           : m.delivery_status === 'SENT'
-                            ? 'Meta'
+                            ? 'Enviado'
                             : m.delivery_status === 'FAILED'
                               ? 'Error'
-                              : 'Sandbox'}
+                              : 'Prueba'}
                     </span>
                   )}
                 </div>
@@ -1479,7 +1530,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
 
           {g8Catalog.length > 0 && (
             <div className="space-y-1">
-              <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">Elegir de Mi catálogo (V5)</p>
+              <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">Elegir de mi catálogo</p>
               <div className="flex gap-1.5 overflow-x-auto pb-1">
                 {g8Catalog.map((item) => (
                   <button

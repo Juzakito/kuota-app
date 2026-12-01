@@ -30,6 +30,7 @@ import {
 
 interface HomeScreenProps {
   onNavigateTab: (tab: string) => void;
+  onOpenSaleDetail?: (saleId: string) => void;
   onOpenProducts: () => void;
   onOpenFormalize: () => void;
   onOpenCharge: () => void;
@@ -59,6 +60,7 @@ const channelLabel = (source: string) => {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   onNavigateTab,
+  onOpenSaleDetail,
   onOpenProducts,
   onOpenFormalize,
   onOpenCharge,
@@ -436,8 +438,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <button
                   key={s.id}
                   type="button"
-                  onClick={() => onNavigateTab('ventas')}
-                  className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer"
+                  onClick={() => (onOpenSaleDetail ? onOpenSaleDetail(s.id) : onNavigateTab('ventas'))}
+                  className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer hover:border-[#b6ccfd] transition"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#0b2545] truncate">

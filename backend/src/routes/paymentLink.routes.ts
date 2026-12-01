@@ -121,7 +121,7 @@ paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (re
     return fail(res, 403, 'PAYMENTS_NOT_ACTIVE', 'Activa Kuota Payments para poder vender.');
   }
   const amount = parseAmount(req.body?.amount_cents);
-  if (!amount) return fail(res, 422, 'AMOUNT_INVALID', 'Ingresa un monto desde S/ 1.00.');
+  if (!amount) return fail(res, 422, 'AMOUNT_INVALID', 'Ingresa un monto desde S/ 10.00.');
   const concept = cleanText(req.body?.concept, 80) ?? 'Cobro Kuota';
   const productId = cleanText(req.body?.product_id, 40);
   const quantity = Number.isInteger(req.body?.quantity) && req.body.quantity > 0 && req.body.quantity <= 999 ? req.body.quantity : 1;

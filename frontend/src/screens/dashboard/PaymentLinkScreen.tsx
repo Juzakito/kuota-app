@@ -241,9 +241,20 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
     if (!link?.url) return;
     try {
       await navigator.clipboard.writeText(link.url);
-      toast.success('Link copiado');
+      toast.success('Link de cobro copiado');
     } catch {
       toast.error('No se pudo copiar.');
+    }
+  };
+
+  const handleCopyCode = async () => {
+    const code = link?.payment_code ?? link?.code;
+    if (!code) return;
+    try {
+      await navigator.clipboard.writeText(code);
+      toast.success(link?.payment_code ? 'Código 360pay copiado' : 'Código de pago copiado');
+    } catch {
+      toast.error('No se pudo copiar el código.');
     }
   };
 
@@ -360,7 +371,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
             <User size={16} aria-hidden="true" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="text-[10px] font-black tracking-[0.12em] text-[#4a5f7e]">CLIENTE (K2)</p>
+            <p className="text-[10px] font-black tracking-[0.12em] text-[#4a5f7e]">CLIENTE</p>
             <p className="font-black text-xs text-[#0b2545] truncate">
               {contact.name || `+51 ••• ••• ${contact.phone.slice(-3)}`}
             </p>
@@ -407,15 +418,15 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
           <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-sm space-y-3.5">
             <div className="flex items-center justify-between">
               <h2 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
-                <Package size={16} aria-hidden="true" /> K3 · Monto y resumen
+                <Package size={16} aria-hidden="true" /> Monto y concepto
               </h2>
               <span className="text-[10px] font-bold text-[#4a5f7e]">Abono est. {etaDate}</span>
             </div>
 
-            {/* Selector rápido desde Mi catálogo (V5) */}
+            {/* Selector rápido desde Mi catálogo */}
             {catalog.length > 0 && (
               <div className="space-y-1.5">
-                <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">Elegir de Mi catálogo (V5)</p>
+                <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">Elegir de mi catálogo</p>
                 <div className="flex gap-1.5 overflow-x-auto pb-1">
                   {catalog.map((item) => (
                     <button
@@ -558,7 +569,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
         <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-md space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
-              <QrIcon size={18} aria-hidden="true" /> K4 · Cobro listo
+              <QrIcon size={18} aria-hidden="true" /> Cobro listo
             </h2>
             <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-[10px] font-black">
               <Lock size={11} aria-hidden="true" /> Cifrado SSL
@@ -574,8 +585,8 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
           {(link.payment_code || link.code) && (
             <button
               type="button"
-              onClick={() => void handleCopy()}
-              aria-label="Copiar link de cobro"
+              onClick={() => void handleCopyCode()}
+              aria-label="Copiar código de pago"
               className="w-full flex items-center justify-between gap-2 px-4 py-2.5 rounded-full bg-[#eff3ff] text-left cursor-pointer"
             >
               <span className="text-[11px] font-bold text-[#4a5f7e]">

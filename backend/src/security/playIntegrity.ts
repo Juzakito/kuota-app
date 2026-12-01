@@ -12,7 +12,7 @@
  *
  * Docs: https://developer.android.com/google/play/integrity/verdicts
  */
-import { isProd } from './config.js';
+import { config, isProd } from './config.js';
 
 const GOOGLE_INTEGRITY_URL = 'https://playintegrity.googleapis.com/v1';
 const PACKAGE_NAME = 'pe.kuota.app';
@@ -31,8 +31,8 @@ export async function verifyIntegrityToken(
   token: string | undefined | null,
   nonce: string,
 ): Promise<IntegrityVerdict> {
-  // En desarrollo o si el skip está explícito, aceptar sin verificar.
-  if (!isProd || process.env.KUOTA_INTEGRITY_SKIP === '1') {
+  // En desarrollo, modo sandbox beta explícito o si el skip está activo, aceptar sin verificar.
+  if (!isProd || config.sandboxEnabled || process.env.KUOTA_INTEGRITY_SKIP === '1') {
     return { ok: true };
   }
   if (!token) {

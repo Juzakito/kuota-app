@@ -45,14 +45,12 @@ export async function computeScore(merchantId: string): Promise<ScoreBreakdown> 
 
   // payment_behavior (0–200)
   const dueInPast = installments.filter((i: any) => new Date(i.due_date) <= now);
-  let paymentScore = 0;
+  let paymentScore = 100; // sin cuotas vencidas aún → neutral (no penalizar por primera compra vigente)
   if (dueInPast.length > 0) {
     const onTime = dueInPast.filter((i: any) =>
       i.status === 'PAID' && i.paid_at && new Date(i.paid_at) <= new Date(i.due_date)
     ).length;
     paymentScore = Math.round((onTime / dueInPast.length) * 200);
-  } else if (installments.length === 0) {
-    paymentScore = 100; // sin historial → neutral
   }
 
   // sales_regularity (0–150)
@@ -81,8 +79,9 @@ export async function computeScore(merchantId: string): Promise<ScoreBreakdown> 
 
   // ── Level 1 ─────────────────────────────────────────────────────────────────
 
-  // sunat_activo (0–80): cruzar RUC del comercio con el padrón SUNAT
+  // sunat_activo (0–80) + formalizacion (0–70): una sola consulta al padrón SUNAT
   let sunatActivo = 0;
+  let formalizacion = 0;
   let usedExternalData = false;
   if (merchant?.ruc) {
     const sunat = await db.prepare(
@@ -92,16 +91,6 @@ export async function computeScore(merchantId: string): Promise<ScoreBreakdown> 
       usedExternalData = true;
       if (sunat.estado_contribuyente === 'ACTIVO') sunatActivo += 50;
       if (sunat.condicion_domicilio === 'HABIDO') sunatActivo += 30;
-    }
-  }
-
-  // formalizacion (0–70): tipo de entidad legal
-  let formalizacion = 0;
-  if (merchant?.ruc) {
-    const sunat = await db.prepare(
-      'SELECT tipo_contribuyente FROM sunat_contribuyentes WHERE ruc = ?'
-    ).get(merchant.ruc) as any;
-    if (sunat) {
       const tipo: string = sunat.tipo_contribuyente ?? '';
       const formal =
         tipo.includes('SOCIEDAD') ||
@@ -145,8 +134,13 @@ export async function computeScore(merchantId: string): Promise<ScoreBreakdown> 
 
 export async function persistScore(merchantId: string, breakdown: ScoreBreakdown): Promise<void> {
   await db.prepare(`
-    UPDATE credit_scores
-    SET score = ?, level = ?, breakdown_json = ?, scoring_level = ?, last_calculated_at = utc_now_text()
-    WHERE merchant_id = ?
-  `).run(breakdown.total, breakdown.level, JSON.stringify(breakdown), breakdown.scoring_level, merchantId);
+    INSERT INTO credit_scores (merchant_id, score, level, breakdown_json, scoring_level, last_calculated_at)
+    VALUES (?, ?, ?, ?, ?, utc_now_text())
+    ON CONFLICT (merchant_id) DO UPDATE
+    SET score = EXCLUDED.score,
+        level = EXCLUDED.level,
+        breakdown_json = EXCLUDED.breakdown_json,
+        scoring_level = EXCLUDED.scoring_level,
+        last_calculated_at = utc_now_text()
+  `).run(merchantId, breakdown.total, breakdown.level, JSON.stringify(breakdown), breakdown.scoring_level);
 }

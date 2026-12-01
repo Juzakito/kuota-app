@@ -32,6 +32,7 @@ import {
 import {
   buildOpenWaSessionName,
   formatButtonsAsOpenWaText,
+  isRecentBotOutboundEcho,
   openWaCreateOrGetSession,
   openWaEnsureWebhook,
   openWaGetQr,
@@ -48,6 +49,15 @@ import {
   type OpenWaGatewayConfig
 } from '../integrations/openwa.js';
 import { createAgenticOrder, getEnrichedStoreCatalog } from '../services/agenticCommerce.service.js';
+import {
+  describeAiBrainStatus,
+  evaluateBusinessHours,
+  evaluateContactPolicy,
+  generateAgentDecision,
+  parseBusinessHours,
+  parseKeywordList,
+  parsePhoneList
+} from '../services/agentBrain.service.js';
 
 export const agentRouter = Router();
 
@@ -239,7 +249,24 @@ agentRouter.get('/overview', async (req, res) => {
       schedule_text: cfg.schedule_text,
       accept_yape_plin: Boolean(cfg.accept_yape_plin),
       accept_kuota_payments: isFormal && Boolean(cfg.accept_kuota_payments),
-      yape_qr_label: cfg.yape_qr_label ?? merchant.business_name ?? 'Mi negocio'
+      yape_qr_label: cfg.yape_qr_label ?? merchant.business_name ?? 'Mi negocio',
+      auto_send_photos: cfg.auto_send_photos !== false,
+      business_instructions: cfg.business_instructions ?? '',
+      human_takeover_cooldown_min: Number(cfg.human_takeover_cooldown_min ?? 30)
+    },
+    ai_brain: describeAiBrainStatus(cfg),
+    schedule: {
+      enabled: Boolean(cfg.business_hours_enabled),
+      hours: parseBusinessHours(cfg.business_hours_json),
+      after_hours_mode: String(cfg.after_hours_mode || 'AWAY_MESSAGE').toUpperCase(),
+      after_hours_message: cfg.after_hours_message ?? '',
+      now_eval: evaluateBusinessHours(cfg)
+    },
+    contact_filter: {
+      mode: String(cfg.contact_filter_mode || 'COMMERCIAL_ONLY').toUpperCase(),
+      excluded_phones: parsePhoneList(cfg.excluded_phones_json),
+      allowed_phones: parsePhoneList(cfg.allowed_phones_json),
+      commercial_keywords: parseKeywordList(cfg.commercial_keywords_json)
     },
     metrics: {
       conversations_today: Number(convStats?.total || 0),
@@ -776,7 +803,7 @@ agentRouter.post('/whatsapp/test', agentMsgLimiter, async (req, res) => {
   });
 });
 
-// G2 & G9 · Configura / edita tu agente
+// G2 & G9 · Configura / edita tu agente (IA generativa, horarios Lima, filtro personales vs clientes)
 agentRouter.put('/config', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const cfg = await ensureConfig(merchant.id);
@@ -792,6 +819,47 @@ agentRouter.put('/config', async (req, res) => {
   const disconnect = b.disconnect_whatsapp === true;
   const yapeQrLabel = typeof b.yape_qr_label === 'string' && b.yape_qr_label.trim() ? b.yape_qr_label.trim().slice(0, 60) : cfg.yape_qr_label;
 
+  const aiEnabled = typeof b.ai_enabled === 'boolean' ? b.ai_enabled : cfg.ai_enabled !== false;
+  const aiProvider = ['AUTO', 'GEMINI', 'OPENAI', 'SMART_LOCAL'].includes(String(b.ai_provider || '').toUpperCase())
+    ? String(b.ai_provider).toUpperCase()
+    : (cfg.ai_provider || 'AUTO');
+  const aiModel = typeof b.ai_model === 'string' ? (b.ai_model.trim().slice(0, 60) || null) : (cfg.ai_model ?? null);
+  let aiApiKeyEnc: string | null = cfg.ai_api_key_enc ?? null;
+  if (b.clear_ai_api_key === true) {
+    aiApiKeyEnc = null;
+  } else if (typeof b.ai_api_key === 'string' && b.ai_api_key.trim().length >= 16) {
+    aiApiKeyEnc = encryptSecret(b.ai_api_key.trim().slice(0, 256));
+  }
+  const businessInstructions =
+    typeof b.business_instructions === 'string'
+      ? b.business_instructions.trim().slice(0, 1500)
+      : (cfg.business_instructions ?? '');
+  const autoSendPhotos = typeof b.auto_send_photos === 'boolean' ? b.auto_send_photos : cfg.auto_send_photos !== false;
+
+  const businessHoursEnabled =
+    typeof b.business_hours_enabled === 'boolean' ? b.business_hours_enabled : Boolean(cfg.business_hours_enabled);
+  const businessHoursJson =
+    b.business_hours !== undefined ? JSON.stringify(parseBusinessHours(b.business_hours)) : (cfg.business_hours_json ?? JSON.stringify(parseBusinessHours(null)));
+  const afterHoursMode = ['AUTO_REPLY', 'AWAY_MESSAGE', 'SILENT'].includes(String(b.after_hours_mode || '').toUpperCase())
+    ? String(b.after_hours_mode).toUpperCase()
+    : (cfg.after_hours_mode || 'AWAY_MESSAGE');
+  const afterHoursMessage =
+    typeof b.after_hours_message === 'string' ? b.after_hours_message.trim().slice(0, 500) : (cfg.after_hours_message ?? '');
+
+  const contactFilterMode = ['COMMERCIAL_ONLY', 'ALL_EXCEPT_EXCLUDED', 'ALLOWLIST_ONLY'].includes(String(b.contact_filter_mode || '').toUpperCase())
+    ? String(b.contact_filter_mode).toUpperCase()
+    : (cfg.contact_filter_mode || 'COMMERCIAL_ONLY');
+  const excludedPhonesJson =
+    b.excluded_phones !== undefined ? JSON.stringify(parsePhoneList(b.excluded_phones)) : (cfg.excluded_phones_json ?? '[]');
+  const allowedPhonesJson =
+    b.allowed_phones !== undefined ? JSON.stringify(parsePhoneList(b.allowed_phones)) : (cfg.allowed_phones_json ?? '[]');
+  const commercialKeywordsJson =
+    b.commercial_keywords !== undefined ? JSON.stringify(parseKeywordList(b.commercial_keywords)) : (cfg.commercial_keywords_json ?? '[]');
+  const cooldownMin =
+    b.human_takeover_cooldown_min !== undefined
+      ? Math.max(0, Math.min(240, Math.round(Number(b.human_takeover_cooldown_min) || 0)))
+      : Number(cfg.human_takeover_cooldown_min ?? 30);
+
   await db
     .prepare(
       `UPDATE agent_configs
@@ -804,11 +872,54 @@ agentRouter.put('/config', async (req, res) => {
            accept_yape_plin = ?,
            accept_kuota_payments = ?,
            yape_qr_label = ?,
+           ai_enabled = ?,
+           ai_provider = ?,
+           ai_model = ?,
+           ai_api_key_enc = ?,
+           business_instructions = ?,
+           auto_send_photos = ?,
+           business_hours_enabled = ?,
+           business_hours_json = ?,
+           after_hours_mode = ?,
+           after_hours_message = ?,
+           contact_filter_mode = ?,
+           excluded_phones_json = ?,
+           allowed_phones_json = ?,
+           commercial_keywords_json = ?,
+           human_takeover_cooldown_min = ?,
            updated_at = ?
        WHERE merchant_id = ?`
     )
-    .run(disconnect, paused, disconnect, agentName, tone, schedule, acceptYapePlin, acceptKuotaPayments, yapeQrLabel, nowIso(), merchant.id);
+    .run(
+      disconnect,
+      paused,
+      disconnect,
+      agentName,
+      tone,
+      schedule,
+      acceptYapePlin,
+      acceptKuotaPayments,
+      yapeQrLabel,
+      aiEnabled,
+      aiProvider,
+      aiModel,
+      aiApiKeyEnc,
+      businessInstructions,
+      autoSendPhotos,
+      businessHoursEnabled,
+      businessHoursJson,
+      afterHoursMode,
+      afterHoursMessage,
+      contactFilterMode,
+      excludedPhonesJson,
+      allowedPhonesJson,
+      commercialKeywordsJson,
+      cooldownMin,
+      nowIso(),
+      merchant.id
+    );
 
+  const updatedCfg = await ensureConfig(merchant.id);
   res.json({
     success: true,
     active: !disconnect,
@@ -819,7 +930,149 @@ agentRouter.put('/config', async (req, res) => {
     schedule_text: schedule,
     accept_yape_plin: acceptYapePlin,
     accept_kuota_payments: acceptKuotaPayments,
-    yape_qr_label: yapeQrLabel
+    yape_qr_label: yapeQrLabel,
+    ai_brain: describeAiBrainStatus(updatedCfg),
+    schedule: {
+      enabled: businessHoursEnabled,
+      hours: parseBusinessHours(businessHoursJson),
+      after_hours_mode: afterHoursMode,
+      after_hours_message: afterHoursMessage
+    },
+    contact_filter: {
+      mode: contactFilterMode,
+      excluded_phones: parsePhoneList(excludedPhonesJson),
+      allowed_phones: parsePhoneList(allowedPhonesJson),
+      commercial_keywords: parseKeywordList(commercialKeywordsJson),
+      human_takeover_cooldown_min: cooldownMin
+    }
+  });
+});
+
+// G9-TEST · Probador seguro en vivo del cerebro IA (horarios + filtro personales vs clientes + catálogo) sin enviar WhatsApp real
+agentRouter.post('/brain/test', agentMsgLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const cfg = await ensureConfig(merchant.id);
+  const b = (req.body ?? {}) as Record<string, any>;
+  const text = typeof b.text === 'string' ? b.text.trim().slice(0, 600) : '';
+  if (!text) return fail(res, 422, 'MESSAGE_REQUIRED', 'Escribe un mensaje para probar tu bot.');
+
+  const phone9 = cleanPhone(b.customer_phone || '912345678') || '912345678';
+  const customerName = typeof b.customer_name === 'string' && b.customer_name.trim() ? b.customer_name.trim().slice(0, 60) : 'Cliente Prueba';
+  const simulateAfterHours = b.simulate_after_hours === true;
+
+  const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
+  const liveStore = (await db
+    .prepare("SELECT slug FROM merchant_stores WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED')) LIMIT 1")
+    .get(merchant.id)) as { slug: string } | undefined;
+  const storeUrl = liveStore ? `${requestOrigin(req)}/t/${liveStore.slug}` : null;
+
+  const contactPolicy = evaluateContactPolicy({
+    cfg,
+    customerPhone9: phone9,
+    text,
+    hasActiveConv: false,
+    catalog
+  });
+
+  const hoursEval = evaluateBusinessHours(cfg);
+  const effectiveOpen = simulateAfterHours ? false : hoursEval.isOpen;
+
+  if (!contactPolicy.allow) {
+    return res.json({
+      would_reply: false,
+      reason: contactPolicy.reason,
+      contact_policy: contactPolicy,
+      hours_eval: { ...hoursEval, isOpen: effectiveOpen },
+      engine: 'FILTER',
+      intent: 'PERSONAL',
+      reply: null,
+      note: 'El escudo personales vs. clientes silenció este chat para no molestar contactos personales.'
+    });
+  }
+
+  if (!effectiveOpen && hoursEval.mode === 'SILENT') {
+    return res.json({
+      would_reply: false,
+      reason: 'AFTER_HOURS_SILENT',
+      contact_policy: contactPolicy,
+      hours_eval: { ...hoursEval, isOpen: false },
+      engine: 'SCHEDULE',
+      intent: 'OTHER',
+      reply: null,
+      note: 'Fuera de horario en modo Silencio: el bot guarda el mensaje sin responder.'
+    });
+  }
+
+  if (!effectiveOpen && hoursEval.mode === 'AWAY_MESSAGE') {
+    const awayReply = `${hoursEval.awayMessage}${storeUrl ? `\n🛍️ Tienda 24/7: ${storeUrl}` : ''}`;
+    return res.json({
+      would_reply: true,
+      reason: 'AFTER_HOURS_AWAY',
+      contact_policy: contactPolicy,
+      hours_eval: { ...hoursEval, isOpen: false },
+      engine: 'SCHEDULE',
+      intent: 'OTHER',
+      reply: awayReply,
+      buttons: []
+    });
+  }
+
+  const testDeliveryRows = (await db
+    .prepare('SELECT type, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
+    .all(merchant.id)) as Array<{ type: string; fee_cents: number; eta_text: string | null }>;
+  const testDeliverySummary = testDeliveryRows.length
+    ? testDeliveryRows
+        .map((d) => {
+          const label = d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia';
+          return `${label} (${Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`;
+        })
+        .join(' · ')
+    : null;
+
+  const decision = await generateAgentDecision({
+    cfg,
+    merchant,
+    customerName,
+    text,
+    catalog,
+    storeUrl,
+    deliverySummary: testDeliverySummary,
+    history: [],
+    isAfterHoursNote: !effectiveOpen && hoursEval.mode === 'AUTO_REPLY'
+  });
+
+  if (decision.isPersonal && String(cfg.contact_filter_mode || '').toUpperCase() === 'COMMERCIAL_ONLY') {
+    return res.json({
+      would_reply: false,
+      reason: 'AI_DETECTED_PERSONAL',
+      contact_policy: { allow: false, contactType: 'PERSONAL', reason: 'PERSONAL_CHAT_FILTERED' },
+      hours_eval: { ...hoursEval, isOpen: effectiveOpen },
+      engine: decision.engine,
+      intent: 'PERSONAL',
+      reply: null,
+      note: 'La IA detectó que es una conversación personal y decidió no responder.'
+    });
+  }
+
+  const matched = decision.productId ? catalog.find((p) => p.product_id === decision.productId) : undefined;
+  const fallbackReply =
+    decision.reply ||
+    (matched
+      ? `Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${decision.shouldCreateOrder ? ` (listo para crear pedido x${decision.qty})` : ''}.${storeUrl ? ` Tienda: ${storeUrl}` : ''}`
+      : `¡Hola ${customerName}! Soy ${cfg.agent_name || 'tu asistente'} de ${merchant.business_name || 'nuestro negocio'}.${storeUrl ? ` Mira nuestra tienda: ${storeUrl}` : ''}`);
+
+  res.json({
+    would_reply: true,
+    reason: 'OK',
+    contact_policy: contactPolicy,
+    hours_eval: { ...hoursEval, isOpen: effectiveOpen },
+    engine: decision.engine,
+    intent: decision.intent,
+    matched_product: matched?.name ?? null,
+    qty: decision.qty,
+    would_create_order: decision.shouldCreateOrder,
+    reply: fallbackReply,
+    buttons: decision.buttons
   });
 });
 
@@ -1131,6 +1384,37 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
     .prepare('SELECT * FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
     .get(merchant.id, customerE164)) as Record<string, any> | undefined;
 
+  // Catálogo unificado v3.2 (cargado antes del filtro para detectar menciones de productos)
+  const liveStore = (await db
+    .prepare(
+      `SELECT slug, title, active, status
+       FROM merchant_stores
+       WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
+       LIMIT 1`
+    )
+    .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
+
+  const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
+  const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
+
+  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos)
+  const contactPolicy = evaluateContactPolicy({
+    cfg,
+    customerPhone9: msg.customerPhone,
+    text: msg.text,
+    buttonReplyId: msg.buttonReplyId,
+    hasActiveConv: Boolean(conv),
+    existingContactType: conv?.contact_type ?? null,
+    catalog
+  });
+  if (!contactPolicy.allow) {
+    return {
+      customer_phone: customerE164,
+      status: 'IGNORED_PERSONAL',
+      reason: contactPolicy.reason
+    };
+  }
+
   const plan = agentPlanOf(cfg.plan_code);
   const isNewConv = !conv;
 
@@ -1165,8 +1449,8 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
     const convId = 'aconv_' + uuidv4().substring(0, 10);
     await db
       .prepare(
-        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, created_at)
-         VALUES (?, ?, ?, ?, 'ORDERING', ?, ?, ?)`
+        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, contact_type, created_at)
+         VALUES (?, ?, ?, ?, 'ORDERING', ?, ?, 'CUSTOMER', ?)`
       )
       .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
     await db
@@ -1200,10 +1484,94 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
     }
   }
 
-  // Si el cliente tocó el botón/opción "Hablar con asesor" -> deriva al dueño en WhatsApp
-  if (resolvedButtonReplyId === 'HUMAN' || /\b(asesor|humano|dueñ[oa]|hablar con alguien)\b/i.test(msg.text)) {
+  // Si el dueño tomó la conversación manualmente o desde su celular, verificar si ya venció el cooldown automático
+  if (conv.taken_by_owner) {
+    if (conv.owner_takeover_until && new Date(conv.owner_takeover_until).getTime() <= Date.now()) {
+      await db
+        .prepare('UPDATE agent_conversations SET taken_by_owner = FALSE, owner_takeover_until = NULL WHERE id = ?')
+        .run(conv.id);
+      conv.taken_by_owner = false;
+    } else {
+      return { conversation_id: conv.id, status: 'OWNER_HANDLING', takeover_until: conv.owner_takeover_until ?? null };
+    }
+  }
+
+  // Horario comercial oficial (America/Lima)
+  const hoursEval = evaluateBusinessHours(cfg);
+  if (!hoursEval.isOpen) {
+    if (hoursEval.mode === 'SILENT') {
+      return { conversation_id: conv.id, status: 'AFTER_HOURS_SILENT' };
+    }
+    if (hoursEval.mode === 'AWAY_MESSAGE') {
+      const lastAwayMs = conv.last_away_sent_at ? new Date(conv.last_away_sent_at).getTime() : 0;
+      const twoHoursMs = 2 * 60 * 60 * 1000;
+      if (Date.now() - lastAwayMs < twoHoursMs) {
+        return { conversation_id: conv.id, status: 'AFTER_HOURS_AWAY_COOLDOWN' };
+      }
+      const awayText = `${hoursEval.awayMessage}${storeUrl ? `\n\n🛍️ Compra 24/7 en nuestra tienda online: ${storeUrl}` : ''}`;
+      const delivery = await sendMerchantWhatsAppText(cfg, customerE164, awayText);
+      const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
+      await db
+        .prepare(
+          `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+           VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+        )
+        .run('amsg_' + uuidv4().substring(0, 10), conv.id, awayText, delivery.message_id ?? null, deliveryStatus, delivery.provider, nowIso());
+      await db
+        .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ?, last_away_sent_at = ? WHERE id = ?')
+        .run(awayText.slice(0, 160), nowIso(), nowIso(), conv.id);
+      return {
+        conversation_id: conv.id,
+        status: 'AFTER_HOURS_AWAY_SENT',
+        reply: awayText,
+        delivery_provider: delivery.provider
+      };
+    }
+  }
+
+  // Cargar historial reciente + métodos de envío para contextualizar al cerebro IA
+  const historyRows = (await db
+    .prepare('SELECT sender, body FROM agent_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 9')
+    .all(conv.id)) as Array<{ sender: string; body: string }>;
+  const history = historyRows.slice(1).reverse();
+
+  const deliveryRows = (await db
+    .prepare('SELECT type, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
+    .all(merchant.id)) as Array<{ type: string; fee_cents: number; eta_text: string | null }>;
+  const deliverySummary = deliveryRows.length
+    ? deliveryRows
+        .map((d) => {
+          const label = d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia';
+          return `${label} (${Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`;
+        })
+        .join(' · ')
+    : null;
+
+  const decision = await generateAgentDecision({
+    cfg,
+    merchant,
+    customerName: msg.customerName,
+    text: msg.text,
+    buttonReplyId: resolvedButtonReplyId,
+    catalog,
+    storeUrl,
+    deliverySummary,
+    history,
+    isAfterHoursNote: !hoursEval.isOpen && hoursEval.mode === 'AUTO_REPLY'
+  });
+
+  // Si la IA detectó conversación personal en modo COMMERCIAL_ONLY -> silenciar
+  if (decision.isPersonal && String(cfg.contact_filter_mode || '').toUpperCase() === 'COMMERCIAL_ONLY') {
+    await db.prepare("UPDATE agent_conversations SET contact_type = 'PERSONAL' WHERE id = ?").run(conv.id);
+    return { conversation_id: conv.id, status: 'IGNORED_PERSONAL', reason: 'AI_DETECTED_PERSONAL' };
+  }
+
+  // Derivación a asesor humano
+  if (decision.intent === 'HANDOFF' || resolvedButtonReplyId === 'HUMAN') {
     await db.prepare("UPDATE agent_conversations SET taken_by_owner = TRUE, status = 'NEEDS_HELP' WHERE id = ?").run(conv.id);
-    const handoff = `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`;
+    const handoff =
+      decision.reply ||
+      `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`;
     const delivery = await sendMerchantWhatsAppText(cfg, customerE164, handoff);
     await db
       .prepare(
@@ -1211,39 +1579,12 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
          VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
       )
       .run('amsg_' + uuidv4().substring(0, 10), conv.id, handoff, delivery.message_id ?? null, delivery.provider === 'SANDBOX' ? 'SANDBOX' : 'SENT', delivery.provider, nowIso());
-    return { conversation_id: conv.id, status: 'HANDED_TO_OWNER', reply: handoff, delivery_provider: delivery.provider };
+    return { conversation_id: conv.id, status: 'HANDED_TO_OWNER', reply: handoff, delivery_provider: delivery.provider, engine: decision.engine };
   }
 
-  // Si el dueño tomó la conversación en G5, el agente NO interviene en WhatsApp.
-  if (conv.taken_by_owner) {
-    return { conversation_id: conv.id, status: 'OWNER_HANDLING' };
-  }
-
-  // Catálogo unificado v3.2 (Mi catálogo V5 + stock real, fotos y Tienda Agentic /t/:slug)
-  const liveStore = (await db
-    .prepare(
-      `SELECT slug, title, active, status
-       FROM merchant_stores
-       WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
-       LIMIT 1`
-    )
-    .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
-
-  const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
-  const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
-
-  const lower = msg.text.toLowerCase();
-  let matched = resolvedButtonReplyId?.startsWith('ORDER:')
-    ? catalog.find((p) => p.product_id === resolvedButtonReplyId!.slice(6))
-    : undefined;
-  if (!matched) {
-    matched = catalog.find((p) => {
-      const tokens = p.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
-      return tokens.some((t) => lower.includes(t));
-    });
-  }
-
-  const buyIntent = Boolean(resolvedButtonReplyId?.startsWith('ORDER:')) || /(quiero|dame|llevo|comprar|pedido|yape|plin|pagar|enviar|confirm)/i.test(lower);
+  const matched = decision.productId ? catalog.find((p) => p.product_id === decision.productId) : undefined;
+  const orderQty = Math.max(1, Math.min(20, decision.qty || 1));
+  const buyIntent = decision.shouldCreateOrder || Boolean(resolvedButtonReplyId?.startsWith('ORDER:'));
   const greet = cfg.tone === 'PROFESIONAL' ? `Estimado/a ${msg.customerName},` : cfg.tone === 'DIRECTO' ? `Hola ${msg.customerName}:` : `¡Hola ${msg.customerName}!`;
   const isFormal = merchant.ruc_verified === true;
   const payHint =
@@ -1255,13 +1596,12 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
   let paymentRequestId: string | null = null;
   let storeOrderId: string | null = null;
   let pay360Code: string | null = null;
-  let buttons: Array<{ id: string; title: string }> = [];
+  let buttons: Array<{ id: string; title: string }> = decision.buttons.length ? decision.buttons : [];
 
   const matchedOutOfStock = Boolean(matched && matched.available_stock !== null && matched.available_stock <= 0);
   const inStockCatalog = catalog.filter((p) => p.available_stock === null || p.available_stock > 0);
 
   if (matched && matchedOutOfStock) {
-    // ACTPRD §3: si el producto no tiene stock, el agente lo dice y ofrece alternativas del mismo catálogo.
     const alternatives = inStockCatalog
       .filter((p) => p.product_id !== matched!.product_id)
       .sort((a, b) => (a.category === matched!.category ? -1 : 0) - (b.category === matched!.category ? -1 : 0))
@@ -1278,11 +1618,12 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
       buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
     }
   } else if (matched && buyIntent) {
-    // ACTPRD §3: Si el comercio es formal con Tienda LIVE, registra el pedido en store_orders (O1) con cupón 360 Pay (24 h) y reserva stock!
+    const lineTotalCents = matched.price_cents * orderQty;
+    const itemLabel = orderQty > 1 ? `${orderQty}x ${matched.name}` : matched.name;
     if (isFormal && liveStore && cfg.accept_kuota_payments) {
       const created = await createAgenticOrder({
         slug: liveStore.slug,
-        items: [{ product_id: matched.product_id, qty: 1 }],
+        items: [{ product_id: matched.product_id, qty: orderQty }],
         buyerName: msg.customerName,
         buyerPhone: customerE164,
         channel: 'WHATSAPP',
@@ -1301,13 +1642,13 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
               `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
                VALUES (?, ?, ?, ?, ?, ?, ?, 'KUOTA_PAYMENTS', 'PENDING', NULL, ?)`
             )
-            .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, `${matched!.name} (${storeOrderId})`, ts);
+            .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, lineTotalCents, `${itemLabel} (${storeOrderId})`, ts);
           await db
             .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
-            .run(`${matched!.name} · ${storeOrderId}`, matched!.price_cents, conv.id);
+            .run(`${itemLabel} · ${storeOrderId}`, lineTotalCents, conv.id);
         });
         const trackLink = `${origin}/t/${liveStore.slug}?order=${storeOrderId}`;
-        replyText = `${greet} Creamos tu pedido *${storeOrderId}* (${matched.name}) por *${formatSoles(matched.price_cents)}* con stock reservado por 24 h.\n\n💳 *Pago con 360 Pay (Modo A):*\n1. Abre tu banco o Yape → Pago de servicios → *360pay*\n2. Ingresa el código: *${pay360Code}*\n\n🔗 Sigue tu pedido y boleta automática aquí: ${trackLink}`;
+        replyText = `${greet} Creamos tu pedido *${storeOrderId}* (${itemLabel}) por *${formatSoles(lineTotalCents)}* con stock reservado por 24 h.\n\n💳 *Pago con 360 Pay:*\n1. Abre tu banco o Yape (Yapear Servicios) → *360pay*\n2. Ingresa el código: *${pay360Code}*\n\n🔗 Sigue tu pedido y boleta automática aquí: ${trackLink}`;
         buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
       } else {
         replyText = `${greet} ${created.message}`;
@@ -1323,38 +1664,46 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, orig
             `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
              VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
           )
-          .run(saleId, merchant.id, matched!.price_cents, matched!.name, msg.customerName, ts);
+          .run(saleId, merchant.id, lineTotalCents, itemLabel, msg.customerName, ts);
         await db
           .prepare(
             `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
           )
-          .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, matched!.name, saleId, ts);
+          .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, lineTotalCents, itemLabel, saleId, ts);
         await db
           .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
-          .run(matched!.name, matched!.price_cents, conv.id);
+          .run(itemLabel, lineTotalCents, conv.id);
       });
-      replyText = `${greet} Reservamos ${matched.name} por ${formatSoles(matched.price_cents)}. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
+      replyText = `${greet} Reservamos ${itemLabel} por *${formatSoles(lineTotalCents)}*. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
       buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
     }
   } else if (matched) {
-    // Si el producto tiene foto HTTPS en la tienda, enviamos también la imagen por OpenWA o Meta Cloud API
-    if (matched.photos?.[0] && /^https:\/\//i.test(matched.photos[0])) {
+    if (cfg.auto_send_photos !== false && matched.photos?.[0] && /^https:\/\//i.test(matched.photos[0])) {
       await sendMerchantWhatsAppImage(cfg, customerE164, matched.photos[0], `${matched.name} · ${formatSoles(matched.price_cents)}`).catch(() => {});
     }
     const stockNote = matched.available_stock !== null ? ` (Stock disponible: ${matched.available_stock})` : '';
-    replyText = `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo toca el botón o responde "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\n🛍️ Tienda: ${storeUrl}` : ''}`;
+    replyText =
+      decision.reply ||
+      `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo responde "1" o "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\n🛍️ Tienda: ${storeUrl}` : ''}`;
     buttons = [
       { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
       { id: 'CATALOG', title: 'Ver catálogo' },
       { id: 'HUMAN', title: 'Hablar con asesor' }
     ];
+  } else if (decision.reply) {
+    replyText = decision.reply;
+    if (!buttons.length) {
+      buttons = inStockCatalog.length
+        ? [...inStockCatalog.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })), { id: 'HUMAN', title: 'Hablar con asesor' }]
+        : [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
   } else if (inStockCatalog.length > 0) {
     const top = inStockCatalog
       .slice(0, 3)
       .map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}${p.available_stock !== null ? ` (${p.available_stock} disp.)` : ''}`)
       .join('\n');
-    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}${storeUrl ? `\n\n🛍️ Mira todo el catálogo online: ${storeUrl}` : ''}\nToca un botón o dime qué deseas pedir.`;
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}${storeUrl ? `\n\n🛍️ Mira todo el catálogo online: ${storeUrl}` : ''}\nElige una opción o dime qué deseas pedir.`;
     buttons = [
       ...inStockCatalog.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })),
       { id: 'HUMAN', title: 'Hablar con asesor' }
@@ -1469,6 +1818,57 @@ agentRouter.post('/webhook/openwa', agentWebhookLimiter, async (req, res) => {
       await db.prepare('UPDATE agent_messages SET delivery_status = ? WHERE wamid = ?').run(statusRaw, messageId);
     }
     return res.status(200).json({ received: true, event, updated: Boolean(messageId) });
+  }
+
+  if (event === 'message.sent' && sessionId) {
+    // Detecta cuando el dueño responde manualmente desde su propio WhatsApp y pausa el bot en ese chat
+    if (data.isGroup === true || (typeof data.kind === 'string' && data.kind !== 'individual')) {
+      return res.status(200).json({ received: true, event, ignored: true });
+    }
+    const wamid = typeof data.id === 'string' ? data.id.trim() : '';
+    const rawTo = data.to || data.chatId || '';
+    const customer9 = cleanPhone(String(rawTo).split('@')[0]);
+    const text = String(data.body || '').trim();
+    if (customer9.length !== 9) return res.status(200).json({ received: true, event, ignored: true });
+
+    if (wamid) {
+      const botSent = await db.prepare('SELECT id FROM agent_messages WHERE wamid = ? LIMIT 1').get(wamid);
+      if (botSent) return res.status(200).json({ received: true, event, echo: true });
+    }
+    if (isRecentBotOutboundEcho(sessionId, customer9, text)) {
+      return res.status(200).json({ received: true, event, echo: true });
+    }
+
+    const cfg = (await db.prepare('SELECT * FROM agent_configs WHERE openwa_session_id = ? LIMIT 1').get(sessionId)) as Record<string, any> | undefined;
+    if (!cfg) return res.status(200).json({ received: true, event, ignored: true });
+
+    const customerE164 = `+51${customer9}`;
+    const conv = (await db
+      .prepare('SELECT id FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
+      .get(cfg.merchant_id, customerE164)) as { id: string } | undefined;
+
+    if (conv) {
+      const cooldownMin = Math.max(0, Number(cfg.human_takeover_cooldown_min ?? 30));
+      const untilIso = cooldownMin > 0 ? new Date(Date.now() + cooldownMin * 60_000).toISOString() : null;
+      const ts = nowIso();
+      await db
+        .prepare(
+          `UPDATE agent_conversations
+           SET taken_by_owner = TRUE, owner_takeover_until = ?, last_owner_reply_at = ?, last_message = ?, last_message_at = ?
+           WHERE id = ?`
+        )
+        .run(untilIso, ts, (text || 'Respuesta del dueño').slice(0, 160), ts, conv.id);
+      if (text) {
+        await db
+          .prepare(
+            `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+             VALUES (?, ?, 'OWNER', ?, ?, 'SENT', 'OPENWA', ?)`
+          )
+          .run('amsg_' + uuidv4().substring(0, 10), conv.id, text.slice(0, 1000), wamid || null, ts);
+      }
+      return res.status(200).json({ received: true, event, owner_takeover: true, until: untilIso });
+    }
+    return res.status(200).json({ received: true, event, ignored: true });
   }
 
   if (event === 'message.received') {
@@ -1694,6 +2094,8 @@ agentRouter.post('/meta/embedded-signup/exchange', agentMsgLimiter, async (req, 
     .prepare(
       `UPDATE agent_configs
        SET active = TRUE,
+           paused = FALSE,
+           wa_provider = 'META_CLOUD',
            whatsapp_connected = TRUE,
            whatsapp_phone = COALESCE(?, whatsapp_phone),
            meta_phone_number_id = ?,

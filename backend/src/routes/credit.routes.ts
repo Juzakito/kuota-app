@@ -256,16 +256,22 @@ creditRouter.post('/purchases', async (req, res) => {
       line = await db.prepare('SELECT * FROM credit_lines WHERE merchant_id = ?').get(merchant.id) as any;
     }
 
-    const available = line.total_limit_cents - line.used_cents;
-    if (available < total_cents) {
-      res.status(422).json({ error: { code: 'INSUFFICIENT_CREDIT', message: `Crédito insuficiente. Disponible: S/ ${(available / 100).toFixed(2)}` } });
-      return null;
-    }
-
     const levelInfo = await db.prepare('SELECT * FROM credit_levels WHERE level = ?').get(line.level || 1) as any;
     const downPaymentPct = levelInfo?.down_payment_pct ?? 50;
     const downPaymentCents = Math.round((total_cents * downPaymentPct) / 100);
     const financedCents = total_cents - downPaymentCents;
+
+    const available = line.total_limit_cents - line.used_cents;
+    if (available < financedCents) {
+      const maxPurchase = downPaymentPct < 100 ? Math.floor((available * 100) / (100 - downPaymentPct)) : available;
+      res.status(422).json({
+        error: {
+          code: 'INSUFFICIENT_CREDIT',
+          message: `Línea insuficiente. Disponible a financiar: S/ ${(available / 100).toFixed(2)} (compra máx. S/ ${(maxPurchase / 100).toFixed(2)}).`
+        }
+      });
+      return null;
+    }
 
     const interestRate = INTEREST_RATE;
     const totalInterestCents = Math.round(financedCents * interestRate);
@@ -303,12 +309,15 @@ creditRouter.post('/purchases', async (req, res) => {
     for (let i = 1; i <= installments; i++) {
       const dueDate = new Date(today);
       dueDate.setDate(today.getDate() + i * 14);
-      const amount = i === installments ? totalToPayCents - installmentCents * (installments - 1) : installmentCents;
+      const isLast = i === installments;
+      const amount = isLast ? totalToPayCents - installmentCents * (installments - 1) : installmentCents;
+      const principal = isLast ? financedCents - principalPerInstallment * (installments - 1) : principalPerInstallment;
+      const interest = isLast ? totalInterestCents - interestPerInstallment * (installments - 1) : interestPerInstallment;
       const instId = 'ins_' + uuidv4().substring(0, 10);
       await db.prepare(`
         INSERT INTO installments (id, purchase_id, number, amount_cents, principal_cents, interest_cents, due_date, status)
         VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')
-      `).run(instId, purchaseId, i, amount, principalPerInstallment, interestPerInstallment, dueDate.toISOString().split('T')[0]);
+      `).run(instId, purchaseId, i, amount, principal, interest, dueDate.toISOString().split('T')[0]);
     }
 
     // Usar el crédito financiado en la línea
@@ -381,10 +390,17 @@ creditRouter.get('/purchases/active', async (req, res) => {
   const merchant = await getMerchantProfile(req);
 
   let purchase = await db.prepare(`
-    SELECT p.*, prov.legal_name as provider_name, prov.whatsapp, loc.address_line, loc.district, loc.city
+    SELECT p.*,
+           COALESCE(prov.legal_name, mp.business_name, mp.full_name) as provider_name,
+           COALESCE(prov.whatsapp, ns.whatsapp_orders, mp.phone) as whatsapp,
+           COALESCE(loc.address_line, mp.address) as address_line,
+           COALESCE(loc.district, mp.district) as district,
+           loc.city
     FROM credit_purchases p
     LEFT JOIN provider_profiles prov ON p.provider_id = prov.id
     LEFT JOIN provider_locations loc ON prov.id = loc.provider_id AND loc.is_primary = 1
+    LEFT JOIN merchant_profiles mp ON p.provider_id = mp.id
+    LEFT JOIN network_suppliers ns ON p.provider_id = ns.merchant_id
     WHERE p.merchant_id = ? AND p.status IN ('ACTIVE_ON_TIME', 'ACTIVE_OVERDUE')
     ORDER BY p.issued_at DESC
     LIMIT 1
@@ -397,7 +413,6 @@ creditRouter.get('/purchases/active', async (req, res) => {
     SELECT * FROM installments WHERE purchase_id = ? ORDER BY number ASC
   `).all(purchase.id) as any[];
 
-  const paidCount = installments.filter(i => i.status === 'PAID').length;
   const paidCents = installments.filter(i => i.status === 'PAID').reduce((sum, i) => sum + i.principal_cents, 0);
   const totalAmortizedCents = purchase.down_payment_cents + paidCents;
   const amortizedPct = Math.min(100, Math.round((totalAmortizedCents * 100) / purchase.total_cents));
@@ -413,6 +428,8 @@ creditRouter.get('/purchases/active', async (req, res) => {
     down_payment_cents: purchase.down_payment_cents,
     down_payment_pct: purchase.down_payment_pct,
     financed_cents: purchase.financed_cents,
+    tea_pct: purchase.tea_pct ?? effectiveAnnualRatePct(purchase.financed_cents, installments.map((i) => i.amount_cents)),
+    tcea_pct: purchase.tcea_pct ?? purchase.tea_pct ?? effectiveAnnualRatePct(purchase.financed_cents, installments.map((i) => i.amount_cents)),
     installments_count: purchase.installments_count,
     amortized_pct: amortizedPct,
     installments,
@@ -450,11 +467,11 @@ creditRouter.post('/installments/:id/pay', async (req, res) => {
 
     const purchase = await db.prepare('SELECT * FROM credit_purchases WHERE id = ?').get(inst.purchase_id) as any;
     const line = await db.prepare('SELECT * FROM credit_lines WHERE id = ?').get(purchase.line_id) as any;
-    const newUsed = Math.max(0, line.used_cents - inst.principal_cents);
-    const newConsecutive = (line.consecutive_on_time || 0) + 1;
-    await db.prepare(`
-      UPDATE credit_lines SET used_cents = ?, consecutive_on_time = ?, updated_at = utc_now_text() WHERE id = ?
-    `).run(newUsed, newConsecutive, line.id);
+    let newUsed = Math.max(0, Number(line.used_cents) - Number(inst.principal_cents));
+    let newConsecutive = Number(line.consecutive_on_time || 0) + 1;
+    let newLevel = Number(line.level || 1);
+    let newLimit = Number(line.total_limit_cents || 140000);
+    let promoted = false;
 
     const pending = await db.prepare(`
       SELECT count(*) as count FROM installments WHERE purchase_id = ? AND status = 'PENDING'
@@ -462,13 +479,29 @@ creditRouter.post('/installments/:id/pay', async (req, res) => {
     const purchaseFinished = Number(pending.count) === 0;
     if (purchaseFinished) {
       await db.prepare(`UPDATE credit_purchases SET status = 'PAID', settled_at = utc_now_text() WHERE id = ?`).run(purchase.id);
+      newUsed = 0; // garantizar liberación limpia sin centavos residuales
     }
+
+    // Promoción automática de nivel al completar 3 cuotas puntuales consecutivas (Nivel 1 -> 6)
+    if (newConsecutive >= 3 && newLevel < 6) {
+      const nextLv = await db.prepare('SELECT * FROM credit_levels WHERE level = ?').get(newLevel + 1) as any;
+      if (nextLv) {
+        newLevel = Number(nextLv.level);
+        newLimit = Math.max(newLimit, Number(nextLv.max_line_cents));
+        newConsecutive = 0;
+        promoted = true;
+      }
+    }
+
+    await db.prepare(`
+      UPDATE credit_lines SET level = ?, total_limit_cents = ?, used_cents = ?, consecutive_on_time = ?, updated_at = utc_now_text() WHERE id = ?
+    `).run(newLevel, newLimit, newUsed, newConsecutive, line.id);
 
     await db.prepare(`
       INSERT INTO score_events (id, merchant_id, type, points, ref_id) VALUES (?, ?, 'ON_TIME_PAYMENT', 15, ?)
     `).run('sev_' + uuidv4().substring(0, 10), merchant.id, installmentId);
     await db.prepare('UPDATE credit_scores SET score = LEAST(850, score + 15) WHERE merchant_id = ?').run(merchant.id);
-    return { line, newUsed, newConsecutive, purchaseFinished };
+    return { newLevel, newLimit, newUsed, newConsecutive, purchaseFinished, promoted };
   });
 
   if (!result) return res.status(200).json({ success: true, already_paid: true, message: 'Esta cuota ya se encuentra pagada.' });
@@ -476,7 +509,9 @@ creditRouter.post('/installments/:id/pay', async (req, res) => {
     success: true,
     installment_id: installmentId,
     amount_paid_cents: inst.amount_cents,
-    credit_line_available_cents: Math.max(0, result.line.total_limit_cents - result.newUsed),
+    credit_line_available_cents: Math.max(0, result.newLimit - result.newUsed),
+    level: result.newLevel,
+    promoted: result.promoted,
     consecutive_on_time: result.newConsecutive,
     purchase_settled: result.purchaseFinished,
     rule_3_2_freed: result.purchaseFinished
@@ -499,19 +534,38 @@ creditRouter.post('/purchases/:id/settle', async (req, res) => {
       UPDATE credit_purchases SET status = 'PAID', settled_at = utc_now_text()
       WHERE id = ? AND status IN ('ACTIVE_ON_TIME', 'ACTIVE_OVERDUE')
     `).run(purchaseId);
-    if (claimed.changes === 0) return false;
-    // Se libera exactamente lo financiado menos el capital ya pagado (sin dejar centavos de redondeo).
+    if (claimed.changes === 0) return null;
+    const line = await db.prepare('SELECT * FROM credit_lines WHERE id = ?').get(purchase.line_id) as any;
+    const pendingRow = await db.prepare(`
+      SELECT count(*) AS cnt FROM installments WHERE purchase_id = ? AND status = 'PENDING'
+    `).get(purchaseId) as any;
     const paid = await db.prepare(`
       SELECT coalesce(sum(principal_cents), 0) AS principal FROM installments WHERE purchase_id = ? AND status = 'PAID'
     `).get(purchaseId) as any;
-    const pend = { principal: Math.max(0, Number(purchase.financed_cents) - Number(paid.principal)) };
+    const pendPrincipal = Math.max(0, Number(purchase.financed_cents) - Number(paid.principal));
     await db.prepare(`
       UPDATE installments SET status = 'PAID', paid_at = utc_now_text() WHERE purchase_id = ? AND status = 'PENDING'
     `).run(purchaseId);
+
+    let newLevel = Number(line?.level || 1);
+    let newLimit = Number(line?.total_limit_cents || 140000);
+    let newConsecutive = Number(line?.consecutive_on_time || 0) + Math.max(1, Number(pendingRow?.cnt || 1));
+    let promoted = false;
+    if (newConsecutive >= 3 && newLevel < 6) {
+      const nextLv = await db.prepare('SELECT * FROM credit_levels WHERE level = ?').get(newLevel + 1) as any;
+      if (nextLv) {
+        newLevel = Number(nextLv.level);
+        newLimit = Math.max(newLimit, Number(nextLv.max_line_cents));
+        newConsecutive = 0;
+        promoted = true;
+      }
+    }
     await db.prepare(`
-      UPDATE credit_lines SET used_cents = GREATEST(0, used_cents - ?), consecutive_on_time = consecutive_on_time + 1, updated_at = utc_now_text() WHERE id = ?
-    `).run(Number(pend.principal), purchase.line_id);
-    return true;
+      UPDATE credit_lines
+      SET level = ?, total_limit_cents = ?, used_cents = GREATEST(0, used_cents - ?), consecutive_on_time = ?, updated_at = utc_now_text()
+      WHERE id = ?
+    `).run(newLevel, newLimit, pendPrincipal, newConsecutive, purchase.line_id);
+    return { newLevel, promoted };
   });
   if (!settled) return res.status(200).json({ success: true, already_paid: true, purchase_id: purchaseId, status: 'PAID', message: 'Esta compra ya está liquidada.' });
 
@@ -519,7 +573,11 @@ creditRouter.post('/purchases/:id/settle', async (req, res) => {
     success: true,
     purchase_id: purchaseId,
     status: 'PAID',
-    message: 'Compra liquidada anticipadamente con éxito. Regla 3.2 liberada para nuevas compras.'
+    level: settled.newLevel,
+    promoted: settled.promoted,
+    message: settled.promoted
+      ? `¡Compra liquidada! Subiste al Nivel ${settled.newLevel} con mayor línea disponible.`
+      : 'Compra liquidada anticipadamente con éxito. Tu línea quedó libre para nuevas compras.'
   });
 });
 

@@ -440,10 +440,27 @@ merchantRouter.get('/sales/summary', async (req, res) => {
 
 merchantRouter.get('/sales', async (req, res) => {
   const merchant = await getMerchantProfile(req);
-  const { source, channel, status, channel_type, q } = req.query;
+  const { source, channel, status, channel_type, q, period } = req.query;
 
   let query = "SELECT * FROM sales WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') <> 'CANCELLED'";
   const params: any[] = [merchant.id];
+
+  // Sincronización de periodo con GET /sales/summary (hora Lima UTC-5)
+  if (typeof period === 'string' && ['today', 'week', 'month'].includes(period.toLowerCase())) {
+    const p = period.toLowerCase();
+    const nowLima = new Date(Date.now() - 5 * 3600_000);
+    let startUtc: Date;
+    if (p === 'today') {
+      startUtc = new Date(Date.UTC(nowLima.getUTCFullYear(), nowLima.getUTCMonth(), nowLima.getUTCDate(), 5, 0, 0));
+    } else if (p === 'week') {
+      const dow = (nowLima.getUTCDay() + 6) % 7;
+      startUtc = new Date(Date.UTC(nowLima.getUTCFullYear(), nowLima.getUTCMonth(), nowLima.getUTCDate() - dow, 5, 0, 0));
+    } else {
+      startUtc = new Date(Date.UTC(nowLima.getUTCFullYear(), nowLima.getUTCMonth(), 1, 5, 0, 0));
+    }
+    query += ' AND occurred_at >= ?';
+    params.push(startUtc.toISOString());
+  }
 
   if (source === 'VERIFIED') {
     query += ' AND verified = 1';
@@ -612,23 +629,32 @@ merchantRouter.post('/contacts/lookup', lookupPerMinute, lookupPerHour, async (r
 });
 
 // ── Foto de perfil ──────────────────────────────────────────────────────────────────────────────
-// La app la recorta y la reduce (JPEG 256×256, sin los datos de ubicación de la cámara) antes de enviarla; aquí se
-// vuelve a comprobar todo porque el servidor no puede fiarse del cliente.
-const AVATAR_MAX_BYTES = 120_000;
+// La app recorta circularmente (estilo Telegram, hasta 512×512 sin EXIF/GPS) antes de enviarla;
+// aquí se valida formato real (magic bytes), peso (500 B – 300 KB) y ausencia de EXIF.
+const AVATAR_MAX_BYTES = 300_000;
 
-export function parseAvatar(input: unknown): { ok: true; b64: string } | { ok: false; message: string } {
-  const m = typeof input === 'string' ? /^data:image\/jpeg;base64,([A-Za-z0-9+/]+={0,2})$/.exec(input) : null;
-  if (!m) return { ok: false, message: 'Envía la foto como imagen JPEG.' };
-  const buf = Buffer.from(m[1], 'base64');
-  if (buf.length < 500 || buf.length > AVATAR_MAX_BYTES) return { ok: false, message: 'La foto es muy grande o muy pequeña. Elige otra.' };
-  if (buf[0] !== 0xff || buf[1] !== 0xd8 || buf[2] !== 0xff || buf[buf.length - 2] !== 0xff || buf[buf.length - 1] !== 0xd9) {
-    return { ok: false, message: 'El archivo no es una foto JPEG válida.' };
+export function parseAvatar(input: unknown): { ok: true; b64: string; mime: 'image/jpeg' | 'image/png' | 'image/webp' } | { ok: false; message: string } {
+  const m = typeof input === 'string' ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(input) : null;
+  if (!m) return { ok: false, message: 'Envía tu foto en formato JPG, PNG o WebP.' };
+  const mime = m[1] as 'image/jpeg' | 'image/png' | 'image/webp';
+  const buf = Buffer.from(m[2], 'base64');
+  if (buf.length < 500 || buf.length > AVATAR_MAX_BYTES) {
+    return { ok: false, message: 'La imagen debe pesar entre 1 KB y 300 KB tras el recorte. Ajusta el encuadre o elige otra.' };
   }
-  if (buf.indexOf('Exif\0\0') >= 0) return { ok: false, message: 'La foto trae datos de ubicación de la cámara. Elígela de nuevo desde la app para quitarlos.' };
-  return { ok: true, b64: m[1] };
+  const validMagic =
+    (mime === 'image/jpeg' && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff) ||
+    (mime === 'image/png' && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47) ||
+    (mime === 'image/webp' && buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP');
+  if (!validMagic) {
+    return { ok: false, message: 'El archivo no corresponde a una imagen válida.' };
+  }
+  if (buf.indexOf('Exif\0\0') >= 0) {
+    return { ok: false, message: 'La foto incluye metadatos de ubicación. Recórtala desde Kuota para proteger tu privacidad.' };
+  }
+  return { ok: true, b64: m[2], mime };
 }
 
-const avatarLimiter = rateLimit({ name: 'avatar-update', windowMs: 3_600_000, max: 10, key: lookupKey });
+const avatarLimiter = rateLimit({ name: 'avatar-update', windowMs: 3_600_000, max: 20, key: lookupKey });
 
 merchantRouter.put('/avatar', avatarLimiter, async (req, res) => {
   const me = await getMerchantProfile(req);
@@ -636,9 +662,9 @@ merchantRouter.put('/avatar', avatarLimiter, async (req, res) => {
   if (!parsed.ok) return res.status(422).json({ error: { code: 'AVATAR_INVALID', message: parsed.message } });
   const token = crypto.randomBytes(16).toString('hex');
   await db
-    .prepare(`INSERT INTO merchant_avatars (merchant_id, token, image_b64, updated_at) VALUES (?, ?, ?, utc_now_text())
-              ON CONFLICT(merchant_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, updated_at = excluded.updated_at`)
-    .run(me.id, token, parsed.b64);
+    .prepare(`INSERT INTO merchant_avatars (merchant_id, token, image_b64, mime_type, updated_at) VALUES (?, ?, ?, ?, utc_now_text())
+              ON CONFLICT(merchant_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, mime_type = excluded.mime_type, updated_at = excluded.updated_at`)
+    .run(me.id, token, parsed.b64, parsed.mime);
   await db.prepare('DELETE FROM provider_avatars WHERE provider_id IN (SELECT id FROM provider_profiles WHERE user_id = ?)').run(me.user_id ?? '');
   await audit({ actorType: 'MERCHANT', actorId: me.id, action: 'AVATAR_UPDATE', result: 'OK', ip: clientIp(req) });
   res.json({ avatar_url: avatarUrl(token) });

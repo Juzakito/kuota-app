@@ -181,13 +181,13 @@ function showReady(l){
         '<div class="err" id="err"></div>'+
         '<button type="button" class="pay" id="pay-btn">'+LOCK+'<span id="pay-txt">Pagar S/ '+money(l.amount_cents)+' (simulado)</span></button>'
       : '<div class="sec-label">Paga desde tu banco o billetera</div>')+
-    '<div class="meta"><span>Válido hasta '+lima(l.expires_at,{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})+'</span><span>Pago único</span></div>'+
-    '<div class="code"><div class="lbl">'+(l.payment_code?'Código de pago':'Código de este cobro')+'</div><div class="row"><span class="val" id="code-val">'+esc(l.payment_code||code)+'</span><button type="button" class="copy" id="copy-btn">Copiar</button></div></div>'+
-    '<ol class="steps">'+
-      (l.payment_code || !SANDBOX
-        ?'<li>Abre la app de tu banco o billetera (Yape, Plin, BCP, BBVA, Interbank o Scotiabank).</li><li>Entra a <b>Pagar servicios</b> y busca <b>Kuota</b>.</li><li>Pega el código de pago y confirma. Esta página se actualizará sola apenas llegue tu pago.</li>'
-        :'<li>Elige cómo quieres pagar.</li><li>Toca <b>Pagar</b> y confirma.</li><li>Esta página te avisará cuando el pago se confirme.</li>')+
-    '</ol>'+
+    '<div class="meta"><span id="exp-timer">Válido hasta '+lima(l.expires_at,{day:"numeric",month:"short",hour:"numeric",minute:"2-digit"})+'</span><span>Pago único</span></div>'+
+    (l.payment_code
+      ? '<div class="code"><div class="lbl">Código de pago 360pay</div><div class="row"><span class="val" id="code-val">'+esc(l.payment_code)+'</span><button type="button" class="copy" id="copy-btn">Copiar</button></div></div>'+
+        '<ol class="steps"><li>Abre <b>Yape</b> (<i>Yapear Servicios</i>), <b>Plin</b> o tu app bancaria (BCP, BBVA, Interbank, Scotiabank).</li><li>Busca la empresa <b>360pay</b>.</li><li>Pega el código de arriba y confirma. Esta pantalla se actualiza sola al instante.</li></ol>'
+      : (SANDBOX
+          ? '<ol class="steps"><li>Elige cómo quieres probar el pago (Yape, Plin o Tarjeta).</li><li>Pulsa <b>Pagar</b> arriba para confirmar el cobro en modo simulado.</li><li>Recibirás tu constancia digital al instante.</li></ol>'
+          : '<div class="err" style="display:block">Este cobro aún está generando su código bancario 360pay. Pide al comercio un nuevo enlace.</div>'))+
     '<div class="live"><i></i>Esperando confirmación del pago…</div>'+
     '</div>';
   card(html);

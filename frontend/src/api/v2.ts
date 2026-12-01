@@ -159,6 +159,42 @@ export interface AgentOverview {
     accept_yape_plin: boolean;
     accept_kuota_payments: boolean;
     yape_qr_label: string;
+    auto_send_photos?: boolean;
+    business_instructions?: string;
+    human_takeover_cooldown_min?: number;
+  };
+  ai_brain?: {
+    enabled: boolean;
+    provider: 'AUTO' | 'GEMINI' | 'OPENAI' | 'LOCAL';
+    active_engine: 'GEMINI' | 'OPENAI' | 'SMART_LOCAL';
+    model: string | null;
+    has_merchant_key: boolean;
+    platform_gemini_ready: boolean;
+    platform_openai_ready: boolean;
+  };
+  schedule?: {
+    enabled: boolean;
+    hours: {
+      timezone: string;
+      days: number[];
+      start: string;
+      end: string;
+    };
+    after_hours_mode: 'AUTO_REPLY' | 'AWAY_MESSAGE' | 'SILENT';
+    after_hours_message: string;
+    now_eval?: {
+      isOpen: boolean;
+      day: number;
+      hhmm: string;
+      mode: 'AUTO_REPLY' | 'AWAY_MESSAGE' | 'SILENT';
+      awayMessage: string;
+    };
+  };
+  contact_filter?: {
+    mode: 'COMMERCIAL_ONLY' | 'ALL_EXCEPT_EXCLUDED' | 'ALLOWLIST_ONLY';
+    excluded_phones: string[];
+    allowed_phones: string[];
+    commercial_keywords: string[];
   };
   metrics: {
     conversations_today: number;
@@ -177,6 +213,7 @@ export interface BuyerProfile {
   phone: string;
   full_name: string;
   email: string | null;
+  avatar_url?: string | null;
   whatsapp_authorized: boolean;
   status: 'WAITLIST' | 'ACTIVE' | 'CLOSED';
   preferences: {
@@ -256,11 +293,12 @@ export const v2Api = {
     ),
   getSalesSummaryV2: (period: 'today' | 'week' | 'month' | 'all' = 'month') =>
     apiRequest(`/merchants/me/sales/summary?period=${period}`),
-  getSalesListV2: (params: { channel?: string; status?: string; channel_type?: string; q?: string }) => {
+  getSalesListV2: (params: { channel?: string; status?: string; channel_type?: string; period?: 'today' | 'week' | 'month' | 'all'; q?: string }) => {
     const sp = new URLSearchParams();
     if (params.channel && params.channel !== 'ALL') sp.set('channel', params.channel);
     if (params.status && params.status !== 'ALL') sp.set('status', params.status);
     if (params.channel_type && params.channel_type !== 'ALL') sp.set('channel_type', params.channel_type);
+    if (params.period && params.period !== 'all') sp.set('period', params.period);
     if (params.q) sp.set('q', params.q);
     return apiRequest<any[]>(`/merchants/me/sales?${sp.toString()}`);
   },
@@ -279,7 +317,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '13',
+          'X-App-Version-Code': '14',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -449,7 +487,41 @@ export const v2Api = {
     yape_qr_label?: string;
     paused?: boolean;
     disconnect_whatsapp?: boolean;
+    ai_enabled?: boolean;
+    ai_provider?: 'AUTO' | 'GEMINI' | 'OPENAI' | 'LOCAL';
+    ai_model?: string | null;
+    ai_api_key?: string;
+    clear_ai_api_key?: boolean;
+    business_instructions?: string;
+    auto_send_photos?: boolean;
+    business_hours_enabled?: boolean;
+    business_hours?: { timezone?: string; days: number[]; start: string; end: string };
+    after_hours_mode?: 'AUTO_REPLY' | 'AWAY_MESSAGE' | 'SILENT';
+    after_hours_message?: string;
+    contact_filter_mode?: 'COMMERCIAL_ONLY' | 'ALL_EXCEPT_EXCLUDED' | 'ALLOWLIST_ONLY';
+    excluded_phones?: string[];
+    allowed_phones?: string[];
+    commercial_keywords?: string[];
+    human_takeover_cooldown_min?: number;
   }) => apiRequest('/agent/config', { method: 'PUT', body: JSON.stringify(data) }),
+  testAgentBrain: (data: {
+    text: string;
+    customer_phone?: string;
+    customer_name?: string;
+    simulate_after_hours?: boolean;
+  }) =>
+    apiRequest<{
+      would_reply: boolean;
+      reason: string;
+      engine: string;
+      intent: string;
+      matched_product?: string | null;
+      qty?: number;
+      would_create_order?: boolean;
+      reply: string | null;
+      note?: string;
+      buttons?: Array<{ id: string; title: string }>;
+    }>('/agent/brain/test', { method: 'POST', body: JSON.stringify(data) }),
   getAgentConversations: (status?: string) =>
     apiRequest<{ data: any[] }>(`/agent/conversations${status && status !== 'ALL' ? `?status=${status}` : ''}`),
   getAgentConversation: (id: string) =>
@@ -507,6 +579,10 @@ export const v2Api = {
     buyerRequest<BuyerProfile>('/buyer/preferences', { method: 'PUT', body: JSON.stringify(prefs) }),
   updateBuyerProfile: (data: { full_name?: string; email?: string; whatsapp_authorized?: boolean }) =>
     buyerRequest<BuyerProfile>('/buyer/profile', { method: 'PUT', body: JSON.stringify(data) }),
+  setBuyerAvatar: (data_url: string) =>
+    buyerRequest<{ avatar_url: string }>('/buyer/avatar', { method: 'PUT', body: JSON.stringify({ data_url }) }),
+  removeBuyerAvatar: () =>
+    buyerRequest<{ avatar_url: null }>('/buyer/avatar', { method: 'DELETE' }),
   logoutBuyer: () => buyerRequest('/buyer/logout', { method: 'POST' }).finally(() => setBuyerSession(null, null)),
   deleteBuyerAccount: (reason: string) =>
     buyerRequest<{ request_id: string; status: string; message: string }>('/buyer/account/delete', {

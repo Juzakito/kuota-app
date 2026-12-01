@@ -116,8 +116,9 @@ function AppShell() {
     !getMerchantId() && getBuyerId() ? 'buyer_home' : 'inicio'
   );
 
-  const [salesSubTab, setSalesSubTab] = useState<'movimientos' | 'boletas' | 'catalogo' | 'liquidaciones'>('movimientos');
+  const [salesSubTab, setSalesSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>('movimientos');
   const [initialSaleId, setInitialSaleId] = useState<string | null>(null);
+  const [profileFocus, setProfileFocus] = useState<'validator' | null>(null);
   const [posInitialView, setPosInitialView] = useState<'K1' | 'K2'>('K2');
   const [productsInitialDetailCode, setProductsInitialDetailCode] = useState<'KUOTA_POS' | 'SALES_AGENT' | null>(null);
   const [productsInitialCode, setProductsInitialCode] = useState<'KUOTA_POS' | 'SALES_AGENT' | null>(null);
@@ -612,6 +613,7 @@ function AppShell() {
                 setPhase4Tab('credit');
                 goTo('phase4_hub');
               } else {
+                setProfileFocus('validator');
                 goTo('dashboard');
                 setActiveTab('perfil');
               }
@@ -684,7 +686,11 @@ function AppShell() {
         if (activeTab === 'perfil') {
           return (
             <ProfileScreen
-              onBack={() => setActiveTab('inicio')}
+              initialFocus={profileFocus}
+              onBack={() => {
+                setProfileFocus(null);
+                setActiveTab('inicio');
+              }}
               onLogout={handleLogout}
               onOpenFormalize={() => goTo('formalization')}
               onOpenProducts={() => {
@@ -707,6 +713,12 @@ function AppShell() {
               }
               goTo('dashboard');
               setActiveTab(tab);
+            }}
+            onOpenSaleDetail={(saleId) => {
+              setSalesSubTab('movimientos');
+              setInitialSaleId(saleId);
+              goTo('dashboard');
+              setActiveTab('ventas');
             }}
             onOpenProducts={() => {
               setProductsInitialDetailCode(null);

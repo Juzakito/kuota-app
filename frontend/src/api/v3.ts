@@ -534,14 +534,61 @@ export const v3Api = {
 
   // Fase 4 · Crédito por Niveles + Resumen unificado
   getPhase4Summary: () => apiRequest<Phase4Summary>('/merchants/me/phase4/summary'),
-  getCreditLine: () => apiRequest<any>('/credit/line'),
-  getCreditLevels: () => apiRequest<{ levels: any[] }>('/credit/levels'),
-  getCreditScore: () => apiRequest<any>('/credit/score/me'),
-  getActiveCreditPurchase: () => apiRequest<any>('/credit/purchases/active'),
-  simulateCredit: (purchase_cents: number, installments: number) =>
+  getCreditLine: () =>
+    apiRequest<{
+      line: { id?: string; status: string; total_limit_cents: number; used_cents: number; available_cents: number };
+      level: { level: number; name: string; down_payment_pct: number };
+      next_level: {
+        level: number;
+        name: string;
+        down_payment_pct: number;
+        max_line_cents: number;
+        progress: { current: number; target: number };
+      } | null;
+      pending_installments_count: number;
+    }>('/credit/line'),
+  getCreditLevels: () =>
+    apiRequest<Array<{ level: number; name: string; max_line_cents: number; down_payment_pct: number }>>('/credit/levels'),
+  getCreditScore: () =>
+    apiRequest<{
+      total: number;
+      level?: string;
+      label?: string;
+      tier?: string;
+      components?: Record<string, { score: number; max: number; label?: string }>;
+    }>('/credit/score/me'),
+  getActiveCreditPurchase: () =>
+    apiRequest<{
+      id: string;
+      plan: string;
+      status: string;
+      provider: { id: string; name: string; address?: string; phone?: string };
+      total_cents: number;
+      down_payment_cents: number;
+      down_payment_pct: number;
+      financed_cents: number;
+      tea_pct: number | null;
+      tcea_pct: number | null;
+      installments_count: number;
+      amortized_pct: number;
+      installments: Array<{
+        id: string;
+        number: number;
+        amount_cents: number;
+        principal_cents: number;
+        interest_cents: number;
+        due_date: string;
+        status: 'PENDING' | 'PAID';
+        paid_at?: string | null;
+      }>;
+      next_installment: { id: string; number: number; total: number; due_date: string; amount_cents: number } | null;
+      receipt_number: string;
+      issued_at: string;
+    } | null>('/credit/purchases/active'),
+  simulateCredit: (purchase_cents: number, installments: number, level = 1) =>
     apiRequest<any>('/credit/simulations', {
       method: 'POST',
-      body: JSON.stringify({ purchase_cents, installments })
+      body: JSON.stringify({ purchase_cents, installments, level })
     }),
   createCreditPurchase: (data: { provider_id: string; total_cents: number; installments: number; pin: string; idempotency_key: string }) =>
     apiRequest<any>('/credit/purchases', {
@@ -549,7 +596,25 @@ export const v3Api = {
       body: JSON.stringify(data)
     }),
   payCreditInstallment: (id: string) =>
-    apiRequest<any>(`/credit/installments/${encodeURIComponent(id)}/pay`, {
+    apiRequest<{
+      success: boolean;
+      level?: number;
+      promoted?: boolean;
+      purchase_settled?: boolean;
+      credit_line_available_cents?: number;
+    }>(`/credit/installments/${encodeURIComponent(id)}/pay`, {
+      method: 'POST',
+      body: '{}'
+    }),
+  settleCreditPurchase: (id: string) =>
+    apiRequest<{
+      success: boolean;
+      purchase_id: string;
+      status: string;
+      level?: number;
+      promoted?: boolean;
+      message?: string;
+    }>(`/credit/purchases/${encodeURIComponent(id)}/settle`, {
       method: 'POST',
       body: '{}'
     })

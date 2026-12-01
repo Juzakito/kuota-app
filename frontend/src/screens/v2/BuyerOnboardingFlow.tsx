@@ -661,14 +661,14 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-lg">
                 <CheckCircle2 size={36} />
               </div>
-              <h1 className="text-2xl font-black text-[#0b2545]">¡Ya estás en la lista!</h1>
+              <h1 className="text-2xl font-black text-[#0b2545]">¡Tu cuenta está lista!</h1>
               <p className="text-xs text-[#4a5f7e] max-w-xs mx-auto leading-relaxed">
-                Hola <strong>{fullName}</strong>, guardamos tus preferencias. Te escribiremos por WhatsApp apenas abramos el acceso a tu saldo Kuota y tu agente de compras.
+                Hola <strong>{fullName}</strong>, guardamos tus preferencias. Ya puedes pedirle productos a tu agente de compras IA con presupuesto autorizado.
               </p>
               <div className="p-3.5 rounded-2xl bg-[#eff3ff] text-left text-[11px] text-[#0b2545] space-y-1.5 max-w-xs mx-auto">
-                <p className="font-black text-[#1a3bb0]">¿Qué puedes hacer mientras esperas?</p>
-                <p>• Ajustar tus gustos, categorías y restricciones en cualquier momento.</p>
-                <p>• Conocer cómo funcionará tu saldo prepagado (tipo recarga de videojuegos, para comprar en comercios Kuota).</p>
+                <p className="font-black text-[#1a3bb0]">¿Qué puedes hacer ahora?</p>
+                <p>• Pedir productos por texto o voz a tu agente de compras.</p>
+                <p>• Definir tu presupuesto mensual con PIN y aprobar cada pago con 360 Pay.</p>
               </div>
             </div>
 

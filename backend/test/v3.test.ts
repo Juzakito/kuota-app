@@ -1204,4 +1204,117 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(discOwa.status, 200);
     assert.equal(discOwa.body.disconnected, true);
   });
+
+  test('v3.5 · Crédito por niveles (compra activa + TEA + promoción automática Nivel 1->2), Avatar Comprador (PNG/WebP/JPEG) y Cerebro IA Bot (horarios + personales vs clientes + pausa por dueño)', async () => {
+    // 1. Crédito por niveles: verificar /credit/purchases/active (creada en Fase 4) y liquidar / pagar 3 cuotas -> sube a Nivel 2!
+    const activeBefore = await call('GET', '/credit/purchases/active', undefined, merchantA.headers);
+    assert.equal(activeBefore.status, 200);
+    assert.ok(activeBefore.body?.id);
+    assert.ok(typeof activeBefore.body?.tea_pct === 'number');
+    assert.ok(Array.isArray(activeBefore.body?.installments) && activeBefore.body.installments.length === 3);
+
+    for (let idx = 0; idx < activeBefore.body.installments.length; idx++) {
+      const inst = activeBefore.body.installments[idx];
+      const pay = await call('POST', `/credit/installments/${inst.id}/pay`, {}, merchantA.headers);
+      assert.equal(pay.status, 200);
+      assert.equal(pay.body.success, true);
+      if (idx === 2) {
+        assert.equal(pay.body.purchase_settled, true);
+        assert.equal(pay.body.promoted, true);
+        assert.equal(pay.body.level, 2);
+      }
+    }
+
+    const lineAfter = await call('GET', '/credit/line', undefined, merchantA.headers);
+    assert.equal(lineAfter.status, 200);
+    assert.equal(lineAfter.body.level.level, 2);
+    assert.equal(lineAfter.body.line.used_cents, 0);
+
+    // 2. Avatar de Comprador (formato PNG válido > 500 bytes, servicio público con MIME correcto y borrado)
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const fakePng = Buffer.concat([pngHeader, Buffer.alloc(600, 0x22)]).toString('base64');
+    const avPut = await call('PUT', '/buyer/avatar', { image: `data:image/png;base64,${fakePng}` }, buyerHeaders);
+    assert.equal(avPut.status, 200);
+    assert.ok(String(avPut.body.avatar_url).startsWith('/api/v1/public/avatar/'));
+
+    const avFetch = await fetch(`${origin}${avPut.body.avatar_url}`);
+    assert.equal(avFetch.status, 200);
+    assert.equal(avFetch.headers.get('content-type'), 'image/png');
+
+    const buyerMe = await call('GET', '/buyer/me', undefined, buyerHeaders);
+    assert.equal(buyerMe.status, 200);
+    assert.equal(buyerMe.body.avatar_url, avPut.body.avatar_url);
+
+    const avDel = await call('DELETE', '/buyer/avatar', undefined, buyerHeaders);
+    assert.equal(avDel.status, 200);
+    assert.equal(avDel.body.avatar_url, null);
+
+    // 3. Cerebro IA Bot: horarios + filtro personales vs clientes + probador en vivo
+    const cfgRes = await call(
+      'PUT',
+      '/agent/config',
+      {
+        ai_enabled: true,
+        business_instructions: 'Hacemos envíos a todo Lima en 24h y damos garantía de 7 días.',
+        business_hours_enabled: true,
+        business_hours: { tz: 'America/Lima', days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '20:00' },
+        after_hours_mode: 'AWAY_MESSAGE',
+        after_hours_message: 'Estamos cerrados por hoy, compra en nuestra tienda 24/7.',
+        contact_filter_mode: 'COMMERCIAL_ONLY',
+        excluded_phones: ['999888777'],
+        commercial_keywords: ['cotizacion', 'mayorista'],
+        human_takeover_cooldown_min: 30
+      },
+      merchantA.headers
+    );
+    assert.equal(cfgRes.status, 200);
+    assert.equal(cfgRes.body.contact_filter.mode, 'COMMERCIAL_ONLY');
+    assert.deepEqual(cfgRes.body.contact_filter.excluded_phones, ['999888777']);
+
+    // Mensaje de contacto excluido -> bloqueado
+    const testExcl = await call(
+      'POST',
+      '/agent/brain/test',
+      { customer_phone: '999888777', text: 'Hola quiero comprar un polo' },
+      merchantA.headers
+    );
+    assert.equal(testExcl.status, 200);
+    assert.equal(testExcl.body.would_reply, false);
+    assert.equal(testExcl.body.reason, 'EXCLUDED_LIST');
+
+    // Mensaje personal casual -> filtrado en COMMERCIAL_ONLY
+    const testPersonal = await call(
+      'POST',
+      '/agent/brain/test',
+      { customer_phone: '911334455', text: 'Hola mamá ya llegué a la casa' },
+      merchantA.headers
+    );
+    assert.equal(testPersonal.status, 200);
+    assert.equal(testPersonal.body.would_reply, false);
+    assert.equal(testPersonal.body.reason, 'PERSONAL_CHAT_FILTERED');
+
+    // Mensaje comercial con cantidad ("quiero 2 polos") -> detecta producto y qty=2
+    const testOrder = await call(
+      'POST',
+      '/agent/brain/test',
+      { customer_phone: '911334455', text: 'Hola, quiero 2 Polo Algodon Pima' },
+      merchantA.headers
+    );
+    assert.equal(testOrder.status, 200);
+    assert.equal(testOrder.body.would_reply, true);
+    assert.equal(testOrder.body.would_create_order, true);
+    assert.equal(testOrder.body.qty, 2);
+
+    // Simulación fuera de horario -> devuelve mensaje de ausencia + link tienda
+    const testAway = await call(
+      'POST',
+      '/agent/brain/test',
+      { customer_phone: '911334455', text: 'Hola tienen catalogo?', simulate_after_hours: true },
+      merchantA.headers
+    );
+    assert.equal(testAway.status, 200);
+    assert.equal(testAway.body.would_reply, true);
+    assert.equal(testAway.body.reason, 'AFTER_HOURS_AWAY');
+    assert.ok(String(testAway.body.reply).includes('Estamos cerrados'));
+  });
 });

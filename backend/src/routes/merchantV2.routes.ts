@@ -378,7 +378,8 @@ merchantV2Router.post('/boletas/:id/resend', v2SensitiveLimiter, async (req, res
   const phone = String(bol.customer_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
   let delivery: { delivered: boolean; provider: string } = { delivered: false, provider: 'SANDBOX' };
   if (phone.length === 9) {
-    const wa = await sendWhatsAppText(`+51${phone}`, msg);
+    const agentCfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchant.id)) as Record<string, any> | undefined;
+    const wa = await sendMerchantWhatsAppText(agentCfg, `+51${phone}`, msg);
     delivery = { delivered: wa.delivered, provider: wa.provider };
   }
   res.json({

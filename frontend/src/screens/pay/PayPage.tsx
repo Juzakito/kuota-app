@@ -1,16 +1,37 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, BadgeCheck, CheckCircle2, Clock, Loader2, ShieldCheck, Store } from 'lucide-react';
+import {
+  AlertTriangle,
+  BadgeCheck,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  Copy,
+  Loader2,
+  ShieldCheck
+} from 'lucide-react';
 import { ApiError } from '../../api/client';
+import { v2Api } from '../../api/v2';
 import { paymentsApi, type PublicLink } from '../../api/payments';
+import { Avatar } from '../../components/Avatar';
+import { QrCode } from '../../components/QrCode';
 
-// Pantalla previa al pago (lo que ve el cliente al escanear el QR o abrir el
-// link): nombre verificado del comercio y monto fijo ANTES de pagar. En
-// producción el botón lleva a la página de pago alojada por 360pay; aquí usa
-// el simulador de 360pay del backend de desarrollo.
+// Pantalla pública de cobro del cliente: foto/nombre verificado del comercio, monto fijo,
+// código 360pay copiable en 1 toque, QR escaneable, guía paso a paso (Yape/Plin/Bancos) y
+// verificación en vivo cada 5 segundos.
 
-const formatSoles = (cents: number) => `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
-const formatWhen = (iso: string) =>
-  new Date(iso).toLocaleString('es-PE', { timeZone: 'America/Lima', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
+const formatSoles = (cents: number) =>
+  `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+function formatRemaining(iso: string): string {
+  const diffMs = new Date(iso).getTime() - Date.now();
+  if (!Number.isFinite(diffMs) || diffMs <= 0) return 'Por vencer';
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 60) return `Vence en ${mins} min`;
+  const hrs = Math.floor(mins / 60);
+  const remMins = mins % 60;
+  return hrs < 24 ? `Vence en ${hrs}h ${remMins}m` : `Vence en ${Math.ceil(hrs / 24)} día(s)`;
+}
 
 type State =
   | { kind: 'loading' }
@@ -21,22 +42,36 @@ type State =
 
 function errorState(e: unknown): State {
   if (e instanceof ApiError) {
-    if (e.code === 'LINK_ALREADY_PAID') return { kind: 'error', title: 'Este cobro ya fue pagado', message: 'No necesitas pagarlo otra vez.' };
+    if (e.code === 'LINK_ALREADY_PAID') {
+      return { kind: 'error', title: 'Este cobro ya fue pagado', message: 'No necesitas volver a pagarlo.' };
+    }
     if (e.code === 'LINK_NOT_FOUND' || e.code === 'LINK_UNAVAILABLE') {
-      return { kind: 'error', title: 'Link no disponible', message: 'Este link no existe, venció o fue cancelado. Pide al comercio uno nuevo.' };
+      return {
+        kind: 'error',
+        title: 'Cobro no disponible',
+        message: 'Este enlace venció o fue cancelado. Pide al comercio un nuevo link.'
+      };
     }
     if (e.code === 'RATE_LIMITED') return { kind: 'error', title: 'Espera un momento', message: e.message };
     return { kind: 'error', title: 'No pudimos continuar', message: e.message };
   }
-  return { kind: 'error', title: 'No pudimos continuar', message: 'Inténtalo otra vez en unos minutos.' };
+  return { kind: 'error', title: 'No pudimos continuar', message: 'Inténtalo otra vez en unos segundos.' };
 }
 
 export const PayPage: React.FC<{ code: string }> = ({ code }) => {
   const [state, setState] = useState<State>({ kind: 'loading' });
   const [method, setMethod] = useState<'YAPE' | 'PLIN' | 'CARD'>('YAPE');
+  const [sandbox, setSandbox] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [showSteps, setShowSteps] = useState(true);
+  const [nowTick, setNowTick] = useState(0);
 
   useEffect(() => {
     let alive = true;
+    v2Api
+      .getHealth()
+      .then((h) => alive && setSandbox(Boolean(h?.sandbox)))
+      .catch(() => {});
     paymentsApi
       .getPublicLink(code)
       .then((link) => alive && setState({ kind: 'ready', link }))
@@ -45,6 +80,38 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
       alive = false;
     };
   }, [code]);
+
+  // Refrescar cuenta regresiva y verificar en vivo si el cliente ya pagó desde Yape/Banco
+  const isReady = state.kind === 'ready';
+  useEffect(() => {
+    if (!isReady) return;
+    const poll = window.setInterval(() => {
+      setNowTick((t) => t + 1);
+      paymentsApi
+        .getPublicLink(code)
+        .then((fresh) => {
+          if ((fresh as any)?.status === 'PAID') {
+            setState((prev) => (prev.kind === 'ready' ? { kind: 'paid', link: prev.link } : prev));
+          }
+        })
+        .catch((e) => {
+          if (e instanceof ApiError && e.code === 'LINK_ALREADY_PAID') {
+            setState((prev) => (prev.kind === 'ready' ? { kind: 'paid', link: prev.link } : prev));
+          }
+        });
+    }, 5000);
+    return () => clearInterval(poll);
+  }, [isReady, code]);
+
+  const copyPaymentCode = async (paymentCode: string) => {
+    try {
+      await navigator.clipboard.writeText(paymentCode);
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 2000);
+    } catch {
+      /* sin portapapeles */
+    }
+  };
 
   const pay = async () => {
     if (state.kind !== 'ready') return;
@@ -55,19 +122,29 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
       setState(
         r.webhook.status === 'PROCESSED'
           ? { kind: 'paid', link }
-          : { kind: 'error', title: 'El pago no se completó', message: 'No se realizó ningún cargo. Inténtalo otra vez o usa otro medio.' }
+          : {
+              kind: 'error',
+              title: 'El pago no se completó',
+              message: 'No se realizó ningún cargo. Inténtalo otra vez.'
+            }
       );
     } catch (e) {
       setState(errorState(e));
     }
   };
 
+  const payUrl = typeof window !== 'undefined' ? window.location.href : '';
+
   return (
-    <main className="min-h-[100dvh] bg-[#f9f9ff] flex flex-col items-center px-4 py-8 text-[#151c27]">
-      <div className="w-full max-w-sm space-y-4">
+    <main className="min-h-[100dvh] bg-gradient-to-b from-[#eef3ff] via-[#f9f9ff] to-white flex flex-col items-center px-4 py-6 text-[#151c27]">
+      <div className="w-full max-w-sm space-y-4" data-tick={nowTick}>
+        {/* Marca */}
         <div className="flex items-center justify-center gap-2">
           <img src="/brand/LogoKuota_.png" alt="" className="w-8 h-8 rounded-lg object-contain" />
           <span className="text-lg font-black text-[#00248b] tracking-tight">Kuota</span>
+          <span className="px-2 py-0.5 rounded-full bg-white border border-[#d8e2ff] text-[10px] font-black text-[#1a3bb0]">
+            Pago seguro
+          </span>
         </div>
 
         {state.kind === 'loading' && (
@@ -77,8 +154,11 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
         )}
 
         {state.kind === 'error' && (
-          <section className="p-6 bg-white rounded-3xl border border-[#e1e8f8] shadow-sm text-center space-y-2" role="alert">
-            <AlertTriangle size={32} className="mx-auto text-amber-700" aria-hidden="true" />
+          <section
+            className="p-6 bg-white rounded-3xl border border-[#e1e8f8] shadow-sm text-center space-y-2"
+            role="alert"
+          >
+            <AlertTriangle size={32} className="mx-auto text-amber-600" aria-hidden="true" />
             <h1 className="text-base font-black">{state.title}</h1>
             <p className="text-xs text-[#4a5f7e]">{state.message}</p>
           </section>
@@ -86,91 +166,193 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
 
         {(state.kind === 'ready' || state.kind === 'paying') && (
           <>
-            <section className="p-5 bg-white rounded-3xl border border-[#e1e8f8] shadow-sm space-y-4" aria-labelledby="pay-merchant">
+            <section
+              className="p-5 bg-white rounded-[28px] border border-[#e1e8f8] shadow-md space-y-4"
+              aria-labelledby="pay-merchant"
+            >
+              {/* Comercio verificado con foto real */}
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-full bg-[#e7eefe] text-[#1a3bb0] flex items-center justify-center shrink-0">
-                  <Store size={22} aria-hidden="true" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase tracking-wider text-[#4a5f7e]">Vas a pagar a</p>
-                  <h1 id="pay-merchant" className="text-base font-black leading-tight truncate">
-                    {state.link.merchant.name}
-                  </h1>
-                  <p className="text-[11px] text-[#4a5f7e]">
-                    {[state.link.merchant.ruc_masked && `RUC ${state.link.merchant.ruc_masked}`, state.link.merchant.city].filter(Boolean).join(' · ')}
+                <Avatar
+                  url={(state.link.merchant as any).avatar_url ?? null}
+                  name={state.link.merchant.name}
+                  size={48}
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <h1 id="pay-merchant" className="text-base font-black leading-tight truncate">
+                      {state.link.merchant.name}
+                    </h1>
+                    {state.link.merchant.verification === 'VERIFIED' && (
+                      <BadgeCheck size={16} className="text-emerald-600 shrink-0" aria-label="Comercio verificado" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-[#4a5f7e] truncate">
+                    {[
+                      state.link.merchant.ruc_masked && `RUC ${state.link.merchant.ruc_masked}`,
+                      state.link.merchant.city
+                    ]
+                      .filter(Boolean)
+                      .join(' · ') || 'Comercio Kuota'}
                   </p>
                 </div>
               </div>
-              <p
-                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                  state.link.merchant.verification === 'VERIFIED' ? 'bg-emerald-50 text-emerald-700' : 'bg-[#eff3ff] text-[#304670]'
-                }`}
-              >
-                {state.link.merchant.verification === 'VERIFIED' ? <BadgeCheck size={14} aria-hidden="true" /> : <ShieldCheck size={14} aria-hidden="true" />}
-                {state.link.merchant.verification === 'VERIFIED' ? 'Comercio verificado por Kuota' : 'Comercio con verificación básica'}
-              </p>
 
-              <div className="text-center py-2 border-y border-slate-100">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-[#4a5f7e]">{state.link.concept ?? 'Cobro'}</p>
-                <p className="text-4xl font-black text-[#0b2545] tracking-tight mt-1">{formatSoles(state.link.amount_cents)}</p>
-                <p className="text-[11px] text-[#4a5f7e] mt-1 inline-flex items-center gap-1">
-                  <Clock size={12} aria-hidden="true" /> Válido hasta el {formatWhen(state.link.expires_at)}
+              {/* Monto fijo y cuenta regresiva */}
+              <div className="text-center py-3 px-4 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1">
+                <p className="text-[11px] font-bold text-[#4a5f7e] truncate">{state.link.concept || 'Cobro de venta'}</p>
+                <p className="text-4xl font-black text-[#0b2545] tracking-tight tabular-nums">
+                  {formatSoles(state.link.amount_cents)}
                 </p>
+                <div className="flex items-center justify-center gap-2 pt-0.5 text-[10.5px] font-bold text-[#4a5f7e]">
+                  <span className="inline-flex items-center gap-1 text-emerald-700">
+                    <ShieldCheck size={12} /> Monto fijo
+                  </span>
+                  <span>·</span>
+                  <span className="inline-flex items-center gap-1">
+                    <Clock size={12} /> {formatRemaining(state.link.expires_at)}
+                  </span>
+                </div>
               </div>
 
+              {/* Código 360pay copiable en 1 toque + QR */}
               {state.link.payment_code && (
-                <p className="p-3 rounded-2xl bg-[#eff3ff] text-[11px] text-[#304670] text-center">
-                  También puedes pagar en bancos y agentes con el código{' '}
-                  <strong className="font-mono text-[#0b2545]">{state.link.payment_code}</strong>
-                </p>
-              )}
-
-              <fieldset className="space-y-2">
-                <legend className="text-[11px] font-bold text-[#4a5f7e] mb-1">Medio de pago</legend>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['YAPE', 'PLIN', 'CARD'] as const).map((m) => (
+                <div className="p-3.5 rounded-2xl bg-[#eff3ff] border border-[#c7d7fe] space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div>
+                      <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">
+                        Código de pago 360pay
+                      </p>
+                      <p className="font-mono text-xl font-black tracking-wider text-[#00248b]">
+                        {state.link.payment_code}
+                      </p>
+                    </div>
                     <button
-                      key={m}
                       type="button"
-                      aria-pressed={method === m}
-                      onClick={() => setMethod(m)}
-                      className={`h-10 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                        method === m ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]' : 'bg-white text-[#0b2545] border-[#e1e8f8]'
+                      onClick={() => void copyPaymentCode(state.link.payment_code!)}
+                      className={`px-3.5 py-2 rounded-xl text-xs font-black flex items-center gap-1.5 cursor-pointer transition ${
+                        copiedCode ? 'bg-emerald-600 text-white' : 'bg-[#1a3bb0] text-white'
                       }`}
                     >
-                      {m === 'CARD' ? 'Tarjeta' : m === 'YAPE' ? 'Yape' : 'Plin'}
+                      {copiedCode ? <Check size={14} /> : <Copy size={14} />}
+                      {copiedCode ? 'Copiado' : 'Copiar'}
                     </button>
-                  ))}
+                  </div>
+
+                  {/* Pasos cortos para Yape / Plin / Banco */}
+                  <div className="pt-2 border-t border-[#d4e0fd]">
+                    <button
+                      type="button"
+                      onClick={() => setShowSteps((v) => !v)}
+                      className="w-full flex items-center justify-between text-[11px] font-black text-[#0b2545] cursor-pointer"
+                    >
+                      <span>¿Cómo pagar con Yape, Plin o tu banco?</span>
+                      <ChevronDown size={14} className={`transition-transform ${showSteps ? 'rotate-180' : ''}`} />
+                    </button>
+                    {showSteps && (
+                      <ol className="mt-2 space-y-1 text-[11px] text-[#304670] list-decimal list-inside">
+                        <li>
+                          Abre <strong>Yape</strong> (<em>Yapear Servicios</em>), <strong>Plin</strong> o tu banca móvil.
+                        </li>
+                        <li>
+                          Busca la empresa <strong>360pay</strong>.
+                        </li>
+                        <li>
+                          Ingresa el código <strong className="font-mono">{state.link.payment_code}</strong> y confirma{' '}
+                          <strong>{formatSoles(state.link.amount_cents)}</strong>.
+                        </li>
+                      </ol>
+                    )}
+                  </div>
                 </div>
-              </fieldset>
+              )}
 
-              <button
-                type="button"
-                onClick={pay}
-                disabled={state.kind === 'paying'}
-                className="w-full h-12 rounded-full bg-[#1a3bb0] hover:bg-[#00248b] text-white text-sm font-bold shadow-md flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-              >
-                {state.kind === 'paying' ? <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" /> : <ShieldCheck size={16} aria-hidden="true" />}
-                {state.kind === 'paying' ? 'Procesando…' : `Pagar ${formatSoles(state.link.amount_cents)}`}
-              </button>
-              <p className="text-[10px] text-center text-[#4a5f7e]">Entorno de prueba: el pago es simulado por el sandbox de 360pay.</p>
+              {/* QR para escanear desde otro celular */}
+              {payUrl && (
+                <div className="flex flex-col items-center gap-1.5 py-1">
+                  <div className="p-2.5 bg-white rounded-2xl border border-[#e1e8f8] shadow-xs">
+                    <QrCode value={payUrl} size={136} label={`QR de cobro ${formatSoles(state.link.amount_cents)}`} />
+                  </div>
+                  <p className="text-[10px] text-[#4a5f7e]">Esta pantalla se actualiza sola al confirmarse tu pago.</p>
+                </div>
+              )}
+
+              {/* Pago directo en entorno de prueba (solo visible cuando backend sandbox está activo) */}
+              {sandbox && (
+                <div className="pt-2 border-t border-[#eef2fb] space-y-2.5">
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {(['YAPE', 'PLIN', 'CARD'] as const).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={method === m}
+                        onClick={() => setMethod(m)}
+                        className={`h-9 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                          method === m ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]' : 'bg-white text-[#0b2545] border-[#e1e8f8]'
+                        }`}
+                      >
+                        {m === 'CARD' ? 'Tarjeta' : m === 'YAPE' ? 'Yape' : 'Plin'}
+                      </button>
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={pay}
+                    disabled={state.kind === 'paying'}
+                    className="w-full h-12 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-sm font-black shadow-md flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+                  >
+                    {state.kind === 'paying' ? (
+                      <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />
+                    ) : (
+                      <ShieldCheck size={16} aria-hidden="true" />
+                    )}
+                    {state.kind === 'paying' ? 'Confirmando…' : `Simular pago · ${formatSoles(state.link.amount_cents)}`}
+                  </button>
+                  <p className="text-[10px] text-center text-[#4a5f7e]">
+                    Entorno de prueba activo (sin cargo real).
+                  </p>
+                </div>
+              )}
             </section>
 
-            <section className="p-4 rounded-2xl bg-[#eff3ff] border border-[#d8e2ff] text-[11px] text-[#304670] space-y-1">
-              <p className="font-bold">Antes de pagar, revisa:</p>
-              <p>• Que el nombre del comercio sea el de quien te cobra. Si el QR está pegado sobre otro, no pagues y avisa al comercio.</p>
-              <p>• Que el monto sea el acordado. Kuota nunca te pedirá claves ni códigos por WhatsApp.</p>
-            </section>
+            <div className="px-4 py-2.5 rounded-2xl bg-white/80 border border-[#e1e8f8] flex items-center gap-2 text-[10.5px] text-[#4a5f7e]">
+              <ShieldCheck size={15} className="text-emerald-600 shrink-0" />
+              <span>Verifica el nombre del comercio antes de pagar. Kuota nunca pide claves por WhatsApp.</span>
+            </div>
           </>
         )}
 
         {state.kind === 'paid' && (
-          <section className="p-6 bg-white rounded-3xl border border-emerald-200 shadow-sm text-center space-y-2" role="status">
-            <CheckCircle2 size={40} className="mx-auto text-emerald-700" aria-hidden="true" />
-            <h1 className="text-base font-black">¡Pago realizado!</h1>
-            <p className="text-xs text-[#4a5f7e]">
-              {state.link.merchant.name} ya recibió la confirmación de tu pago de {formatSoles(state.link.amount_cents)}.
-            </p>
+          <section
+            className="p-6 bg-white rounded-[28px] border border-emerald-200 shadow-md text-center space-y-3"
+            role="status"
+          >
+            <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
+              <CheckCircle2 size={32} aria-hidden="true" />
+            </div>
+            <div>
+              <h1 className="text-lg font-black text-[#0b2545]">¡Pago confirmado!</h1>
+              <p className="text-xs text-[#4a5f7e] mt-1">
+                <strong>{state.link.merchant.name}</strong> ya recibió tu pago.
+              </p>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] text-xs space-y-1.5 text-left">
+              <div className="flex justify-between">
+                <span className="text-[#4a5f7e]">Monto</span>
+                <strong className="text-[#00248b]">{formatSoles(state.link.amount_cents)}</strong>
+              </div>
+              {state.link.concept && (
+                <div className="flex justify-between gap-2">
+                  <span className="text-[#4a5f7e]">Concepto</span>
+                  <strong className="text-[#0b2545] text-right">{state.link.concept}</strong>
+                </div>
+              )}
+              {state.link.payment_code && (
+                <div className="flex justify-between">
+                  <span className="text-[#4a5f7e]">Código</span>
+                  <strong className="font-mono text-[#0b2545]">{state.link.payment_code}</strong>
+                </div>
+              )}
+            </div>
           </section>
         )}
       </div>

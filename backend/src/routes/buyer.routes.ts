@@ -11,6 +11,8 @@ import { rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { addHours, addMinutes, formatSoles, nowIso } from '../security/time.js';
 import { createStoreOrderAndReconcile } from './store.routes.js';
+import { parseAvatar } from './merchant.routes.js';
+import { avatarUrl } from '../security/links.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
@@ -204,6 +206,7 @@ async function buyerView(b: BuyerRow) {
   }
   const { wallet, agent_settings } = await ensureBuyerWalletAndSettings(b.id);
   const budget = await getBuyerBudgetSummary(b.id);
+  const av = (await db.prepare('SELECT token FROM buyer_avatars WHERE buyer_id = ?').get(b.id)) as { token: string } | undefined;
   const effectiveStatus = b.status === 'WAITLIST' ? 'ACTIVE' : b.status;
 
   return {
@@ -211,6 +214,7 @@ async function buyerView(b: BuyerRow) {
     phone: b.phone,
     full_name: b.full_name,
     email: b.email,
+    avatar_url: avatarUrl(av?.token),
     whatsapp_authorized: Boolean(b.whatsapp_authorized),
     status: effectiveStatus,
     preferences,
@@ -1444,4 +1448,31 @@ buyerRouter.delete('/learned-preferences', async (req, res) => {
     .prepare("UPDATE buyer_budgets SET learned_preferences_json = '[]', updated_at = ? WHERE buyer_id = ?")
     .run(nowIso(), buyer.id);
   res.json({ cleared: true, items: [] });
+});
+
+// Foto de perfil del Comprador (recorte circular estilo Telegram · JPG/PNG/WebP hasta 300 KB)
+const buyerAvatarLimiter = rateLimit({ name: 'buyer-avatar', windowMs: 3_600_000, max: 20 });
+
+buyerRouter.put('/avatar', buyerAvatarLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const parsed = parseAvatar(req.body?.image);
+  if (!parsed.ok) return fail(res, 422, 'AVATAR_INVALID', parsed.message);
+  const token = crypto.randomBytes(16).toString('hex');
+  await db
+    .prepare(
+      `INSERT INTO buyer_avatars (buyer_id, token, image_b64, mime_type, updated_at)
+       VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT (buyer_id) DO UPDATE
+       SET token = EXCLUDED.token, image_b64 = EXCLUDED.image_b64, mime_type = EXCLUDED.mime_type, updated_at = EXCLUDED.updated_at`
+    )
+    .run(buyer.id, token, parsed.b64, parsed.mime, nowIso());
+  res.json({ avatar_url: avatarUrl(token) });
+});
+
+buyerRouter.delete('/avatar', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  await db.prepare('DELETE FROM buyer_avatars WHERE buyer_id = ?').run(buyer.id);
+  res.json({ avatar_url: null });
 });

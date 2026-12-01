@@ -11,6 +11,7 @@ import { clientIp, fail, headerString } from '../security/http.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { addHours, formatSoles, nowIso } from '../security/time.js';
 import { computeCashbackCents } from '../services/cashback.service.js';
+import { computeScore } from '../services/scoring.service.js';
 
 export const phase4Router = Router();
 
@@ -125,6 +126,23 @@ async function computeBnplProfile(merchant: Record<string, any>) {
   const salesAgg = (await db
     .prepare("SELECT count(*) AS cnt, coalesce(sum(amount_cents), 0) AS vol FROM sales WHERE merchant_id = ? AND verified = 1")
     .get(merchant.id)) as { cnt: number; vol: number };
+
+  // Auto-convertir órdenes BNPL vencidas en gracia al esquema de crédito 5% bimensual (60 días)
+  const nowStr = nowIso();
+  const expiredGrace = (await db
+    .prepare("SELECT id, financed_cents FROM bnpl_orders WHERE merchant_id = ? AND status = 'ACTIVE_GRACE' AND due_grace_at < ?")
+    .all(merchant.id, nowStr)) as Array<{ id: string; financed_cents: number }>;
+  for (const exp of expiredGrace) {
+    const fin = Number(exp.financed_cents || 0);
+    const interest = Math.round(fin * 0.05);
+    await db
+      .prepare(
+        `UPDATE bnpl_orders
+         SET status = 'CONVERTED_CREDIT', interest_rate_bps = 500, interest_cents = ?, total_due_cents = ?, converted_at = ?
+         WHERE id = ? AND status = 'ACTIVE_GRACE'`
+      )
+      .run(interest, fin + interest, nowStr, exp.id);
+  }
 
   const bnplOrders = (await db
     .prepare('SELECT * FROM bnpl_orders WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 60')
@@ -697,11 +715,11 @@ phase4Router.get('/phase4/summary', async (req, res) => {
     ensureCashbackWallet(merchant.id),
     computeBnplProfile(merchant),
     db.prepare('SELECT level, total_limit_cents, used_cents, status FROM credit_lines WHERE merchant_id = ?').get(merchant.id) as Promise<Record<string, any> | undefined>,
-    db.prepare('SELECT score FROM credit_scores WHERE merchant_id = ?').get(merchant.id) as Promise<{ score: number } | undefined>,
+    computeScore(merchant.id).catch(() => ({ total: 600 })),
     db.prepare('SELECT active, network_discount_pct, total_network_sales_cents FROM network_suppliers WHERE merchant_id = ?').get(merchant.id) as Promise<Record<string, any> | undefined>,
     db.prepare('SELECT slug, active FROM merchant_stores WHERE merchant_id = ?').get(merchant.id) as Promise<{ slug: string; active: boolean } | undefined>
   ]);
-  const scoreVal = Number(score?.score || 600);
+  const scoreVal = Number((score as any)?.total || 600);
   const scoreTier = scoreVal >= 750 ? 'EXCELENTE' : scoreVal >= 650 ? 'BUENO' : 'EN_CRECIMIENTO';
 
   res.json({

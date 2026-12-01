@@ -58,10 +58,14 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   const [cashback, setCashback] = useState<CashbackResponse | null>(null);
   const [suppliers, setSuppliers] = useState<NetworkSupplier[]>([]);
   const [mySupplier, setMySupplier] = useState<MySupplierProfile | null>(null);
-  const [creditLine, setCreditLine] = useState<any>(null);
-  const [creditLevels, setCreditLevels] = useState<any[]>([]);
-  const [creditScore, setCreditScore] = useState<any>(null);
-  const [activeCredit, setActiveCredit] = useState<any>(null);
+  const [creditLine, setCreditLine] = useState<Awaited<ReturnType<typeof v3Api.getCreditLine>> | null>(null);
+  const [creditLevels, setCreditLevels] = useState<Array<{ level: number; name: string; max_line_cents: number; down_payment_pct: number }>>([]);
+  const [creditScore, setCreditScore] = useState<Awaited<ReturnType<typeof v3Api.getCreditScore>> | null>(null);
+  const [activeCredit, setActiveCredit] = useState<Awaited<ReturnType<typeof v3Api.getActiveCreditPurchase>>>(null);
+
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab]);
 
   // Formulario BNPL 0%
   const [bnplSupplierId, setBnplSupplierId] = useState('prov_donlucho');
@@ -95,7 +99,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
       v3Api.getNetworkSuppliers(),
       v3Api.getMySupplier(),
       v3Api.getCreditLine().catch(() => null),
-      v3Api.getCreditLevels().catch(() => ({ levels: [] })),
+      v3Api.getCreditLevels().catch(() => []),
       v3Api.getCreditScore().catch(() => null),
       v3Api.getActiveCreditPurchase().catch(() => null)
     ])
@@ -105,9 +109,12 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
         const list = s.suppliers || [];
         setSuppliers(list);
         const firstBuyable = list.find((x) => !x.is_self);
+        const firstCredit = list.find((x) => !x.is_self && x.accepts_credit);
         if (firstBuyable) {
           setBnplSupplierId((prev) => (list.some((x) => x.id === prev && !x.is_self) ? prev : firstBuyable.id));
-          setCreditSupplierId((prev) => (list.some((x) => x.id === prev && !x.is_self) ? prev : firstBuyable.id));
+        }
+        if (firstCredit) {
+          setCreditSupplierId((prev) => (list.some((x) => x.id === prev && !x.is_self && x.accepts_credit) ? prev : firstCredit.id));
         }
         setMySupplier(ms.supplier);
         setSupActive(Boolean(ms.supplier.active));
@@ -117,14 +124,14 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
         setSupZones(ms.supplier.delivery_zones || 'Lima Metropolitana');
         setSupWa(ms.supplier.whatsapp_orders || '');
         setCreditLine(cl);
-        setCreditLevels(lv.levels || []);
+        setCreditLevels(Array.isArray(lv) ? lv : ((lv as any)?.levels || []));
         setCreditScore(sc);
-        setActiveCredit(ac);
+        setActiveCredit(ac && typeof ac === 'object' && 'id' in ac ? ac : ((ac as any)?.purchase ?? null));
         setLoadError(false);
       })
       .catch(() => {
         setLoadError(true);
-        toast.error('No pudimos cargar el centro financiero Fase 4.');
+        toast.error('No pudimos cargar Capital y Red Kuota.');
       })
       .finally(() => setLoading(false));
   }, [toast]);
@@ -133,7 +140,18 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
     loadAll();
   }, [loadAll]);
 
-  // Simulación automática cuando cambia monto o cuotas en la pestaña Crédito
+  const currentCreditLevel = Number(creditLine?.level?.level ?? 1);
+  const currentLevelName = creditLine?.level?.name || 'Brote';
+  const currentDownPct = Number(creditLine?.level?.down_payment_pct ?? 50);
+  const totalLimitCents = Number(creditLine?.line?.total_limit_cents ?? 140_000);
+  const usedCreditCents = Number(creditLine?.line?.used_cents ?? 0);
+  const availableCreditCents = Number(creditLine?.line?.available_cents ?? Math.max(0, totalLimitCents - usedCreditCents));
+  const scoreValue = Number(creditScore?.total ?? (creditScore as any)?.score ?? 600);
+  const scoreLabel = creditScore?.label || creditScore?.tier || 'Inicial';
+  const maxPurchaseAllowedCents =
+    currentDownPct < 100 ? Math.floor((availableCreditCents * 100) / (100 - currentDownPct)) : availableCreditCents;
+
+  // Simulación automática cuando cambia monto, cuotas o nivel en la pestaña Crédito
   useEffect(() => {
     if (tab !== 'credit') return;
     const cents = Math.round(Number(creditAmountPen) * 100);
@@ -142,10 +160,10 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
         setSimulation(null);
         return;
       }
-      v3Api.simulateCredit(cents, creditInstallments).then(setSimulation).catch(() => setSimulation(null));
-    }, 250);
+      v3Api.simulateCredit(cents, creditInstallments, currentCreditLevel).then(setSimulation).catch(() => setSimulation(null));
+    }, 220);
     return () => window.clearTimeout(t);
-  }, [tab, creditAmountPen, creditInstallments]);
+  }, [tab, creditAmountPen, creditInstallments, currentCreditLevel]);
 
   const buyableSuppliers = suppliers.filter((s) => !s.is_self);
   const selectedBnplSupplier = buyableSuppliers.find((s) => s.id === bnplSupplierId) || buyableSuppliers[0];
@@ -248,11 +266,30 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   const handlePayInstallment = async (instId: string) => {
     setBusy(true);
     try {
-      await v3Api.payCreditInstallment(instId);
-      toast.success('¡Cuota pagada! Tu cupo y score se actualizaron.');
+      const res = await v3Api.payCreditInstallment(instId);
+      if (res?.promoted && res?.level) {
+        toast.success(`¡Subiste al Nivel ${res.level}! Tu línea y condiciones mejoraron.`);
+      } else if (res?.purchase_settled) {
+        toast.success('¡Compra saldada por completo! Tu línea quedó libre.');
+      } else {
+        toast.success('¡Cuota pagada! Tu línea y score se actualizaron.');
+      }
       loadAll();
     } catch (e: any) {
       toast.error(e?.message || 'No pudimos pagar la cuota.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSettleCredit = async (purchaseId: string) => {
+    setBusy(true);
+    try {
+      const res = await v3Api.settleCreditPurchase(purchaseId);
+      toast.success(res?.message || '¡Compra liquidada! Tu línea quedó libre.');
+      loadAll();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos liquidar la compra.');
     } finally {
       setBusy(false);
     }
@@ -504,7 +541,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                   Confirmar compra BNPL con PIN
                 </button>
                 <p className="text-[10px] text-[#4a5f7e] text-center">
-                  0% de interés si pagas en tu periodo de gracia. Si lo extiendes, pasa a crédito al 5% (plazo bimensual de 60 días).
+                  0% en tu periodo de gracia · 5% a 60 días si lo extiendes.
                 </p>
               </section>
 
@@ -573,43 +610,85 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
           {tab === 'credit' && (
             <>
               <section className="p-4 rounded-3xl bg-gradient-to-br from-[#0b2545] to-[#1a3bb0] text-white space-y-3 shadow-lg">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-white/15 px-2.5 py-1 rounded-full">
-                    <Layers size={12} /> Nivel {creditLine?.level || 1} · {creditLine?.level_name || 'Brote'}
+                    <Layers size={12} /> Nivel {currentCreditLevel} · {currentLevelName}
                   </span>
                   <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[11px] font-black">
-                    <TrendingUp size={12} /> Score {creditScore?.score || 600}
+                    <TrendingUp size={12} /> Score {scoreValue} · {scoreLabel}
                   </span>
                 </div>
+
                 <div>
-                  <p className="text-[11px] text-blue-200">Línea de crédito disponible</p>
-                  <p className="text-3xl font-black tabular-nums">
-                    {soles(Math.max(0, Number(creditLine?.total_limit_cents || 140_000) - Number(creditLine?.used_cents || 0)))}
-                  </p>
-                  <p className="text-[11px] text-blue-100 mt-0.5">
-                    Tope de tu nivel: {soles(Number(creditLine?.total_limit_cents || 140_000))} · Inicial {creditLine?.down_payment_pct ?? 50}%
-                  </p>
+                  <p className="text-[11px] text-blue-200">Línea disponible a financiar</p>
+                  <p className="text-3xl font-black tabular-nums">{soles(availableCreditCents)}</p>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-bold text-blue-100">
+                    <span className="px-2 py-0.5 rounded-full bg-white/10">Tope {soles(totalLimitCents)}</span>
+                    <span className="px-2 py-0.5 rounded-full bg-white/10">Inicial {currentDownPct}%</span>
+                    <span className="px-2 py-0.5 rounded-full bg-white/10">Compra máx. {soles(maxPurchaseAllowedCents)}</span>
+                  </div>
                 </div>
+
+                {/* Progreso visual al siguiente nivel */}
+                {creditLine?.next_level && (
+                  <div className="pt-2.5 border-t border-white/15 space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-blue-100 font-bold">
+                        Siguiente: Nivel {creditLine.next_level.level} · {creditLine.next_level.name} ({soles(creditLine.next_level.max_line_cents)})
+                      </span>
+                      <span className="font-black text-emerald-200">
+                        {creditLine.next_level.progress.current}/{creditLine.next_level.progress.target} pagos puntuales
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-emerald-400 transition-all"
+                        style={{
+                          width: `${Math.min(100, Math.round((creditLine.next_level.progress.current / Math.max(1, creditLine.next_level.progress.target)) * 100))}%`
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
               </section>
 
-              {/* Compra activa (Regla 3.2) */}
-              {activeCredit?.purchase && (
+              {/* Compra activa en curso */}
+              {activeCredit && (
                 <section className="p-4 rounded-3xl bg-white border-2 border-[#1a3bb0]/25 space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-black text-[#0b2545]">Compra activa ({activeCredit.purchase.receipt_number})</h2>
-                    <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#00248b] text-[10px] font-black">
-                      TEA {Number(activeCredit.purchase.tea_pct || 0).toFixed(1)}%
-                    </span>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <span className="text-[10px] font-black uppercase text-[#1a3bb0]">Compra activa · {activeCredit.receipt_number}</span>
+                      <h2 className="text-sm font-black text-[#0b2545] truncate">{activeCredit.provider?.name || 'Proveedor Kuota'}</h2>
+                    </div>
+                    {activeCredit.tea_pct != null && (
+                      <span className="px-2 py-0.5 rounded-full bg-blue-100 text-[#00248b] text-[10px] font-black shrink-0">
+                        TCEA {Number(activeCredit.tcea_pct ?? activeCredit.tea_pct).toFixed(1)}%
+                      </span>
+                    )}
                   </div>
+
+                  {/* Barra de avance amortizado */}
+                  <div className="space-y-1">
+                    <div className="flex justify-between text-[11px] font-bold">
+                      <span className="text-[#4a5f7e]">Total {soles(activeCredit.total_cents)} · Inicial {soles(activeCredit.down_payment_cents)}</span>
+                      <span className="text-[#1a3bb0]">{activeCredit.amortized_pct}% pagado</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-[#eff3ff] overflow-hidden">
+                      <div className="h-full rounded-full bg-[#1a3bb0] transition-all" style={{ width: `${activeCredit.amortized_pct}%` }} />
+                    </div>
+                  </div>
+
                   <div className="space-y-2">
-                    {(activeCredit.installments || []).map((inst: any) => (
+                    {(activeCredit.installments || []).map((inst) => (
                       <div key={inst.id} className="p-2.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between gap-2">
                         <div>
-                          <p className="text-xs font-bold text-[#0b2545]">Cuota {inst.number} · {inst.due_date}</p>
-                          <p className="text-[10px] text-[#4a5f7e]">{inst.status === 'PAID' ? 'Pagada' : 'Pendiente'}</p>
+                          <p className="text-xs font-bold text-[#0b2545]">Cuota {inst.number}/{activeCredit.installments_count} · {inst.due_date}</p>
+                          <p className={`text-[10px] font-bold ${inst.status === 'PAID' ? 'text-emerald-700' : 'text-[#4a5f7e]'}`}>
+                            {inst.status === 'PAID' ? 'Pagada ✓' : 'Pendiente'}
+                          </p>
                         </div>
                         <div className="flex items-center gap-2">
-                          <span className="text-xs font-black text-[#0b2545]">{soles(inst.amount_cents)}</span>
+                          <span className="text-xs font-black text-[#0b2545] tabular-nums">{soles(inst.amount_cents)}</span>
                           {inst.status !== 'PAID' && (
                             <button
                               type="button"
@@ -624,13 +703,25 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleSettleCredit(activeCredit.id)}
+                    className="w-full py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black cursor-pointer"
+                  >
+                    Liquidar compra completa ahora
+                  </button>
                 </section>
               )}
 
               {/* Simulador + Nueva compra a crédito */}
-              {!activeCredit?.purchase && (
+              {!activeCredit && (
                 <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-                  <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Simulador de cuotas (TCEA transparente)</h2>
+                  <div className="flex items-center justify-between">
+                    <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Simular y comprar</h2>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Bajo tope BCRP</span>
+                  </div>
                   <div>
                     <label className="text-[11px] font-bold text-[#4a5f7e]">Proveedor</label>
                     <select
@@ -645,9 +736,26 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       ))}
                     </select>
                   </div>
+
+                  {/* Chips rápidos de monto */}
+                  <div className="flex gap-1.5 flex-wrap">
+                    {[200, 400, 800, 1200].map((v) => (
+                      <button
+                        key={v}
+                        type="button"
+                        onClick={() => setCreditAmountPen(String(v))}
+                        className={`px-2.5 py-1 rounded-full text-[11px] font-black cursor-pointer transition ${
+                          Number(creditAmountPen) === v ? 'bg-[#1a3bb0] text-white' : 'bg-[#eff3ff] text-[#00248b]'
+                        }`}
+                      >
+                        S/ {v}
+                      </button>
+                    ))}
+                  </div>
+
                   <div className="grid grid-cols-2 gap-2">
                     <div>
-                      <label className="text-[11px] font-bold text-[#4a5f7e]">Monto compra (S/)</label>
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Compra (S/)</label>
                       <input
                         type="number"
                         min="50"
@@ -658,7 +766,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="text-[11px] font-bold text-[#4a5f7e]">Cuotas quincenales</label>
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Cuotas (c/14 días)</label>
                       <div className="grid grid-cols-3 gap-1 mt-1">
                         {[3, 4, 6].map((n) => (
                           <button
@@ -677,22 +785,24 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                   </div>
 
                   {simulation && (
-                    <div className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1 text-xs">
-                      <div className="flex justify-between text-[#4a5f7e]">
-                        <span>Inicial ({simulation.down_payment_pct}%)</span>
-                        <span className="font-bold text-[#0b2545]">{soles(simulation.down_payment_cents)}</span>
+                    <div className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-xl bg-white border border-[#e1e8f8]">
+                          <p className="text-[10px] text-[#4a5f7e]">Inicial ({simulation.down_payment_pct}%)</p>
+                          <p className="text-xs font-black text-[#0b2545]">{soles(simulation.down_payment_cents)}</p>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white border border-[#e1e8f8]">
+                          <p className="text-[10px] text-[#4a5f7e]">Financiado</p>
+                          <p className="text-xs font-black text-[#0b2545]">{soles(simulation.financed_cents)}</p>
+                        </div>
+                        <div className="p-2 rounded-xl bg-[#eff3ff] border border-[#c7d6fa]">
+                          <p className="text-[10px] text-[#1a3bb0] font-bold">{simulation.installments_count} cuotas</p>
+                          <p className="text-xs font-black text-[#00248b]">{soles(simulation.installment_cents)}</p>
+                        </div>
                       </div>
-                      <div className="flex justify-between text-[#4a5f7e]">
-                        <span>Monto financiado</span>
-                        <span className="font-bold text-[#0b2545]">{soles(simulation.financed_cents)}</span>
-                      </div>
-                      <div className="flex justify-between text-[#4a5f7e]">
-                        <span>Cuota estimada ({simulation.installments_count}x)</span>
-                        <span className="font-black text-[#00248b]">{soles(simulation.installment_cents)}</span>
-                      </div>
-                      <div className="flex justify-between pt-1 border-t border-[#d3dcf2] text-[11px] text-emerald-700 font-bold">
-                        <span>TEA / TCEA (bajo tope BCRP)</span>
-                        <span>{Number(simulation.tea_pct || 0).toFixed(2)}%</span>
+                      <div className="flex justify-between pt-1 text-[11px] text-emerald-700 font-bold">
+                        <span>TCEA real (sin comisiones)</span>
+                        <span>{Number(simulation.tcea_pct ?? simulation.tea_pct ?? 0).toFixed(1)}%</span>
                       </div>
                     </div>
                   )}
@@ -703,31 +813,43 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                     onClick={() => void handleCreateCredit()}
                     className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer"
                   >
-                    Solicitar compra a crédito con PIN
+                    Confirmar compra a crédito con PIN
                   </button>
                 </section>
               )}
 
               {/* Escalera de 6 niveles */}
               <section className="space-y-2">
-                <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Escala de 6 niveles Kuota</h2>
-                <div className="space-y-1.5">
-                  {creditLevels.map((lv: any) => {
-                    const isCur = lv.level === (creditLine?.level || 1);
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">6 niveles Kuota</h2>
+                  <span className="text-[10px] font-bold text-[#4a5f7e]">3 pagos puntuales = +1 nivel</span>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {creditLevels.map((lv) => {
+                    const isCur = lv.level === currentCreditLevel;
+                    const unlocked = lv.level <= currentCreditLevel;
                     return (
                       <div
                         key={lv.level}
-                        className={`p-3 rounded-2xl border flex items-center justify-between ${
-                          isCur ? 'bg-[#eff3ff] border-[#1a3bb0]' : 'bg-white border-[#e1e8f8]'
+                        className={`p-3 rounded-2xl border space-y-1 ${
+                          isCur
+                            ? 'bg-[#eff3ff] border-[#1a3bb0] ring-1 ring-[#1a3bb0]/20'
+                            : unlocked
+                              ? 'bg-emerald-50/50 border-emerald-200'
+                              : 'bg-white border-[#e1e8f8]'
                         }`}
                       >
-                        <div>
-                          <p className="text-xs font-black text-[#0b2545]">
-                            Nivel {lv.level} · {lv.name} {isCur && <span className="text-[#1a3bb0]">(Actual)</span>}
-                          </p>
-                          <p className="text-[10px] text-[#4a5f7e]">Inicial {lv.down_payment_pct}%</p>
+                        <div className="flex items-center justify-between">
+                          <span className={`text-[10px] font-black uppercase ${isCur ? 'text-[#1a3bb0]' : 'text-[#4a5f7e]'}`}>
+                            Nivel {lv.level}
+                          </span>
+                          {isCur && (
+                            <span className="px-1.5 py-0.5 rounded-full bg-[#1a3bb0] text-white text-[9px] font-black">Actual</span>
+                          )}
                         </div>
-                        <span className="text-xs font-black text-[#00248b]">Hasta {soles(lv.max_line_cents)}</span>
+                        <p className="text-xs font-black text-[#0b2545]">{lv.name}</p>
+                        <p className="text-sm font-black text-[#00248b] tabular-nums">{soles(lv.max_line_cents)}</p>
+                        <p className="text-[10px] text-[#4a5f7e]">Inicial {lv.down_payment_pct}%</p>
                       </div>
                     );
                   })}
@@ -820,7 +942,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                 ) : (
                   <div className="space-y-2">
                     <p className="text-xs text-[#4a5f7e]">
-                      Aún no tienes una cuenta bancaria registrada. Puedes usar tu cashback en proveedores o registrar tu CCI en Mi cuenta (P6).
+                      Registra tu CCI en Cuenta para retirar, o úsalo directo en proveedores.
                     </p>
                     {onOpenProfile && (
                       <button
@@ -828,7 +950,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                         onClick={onOpenProfile}
                         className="px-4 py-2 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black cursor-pointer"
                       >
-                        Registrar cuenta de abono (P6)
+                        Registrar cuenta de abono
                       </button>
                     )}
                   </div>

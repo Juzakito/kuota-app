@@ -40,6 +40,41 @@ interface SalesScreenProps {
 const soles = (cents: number) =>
   `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
+const saleChannelLabel = (source: string) => {
+  switch (String(source || '').toUpperCase()) {
+    case 'YAPE':
+      return 'Yape';
+    case 'PLIN':
+      return 'Plin';
+    case 'PAYMENT_LINK':
+      return 'Kuota POS';
+    case 'AGENT_POS':
+      return 'Agente · 360 Pay';
+    case 'AGENT_QR':
+      return 'Agente · Yape/Plin';
+    case 'STORE_WEB':
+      return 'Tienda online';
+    case 'BANK':
+      return 'Banco';
+    default:
+      return source || 'Pago';
+  }
+};
+
+const boletaStatusLabel = (status: string) => {
+  switch (String(status || '').toUpperCase()) {
+    case 'SIMULADA_SANDBOX':
+      return 'Emitida (prueba)';
+    case 'EMITIDA':
+    case 'ACCEPTED':
+      return 'Aceptada SUNAT';
+    case 'PENDING':
+      return 'En proceso';
+    default:
+      return status || 'Emitida';
+  }
+};
+
 export const SalesScreen: React.FC<SalesScreenProps> = ({
   onOpenFormalize,
   onOpenPosList,
@@ -105,12 +140,13 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         channel: channelFilter,
         status: statusFilter,
         channel_type: typeFilter,
+        period,
         q: debouncedSearch || undefined
       })
       .then((list) => alive && setSales(list))
       .catch(() => {});
     return () => { alive = false; };
-  }, [channelFilter, statusFilter, typeFilter, debouncedSearch]);
+  }, [channelFilter, statusFilter, typeFilter, period, debouncedSearch]);
 
   useEffect(() => {
     if (subTab === 'boletas') {
@@ -298,14 +334,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   return (
     <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] pb-8">
       <div className="pt-0.5">
-        <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Ventas y conciliación</h1>
-        <p className="text-[11px] text-[#4a5f7e]">
-          Todos tus pagos reales físicos y online, validados automáticamente sin registro manual.
-        </p>
+        <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Ventas</h1>
+        <p className="text-[11px] text-[#4a5f7e]">Pagos físicos y online validados automáticamente.</p>
       </div>
 
-      {/* Sub-pestañas V1 · O1 Pedidos · V7 · V5 · L1 */}
-      <div className="grid grid-cols-5 gap-1 p-1 bg-[#eff3ff] rounded-2xl text-[10px] font-bold">
+      {/* Sub-pestañas deslizables con buen espacio táctil */}
+      <div className="flex gap-1.5 overflow-x-auto pb-0.5 text-xs font-bold">
         {[
           { id: 'movimientos', label: 'Ventas' },
           { id: 'pedidos', label: 'Pedidos' },
@@ -317,8 +351,10 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id as any)}
-            className={`py-2 rounded-xl transition cursor-pointer ${
-              subTab === t.id ? 'bg-white text-[#00248b] shadow-xs font-black' : 'text-[#4a5f7e]'
+            className={`px-3.5 py-2 rounded-full whitespace-nowrap transition cursor-pointer border ${
+              subTab === t.id
+                ? 'bg-[#1a3bb0] text-white border-[#1a3bb0] shadow-xs font-black'
+                : 'bg-white text-[#4a5f7e] border-[#e1e8f8]'
             }`}
           >
             {t.label}
@@ -375,7 +411,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   onClick={onOpenPosList}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-[#0b2545] text-[10px] font-bold cursor-pointer"
                 >
-                  <CreditCard size={12} /> Cobros POS (K1)
+                  <CreditCard size={12} /> Cobros POS
                 </button>
               )}
             </div>
@@ -510,7 +546,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-[#0b2545] truncate">{sale.concept || 'Venta'}</p>
                         <p className="text-[10px] text-[#4a5f7e] truncate">
-                          {sale.source} · {sale.channel_type === 'ONLINE' ? 'Online' : 'Físico'}
+                          {saleChannelLabel(sale.source)} · {sale.channel_type === 'ONLINE' ? 'Online' : 'Físico'}
                           {sale.boleta_number ? ` · ${sale.boleta_number}` : ''}
                         </p>
                       </div>
@@ -564,7 +600,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                     <div className="min-w-0">
                       <p className="text-xs font-black text-[#0b2545]">{b.number}</p>
                       <p className="text-[11px] text-[#4a5f7e] truncate">{b.customer_name || 'Cliente'} · {b.concept}</p>
-                      <p className="text-[10px] text-emerald-700 font-bold">{b.provider_status}</p>
+                      <p className="text-[10px] text-emerald-700 font-bold">{boletaStatusLabel(b.provider_status)}</p>
                     </div>
                     <div className="text-right shrink-0 space-y-1">
                       <p className="text-xs font-black text-[#0b2545]">{soles(b.amount_cents)}</p>
@@ -728,7 +764,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   <div>
                     <p className="text-[10px] font-bold uppercase text-[#4a5f7e]">Por abonar en 48 h</p>
                     <p className="text-xl font-black text-[#00248b]">{soles(settlements?.pending_48h_cents || 0)}</p>
-                    <p className="text-[10px] text-[#4a5f7e] mt-0.5">{settlements?.destination_account || 'Cuenta registrada en F5'}</p>
+                    <p className="text-[10px] text-[#4a5f7e] mt-0.5">{settlements?.destination_account || 'Cuenta bancaria registrada'}</p>
                   </div>
                   <Landmark size={24} className="text-[#1a3bb0]" />
                 </div>
@@ -803,7 +839,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               </span>
             </div>
             <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
-              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{detail.source}</strong></div>
+              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{saleChannelLabel(detail.source)}</strong></div>
               <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Concepto</span><strong className="text-[#0b2545] text-right">{detail.concept || '—'}</strong></div>
               {detail.matched_product && (
                 <div className="flex justify-between gap-2">

@@ -8,7 +8,6 @@ import { useDialog } from '../../hooks/useDialog';
 import { VenderSheet } from '../../components/VenderSheet';
 import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
-import { photoToAvatar } from '../../utils/image';
 import { biometricPinAvailable, pinFromBiometric } from '../../services/biometricPin';
 import { useToast } from '../../components/toast-context';
 
@@ -201,10 +200,10 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, concView]);
 
-  // Foto: se recorta y se reduce en el teléfono (sin ubicación); la ven quienes te pagan o te buscan por celular.
-  const handlePhoto = async (file: File) => {
+  // Foto: recortada estilo Telegram en el teléfono (512×512 sin EXIF/GPS); la ven quienes te pagan.
+  const handleCroppedPhoto = async (dataUrl: string) => {
     try {
-      const r = await api.setProviderAvatar(await photoToAvatar(file));
+      const r = await api.setProviderAvatar(dataUrl);
       setProfile((p) => (p ? { ...p, avatar_url: r.avatar_url } : p));
       toast.success('Foto actualizada. Ya la ven quienes te pagan.');
     } catch (e: any) {
@@ -958,7 +957,15 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
         </div>
       )}
 
-      {photoSheet && <PhotoSourceSheet hasPhoto={!!profile?.avatar_url} onFile={(f) => void handlePhoto(f)} onRemove={() => void removePhoto()} onClose={() => setPhotoSheet(false)} />}
+      {photoSheet && (
+        <PhotoSourceSheet
+          hasPhoto={!!profile?.avatar_url}
+          title="Foto de tu negocio"
+          onCropped={handleCroppedPhoto}
+          onRemove={() => void removePhoto()}
+          onClose={() => setPhotoSheet(false)}
+        />
+      )}
 
       {venderOpen && (
         <VenderSheet

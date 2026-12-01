@@ -1,18 +1,21 @@
 // Kuota POS completo · K1 Mis cobros POS → K2 Elegir cliente → K3–K5 Cobro y QR → K6 Detalle, ficha cliente, recordatorios, reembolso y disputa.
 // Incluye Cobranza masiva CSV (Plan Pro · APK-025).
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
   Bell,
   Clock,
+  Copy,
   CreditCard,
   FileSpreadsheet,
+  Link2,
   MessageCircle,
   Plus,
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  Upload,
   User,
   XCircle
 } from 'lucide-react';
@@ -24,6 +27,7 @@ import {
   type PosOverviewResponse
 } from '../../api/payments';
 import { useToast } from '../../components/toast-context';
+import { QrCode } from '../../components/QrCode';
 import { CobrosHubScreen, type ChargeContact } from './CobrosHubScreen';
 import { PaymentLinkScreen } from './PaymentLinkScreen';
 
@@ -65,8 +69,9 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
 
   // K1 state
   const [overview, setOverview] = useState<PosOverviewResponse | null>(null);
-  const [loadingK1, setLoadingK1] = useState(false);
+  const [loadingK1, setLoadingK1] = useState(initialView === 'K1');
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
+  const csvFileRef = useRef<HTMLInputElement>(null);
 
   // K6 state
   const [detail, setDetail] = useState<PosLinkDetailResponse | null>(null);
@@ -83,6 +88,7 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
   useEffect(() => {
     if (view !== 'K1') return;
     let alive = true;
+    setLoadingK1(true);
     paymentsApi
       .getOverview()
       .then((ov) => {
@@ -150,13 +156,13 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
     return (
       <div className="flex-1 flex flex-col bg-[#f9f9ff]">
         <div className="px-4 pt-3 pb-1 flex items-center justify-between">
-          <span className="text-[11px] font-black text-[#4a5f7e] uppercase tracking-wider">K2 · Elegir cliente</span>
+          <span className="text-[11px] font-black text-[#4a5f7e] uppercase tracking-wider">Elegir cliente</span>
           <button
             type="button"
             onClick={() => setView('K1')}
             className="text-xs font-bold text-[#1a3bb0] underline cursor-pointer"
           >
-            Mis cobros POS (K1)
+            Mis cobros POS
           </button>
         </div>
         <CobrosHubScreen
@@ -205,9 +211,41 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
         </div>
 
         <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-          <p className="text-xs text-[#4a5f7e]">
-            Formato por línea: <code className="font-mono text-[#00248b]">Nombre,Celular,Monto_Soles,Concepto</code>
-          </p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-xs text-[#4a5f7e]">
+              Formato: <code className="font-mono text-[#00248b]">Nombre,Celular,Monto,Concepto</code>
+            </p>
+            <button
+              type="button"
+              onClick={() => csvFileRef.current?.click()}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black shrink-0 cursor-pointer"
+            >
+              <Upload size={12} /> Subir .CSV
+            </button>
+            <input
+              ref={csvFileRef}
+              type="file"
+              accept=".csv,text/csv,text/plain"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                e.target.value = '';
+                if (!f) return;
+                const reader = new FileReader();
+                reader.onload = () => {
+                  const text = typeof reader.result === 'string' ? reader.result : '';
+                  const cleaned = text
+                    .split(/\r?\n/)
+                    .filter((l, idx) => !(idx === 0 && /nombre|celular|monto/i.test(l)))
+                    .join('\n')
+                    .trim();
+                  setCsvInput(cleaned);
+                  toast.success('Archivo CSV cargado.');
+                };
+                reader.readAsText(f);
+              }}
+            />
+          </div>
           <textarea
             rows={6}
             value={csvInput}
@@ -246,7 +284,7 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
           >
             <ArrowLeft size={18} />
           </button>
-          <h1 className="text-base font-black text-[#0b2545]">K6 · Detalle del cobro</h1>
+          <h1 className="text-base font-black text-[#0b2545]">Detalle del cobro</h1>
         </div>
 
         {loadingK6 || !detail || !lnk ? (
@@ -264,6 +302,45 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
               <p className="text-xs text-[#4a5f7e]">
                 {lnk.concept || 'Cobro Kuota POS'} · Neto: <strong className="text-emerald-700">{soles(lnk.net_cents)}</strong>
               </p>
+
+              {/* QR + botones rápidos de copiar código y link cuando el cobro está activo */}
+              {lnk.status === 'ACTIVE' && (lnk.url || lnk.payment_code) && (
+                <div className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-2.5">
+                  {lnk.url && (
+                    <div className="flex justify-center">
+                      <div className="p-2 bg-white rounded-2xl border border-[#e1e8f8]">
+                        <QrCode value={lnk.url} size={136} label={`QR de cobro ${soles(lnk.amount_cents)}`} />
+                      </div>
+                    </div>
+                  )}
+                  <div className="grid grid-cols-2 gap-2">
+                    {lnk.payment_code && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(lnk.payment_code!);
+                          toast.success('Código 360pay copiado');
+                        }}
+                        className="py-2 rounded-xl bg-white border border-[#d3dcf2] text-[#00248b] text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Copy size={12} /> Código {lnk.payment_code}
+                      </button>
+                    )}
+                    {lnk.url && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void navigator.clipboard?.writeText(lnk.url!);
+                          toast.success('Link de cobro copiado');
+                        }}
+                        className="py-2 rounded-xl bg-white border border-[#d3dcf2] text-[#00248b] text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                      >
+                        <Link2 size={12} /> Copiar link
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Ficha y puntualidad del cliente */}
               <div className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-2">

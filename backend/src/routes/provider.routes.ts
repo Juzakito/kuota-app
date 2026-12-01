@@ -770,15 +770,15 @@ providerRouter.put('/avatar', providerAvatarLimiter, async (req, res) => {
   const merchant = (await db.prepare('SELECT m.id FROM provider_profiles p JOIN merchant_profiles m ON m.user_id = p.user_id WHERE p.id = ?').get(id)) as { id: string } | undefined;
   if (merchant) {
     await db
-      .prepare(`INSERT INTO merchant_avatars (merchant_id, token, image_b64, updated_at) VALUES (?, ?, ?, utc_now_text())
-                ON CONFLICT(merchant_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, updated_at = excluded.updated_at`)
-      .run(merchant.id, token, parsed.b64);
+      .prepare(`INSERT INTO merchant_avatars (merchant_id, token, image_b64, mime_type, updated_at) VALUES (?, ?, ?, ?, utc_now_text())
+                ON CONFLICT(merchant_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, mime_type = excluded.mime_type, updated_at = excluded.updated_at`)
+      .run(merchant.id, token, parsed.b64, parsed.mime);
     await db.prepare('DELETE FROM provider_avatars WHERE provider_id = ?').run(id);
   } else {
     await db
-      .prepare(`INSERT INTO provider_avatars (provider_id, token, image_b64, updated_at) VALUES (?, ?, ?, utc_now_text())
-                ON CONFLICT(provider_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, updated_at = excluded.updated_at`)
-      .run(id, token, parsed.b64);
+      .prepare(`INSERT INTO provider_avatars (provider_id, token, image_b64, mime_type, updated_at) VALUES (?, ?, ?, ?, utc_now_text())
+                ON CONFLICT(provider_id) DO UPDATE SET token = excluded.token, image_b64 = excluded.image_b64, mime_type = excluded.mime_type, updated_at = excluded.updated_at`)
+      .run(id, token, parsed.b64, parsed.mime);
   }
   await audit({ actorType: 'MERCHANT', actorId: id, action: 'AVATAR_UPDATE', result: 'OK', ip: clientIp(req), details: { role: 'PROVIDER' } });
   res.json({ avatar_url: avatarUrl(token) });

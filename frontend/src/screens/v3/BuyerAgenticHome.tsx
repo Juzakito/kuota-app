@@ -7,6 +7,7 @@
 //   B7 Mi presupuesto (mensual + máximo por compra · cambiar pide PIN)
 //   B9 Pago automático (Modo B · Fase 3c al sumar segundo proveedor)
 import React, { useCallback, useEffect, useState } from 'react';
+import { v2Api } from '../../api/v2';
 import {
   v3Api,
   type BuyerAgentChatMessage,
@@ -78,6 +79,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   const [activePayOrder, setActivePayOrder] = useState<StoreOrder | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
   const [busy, setBusy] = useState(false);
+  const [isSandbox, setIsSandbox] = useState(false);
 
   // B2 Chat / Voz
   const [inputText, setInputText] = useState('');
@@ -120,6 +122,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
   useEffect(() => {
     void loadAll();
+    v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
   }, [loadAll]);
 
   // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay
@@ -469,7 +472,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           {/* B3 · Propuestas activas (1 a 3 opciones explicadas) */}
           {openProposals.length > 0 && (
             <section className="space-y-2.5">
-              <p className="text-[11px] font-black uppercase text-[#1a3bb0]">B3 · Opciones propuestas ({openProposals.length})</p>
+              <p className="text-[11px] font-black uppercase text-[#1a3bb0]">Opciones propuestas ({openProposals.length})</p>
               <input
                 value={deliveryAddr}
                 onChange={(e) => setDeliveryAddr(e.target.value)}
@@ -499,7 +502,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                     onClick={() => void chooseProposal(p)}
                     className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-50"
                   >
-                    Elegir y generar pago 360 Pay (Modo A)
+                    Elegir y generar código 360 Pay
                   </button>
                 </div>
               ))}
@@ -548,7 +551,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         <section className="p-5 rounded-3xl bg-white border border-[#e1e8f8] space-y-4">
           <div className="flex items-center justify-between">
             <div>
-              <p className="text-[10px] font-black uppercase text-[#1a3bb0]">B4 · Modo A · 360 Pay</p>
+              <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Pago seguro · 360 Pay</p>
               <h2 className="text-base font-black text-[#0b2545]">Pedido {activePayOrder.id}</h2>
             </div>
             <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED'].includes(activePayOrder.status) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
@@ -576,25 +579,27 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               <ol className="text-xs text-[#4a5f7e] space-y-1 list-decimal pl-4">
                 {(activePayOrder.payment.instructions?.steps || []).map((st, i) => <li key={i}>{st}</li>)}
               </ol>
-              <div className="grid grid-cols-2 gap-2">
+              <div className={isSandbox ? 'grid grid-cols-2 gap-2' : ''}>
                 <button
                   type="button"
                   onClick={() => {
                     navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
                     toast.success('Código 360 Pay copiado');
                   }}
-                  className="py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="w-full py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Copy size={14} /> Copiar código
                 </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void simulatePayB4(activePayOrder.id)}
-                  className="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-                >
-                  Simular pago (Sandbox)
-                </button>
+                {isSandbox && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void simulatePayB4(activePayOrder.id)}
+                    className="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                  >
+                    Simular pago (Prueba)
+                  </button>
+                )}
               </div>
               <button
                 type="button"
@@ -629,18 +634,18 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               )}
               {activePayOrder.boleta_number && <p className="text-xs font-bold text-emerald-800">Boleta electrónica: {activePayOrder.boleta_number}</p>}
               <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
-                Ver detalle del pedido (B6)
+                Ver detalle del pedido
               </button>
             </div>
           )}
         </section>
       )}
 
-      {/* ── B5 · Mis pedidos & B6 · Detalle, código entrega, valoración y devolución ── */}
+      {/* ── Mis pedidos & Detalle ── */}
       {view === 'B5' && (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-black text-[#0b2545]">B5 · Mis pedidos ({orders.length})</h2>
+            <h2 className="text-sm font-black text-[#0b2545]">Mis pedidos ({orders.length})</h2>
             <button type="button" onClick={() => void loadAll()} className="p-2 rounded-xl bg-white border border-[#dbe3f6] text-[#1a3bb0] cursor-pointer">
               <RefreshCw size={14} />
             </button>
@@ -650,7 +655,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
               <div className="flex items-center justify-between">
                 <div>
-                  <p className="text-[10px] font-black uppercase text-[#1a3bb0]">B6 · Detalle · {selectedOrder.id}</p>
+                  <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Pedido {selectedOrder.id}</p>
                   <h3 className="text-sm font-black text-[#0b2545]">{selectedOrder.store_name || selectedOrder.store_slug}</h3>
                 </div>
                 <button type="button" onClick={() => setSelectedOrder(null)} className="text-xs font-bold text-[#1a3bb0] cursor-pointer">← Volver</button>
@@ -675,7 +680,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                   onClick={() => { setActivePayOrder(selectedOrder); setView('B4'); }}
                   className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer"
                 >
-                  Ver código de pago 360 Pay (B4)
+                  Ver código de pago 360 Pay
                 </button>
               )}
 
@@ -702,6 +707,8 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                       await v3Api.confirmBuyerOrderDelivery(selectedOrder.id);
                       toast.success('¡Entrega confirmada! Ahora puedes valorar tu compra.');
                       await loadAll();
+                    } catch (e: any) {
+                      toast.error(e?.message || 'No pudimos confirmar la entrega.');
                     } finally {
                       setBusy(false);
                     }
@@ -807,8 +814,8 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           <div className="flex items-center gap-2">
             <Wallet size={18} className="text-[#1a3bb0]" />
             <div>
-              <h2 className="text-sm font-black text-[#0b2545]">B7 · Mi presupuesto autorizado</h2>
-              <p className="text-[11px] text-[#4a5f7e]">Tope de gasto del agente (no es dinero guardado en Kuota)</p>
+              <h2 className="text-sm font-black text-[#0b2545]">Mi presupuesto autorizado</h2>
+              <p className="text-[11px] text-[#4a5f7e]">Tope de gasto del agente (tu dinero sigue siempre en tu banco)</p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-2.5">
@@ -846,15 +853,15 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><CreditCard size={22} /></div>
             <div>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">Fase 3c · Próximamente</span>
-              <h2 className="text-sm font-black text-[#0b2545] mt-0.5">B9 · Pago automático (Modo B)</h2>
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">Próximamente</span>
+              <h2 className="text-sm font-black text-[#0b2545] mt-0.5">Pago automático con tarjeta</h2>
             </div>
           </div>
           <p className="text-xs text-[#4a5f7e] leading-relaxed">
-            Hoy todas tus compras operan en <strong>Modo A («Apruébalo en tu banco»)</strong> mediante cupones 360 Pay, para que tengas control total en cada operación sin que Kuota custodie fondos.
+            Hoy apruebas cada pago directamente desde tu banco o Yape con 360 Pay, manteniendo el control total en cada compra.
           </p>
           <p className="text-xs text-[#4a5f7e] leading-relaxed">
-            En la <strong>Fase 3c</strong> sumaremos un procesador con tokenización de tarjetas y mandatos firmados (AP2) para permitir compras automáticas bajo tu tope sin aprobación manual.
+            Muy pronto podrás activar compras automáticas con tarjeta dentro de tu tope mensual sin aprobar cada pedido manualmente.
           </p>
           <div className="p-3 rounded-2xl bg-[#f7f9ff] text-[11px] text-[#4a5f7e] flex items-center gap-2">
             <Lock size={14} className="text-[#1a3bb0] shrink-0" />

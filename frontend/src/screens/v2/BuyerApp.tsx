@@ -7,9 +7,12 @@ import { v3Api, type BuyerBudgetSummary } from '../../api/v3';
 import { supportDisplay, whatsappLink } from '../../config/support';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { Avatar } from '../../components/Avatar';
+import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { BuyerAgenticHome } from '../v3/BuyerAgenticHome';
 import {
   Brain,
+  Camera,
   ExternalLink,
   KeyRound,
   LogOut,
@@ -17,8 +20,7 @@ import {
   Send,
   Shield,
   Smartphone,
-  Trash2,
-  User
+  Trash2
 } from 'lucide-react';
 
 interface BuyerAppProps {
@@ -81,7 +83,35 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleteReason, setDeleteReason] = useState('');
   const [revokingId, setRevokingId] = useState<string | null>(null);
+  const [photoSheet, setPhotoSheet] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
   const formatPePhone = (p?: string | null) => (!p ? '' : p.startsWith('+') ? p : `+51 ${p}`);
+
+  const handleCroppedAvatar = async (dataUrl: string) => {
+    setAvatarBusy(true);
+    try {
+      const r = await v2Api.setBuyerAvatar(dataUrl);
+      setProfile((p) => (p ? { ...p, avatar_url: r.avatar_url } : p));
+      toast.success('Foto de perfil actualizada.');
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos guardar tu foto.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
+
+  const handleRemoveAvatar = async () => {
+    setAvatarBusy(true);
+    try {
+      await v2Api.removeBuyerAvatar();
+      setProfile((p) => (p ? { ...p, avatar_url: null } : p));
+      toast.info('Quitaste tu foto de perfil.');
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos quitar tu foto.');
+    } finally {
+      setAvatarBusy(false);
+    }
+  };
 
   useEffect(() => {
     let alive = true;
@@ -207,8 +237,8 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
     return (
       <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
         <div>
-          <h1 className="text-lg font-black text-[#0b2545]">B8 · Mis preferencias</h1>
-          <p className="text-xs text-[#4a5f7e]">Controlas lo que tu agente sabe y recuerda (Ley 29733).</p>
+          <h1 className="text-lg font-black text-[#0b2545]">Mis preferencias</h1>
+          <p className="text-xs text-[#4a5f7e]">Controlas lo que tu agente sabe y recuerda.</p>
         </div>
 
         <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
@@ -297,9 +327,13 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               <button
                 type="button"
                 onClick={async () => {
-                  await v3Api.clearBuyerLearnedPrefs();
-                  setLearned([]);
-                  toast.info('Memoria del agente borrada por completo.');
+                  try {
+                    await v3Api.clearBuyerLearnedPrefs();
+                    setLearned([]);
+                    toast.info('Memoria del agente borrada por completo.');
+                  } catch (e: any) {
+                    toast.error(e?.message || 'No pudimos borrar los recuerdos.');
+                  }
                 }}
                 className="text-[11px] font-bold text-red-600 cursor-pointer"
               >
@@ -320,9 +354,13 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                     type="button"
                     aria-label="Borrar recuerdo"
                     onClick={async () => {
-                      const r = await v3Api.deleteBuyerLearnedPref(item.id);
-                      setLearned(r.items || []);
-                      toast.info('Recuerdo eliminado.');
+                      try {
+                        const r = await v3Api.deleteBuyerLearnedPref(item.id);
+                        setLearned(r.items || []);
+                        toast.info('Recuerdo eliminado.');
+                      } catch (e: any) {
+                        toast.error(e?.message || 'No pudimos eliminar el recuerdo.');
+                      }
                     }}
                     className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                   >
@@ -340,13 +378,39 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   // ── U8 · Mi cuenta del Comprador ─────────────────────────────────────────────
   return (
     <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-black text-[#0b2545]">Mi cuenta</h1>
+      {photoSheet && (
+        <PhotoSourceSheet
+          hasPhoto={!!profile?.avatar_url}
+          title="Foto de perfil"
+          onCropped={handleCroppedAvatar}
+          onRemove={() => void handleRemoveAvatar()}
+          onClose={() => setPhotoSheet(false)}
+        />
+      )}
+
+      <div className="p-4 rounded-3xl bg-white border border-[#e1e8f8] flex items-center gap-3.5">
+        <button
+          type="button"
+          disabled={avatarBusy}
+          onClick={() => setPhotoSheet(true)}
+          aria-label="Cambiar foto de perfil"
+          className="relative shrink-0 rounded-full cursor-pointer"
+        >
+          <Avatar url={profile?.avatar_url} name={profile?.full_name || 'Comprador'} size={58} />
+          <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#1a3bb0] border-2 border-white text-white flex items-center justify-center shadow-sm">
+            <Camera size={12} />
+          </span>
+        </button>
+        <div className="min-w-0 flex-1">
+          <h1 className="text-base font-black text-[#0b2545] truncate">{profile?.full_name || 'Mi cuenta'}</h1>
           <p className="text-xs text-[#4a5f7e]">{formatPePhone(profile?.phone)}</p>
-        </div>
-        <div className="w-10 h-10 rounded-full bg-[#1a3bb0] text-white flex items-center justify-center">
-          <User size={18} />
+          <button
+            type="button"
+            onClick={() => setPhotoSheet(true)}
+            className="text-[11px] font-black text-[#1a3bb0] mt-0.5 cursor-pointer"
+          >
+            {profile?.avatar_url ? 'Editar foto de perfil' : '+ Agregar foto de perfil'}
+          </button>
         </div>
       </div>
 

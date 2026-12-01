@@ -76,10 +76,16 @@ publicRouter.get('/avatar/:token', rateLimit({ name: 'public-avatar', windowMs: 
   const token = String(req.params.token);
   if (!/^[a-f0-9]{32}$/.test(token)) return res.status(404).end();
   const row = (await db
-    .prepare('SELECT image_b64 FROM merchant_avatars WHERE token = ? UNION ALL SELECT image_b64 FROM provider_avatars WHERE token = ? LIMIT 1')
-    .get(token, token)) as { image_b64: string } | undefined;
+    .prepare(
+      `SELECT image_b64, mime_type FROM merchant_avatars WHERE token = ?
+       UNION ALL SELECT image_b64, mime_type FROM provider_avatars WHERE token = ?
+       UNION ALL SELECT image_b64, mime_type FROM buyer_avatars WHERE token = ?
+       LIMIT 1`
+    )
+    .get(token, token, token)) as { image_b64: string; mime_type?: string | null } | undefined;
   if (!row) return res.status(404).end();
-  res.setHeader('Content-Type', 'image/jpeg');
+  const mime = row.mime_type && ['image/jpeg', 'image/png', 'image/webp'].includes(row.mime_type) ? row.mime_type : 'image/jpeg';
+  res.setHeader('Content-Type', mime);
   res.setHeader('Cache-Control', 'public, max-age=86400, immutable');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
   res.end(Buffer.from(row.image_b64, 'base64'));
@@ -121,9 +127,9 @@ publicRouter.get('/faq', (_req, res) => {
       {
         id: 'faq_credit_upcoming',
         category: 'Productos',
-        question: '¿Cuándo llegan BNPL diario y Crédito por niveles?',
+        question: '¿Cómo funcionan BNPL diario 0% y Crédito por niveles?',
         answer:
-          'Están programados para la Fase 4. Tus ventas validadas de hoy construyen tu historial de pre-scoring. Toca "Avísame cuando llegue" en Mis productos para recibir aviso prioritario.'
+          'Ya están activos desde Inicio y Mis productos: con BNPL diario repones mercadería al 0% (1 a 7 días de gracia según pagos puntuales) y con Crédito por niveles accedes a líneas rotativas en cuotas quincenales con proveedores de la red Kuota.'
       }
     ]
   });

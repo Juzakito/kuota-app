@@ -270,6 +270,43 @@ export async function openWaCreateOrGetSession(
 }
 
 /** Registra o verifica el webhook firmado de Kuota dentro de la sesión de OpenWA. */
+const OPENWA_WEBHOOK_EVENTS = [
+  'message.received',
+  'message.sent',
+  'message.ack',
+  'session.status',
+  'session.authenticated',
+  'session.disconnected'
+];
+
+// Caché corta en memoria (20 s) para distinguir ecos del bot de respuestas manuales del dueño en su celular
+const botEchoCache = new Map<string, { textPrefix: string; ts: number }>();
+
+export function recordBotOutboundEcho(sessionId: string, toPhone: string, text: string): void {
+  const digits = normalizeDigits(toPhone);
+  const key = `${sessionId}:${digits}`;
+  botEchoCache.set(key, { textPrefix: text.trim().slice(0, 60), ts: Date.now() });
+  if (botEchoCache.size > 400) {
+    const cutoff = Date.now() - 25_000;
+    for (const [k, v] of botEchoCache.entries()) {
+      if (v.ts < cutoff) botEchoCache.delete(k);
+    }
+  }
+}
+
+export function isRecentBotOutboundEcho(sessionId: string, toPhone: string, text: string): boolean {
+  const digits = normalizeDigits(toPhone);
+  const key = `${sessionId}:${digits}`;
+  const entry = botEchoCache.get(key);
+  if (!entry) return false;
+  if (Date.now() - entry.ts > 20_000) {
+    botEchoCache.delete(key);
+    return false;
+  }
+  const clean = text.trim().slice(0, 60);
+  return !clean || entry.textPrefix === clean || clean.startsWith(entry.textPrefix.slice(0, 24));
+}
+
 export async function openWaEnsureWebhook(
   gw: OpenWaGatewayConfig,
   sessionId: string,
@@ -285,6 +322,14 @@ export async function openWaEnsureWebhook(
     const hooks = Array.isArray(list.data) ? list.data : Array.isArray(list.data?.data) ? list.data.data : [];
     const match = hooks.find((h: any) => h?.url === webhookUrl && h?.active !== false);
     if (match?.id) {
+      const existingEvents: string[] = Array.isArray(match.events) ? match.events : [];
+      const missingSent = !existingEvents.includes('message.sent') && !existingEvents.includes('*');
+      if (missingSent) {
+        await openWaFetch(gw, `/api/sessions/${encodeURIComponent(sessionId)}/webhooks/${encodeURIComponent(String(match.id))}`, {
+          method: 'PUT',
+          body: { url: webhookUrl, events: OPENWA_WEBHOOK_EVENTS, secret: openWaWebhookSecret(), retryCount: 3 }
+        }).catch(() => {});
+      }
       return { ok: true, webhookId: String(match.id) };
     }
   }
@@ -293,7 +338,7 @@ export async function openWaEnsureWebhook(
     method: 'POST',
     body: {
       url: webhookUrl,
-      events: ['message.received', 'message.ack', 'session.status', 'session.authenticated', 'session.disconnected'],
+      events: OPENWA_WEBHOOK_EVENTS,
       secret: openWaWebhookSecret(),
       retryCount: 3
     }
@@ -428,6 +473,7 @@ export async function openWaSendText(
   text: string
 ): Promise<MessagingResult> {
   const digits = normalizeDigits(toPhone);
+  recordBotOutboundEcho(sessionId, digits, text);
   if (isTestMock(gw)) {
     return {
       delivered: true,

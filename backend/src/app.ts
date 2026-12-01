@@ -55,7 +55,7 @@ export async function createApp() {
   // Cuerpo crudo para verificar la firma de los webhooks; límite de tamaño.
   app.use(
     express.json({
-      limit: '200kb',
+      limit: '1500kb',
       verify: (req, _res, buf) => {
         (req as Request).rawBody = Buffer.from(buf);
       }
@@ -114,7 +114,7 @@ export async function createApp() {
     res.json({
       status: 'ok',
       app: 'Kuota Backend API',
-      version: '3.4.0',
+      version: '3.5.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       currency: 'PEN',
       sandbox: config.sandboxEnabled,

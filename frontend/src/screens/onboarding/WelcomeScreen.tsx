@@ -117,8 +117,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({ onSelectRole, onLo
             <div className="flex-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-black text-sm text-[#0b2545]">Quiero comprar</span>
-                <span className="text-[10px] font-bold text-[#1a3bb0] bg-[#eff3ff] px-2 py-0.5 rounded-full">
-                  Lista de espera
+                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-full">
+                  Agente IA activo
                 </span>
               </div>
               <p className="text-[11px] text-[#4a5f7e] mt-0.5 leading-snug">

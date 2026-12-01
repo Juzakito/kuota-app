@@ -54,7 +54,6 @@ import {
 import { useDialog } from '../../hooks/useDialog';
 import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
-import { photoToAvatar } from '../../utils/image';
 import { ChangePinPanel, DevicesPanel, LimitsPanel, SecurityActivityPanel } from './PaymentSecurityPanels';
 
 interface ProfileScreenProps {
@@ -64,6 +63,7 @@ interface ProfileScreenProps {
   onOpenProducts?: () => void;
   onOpenCatalog?: () => void;
   onFormalStatusChange?: (formal: boolean) => void;
+  initialFocus?: 'validator' | null;
 }
 
 const CATEGORY_OPTIONS = [
@@ -106,10 +106,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenFormalize,
   onOpenProducts,
   onOpenCatalog,
-  onFormalStatusChange
+  onFormalStatusChange,
+  initialFocus = null
 }) => {
   const toast = useToast();
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  const validatorSectionRef = useRef<HTMLDivElement>(null);
 
   // Datos reales del comercio (/merchants/me/account-profile)
   const [profile, setProfile] = useState<any>(null);
@@ -151,6 +153,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   // P10 · Canales de notificaciones
   const [pushEnabled, setPushEnabled] = useState(true);
+  const [workshopReminder, setWorkshopReminder] = useState(true);
   const [channels, setChannels] = useState({
     validated_payments: true,
     pos: true,
@@ -242,6 +245,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         .getNotificationPreferences()
         .then((s: any) => {
           setPushEnabled(Boolean(s.push_enabled));
+          if (typeof s.workshop_reminder === 'boolean') setWorkshopReminder(s.workshop_reminder);
           if (s.channels) setChannels((prev) => ({ ...prev, ...s.channels }));
         })
         .catch(() => {});
@@ -288,14 +292,20 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     );
   };
 
-  const handlePhoto = async (file: File) => {
+  useEffect(() => {
+    if (initialFocus === 'validator' && validatorSectionRef.current) {
+      validatorSectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [initialFocus]);
+
+  const handleCroppedPhoto = async (dataUrl: string) => {
     setAvatarBusy(true);
     try {
-      const r = await api.setAvatar(await photoToAvatar(file));
+      const r = await api.setAvatar(dataUrl);
       setAvatarUrl(r.avatar_url);
-      showToast('Foto actualizada.');
+      showToast('Foto del negocio actualizada.', 'success');
     } catch (err: any) {
-      showToast(err?.message || 'No pudimos guardar la foto.');
+      showToast(err?.message || 'No pudimos guardar la foto.', 'error');
     } finally {
       setAvatarBusy(false);
     }
@@ -406,7 +416,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     try {
       await v2Api.saveNotificationChannels({
         push_enabled: pushEnabled,
-        workshop_reminder: false,
+        workshop_reminder: workshopReminder,
         channels
       });
       showToast('Preferencias de notificaciones guardadas.');
@@ -452,7 +462,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       {photoSheet && (
         <PhotoSourceSheet
           hasPhoto={!!avatarUrl}
-          onFile={(f) => void handlePhoto(f)}
+          title="Foto del negocio"
+          onCropped={handleCroppedPhoto}
           onRemove={() => void removePhoto()}
           onClose={() => setPhotoSheet(false)}
         />
@@ -481,31 +492,40 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       </div>
 
       <div className="p-4 space-y-4">
-        {/* P1 · Encabezado del comercio */}
+        {/* Encabezado del comercio */}
         <section className="bg-white rounded-3xl p-4 shadow-sm border border-[#e1e8f8] flex items-center gap-3.5">
-          <div className="relative">
-            <Avatar url={avatarUrl} name={businessName} size={54} />
-            <button
-              type="button"
-              onClick={() => setPhotoSheet(true)}
-              disabled={avatarBusy}
-              aria-label="Cambiar foto del negocio"
-              className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-white border border-[#c9d5f3] text-[#00248b] flex items-center justify-center shadow-sm cursor-pointer"
-            >
-              <Camera size={13} />
-            </button>
+          <button
+            type="button"
+            onClick={() => setPhotoSheet(true)}
+            disabled={avatarBusy}
+            aria-label="Cambiar foto del negocio"
+            className="relative group shrink-0 rounded-full cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[#1a3bb0]"
+          >
+            <Avatar url={avatarUrl} name={businessName} size={60} />
+            <span className="absolute -bottom-1 -left-1 w-6 h-6 rounded-full bg-[#1a3bb0] border-2 border-white text-white flex items-center justify-center shadow-sm">
+              <Camera size={12} />
+            </span>
             {isFormal && (
-              <div className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-sm">
-                <BadgeCheck size={13} />
-              </div>
+              <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-emerald-600 border-2 border-white text-white flex items-center justify-center shadow-sm">
+                <BadgeCheck size={12} />
+              </span>
             )}
-          </div>
+          </button>
           <div className="min-w-0 flex-1">
             <h2 className="text-sm font-black text-[#0b2545] truncate">{businessName || 'Mi comercio'}</h2>
             <p className="text-[11px] text-[#4a5f7e] truncate">
               {[categoryLabel(category), zone || district].filter(Boolean).join(' · ') || 'Completa los datos de tu negocio'}
             </p>
-            {profile?.phone && <p className="text-[10px] text-[#4a5f7e] mt-0.5">{formatPePhone(profile.phone)}</p>}
+            <div className="flex items-center gap-2 mt-0.5">
+              {profile?.phone && <p className="text-[10px] text-[#4a5f7e]">{formatPePhone(profile.phone)}</p>}
+              <button
+                type="button"
+                onClick={() => setPhotoSheet(true)}
+                className="text-[10px] font-black text-[#1a3bb0] cursor-pointer"
+              >
+                {avatarUrl ? 'Editar foto' : '+ Foto'}
+              </button>
+            </div>
           </div>
         </section>
 
@@ -685,7 +705,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </h3>
 
           {/* P7 · Validador Yape y Plin */}
-          <div className="p-3 rounded-2xl bg-[#eff3ff] space-y-2.5">
+          <div ref={validatorSectionRef} className={`p-3 rounded-2xl bg-[#eff3ff] space-y-2.5 ${initialFocus === 'validator' ? 'ring-2 ring-[#1a3bb0]' : ''}`}>
             <div className="flex items-center justify-between gap-3">
               <div className="flex items-start gap-2.5 min-w-0">
                 <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">

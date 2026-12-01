@@ -10,10 +10,12 @@ import { v3Api, type DeliveryMethodItem, type MyStoreResponse, type StoreProduct
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { QrCode } from '../../components/QrCode';
+import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { StoreOrdersPanel } from './StoreOrdersPanel';
 import {
   ArrowLeft,
   Bot,
+  Camera,
   CheckCircle2,
   Copy,
   ExternalLink,
@@ -71,10 +73,13 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   const [pVisible, setPVisible] = useState(true);
   const [pExcluded, setPExcluded] = useState(false);
 
-  // T3 Entrega y políticas
-  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethodItem[]>([]);
+  // Entrega y políticas (guardamos texto crudo para editar comas y decimales sin cortes)
+  const [deliveryMethods, setDeliveryMethods] = useState<Array<DeliveryMethodItem & { zonesText: string; feeText: string }>>([]);
   const [returnPolicy, setReturnPolicy] = useState('');
   const [returnDays, setReturnDays] = useState('7');
+
+  // Selector de foto con recortador estilo Telegram (logo circular o producto cuadrado)
+  const [photoPickerTarget, setPhotoPickerTarget] = useState<'logo' | 'product' | null>(null);
 
   // T4 Agentes IA
   const [agentsMode, setAgentsMode] = useState<'ALL' | 'KUOTA_ONLY' | 'NONE'>('ALL');
@@ -100,11 +105,18 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         setExcludedIds((st.catalog || []).filter((p) => p.agent_excluded).map((p) => p.product_id));
         const dm = st.delivery_methods || [];
         const byType = new Map(dm.map((m) => [m.type, m]));
-        setDeliveryMethods([
+        const defaults: DeliveryMethodItem[] = [
           byType.get('PICKUP') || { type: 'PICKUP', label: 'Recojo en tienda', zones: [st.merchant_address || 'Tienda física'], fee_cents: 0, eta_text: 'Listo en 1 a 2 h', active: true },
           byType.get('LOCAL') || { type: 'LOCAL', label: 'Delivery local', zones: [st.merchant_district || 'Lima Metropolitana'], fee_cents: 1000, eta_text: 'Mismo día (2 a 4 h)', active: true },
           byType.get('PROVINCE') || { type: 'PROVINCE', label: 'Envío a provincia', zones: ['Todo el Perú (agencia)'], fee_cents: 2000, eta_text: '2 a 4 días hábiles', active: false }
-        ]);
+        ];
+        setDeliveryMethods(
+          defaults.map((m) => ({
+            ...m,
+            zonesText: (m.zones || []).join(', '),
+            feeText: m.fee_cents % 100 === 0 ? String(m.fee_cents / 100) : (m.fee_cents / 100).toFixed(2)
+          }))
+        );
         if (!st.store) setTab('T1');
         setLoadError(false);
       })
@@ -210,13 +222,22 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   const saveDeliveryAndPolicies = async () => {
     setSaving(true);
     try {
-      const activeMethods = deliveryMethods.filter((m) => m.active);
+      const normalized: DeliveryMethodItem[] = deliveryMethods.map((m) => ({
+        id: m.id,
+        type: m.type,
+        label: m.label,
+        zones: m.zonesText.split(',').map((z) => z.trim()).filter(Boolean),
+        fee_cents: m.type === 'PICKUP' ? 0 : Math.max(0, Math.round((Number(m.feeText.replace(',', '.')) || 0) * 100)),
+        eta_text: m.eta_text.trim() || 'Mismo día',
+        active: m.active
+      }));
+      const activeMethods = normalized.filter((m) => m.active);
       if (!activeMethods.length) {
         toast.error('Activa al menos un método de entrega.');
         setSaving(false);
         return;
       }
-      await v3Api.saveStoreDelivery(deliveryMethods);
+      await v3Api.saveStoreDelivery(normalized);
       await v3Api.saveMyStore({
         schedule_text: scheduleText.trim(),
         return_policy_text: returnPolicy.trim(),
@@ -270,6 +291,24 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
 
   return (
     <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-10">
+      {photoPickerTarget && (
+        <PhotoSourceSheet
+          hasPhoto={photoPickerTarget === 'logo' ? Boolean(logoUrl) : Boolean(pPhoto)}
+          title={photoPickerTarget === 'logo' ? 'Logo de tu tienda' : 'Foto del producto'}
+          shape={photoPickerTarget === 'logo' ? 'circle' : 'square'}
+          onCropped={(dataUrl) => {
+            if (photoPickerTarget === 'logo') setLogoUrl(dataUrl);
+            else setPPhoto(dataUrl);
+            toast.success(photoPickerTarget === 'logo' ? 'Logo listo. Guarda para publicar.' : 'Foto lista. Guarda el producto.');
+          }}
+          onRemove={() => {
+            if (photoPickerTarget === 'logo') setLogoUrl('');
+            else setPPhoto('');
+          }}
+          onClose={() => setPhotoPickerTarget(null)}
+        />
+      )}
+
       <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -282,28 +321,28 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
               <ArrowLeft size={18} />
             </button>
             <div className="min-w-0">
-              <h1 className="text-base font-black text-[#0b2545] truncate">Tienda Agentic Commerce</h1>
-              <p className="text-[11px] text-[#4a5f7e] truncate">UCP + MCP · 360 Pay directo (48 h)</p>
+              <h1 className="text-base font-black text-[#0b2545] truncate">Mi tienda online</h1>
+              <p className="text-[11px] text-[#4a5f7e] truncate">Web, WhatsApp y compradores IA · 360 Pay</p>
             </div>
           </div>
           {data?.store && (
             <span className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${data.store.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
-              {data.store.active ? 'LIVE' : 'PAUSADA'}
+              {data.store.active ? 'EN LÍNEA' : 'PAUSADA'}
             </span>
           )}
         </div>
 
-        {/* Navegación T1–T6 + O1 */}
+        {/* Navegación limpia sin códigos internos */}
         {data?.is_formal && (
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {(
               [
-                { id: 'T6', label: 'Mi tienda' },
-                { id: 'T1', label: 'T1 Identidad' },
-                { id: 'T2', label: `T2 Productos (${data.catalog_count})` },
-                { id: 'T3', label: 'T3 Entrega' },
-                { id: 'T4', label: 'T4 Agentes IA' },
-                { id: 'T5', label: 'T5 Vista previa' },
+                { id: 'T6', label: 'Resumen' },
+                { id: 'T1', label: 'Identidad' },
+                { id: 'T2', label: `Productos (${data.catalog_count})` },
+                { id: 'T3', label: 'Entrega' },
+                { id: 'T4', label: 'Agentes IA' },
+                { id: 'T5', label: 'Vista previa' },
                 { id: 'O1', label: `Pedidos${data.stats.awaiting_accept_count ? ` (${data.stats.awaiting_accept_count})` : ''}` }
               ] as const
             ).map((item) => (
@@ -422,22 +461,22 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   </>
                 ) : (
                   <div className="space-y-2.5">
-                    <h2 className="text-base font-black">Crea tu tienda en menos de 10 minutos</h2>
-                    <p className="text-xs text-blue-100">Se arma con tu catálogo V5, cobra con 360 Pay (48 h directo a tu cuenta) y vende a personas, WhatsApp y agentes IA.</p>
+                    <h2 className="text-base font-black">Crea tu tienda en minutos</h2>
+                    <p className="text-xs text-blue-100">Se arma con tu catálogo, cobra con 360 Pay directo a tu cuenta y vende por web y WhatsApp.</p>
                     <button type="button" onClick={() => setTab('T1')} className="w-full py-3 rounded-2xl bg-white text-[#00248b] font-black text-sm cursor-pointer">
-                      Empezar (T1 · Crear mi tienda)
+                      Crear mi tienda
                     </button>
                   </div>
                 )}
               </section>
 
-              {/* Accesos rápidos a T2, T3, T4, O1 y protocolos UCP/MCP */}
+              {/* Accesos rápidos */}
               <div className="grid grid-cols-2 gap-2.5">
                 {[
-                  { id: 'T2' as StoreTab, icon: Package, title: 'T2 · Productos', sub: `${data.catalog_count} ítems · stock y fotos` },
-                  { id: 'T3' as StoreTab, icon: Truck, title: 'T3 · Entrega', sub: `${deliveryMethods.filter((d) => d.active).length} métodos activos` },
-                  { id: 'T4' as StoreTab, icon: Bot, title: 'T4 · Agentes IA', sub: `Modo: ${agentsMode}` },
-                  { id: 'O1' as StoreTab, icon: ShoppingBag, title: 'O1–O3 · Pedidos', sub: `${data.stats.total_orders} totales · ${data.pending_refunds_count || 0} dev.` }
+                  { id: 'T2' as StoreTab, icon: Package, title: 'Productos', sub: `${data.catalog_count} ítems · stock y fotos` },
+                  { id: 'T3' as StoreTab, icon: Truck, title: 'Entrega', sub: `${deliveryMethods.filter((d) => d.active).length} métodos activos` },
+                  { id: 'T4' as StoreTab, icon: Bot, title: 'Agentes IA', sub: agentsMode === 'ALL' ? 'Todos activos' : agentsMode === 'KUOTA_ONLY' ? 'Solo Kuota' : 'Solo personas' },
+                  { id: 'O1' as StoreTab, icon: ShoppingBag, title: 'Pedidos', sub: `${data.stats.total_orders} totales · ${data.pending_refunds_count || 0} dev.` }
                 ].map((c) => (
                   <button
                     key={c.id}
@@ -468,12 +507,39 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
             </>
           )}
 
-          {/* ── T1 · Crear mi tienda (Identidad, URL /t/, logo y colores) ──── */}
+          {/* ── Identidad (URL /t/, logo con recortador y colores) ──── */}
           {tab === 'T1' && (
             <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Store size={16} className="text-[#1a3bb0]" /> T1 · Identidad de tu tienda</h2>
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Store size={16} className="text-[#1a3bb0]" /> Identidad de tu tienda</h2>
+
+              {/* Logo con recortador circular estilo Telegram */}
+              <div className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setPhotoPickerTarget('logo')}
+                  className="w-14 h-14 rounded-full bg-white border-2 border-[#d3dcf2] overflow-hidden flex items-center justify-center shrink-0 relative cursor-pointer"
+                >
+                  {logoUrl ? (
+                    <img src={logoUrl} alt="Logo" className="w-full h-full object-cover" />
+                  ) : (
+                    <Camera size={20} className="text-[#1a3bb0]" />
+                  )}
+                </button>
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-black text-[#0b2545]">Logo de la tienda</p>
+                  <p className="text-[10px] text-[#4a5f7e]">Recorte circular HD · JPG, PNG o WebP</p>
+                  <button
+                    type="button"
+                    onClick={() => setPhotoPickerTarget('logo')}
+                    className="mt-1 text-[11px] font-black text-[#1a3bb0] cursor-pointer"
+                  >
+                    {logoUrl ? 'Cambiar o recortar logo' : '+ Subir logo desde tu celular'}
+                  </button>
+                </div>
+              </div>
+
               <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">URL pública (/t/tu-negocio)</label>
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Enlace público (/t/tu-negocio)</label>
                 <input value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
               </div>
               <div>
@@ -482,21 +548,17 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#4a5f7e]">Descripción breve</label>
-                <input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Ej. Ropa peruana con delivery rápido y boleta automática" className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
+                <input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Ej. Ropa peruana con delivery rápido y boleta" className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[11px] font-bold text-[#4a5f7e]">WhatsApp del agente</label>
+                  <label className="text-[11px] font-bold text-[#4a5f7e]">WhatsApp de pedidos</label>
                   <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="9XXXXXXXX" className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
                 </div>
                 <div>
-                  <label className="text-[11px] font-bold text-[#4a5f7e]">Logo (URL opcional)</label>
-                  <input value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://..." className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
+                  <label className="text-[11px] font-bold text-[#4a5f7e]">Horario visible</label>
+                  <input value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
                 </div>
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">Horario de atención</label>
-                <input value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#4a5f7e]">Color principal</label>
@@ -508,22 +570,22 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <button type="button" disabled={saving} onClick={() => void saveIdentity()} className="py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
-                  {saving ? 'Guardando…' : 'Guardar T1'}
+                  {saving ? 'Guardando…' : 'Guardar identidad'}
                 </button>
                 <button type="button" onClick={() => setTab('T2')} className="py-3 rounded-2xl bg-[#eff3ff] text-[#00248b] text-xs font-black cursor-pointer">
-                  Siguiente: T2 Productos →
+                  Siguiente: Productos →
                 </button>
               </div>
             </section>
           )}
 
-          {/* ── T2 · Productos de la tienda (foto, descripción, stock, variantes) ── */}
+          {/* ── Productos de la tienda ── */}
           {tab === 'T2' && (
             <section className="space-y-3">
               <div className="flex items-center justify-between">
-                <h2 className="text-sm font-black text-[#0b2545]">T2 · Productos ({data.catalog.length})</h2>
+                <h2 className="text-sm font-black text-[#0b2545]">Productos ({data.catalog.length})</h2>
                 <button type="button" onClick={onOpenCatalog} className="text-xs font-black text-[#1a3bb0] cursor-pointer">
-                  + Agregar en Mi catálogo V5
+                  + Agregar al catálogo
                 </button>
               </div>
 
@@ -533,11 +595,37 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                     <p className="text-xs font-black text-[#0b2545]">Editar: {editingProd.name} ({soles(editingProd.price_cents)})</p>
                     <button type="button" onClick={() => setEditingProd(null)} className="text-xs font-bold text-[#4a5f7e] cursor-pointer">Cerrar</button>
                   </div>
+
+                  {/* Foto del producto con recortador cuadrado */}
+                  <div className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setPhotoPickerTarget('product')}
+                      className="w-14 h-14 rounded-2xl bg-white border border-[#d3dcf2] overflow-hidden flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      {pPhoto ? (
+                        <img src={pPhoto} alt={editingProd.name} className="w-full h-full object-cover" />
+                      ) : (
+                        <Camera size={18} className="text-[#1a3bb0]" />
+                      )}
+                    </button>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-[11px] font-black text-[#0b2545]">Foto del producto</p>
+                      <button
+                        type="button"
+                        onClick={() => setPhotoPickerTarget('product')}
+                        className="text-[11px] font-black text-[#1a3bb0] cursor-pointer"
+                      >
+                        {pPhoto ? 'Cambiar / recortar foto' : '+ Tomar o elegir foto'}
+                      </button>
+                    </div>
+                  </div>
+
                   <div>
                     <div className="flex justify-between items-center">
                       <label className="text-[11px] font-bold text-[#4a5f7e]">Descripción corta</label>
                       <button type="button" onClick={() => void suggestDescription()} className="text-[10px] font-black text-[#1a3bb0] cursor-pointer">
-                        ✨ Sugerir con agente
+                        ✨ Sugerir con IA
                       </button>
                     </div>
                     <textarea rows={2} value={pDesc} onChange={(e) => setPDesc(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
@@ -555,10 +643,6 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                     </div>
                   </div>
                   <div>
-                    <label className="text-[11px] font-bold text-[#4a5f7e]">Foto URL (opcional)</label>
-                    <input value={pPhoto} onChange={(e) => setPPhoto(e.target.value)} placeholder="https://..." className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
-                  </div>
-                  <div>
                     <label className="text-[11px] font-bold text-[#4a5f7e]">Variantes (ej. Talla: S, M, L | Color: Azul, Negro)</label>
                     <input value={pVariants} onChange={(e) => setPVariants(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
                   </div>
@@ -571,27 +655,36 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                     </label>
                   </div>
                   <button type="button" disabled={saving} onClick={() => void saveProd()} className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
-                    {saving ? 'Guardando…' : 'Guardar producto en tienda'}
+                    {saving ? 'Guardando…' : 'Guardar producto'}
                   </button>
                 </div>
               )}
 
               {data.catalog.length === 0 ? (
                 <div className="p-5 rounded-3xl bg-white border border-[#e1e8f8] text-center space-y-2">
-                  <p className="text-xs font-bold text-[#0b2545]">Aún no tienes productos en Mi catálogo V5</p>
+                  <p className="text-xs font-bold text-[#0b2545]">Aún no tienes productos en tu catálogo</p>
                   <button type="button" onClick={onOpenCatalog} className="px-4 py-2 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
-                    Ir a Mi catálogo V5
+                    Ir a mi catálogo
                   </button>
                 </div>
               ) : (
                 data.catalog.map((p) => (
-                  <div key={p.product_id} className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-xs font-black text-[#0b2545] truncate">{p.name} · {soles(p.price_cents)}</p>
-                      <p className="text-[10px] text-[#4a5f7e] truncate">
-                        {p.category} · {p.available_stock === null ? 'Siempre disponible' : `Stock disp.: ${p.available_stock} (res.: ${p.reserved_stock})`}
-                        {!p.visible ? ' · Oculto' : ''}{p.agent_excluded ? ' · Sin agentes' : ''}
-                      </p>
+                  <div key={p.product_id} className="p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2.5">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#eff3ff] overflow-hidden flex items-center justify-center shrink-0">
+                        {p.photos?.[0] ? (
+                          <img src={p.photos[0]} alt={p.name} className="w-full h-full object-cover" />
+                        ) : (
+                          <Package size={16} className="text-[#1a3bb0]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-black text-[#0b2545] truncate">{p.name} · {soles(p.price_cents)}</p>
+                        <p className="text-[10px] text-[#4a5f7e] truncate">
+                          {p.category} · {p.available_stock === null ? 'Siempre disp.' : `Stock: ${p.available_stock}`}
+                          {!p.visible ? ' · Oculto' : ''}{p.agent_excluded ? ' · Sin agentes' : ''}
+                        </p>
+                      </div>
                     </div>
                     <button type="button" onClick={() => openEditProd(p)} className="px-3 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black shrink-0 cursor-pointer">
                       Editar
@@ -602,10 +695,10 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
             </section>
           )}
 
-          {/* ── T3 · Entrega y políticas ────────────────────────────────────── */}
+          {/* ── Entrega y políticas ────────────────────────────────────── */}
           {tab === 'T3' && (
             <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Truck size={16} className="text-[#1a3bb0]" /> T3 · Entrega y políticas</h2>
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Truck size={16} className="text-[#1a3bb0]" /> Entrega y devoluciones</h2>
               {deliveryMethods.map((m, idx) => (
                 <div key={m.type} className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] space-y-2">
                   <div className="flex items-center justify-between">
@@ -617,7 +710,9 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                       />
                       {m.label}
                     </label>
-                    <span className="text-[10px] font-bold text-[#1a3bb0]">{m.type === 'PICKUP' ? 'Gratis' : soles(m.fee_cents)}</span>
+                    <span className="text-[10px] font-bold text-[#1a3bb0]">
+                      {m.type === 'PICKUP' ? 'Gratis' : soles(Math.max(0, Math.round((Number(m.feeText.replace(',', '.')) || 0) * 100)))}
+                    </span>
                   </div>
                   {m.active && (
                     <div className="grid grid-cols-2 gap-2">
@@ -627,13 +722,14 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                           <input
                             type="number"
                             min={0}
-                            value={(m.fee_cents / 100).toFixed(0)}
+                            step="0.5"
+                            value={m.feeText}
                             onChange={(e) =>
                               setDeliveryMethods((prev) =>
-                                prev.map((x, i) => (i === idx ? { ...x, fee_cents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)) } : x))
+                                prev.map((x, i) => (i === idx ? { ...x, feeText: e.target.value } : x))
                               )
                             }
-                            className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                            className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs font-bold"
                           />
                         </div>
                       )}
@@ -646,14 +742,15 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                         />
                       </div>
                       <div className="col-span-2">
-                        <label className="text-[10px] font-bold text-[#4a5f7e]">Zonas / dirección (separadas por coma)</label>
+                        <label className="text-[10px] font-bold text-[#4a5f7e]">Zonas / distritos (separados por coma)</label>
                         <input
-                          value={m.zones.join(', ')}
+                          value={m.zonesText}
                           onChange={(e) =>
                             setDeliveryMethods((prev) =>
-                              prev.map((x, i) => (i === idx ? { ...x, zones: e.target.value.split(',').map((z) => z.trim()).filter(Boolean) } : x))
+                              prev.map((x, i) => (i === idx ? { ...x, zonesText: e.target.value } : x))
                             )
                           }
+                          placeholder="Ej. Miraflores, San Isidro, Surco"
                           className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs"
                         />
                       </div>
@@ -675,12 +772,12 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
             </section>
           )}
 
-          {/* ── T4 · Agentes de IA (UCP + MCP) ──────────────────────────────── */}
+          {/* ── Agentes de IA ──────────────────────────────── */}
           {tab === 'T4' && (
             <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Bot size={16} className="text-[#1a3bb0]" /> T4 · Vender a agentes de IA</h2>
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Bot size={16} className="text-[#1a3bb0]" /> Compradores con IA</h2>
               <p className="text-[11px] text-[#4a5f7e] leading-relaxed">
-                Sin integrar código: Kuota expone tu tienda por <strong>UCP</strong> y <strong>MCP</strong>. Los agentes no negocian precios y todo cobro pasa por 360 Pay (tarifa S/ 3.82 · comisión Kuota 1 % mín. S/ 5 + IGV).
+                Permite que asistentes como ChatGPT, Gemini o el Agente Kuota compren tus productos a precio fijo con 360 Pay.
               </p>
               <div className="space-y-2">
                 {(
