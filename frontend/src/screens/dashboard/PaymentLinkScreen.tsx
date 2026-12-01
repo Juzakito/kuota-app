@@ -5,7 +5,7 @@ import { api, ApiError } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { profilesApi } from '../../api/profiles';
 import { isCancelled, newIdempotencyKey, paymentsApi, type PaymentLink } from '../../api/payments';
-import { playPaymentChime } from '../../services/paymentListener';
+import { dispatchEmergingAlert } from '../../services/notificationAlerts';
 import { track } from '../../lib/analytics';
 import {
   ArrowRight,
@@ -109,10 +109,17 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
 
   useEffect(() => {
     if (paymentSuccess) {
-      playPaymentChime();
+      void dispatchEmergingAlert({
+        title: `¡Cobro POS recibido! ${formatSoles(link?.amount_cents ?? 0)}`,
+        body: `${link?.concept || 'Pago confirmado'} · Boleta electrónica emitida.`,
+        kind: 'payment',
+        channel: 'payments',
+        openTab: 'ventas',
+        showInAppBanner: false
+      });
       track('pos_charge_paid', { amount_cents: link?.amount_cents ?? 0 });
     }
-  }, [paymentSuccess, link?.amount_cents]);
+  }, [paymentSuccess, link?.amount_cents, link?.concept]);
 
   const amountNumber = parseFloat(amountStr) || 0;
   const amountCents = Math.round(amountNumber * 100);

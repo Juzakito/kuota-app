@@ -6,6 +6,7 @@ import { App as NativeApp } from '@capacitor/app';
 import { StatusBar, Style } from '@capacitor/status-bar';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Bell,
   CheckCircle2,
   KeyRound,
   RotateCcw,
@@ -15,9 +16,15 @@ import {
   X
 } from 'lucide-react';
 import { KuotaBiometric } from './plugins/kuotaBiometric';
+import { KuotaNotifications, type NotificationTapPayload } from './plugins/kuotaNotifications';
 import { loginWithBiometric } from './services/biometricPin';
 import { verifyDeviceBeforeCharge } from './plugins/kuotaIntegrity';
 import { useSecureScreen } from './plugins/kuotaSecure';
+import {
+  dispatchEmergingAlert,
+  onEmergingBanner,
+  type EmergingBannerItem
+} from './services/notificationAlerts';
 import { useToast } from './components/toast-context';
 import { HelpFab } from './components/HelpFab';
 import { ToastProvider, ToastViewport } from './components/Toast';
@@ -126,6 +133,7 @@ function AppShell() {
   const [isFormal, setIsFormal] = useState<boolean>(false);
   const [accountChooserOpen, setAccountChooserOpen] = useState<boolean>(false);
   const [validatedBanner, setValidatedBanner] = useState<ValidatedPaymentAlert | null>(null);
+  const [emergingBanner, setEmergingBanner] = useState<EmergingBannerItem | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(() => typeof navigator !== 'undefined' && !navigator.onLine);
 
   const [locked, setLocked] = useState<boolean>(
@@ -461,6 +469,148 @@ function AppShell() {
       sub?.then((h) => h.remove());
     };
   }, []);
+
+  // Notificaciones emergentes in-app + captura de toque desde notificación nativa Android (heads-up)
+  const handleOpenNotifTarget = useCallback(
+    (payload: NotificationTapPayload | { openTab?: string; saleId?: string }) => {
+      const tab = payload.openTab;
+      if (payload.saleId) {
+        setSalesSubTab('movimientos');
+        setInitialSaleId(payload.saleId);
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('ventas');
+        return;
+      }
+      if (tab === 'pedidos') {
+        setSalesSubTab('pedidos');
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('ventas');
+      } else if (tab === 'ventas') {
+        setSalesSubTab('movimientos');
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('ventas');
+      } else if (tab === 'agente') {
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('agente');
+      } else if (tab === 'inicio') {
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('inicio');
+      }
+    },
+    [goTo]
+  );
+
+  useEffect(() => {
+    let timer: number | undefined;
+    const unsubBanner = onEmergingBanner((item) => {
+      setEmergingBanner(item);
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(() => setEmergingBanner(null), 5500);
+    });
+
+    let tapHandle: { remove: () => void } | null = null;
+    if (Capacitor.isNativePlatform()) {
+      void KuotaNotifications.consumeInitialTap()
+        .then((tap) => {
+          if (tap && (tap.openTab || tap.saleId)) handleOpenNotifTarget(tap);
+        })
+        .catch(() => {});
+      void KuotaNotifications.addListener('notificationTapped', (tap) => {
+        handleOpenNotifTarget(tap);
+      }).then((h) => {
+        tapHandle = h;
+      });
+    }
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      unsubBanner();
+      tapHandle?.remove();
+    };
+  }, [handleOpenNotifTarget]);
+
+  // Monitor en vivo de la bandeja del comercio: cada aviso nuevo salta emergente con sonido en el celular
+  useEffect(() => {
+    const SEEN_INBOX_KEY = 'kuota.notified_inbox_ids';
+    let initialized = false;
+    let seenIds = new Set<string>();
+    try {
+      const saved = JSON.parse(localStorage.getItem(SEEN_INBOX_KEY) ?? '[]');
+      if (Array.isArray(saved) && saved.length > 0) {
+        seenIds = new Set(saved.map(String));
+        initialized = true;
+      }
+    } catch {
+      /* ignorar */
+    }
+
+    const persistSeen = () => {
+      try {
+        localStorage.setItem(SEEN_INBOX_KEY, JSON.stringify([...seenIds].slice(-120)));
+      } catch {
+        /* ignorar */
+      }
+    };
+
+    const pollInbox = async () => {
+      if (!getMerchantId() || appMode !== 'commerce') return;
+      try {
+        const res = await v2Api.getNotificationsInbox();
+        const items = Array.isArray(res?.items) ? res.items : [];
+        if (!initialized) {
+          for (const it of items) {
+            if (it?.id) seenIds.add(String(it.id));
+          }
+          initialized = true;
+          persistSeen();
+          return;
+        }
+        const freshUnread = items.filter((it: any) => it?.id && !it.read_at && !seenIds.has(String(it.id)));
+        if (freshUnread.length === 0) return;
+        setNotificationsSeen(false);
+        for (const it of freshUnread.slice(0, 3)) {
+          seenIds.add(String(it.id));
+          const kindUpper = String(it.kind || '').toUpperCase();
+          const isPay = kindUpper.includes('PAY') || kindUpper.includes('POS') || kindUpper.includes('SETTLE');
+          const isAgent = kindUpper.includes('AGENT') || kindUpper.includes('ORDER') || kindUpper.includes('STORE');
+          const targetTab = kindUpper.includes('ORDER') || kindUpper.includes('STORE')
+            ? 'pedidos'
+            : kindUpper.includes('AGENT')
+              ? 'agente'
+              : 'ventas';
+          void dispatchEmergingAlert({
+            id: String(it.id),
+            title: String(it.title || 'Nuevo aviso Kuota'),
+            body: String(it.body || ''),
+            kind: isPay ? 'payment' : 'alert',
+            channel: isPay ? 'payments' : isAgent ? 'agent' : 'general',
+            openTab: targetTab,
+            saleId: isPay && typeof it.ref_id === 'string' && it.ref_id.startsWith('sale_') ? it.ref_id : undefined
+          });
+        }
+        persistSeen();
+      } catch {
+        /* silencioso si no hay red */
+      }
+    };
+
+    void pollInbox();
+    const interval = window.setInterval(() => void pollInbox(), 15_000);
+    const sub = Capacitor.isNativePlatform()
+      ? NativeApp.addListener('appStateChange', ({ isActive }) => {
+          if (isActive) void pollInbox();
+        })
+      : null;
+
+    return () => {
+      window.clearInterval(interval);
+      sub?.then((h) => h.remove());
+    };
+  }, [appMode, currentScreen]);
 
   const enterCommerce = () => {
     setAppMode('commerce');
@@ -815,7 +965,7 @@ function AppShell() {
                         S/ {(validatedBanner.amountCents / 100).toFixed(2)} · Validado
                       </p>
                       <p className="text-[10px] text-emerald-100 truncate">
-                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver detalle (V2)
+                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver el detalle
                       </p>
                     </div>
                   </button>
@@ -824,6 +974,55 @@ function AppShell() {
                     aria-label="Cerrar alerta"
                     onClick={() => setValidatedBanner(null)}
                     className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                  >
+                    <X size={15} />
+                  </button>
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Alerta emergente superior clickable para pedidos, agente WhatsApp, POS y pruebas */}
+          <AnimatePresence>
+            {emergingBanner && !validatedBanner && (
+              <motion.div
+                initial={{ opacity: 0, y: -28, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -24, scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 28 }}
+                className="absolute top-3 left-3 right-3 z-[62]"
+              >
+                <div
+                  className={`rounded-2xl px-3.5 py-2.5 shadow-2xl border flex items-center justify-between gap-2 text-white ${
+                    emergingBanner.kind === 'payment'
+                      ? 'bg-emerald-600 border-emerald-300/40'
+                      : emergingBanner.kind === 'warning'
+                        ? 'bg-amber-600 border-amber-300/40'
+                        : 'bg-[#00248b] border-blue-300/40'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = emergingBanner;
+                      setEmergingBanner(null);
+                      handleOpenNotifTarget(target);
+                    }}
+                    className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
+                  >
+                    <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
+                      <Bell size={16} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-xs font-black truncate">{emergingBanner.title}</p>
+                      <p className="text-[10.5px] text-white/90 line-clamp-2 leading-snug">{emergingBanner.body}</p>
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="Cerrar notificación"
+                    onClick={() => setEmergingBanner(null)}
+                    className="p-1 rounded-full hover:bg-white/15 cursor-pointer shrink-0"
                   >
                     <X size={15} />
                   </button>

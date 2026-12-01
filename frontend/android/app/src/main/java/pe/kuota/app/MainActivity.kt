@@ -1,12 +1,12 @@
 package pe.kuota.app
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import android.view.WindowManager
 import androidx.core.app.ActivityCompat
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.getcapacitor.BridgeActivity
 
@@ -15,7 +15,7 @@ class MainActivity : BridgeActivity() {
     companion object {
         @Volatile
         var isForeground: Boolean = false
-        private const val REQ_POST_NOTIFICATIONS = 4011
+        const val REQ_POST_NOTIFICATIONS = 4011
     }
 
     private var askedPostNotifications = false
@@ -30,12 +30,22 @@ class MainActivity : BridgeActivity() {
         registerPlugin(KuotaFilesPlugin::class.java)
         super.onCreate(savedInstanceState)
 
+        // Crear inmediatamente los canales emergentes (IMPORTANCE_HIGH) con tonos propios de Kuota.
+        KuotaAlertChannels.ensureChannels(this)
+        KuotaNotificationsPlugin.captureTapIntent(intent)
+
         // Defensa real contra tapjacking: ignora toques si una ventana superpuesta cubre el WebView.
         bridge?.webView?.filterTouchesWhenObscured = true
         // Android 13+: evita que la miniatura de "apps recientes" muestre datos del comercio.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             setRecentsScreenshotEnabled(false)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        KuotaNotificationsPlugin.captureTapIntent(intent)
     }
 
     // Al pasar a segundo plano se marca la ventana como segura: la miniatura de "apps recientes"
@@ -54,12 +64,10 @@ class MainActivity : BridgeActivity() {
         if (!KuotaSecurePlugin.sensitive) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        // V6 · Android 13+: si el comercio ya activó el Validador, solicitar permiso de notificaciones
-        // locales una vez para mostrar alertas con sonido cuando la app esté en segundo plano.
+        // Android 13+: solicitar permiso POST_NOTIFICATIONS para que todas las alertas sean emergentes y con sonido.
         if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !askedPostNotifications &&
-            NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName) &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             askedPostNotifications = true

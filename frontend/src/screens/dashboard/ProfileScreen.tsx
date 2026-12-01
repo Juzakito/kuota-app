@@ -33,11 +33,20 @@ import {
   X
 } from 'lucide-react';
 import { API_ORIGIN, api } from '../../api/client';
+import { Capacitor } from '@capacitor/core';
 import { isCancelled, promptPin } from '../../api/payments';
 import { v2Api } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import { supportDisplay, whatsappLink } from '../../config/support';
 import { KuotaBiometric } from '../../plugins/kuotaBiometric';
+import { KuotaNotifications } from '../../plugins/kuotaNotifications';
+import {
+  isHeadsUpEnabled,
+  isNotificationSoundEnabled,
+  sendTestEmergingNotification,
+  setHeadsUpEnabled,
+  setNotificationSoundEnabled
+} from '../../services/notificationAlerts';
 import { BiometricSetupSheet } from '../../components/BiometricSetupSheet';
 import { isBiometricEnabled, setBiometricEnabled } from '../../services/appSettings';
 import { forgetBiometric } from '../../services/biometricPin';
@@ -151,9 +160,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [biometricEnabled, setBiometricOn] = useState<boolean>(isBiometricEnabled());
   const [bioSheet, setBioSheet] = useState(false);
 
-  // P10 · Canales de notificaciones
+  // P10 · Canales de notificaciones + sonido y emergentes
   const [pushEnabled, setPushEnabled] = useState(true);
   const [workshopReminder, setWorkshopReminder] = useState(true);
+  const [headsUpOn, setHeadsUpOn] = useState<boolean>(() => isHeadsUpEnabled());
+  const [soundOn, setSoundOn] = useState<boolean>(() => isNotificationSoundEnabled());
+  const [androidPostGranted, setAndroidPostGranted] = useState<boolean>(true);
   const [channels, setChannels] = useState({
     validated_payments: true,
     pos: true,
@@ -241,6 +253,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } else if (activeModal === 'modal-invoices') {
       v2Api.getKuotaInvoices().then((r) => setKuotaInvoices(r.items ?? [])).catch(() => setKuotaInvoices([]));
     } else if (activeModal === 'modal-notif-prefs') {
+      if (Capacitor.isNativePlatform()) {
+        KuotaNotifications.checkPostPermission()
+          .then((r) => setAndroidPostGranted(Boolean(r?.granted)))
+          .catch(() => {});
+      }
       api
         .getNotificationPreferences()
         .then((s: any) => {
@@ -1274,6 +1291,56 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     <span>Notificaciones push activadas</span>
                     <input type="checkbox" checked={pushEnabled} onChange={(e) => setPushEnabled(e.target.checked)} className="w-4 h-4 accent-[#1a3bb0]" />
                   </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] text-[11px] font-bold cursor-pointer">
+                      <span>Emergentes</span>
+                      <input
+                        type="checkbox"
+                        checked={headsUpOn}
+                        onChange={(e) => {
+                          setHeadsUpOn(e.target.checked);
+                          setHeadsUpEnabled(e.target.checked);
+                        }}
+                        className="w-4 h-4 accent-[#1a3bb0]"
+                      />
+                    </label>
+                    <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] text-[11px] font-bold cursor-pointer">
+                      <span>Con sonido</span>
+                      <input
+                        type="checkbox"
+                        checked={soundOn}
+                        onChange={(e) => {
+                          setSoundOn(e.target.checked);
+                          setNotificationSoundEnabled(e.target.checked);
+                        }}
+                        className="w-4 h-4 accent-[#1a3bb0]"
+                      />
+                    </label>
+                  </div>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const r = await sendTestEmergingNotification();
+                        setAndroidPostGranted(r.granted);
+                        if (!r.granted && Capacitor.isNativePlatform()) {
+                          showToast('Activa las notificaciones de Kuota en Ajustes de Android.', 'info');
+                        }
+                      }}
+                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black cursor-pointer"
+                    >
+                      Probar alerta y sonido
+                    </button>
+                    {Capacitor.isNativePlatform() && (
+                      <button
+                        type="button"
+                        onClick={() => void KuotaNotifications.openAppNotificationSettings()}
+                        className="px-3 py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer"
+                      >
+                        {androidPostGranted ? 'Ajustes Android' : 'Activar permiso'}
+                      </button>
+                    )}
+                  </div>
                   <div className={`space-y-2 ${pushEnabled ? '' : 'opacity-50'}`}>
                     {[
                       { k: 'validated_payments', label: 'Pagos validados Yape y Plin' },

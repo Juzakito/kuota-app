@@ -1,12 +1,16 @@
 package pe.kuota.app
 
+import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
+import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.getcapacitor.JSArray
@@ -19,9 +23,37 @@ import com.getcapacitor.annotation.CapacitorPlugin
 @CapacitorPlugin(name = "KuotaNotifications")
 class KuotaNotificationsPlugin : Plugin() {
 
+    companion object {
+        @Volatile
+        private var instance: KuotaNotificationsPlugin? = null
+        @Volatile
+        private var pendingTap: JSObject? = null
+
+        fun captureTapIntent(intent: Intent?) {
+            val extras = intent?.extras ?: return
+            val openTab = extras.getString("open_tab")
+            val saleId = extras.getString("sale_id")
+            val notifId = extras.getString("notif_id")
+            if (openTab.isNullOrBlank() && saleId.isNullOrBlank() && notifId.isNullOrBlank()) return
+            val payload = JSObject().apply {
+                if (!openTab.isNullOrBlank()) put("openTab", openTab)
+                if (!saleId.isNullOrBlank()) put("saleId", saleId)
+                if (!notifId.isNullOrBlank()) put("notifId", notifId)
+            }
+            val active = instance
+            if (active != null) {
+                active.notifyListeners("notificationTapped", payload, true)
+            } else {
+                pendingTap = payload
+            }
+        }
+    }
+
     private var receiver: BroadcastReceiver? = null
 
     override fun load() {
+        instance = this
+        KuotaAlertChannels.ensureChannels(context)
         val filter = IntentFilter(KuotaNotificationService.ACTION_PAYMENT)
         receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
@@ -43,6 +75,7 @@ class KuotaNotificationsPlugin : Plugin() {
     }
 
     override fun handleOnDestroy() {
+        if (instance === this) instance = null
         receiver?.let {
             try {
                 activity.unregisterReceiver(it)
@@ -57,6 +90,68 @@ class KuotaNotificationsPlugin : Plugin() {
     fun checkPermission(call: PluginCall) {
         val granted = isListenerEnabled()
         call.resolve(JSObject().put("granted", granted))
+    }
+
+    @PluginMethod
+    fun checkPostPermission(call: PluginCall) {
+        val granted = KuotaAlertChannels.hasPostPermission(context)
+        call.resolve(JSObject().put("granted", granted))
+    }
+
+    @PluginMethod
+    fun requestPostPermission(call: PluginCall) {
+        KuotaAlertChannels.ensureChannels(context)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    MainActivity.REQ_POST_NOTIFICATIONS
+                )
+                call.resolve(JSObject().put("granted", false).put("requested", true))
+                return
+            }
+        }
+        call.resolve(JSObject().put("granted", KuotaAlertChannels.hasPostPermission(context)).put("requested", false))
+    }
+
+    @PluginMethod
+    fun showHeadsUpNotification(call: PluginCall) {
+        val title = call.getString("title")?.trim().orEmpty().ifEmpty { "Kuota" }
+        val body = call.getString("body")?.trim().orEmpty()
+        val channel = call.getString("channel") ?: "general"
+        val sound = call.getString("sound") ?: channel
+        val playSound = call.getBoolean("playSound", true) ?: true
+        val openTab = call.getString("openTab")
+        val saleId = call.getString("saleId")
+        val notifId = call.getString("notifId")
+
+        val posted = KuotaAlertChannels.showHeadsUp(
+            context = context.applicationContext,
+            title = title,
+            body = body,
+            channelKey = channel,
+            soundKind = sound,
+            playSound = playSound,
+            openTab = openTab,
+            saleId = saleId,
+            notifId = notifId
+        )
+        call.resolve(JSObject().put("posted", posted))
+    }
+
+    @PluginMethod
+    fun playNotificationSound(call: PluginCall) {
+        val kind = call.getString("kind") ?: "alert"
+        KuotaAlertChannels.playNativeSound(context.applicationContext, kind)
+        call.resolve(JSObject().put("played", true))
+    }
+
+    @PluginMethod
+    fun consumeInitialTap(call: PluginCall) {
+        val tap = pendingTap
+        pendingTap = null
+        call.resolve(tap ?: JSObject())
     }
 
     @PluginMethod
@@ -101,6 +196,32 @@ class KuotaNotificationsPlugin : Plugin() {
                 call.resolve()
             } catch (e: Exception) {
                 call.reject("No pudimos abrir los ajustes de notificaciones.", "FAILED", e)
+            }
+        }
+    }
+
+    @PluginMethod
+    fun openAppNotificationSettings(call: PluginCall) {
+        try {
+            val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            } else {
+                Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                    data = Uri.fromParts("package", activity.packageName, null)
+                    flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                }
+            }
+            activity.startActivity(intent)
+            call.resolve()
+        } catch (_: Exception) {
+            try {
+                openAppDetailsFallback()
+                call.resolve()
+            } catch (e: Exception) {
+                call.reject("No pudimos abrir los ajustes de alertas.", "FAILED", e)
             }
         }
     }

@@ -1,13 +1,13 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { AlertCircle, CheckCircle2, Info } from 'lucide-react';
+import { AlertCircle, Bell, CheckCircle2, Info, X } from 'lucide-react';
 import { ToastContext, type ToastApi, type ToastItem, type ToastKind } from './toast-context';
+import { playAlertSound } from '../services/notificationAlerts';
 
-// Avisos breves dentro del teléfono (reemplazan a window.alert, que bloquea la
-// interfaz y se sale del diseño). `ToastViewport` va dentro de la pantalla del
-// PhoneSimulator: su `position: fixed` queda relativo a ella.
+// Avisos emergentes dentro de la app con sonido corto en cada notificación.
+// `ToastViewport` va dentro de la pantalla del PhoneSimulator para mantenerse siempre visible arriba.
 
-const DURATION_MS: Record<ToastKind, number> = { success: 3200, info: 3200, error: 4800 };
+const DURATION_MS: Record<ToastKind, number> = { success: 3400, info: 3400, error: 4800 };
 const MAX_VISIBLE = 3;
 
 export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -27,6 +27,7 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
       const id = nextId.current++;
       setItems((list) => [...list.filter((t) => t.message !== message), { id, kind, message }].slice(-MAX_VISIBLE));
       timers.current.set(id, window.setTimeout(() => dismiss(id), DURATION_MS[kind]));
+      playAlertSound(kind === 'error' ? 'warning' : 'alert');
     },
     [dismiss]
   );
@@ -49,10 +50,28 @@ export const ToastProvider: React.FC<{ children: React.ReactNode }> = ({ childre
   return <ToastContext.Provider value={value}>{children}</ToastContext.Provider>;
 };
 
-const ICON: Record<ToastKind, { Icon: React.ComponentType<{ size?: number; className?: string }>; color: string }> = {
-  success: { Icon: CheckCircle2, color: 'text-emerald-400' },
-  error: { Icon: AlertCircle, color: 'text-red-400' },
-  info: { Icon: Info, color: 'text-blue-300' }
+const STYLE: Record<
+  ToastKind,
+  { Icon: React.ComponentType<{ size?: number; className?: string }>; iconCls: string; ringCls: string; label: string }
+> = {
+  success: {
+    Icon: CheckCircle2,
+    iconCls: 'text-emerald-400',
+    ringCls: 'border-emerald-400/40',
+    label: 'Listo'
+  },
+  error: {
+    Icon: AlertCircle,
+    iconCls: 'text-rose-400',
+    ringCls: 'border-rose-400/45',
+    label: 'Atención'
+  },
+  info: {
+    Icon: Info,
+    iconCls: 'text-sky-300',
+    ringCls: 'border-blue-400/40',
+    label: 'Kuota'
+  }
 };
 
 export const ToastViewport: React.FC = () => {
@@ -60,10 +79,10 @@ export const ToastViewport: React.FC = () => {
   const reduceMotion = useReducedMotion();
   if (!ctx) return null;
   return (
-    <div className="pointer-events-none fixed top-10 inset-x-0 z-[60] flex flex-col items-center gap-2 px-4">
+    <div className="pointer-events-none fixed top-3 inset-x-0 z-[70] flex flex-col items-center gap-2 px-3">
       <AnimatePresence initial={false}>
         {ctx.items.map((t) => {
-          const { Icon, color } = ICON[t.kind];
+          const { Icon, iconCls, ringCls, label } = STYLE[t.kind];
           return (
             <motion.button
               key={t.id}
@@ -71,16 +90,24 @@ export const ToastViewport: React.FC = () => {
               layout={!reduceMotion}
               role={t.kind === 'error' ? 'alert' : 'status'}
               aria-live={t.kind === 'error' ? 'assertive' : 'polite'}
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.96 }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -22, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.96 }}
-              transition={{ duration: 0.18 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 30 }}
               onClick={() => ctx.dismiss(t.id)}
               title="Cerrar aviso"
-              className="pointer-events-auto max-w-full bg-[#0b2545] text-white px-4 py-2.5 rounded-2xl shadow-xl flex items-start gap-2 text-xs font-bold text-left border border-blue-400/30 cursor-pointer"
+              className={`pointer-events-auto w-full max-w-sm bg-[#0b2545]/95 backdrop-blur-md text-white px-3.5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-left border ${ringCls} cursor-pointer`}
             >
-              <Icon size={17} className={`shrink-0 mt-0.5 ${color}`} />
-              <span className="leading-snug">{t.message}</span>
+              <span className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+                <Icon size={17} className={iconCls} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="flex items-center gap-1 text-[9.5px] font-black uppercase tracking-wider text-blue-200/90">
+                  <Bell size={10} /> {label}
+                </span>
+                <span className="block text-xs font-bold leading-snug text-white">{t.message}</span>
+              </span>
+              <X size={14} className="text-white/60 shrink-0" />
             </motion.button>
           );
         })}

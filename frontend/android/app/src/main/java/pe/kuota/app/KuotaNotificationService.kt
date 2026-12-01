@@ -1,20 +1,10 @@
 package pe.kuota.app
 
-import android.Manifest
 import android.app.Notification
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
-import android.media.RingtoneManager
-import android.os.Build
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
-import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
@@ -36,8 +26,11 @@ class KuotaNotificationService : NotificationListenerService() {
         private const val PENDING_PREFS = "kuota_notif_pending"
         private const val PENDING_KEY = "items"
         private const val MAX_PENDING = 50
-        private const val ALERT_CHANNEL_ID = "kuota_validated_payments"
         private val pendingLock = Any()
+        @Volatile
+        private var lastAlertKey: String = ""
+        @Volatile
+        private var lastAlertAt: Long = 0L
 
         // Lista blanca estricta de billeteras y bancos peruanos (APK-005 / APK-008 Google Play).
         private val PAYMENT_APPS = setOf(
@@ -225,81 +218,38 @@ class KuotaNotificationService : NotificationListenerService() {
         }
         sendBroadcast(broadcast)
 
-        // V6 · Si la app está en segundo plano o cerrada, emitir notificación nativa Android con sonido.
-        if (!MainActivity.isForeground) {
+        // V6 · Emitir siempre notificación emergente Android (heads-up) con sonido Kuota de pago validado.
+        // Evita duplicados si el banco/billetera actualiza la misma notificación en menos de 4 s.
+        val dedupKey = "$pkg|$amountCents|$opRef"
+        val now = System.currentTimeMillis()
+        if (dedupKey != lastAlertKey || now - lastAlertAt > 4_000L) {
+            lastAlertKey = dedupKey
+            lastAlertAt = now
             postValidatedAlert(channel, amountCents, payerName, opRef)
         }
     }
 
-    private fun ensureAlertChannel() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-        if (nm.getNotificationChannel(ALERT_CHANNEL_ID) != null) return
-        val ch = NotificationChannel(
-            ALERT_CHANNEL_ID,
-            "Pagos validados Yape y Plin",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Confirmaciones con sonido cuando recibes un pago real por Yape, Plin o banco."
-            enableVibration(true)
-        }
-        nm.createNotificationChannel(ch)
-    }
-
     private fun postValidatedAlert(channel: String, amountCents: Int, payerName: String, opRef: String) {
-        if (
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) {
-            return
+        val verb = when (channel) {
+            "YAPE" -> "Te yapearon"
+            "PLIN" -> "Te plinearon"
+            else -> "Recibiste"
         }
-        try {
-            ensureAlertChannel()
-            val verb = when (channel) {
-                "YAPE" -> "Te yapearon"
-                "PLIN" -> "Te plinearon"
-                else -> "Recibiste"
-            }
-            val soles = String.format(Locale.US, "S/ %.2f", amountCents / 100.0)
-            val alertTitle = "$verb $soles · Validado"
-            val alertBody = when {
-                payerName.isNotBlank() && opRef.isNotBlank() -> "$payerName · Op. $opRef · Toca para ver el detalle."
-                payerName.isNotBlank() -> "De $payerName · Toca para ver el detalle."
-                else -> "Pago real confirmado por Kuota. Toca para ver el detalle."
-            }
-
-            val launch = Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-                putExtra("open_tab", "ventas")
-            }
-            val pendingIntent = PendingIntent.getActivity(
-                this,
-                (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
-                launch,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
-            val notif = NotificationCompat.Builder(this, ALERT_CHANNEL_ID)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle(alertTitle)
-                .setContentText(alertBody)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setCategory(NotificationCompat.CATEGORY_MESSAGE)
-                .setSound(soundUri)
-                .setDefaults(NotificationCompat.DEFAULT_VIBRATE)
-                .setAutoCancel(true)
-                .setContentIntent(pendingIntent)
-                .build()
-
-            NotificationManagerCompat.from(this).notify(
-                (System.currentTimeMillis() and 0x7FFFFFFF).toInt(),
-                notif
-            )
-        } catch (_: SecurityException) {
-            // Sin permiso POST_NOTIFICATIONS en tiempo de ejecución
-        } catch (_: Exception) {
-            // Best-effort; la cola persistente ya guardó el pago para sincronizar al abrir la app.
+        val soles = String.format(Locale.US, "S/ %.2f", amountCents / 100.0)
+        val alertTitle = "$verb $soles · Validado"
+        val alertBody = when {
+            payerName.isNotBlank() && opRef.isNotBlank() -> "$payerName · Op. $opRef · Toca para ver el detalle."
+            payerName.isNotBlank() -> "De $payerName · Toca para ver el detalle."
+            else -> "Pago real confirmado por Kuota. Toca para ver el detalle."
         }
+        KuotaAlertChannels.showHeadsUp(
+            context = applicationContext,
+            title = alertTitle,
+            body = alertBody,
+            channelKey = "payments",
+            soundKind = "payment",
+            playSound = true,
+            openTab = "ventas"
+        )
     }
 }

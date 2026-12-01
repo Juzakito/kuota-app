@@ -1,10 +1,13 @@
 // P11 · Centro de notificaciones real (Kuota App v2 · APK-064).
 // Muestra la bandeja real del comercio (/merchants/me/notifications/inbox) sin copy de crédito.
 import React, { useEffect, useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { motion, AnimatePresence, useDragControls, useReducedMotion } from 'framer-motion';
 import { v2Api } from '../../api/v2';
 import { useDialog } from '../../hooks/useDialog';
-import { Bell, CheckCheck, CreditCard, Bot, Radio, Sparkles, X } from 'lucide-react';
+import { KuotaNotifications } from '../../plugins/kuotaNotifications';
+import { sendTestEmergingNotification } from '../../services/notificationAlerts';
+import { Bell, CheckCheck, CreditCard, Bot, Radio, Sparkles, Volume2, X } from 'lucide-react';
 
 interface NotificationsSheetProps {
   isOpen: boolean;
@@ -49,9 +52,16 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
   const [items, setItems] = useState<any[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [marking, setMarking] = useState(false);
+  const [postAllowed, setPostAllowed] = useState(true);
+  const [testingAlert, setTestingAlert] = useState(false);
 
   useEffect(() => {
     let alive = true;
+    if (Capacitor.isNativePlatform()) {
+      KuotaNotifications.checkPostPermission()
+        .then((r) => alive && setPostAllowed(Boolean(r?.granted)))
+        .catch(() => {});
+    }
     v2Api
       .getNotificationsInbox()
       .then((res) => {
@@ -164,17 +174,45 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
           </button>
         </div>
 
-        {unreadCount > 0 && (
-          <div className="mb-3 flex justify-end">
+        {/* Barra rápida: probar alerta emergente + activar permiso Android si falta */}
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            disabled={testingAlert}
+            onClick={async () => {
+              setTestingAlert(true);
+              try {
+                const res = await sendTestEmergingNotification();
+                setPostAllowed(res.granted);
+              } finally {
+                setTestingAlert(false);
+              }
+            }}
+            className="inline-flex items-center gap-1.5 text-xs font-black text-[#00248b] bg-[#eff3ff] hover:bg-[#e1e8f8] px-3 py-1.5 rounded-full cursor-pointer disabled:opacity-60"
+          >
+            <Volume2 size={14} /> {testingAlert ? 'Probando…' : 'Probar alerta y sonido'}
+          </button>
+
+          {unreadCount > 0 && (
             <button
               type="button"
               disabled={marking}
               onClick={() => void markAllRead()}
               className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1a3bb0] bg-[#eff3ff] px-3 py-1.5 rounded-full cursor-pointer"
             >
-              <CheckCheck size={14} /> Marcar todas como leídas
+              <CheckCheck size={14} /> Marcar leídas
             </button>
-          </div>
+          )}
+        </div>
+
+        {!postAllowed && Capacitor.isNativePlatform() && (
+          <button
+            type="button"
+            onClick={() => void KuotaNotifications.openAppNotificationSettings()}
+            className="mb-3 w-full p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-left text-[11px] font-bold text-amber-900 cursor-pointer"
+          >
+            Activa las notificaciones emergentes de Kuota en Ajustes de Android para ver alertas flotantes con sonido. →
+          </button>
         )}
 
         {loading ? (

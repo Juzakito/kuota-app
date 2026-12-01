@@ -8,6 +8,7 @@ import { getMerchantId } from '../api/client';
 import { v2Api } from '../api/v2';
 import { KuotaNotifications, type CapturedPaymentNotification } from '../plugins/kuotaNotifications';
 import { isListenerPreferred, onSettingsChange, setListenerPreferred } from './appSettings';
+import { playAlertSound } from './notificationAlerts';
 
 export type ListenerStatus = 'UNSUPPORTED' | 'NO_PERMISSION' | 'OFF' | 'ACTIVE';
 
@@ -49,38 +50,9 @@ export const setCaptureHandler = (fn: typeof onCaptured) => {
   onCaptured = fn;
 };
 
-let sharedAudioCtx: AudioContext | null = null;
-
-/** Reproduce un timbre corto de validación (V6 / K5) usando Web Audio API reutilizando un único AudioContext. */
+/** Reproduce el timbre de pago validado (nativo Kuota en Android o Web Audio en navegador). */
 export function playPaymentChime() {
-  try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
-      sharedAudioCtx = new AudioCtx();
-    }
-    const ctx = sharedAudioCtx;
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
-    const now = ctx.currentTime;
-    const notes = [880, 1174.66]; // A5 -> D6
-    notes.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(freq, now + idx * 0.11);
-      gain.gain.setValueAtTime(0.001, now + idx * 0.11);
-      gain.gain.exponentialRampToValueAtTime(0.18, now + idx * 0.11 + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.11 + 0.22);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + idx * 0.11);
-      osc.stop(now + idx * 0.11 + 0.24);
-    });
-  } catch {
-    /* entorno sin audio */
-  }
+  playAlertSound('payment');
 }
 
 /** Limpia cola local y registros vistos al cerrar sesión para no mezclar comercios en el mismo equipo. */
