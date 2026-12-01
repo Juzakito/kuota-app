@@ -263,7 +263,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '10',
+          'X-App-Version-Code': '11',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -332,6 +332,30 @@ export const v2Api = {
     }),
   simulateAgentInbound: (data: { customer_name: string; customer_phone: string; text: string }) =>
     apiRequest<{ sandbox: boolean; result: Record<string, any> }>('/agent/webhook/whatsapp/simulate', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  getMetaEmbeddedSignupConfig: () =>
+    apiRequest<{
+      configured: boolean;
+      app_id: string | null;
+      config_id: string | null;
+      graph_version: string;
+      redirect_uri: string;
+      oauth_url: string | null;
+      webhook_url: string;
+      verify_token_hint: string;
+    }>('/agent/meta/embedded-signup/config'),
+  exchangeMetaEmbeddedSignup: (data: { code: string; waba_id?: string; phone_number_id?: string; display_phone?: string }) =>
+    apiRequest<{
+      connected: boolean;
+      mode: string;
+      phone_number_id: string;
+      waba_id: string | null;
+      display_phone: string | null;
+      webhook_subscribed: boolean;
+      webhook_url: string;
+    }>('/agent/meta/embedded-signup/exchange', {
       method: 'POST',
       body: JSON.stringify(data)
     }),

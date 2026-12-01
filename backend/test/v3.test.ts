@@ -945,4 +945,69 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(cleared.status, 200);
     assert.equal(cleared.body.items.length, 0);
   });
+
+  test('v3.3 · Agente WhatsApp unificado con Tienda (/t/:slug, stock real + alternativas si agotado, pedidos O1 360 Pay) y Meta Embedded Signup', async () => {
+    // Asegurar que accept_kuota_payments esté activo para crear pedidos O1 con cupón 360 Pay desde WhatsApp
+    const cfgUpd = await call('PUT', '/agent/config', { accept_kuota_payments: true }, merchantA.headers);
+    assert.equal(cfgUpd.status, 200);
+
+    // 1. Poner stock = 0 en Casaca Denim (queda agotada) mientras Polo Pima sigue disponible
+    const zeroStock = await call(
+      'PUT',
+      `/store/me/products/${prodCasacaId}`,
+      { stock: 0, visible: true, agent_excluded: false },
+      merchantA.headers
+    );
+    assert.equal(zeroStock.status, 200);
+    assert.equal(zeroStock.body.product.available_stock, 0);
+
+    // Cliente pregunta en WhatsApp por la Casaca agotada -> el agente avisa sin stock y ofrece alternativa con botón!
+    const oosRes = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      { customer_name: 'Diego WA', customer_phone: '977889900', text: 'Quiero comprar la Casaca Denim Premium' },
+      merchantA.headers
+    );
+    assert.equal(oosRes.status, 201);
+    assert.equal(oosRes.body.result.out_of_stock, true);
+    assert.ok(String(oosRes.body.result.reply).toLowerCase().includes('agotado'));
+    assert.ok(String(oosRes.body.result.reply).includes(`/t/${storeSlug}`));
+    assert.ok(Array.isArray(oosRes.body.result.buttons) && oosRes.body.result.buttons.some((b: Json) => String(b.id).startsWith('ORDER:')));
+
+    // 2. Cliente pide el Polo Algodon Pima (con stock disponible) -> crea pedido real en store_orders (O1) con cupón 360 Pay!
+    const orderWa = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      { customer_name: 'Diego WA', customer_phone: '977889900', text: 'Quiero comprar el Polo Algodon Pima' },
+      merchantA.headers
+    );
+    assert.equal(orderWa.status, 201);
+    assert.ok(orderWa.body.result.store_order_id);
+    assert.ok(orderWa.body.result.pay360_code);
+    assert.ok(String(orderWa.body.result.reply).includes('360pay'));
+
+    // Verificar que el pedido de WhatsApp aparece en Ventas -> Pedidos (O1) con canal WHATSAPP
+    const o1List = await call('GET', '/store/me/orders?channel=WHATSAPP', undefined, merchantA.headers);
+    assert.equal(o1List.status, 200);
+    const waOrd = (o1List.body.items as Json[]).find((o) => o.id === orderWa.body.result.store_order_id);
+    assert.ok(waOrd);
+    assert.equal(waOrd.channel, 'WHATSAPP');
+    assert.equal(waOrd.status, 'PENDING_PAYMENT');
+
+    // 3. Meta Embedded Signup (Tech Provider): config + exchange OAuth code
+    const esCfg = await call('GET', '/agent/meta/embedded-signup/config', undefined, merchantA.headers);
+    assert.equal(esCfg.status, 200);
+    assert.ok(String(esCfg.body.webhook_url).includes('/api/v1/agent/webhook/whatsapp'));
+
+    const esExch = await call(
+      'POST',
+      '/agent/meta/embedded-signup/exchange',
+      { code: 'META_TEST_CODE_9911', display_phone: '51987111222' },
+      merchantA.headers
+    );
+    assert.equal(esExch.status, 200);
+    assert.equal(esExch.body.connected, true);
+    assert.equal(esExch.body.mode, 'MERCHANT_META_CLOUD');
+    assert.equal(esExch.body.webhook_subscribed, true);
+  });
 });

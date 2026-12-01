@@ -146,6 +146,134 @@ export async function sendWhatsAppInteractiveButtons(
   );
 }
 
+/** Envía una imagen de producto con pie de foto por Meta WhatsApp Business Cloud API v21.0. */
+export async function sendWhatsAppImage(
+  toPhone: string,
+  imageUrl: string,
+  caption: string,
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<MessagingResult> {
+  if (!/^https:\/\//i.test(imageUrl)) {
+    return sendWhatsAppText(toPhone, caption, creds);
+  }
+  const to = normalizeE164(toPhone);
+  return postMetaMessages(
+    {
+      recipient_type: 'individual',
+      to,
+      type: 'image',
+      image: { link: imageUrl, caption: caption.slice(0, 1024) }
+    },
+    creds
+  );
+}
+
+/**
+ * Intercambia el código OAuth de Meta Embedded Signup (Tech Provider) por un Access Token
+ * de negocio, detecta WABA / Phone Number ID si faltan y suscribe la WABA al webhook de Kuota.
+ */
+export async function exchangeMetaEmbeddedSignupCode(input: {
+  code: string;
+  wabaId?: string;
+  phoneNumberId?: string;
+  displayPhone?: string;
+}): Promise<{
+  ok: true;
+  accessToken: string;
+  wabaId: string;
+  phoneNumberId: string;
+  displayPhone: string | null;
+  webhookSubscribed: boolean;
+} | { ok: false; error: string }> {
+  const code = input.code.trim();
+  if (!code) return { ok: false, error: 'Falta el código OAuth de Meta Embedded Signup.' };
+
+  if (process.env.NODE_ENV === 'test' && code.startsWith('META_TEST_CODE_')) {
+    return {
+      ok: true,
+      accessToken: `EAATEST_embedded_${code.slice(-8)}`,
+      wabaId: input.wabaId?.trim() || '209876543219999',
+      phoneNumberId: input.phoneNumberId?.trim() || '109876543219999',
+      displayPhone: input.displayPhone?.trim() || '51987111222',
+      webhookSubscribed: true
+    };
+  }
+
+  const appId = (process.env.META_APP_ID || '').trim();
+  const appSecret = (process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim();
+  if (!appId || !appSecret) {
+    return { ok: false, error: 'Falta configurar META_APP_ID y WHATSAPP_APP_SECRET en el servidor para Embedded Signup.' };
+  }
+
+  try {
+    const tokUrl = new URL(`https://graph.facebook.com/${META_GRAPH_VERSION}/oauth/access_token`);
+    tokUrl.searchParams.set('client_id', appId);
+    tokUrl.searchParams.set('client_secret', appSecret);
+    tokUrl.searchParams.set('code', code);
+
+    const tokRes = await fetch(tokUrl.toString(), { method: 'GET', signal: AbortSignal.timeout(10_000) });
+    const tokJson = (await tokRes.json().catch(() => ({}))) as Record<string, any>;
+    const accessToken = typeof tokJson?.access_token === 'string' ? tokJson.access_token.trim() : '';
+    if (!tokRes.ok || !accessToken) {
+      return { ok: false, error: tokJson?.error?.message || 'Meta rechazó el intercambio del código OAuth.' };
+    }
+
+    let wabaId = (input.wabaId || '').trim();
+    let phoneNumberId = (input.phoneNumberId || '').trim();
+    let displayPhone = input.displayPhone?.trim() || null;
+
+    // Resolver WABA si el flujo Embedded Signup no lo devolvió en el evento de sesión
+    if (!wabaId) {
+      const dbg = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/debug_token?input_token=${encodeURIComponent(accessToken)}&access_token=${encodeURIComponent(`${appId}|${appSecret}`)}`,
+        { signal: AbortSignal.timeout(8000) }
+      );
+      const dbgJson = (await dbg.json().catch(() => ({}))) as Record<string, any>;
+      const granular = Array.isArray(dbgJson?.data?.granular_scopes) ? dbgJson.data.granular_scopes : [];
+      const waScope = granular.find((s: any) => s?.scope === 'whatsapp_business_management' || s?.scope === 'whatsapp_business_messaging');
+      if (Array.isArray(waScope?.target_ids) && waScope.target_ids[0]) {
+        wabaId = String(waScope.target_ids[0]);
+      }
+    }
+
+    // Resolver Phone Number ID desde la WABA
+    if (wabaId && !phoneNumberId) {
+      const pnRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(wabaId)}/phone_numbers`,
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal: AbortSignal.timeout(8000) }
+      );
+      const pnJson = (await pnRes.json().catch(() => ({}))) as Record<string, any>;
+      const firstPn = Array.isArray(pnJson?.data) ? pnJson.data[0] : null;
+      if (firstPn?.id) {
+        phoneNumberId = String(firstPn.id);
+        displayPhone = displayPhone || String(firstPn.display_phone_number || '');
+      }
+    }
+
+    if (!phoneNumberId) {
+      return { ok: false, error: 'No pudimos detectar tu Phone Number ID de WhatsApp Business. Verifica que tu número esté aprobado en Meta.' };
+    }
+
+    // Suscribir automáticamente la WABA del comercio al webhook de Kuota
+    let webhookSubscribed = false;
+    if (wabaId) {
+      const subRes = await fetch(
+        `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(wabaId)}/subscribed_apps`,
+        {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(8000)
+        }
+      );
+      webhookSubscribed = subRes.ok;
+    }
+
+    return { ok: true, accessToken, wabaId, phoneNumberId, displayPhone, webhookSubscribed };
+  } catch (e: any) {
+    return { ok: false, error: e?.message || 'Error conectando con Meta Graph API.' };
+  }
+}
+
 /** Marca un mensaje entrante como leído (doble check azul en el WhatsApp del cliente). */
 export async function markWhatsAppAsRead(
   wamid: string,

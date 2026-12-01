@@ -156,7 +156,7 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   const providerId = getProviderId();
   const headers = {
     'Content-Type': 'application/json',
-    'X-App-Version-Code': '10',
+    'X-App-Version-Code': '11',
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),

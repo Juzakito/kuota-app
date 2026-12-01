@@ -15,13 +15,16 @@ import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { fail, headerString } from '../security/http.js';
 import {
+  exchangeMetaEmbeddedSignupCode,
   markWhatsAppAsRead,
+  sendWhatsAppImage,
   sendWhatsAppInteractiveButtons,
   sendWhatsAppText,
   verifyMetaSignature,
   whatsappCloudEnabled,
   type MetaCloudCredentials
 } from '../integrations/messaging.js';
+import { createAgenticOrder, getEnrichedStoreCatalog } from '../services/agenticCommerce.service.js';
 
 export const agentRouter = Router();
 
@@ -584,7 +587,7 @@ type IncomingWhatsAppMessage = {
   buttonReplyId?: string;
 };
 
-async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage): Promise<Record<string, unknown>> {
+async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, origin = 'https://kuota-app-production.up.railway.app'): Promise<Record<string, unknown>> {
   if (msg.wamid) {
     const fresh = await db
       .prepare('INSERT INTO whatsapp_webhook_events (wamid, received_at) VALUES (?, ?) ON CONFLICT (wamid) DO NOTHING')
@@ -703,16 +706,25 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage): Pro
     return { conversation_id: conv.id, status: 'OWNER_HANDLING' };
   }
 
-  const products = (await db
-    .prepare('SELECT id, name, price_cents FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
-    .all(merchant.id)) as Array<{ id: string; name: string; price_cents: number }>;
+  // Catálogo unificado v3.2 (Mi catálogo V5 + stock real, fotos y Tienda Agentic /t/:slug)
+  const liveStore = (await db
+    .prepare(
+      `SELECT slug, title, active, status
+       FROM merchant_stores
+       WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
+       LIMIT 1`
+    )
+    .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
+
+  const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
+  const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
 
   const lower = msg.text.toLowerCase();
   let matched = msg.buttonReplyId?.startsWith('ORDER:')
-    ? products.find((p) => p.id === msg.buttonReplyId!.slice(6))
+    ? catalog.find((p) => p.product_id === msg.buttonReplyId!.slice(6))
     : undefined;
   if (!matched) {
-    matched = products.find((p) => {
+    matched = catalog.find((p) => {
       const tokens = p.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
       return tokens.some((t) => lower.includes(t));
     });
@@ -723,52 +735,119 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage): Pro
   const isFormal = merchant.ruc_verified === true;
   const payHint =
     isFormal && cfg.accept_kuota_payments
-      ? `puedes pagar con Yape/Plin (${cfg.yape_qr_label || merchant.business_name}) o con tarjeta vía Kuota Payments (con boleta electrónica automática)`
+      ? `puedes pagar con Yape/Plin (${cfg.yape_qr_label || merchant.business_name}) o con 360 Pay / Kuota Payments (boleta electrónica automática)`
       : `puedes pagar escaneando nuestro QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'nuestro negocio'})`;
 
   let replyText: string;
   let paymentRequestId: string | null = null;
+  let storeOrderId: string | null = null;
+  let pay360Code: string | null = null;
   let buttons: Array<{ id: string; title: string }> = [];
 
-  if (matched && buyIntent) {
-    const reqId = 'apay_' + uuidv4().substring(0, 10);
-    const saleId = 'sale_' + uuidv4().substring(0, 10);
-    paymentRequestId = reqId;
-    await db.tx(async () => {
-      await db
-        .prepare(
-          `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
-           VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
-        )
-        .run(saleId, merchant.id, matched!.price_cents, matched!.name, msg.customerName, ts);
-      await db
-        .prepare(
-          `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
-        )
-        .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, matched!.name, saleId, ts);
-      await db
-        .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
-        .run(matched!.name, matched!.price_cents, conv.id);
-    });
-    replyText = `${greet} Reservamos ${matched.name} por ${formatSoles(matched.price_cents)}. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
-    buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+  const matchedOutOfStock = Boolean(matched && matched.available_stock !== null && matched.available_stock <= 0);
+  const inStockCatalog = catalog.filter((p) => p.available_stock === null || p.available_stock > 0);
+
+  if (matched && matchedOutOfStock) {
+    // ACTPRD §3: si el producto no tiene stock, el agente lo dice y ofrece alternativas del mismo catálogo.
+    const alternatives = inStockCatalog
+      .filter((p) => p.product_id !== matched!.product_id)
+      .sort((a, b) => (a.category === matched!.category ? -1 : 0) - (b.category === matched!.category ? -1 : 0))
+      .slice(0, 2);
+    if (alternatives.length > 0) {
+      const altLines = alternatives.map((a) => `• ${a.name}: ${formatSoles(a.price_cents)}`).join('\n');
+      replyText = `${greet} En este momento *${matched.name}* está agotado. Te propongo estas alternativas disponibles ahora:\n${altLines}${storeUrl ? `\n🛍️ Ver tienda: ${storeUrl}` : ''}`;
+      buttons = [
+        ...alternatives.map((a) => ({ id: `ORDER:${a.product_id}`, title: a.name.slice(0, 20) })),
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ];
+    } else {
+      replyText = `${greet} En este momento *${matched.name}* está agotado y no tenemos otras unidades en stock. ¿Quieres que te avise un asesor cuando repongamos?`;
+      buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
+  } else if (matched && buyIntent) {
+    // ACTPRD §3: Si el comercio es formal con Tienda LIVE, registra el pedido en store_orders (O1) con cupón 360 Pay (24 h) y reserva stock!
+    if (isFormal && liveStore && cfg.accept_kuota_payments) {
+      const created = await createAgenticOrder({
+        slug: liveStore.slug,
+        items: [{ product_id: matched.product_id, qty: 1 }],
+        buyerName: msg.customerName,
+        buyerPhone: customerE164,
+        channel: 'WHATSAPP',
+        paymentMethod: 'PAY360_COUPON',
+        deliveryType: 'PICKUP',
+        autoMarkPaid: false
+      });
+      if (created.ok) {
+        storeOrderId = created.order.id;
+        pay360Code = created.payment?.payment_code ?? null;
+        const reqId = 'apay_' + uuidv4().substring(0, 10);
+        paymentRequestId = reqId;
+        await db.tx(async () => {
+          await db
+            .prepare(
+              `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'KUOTA_PAYMENTS', 'PENDING', NULL, ?)`
+            )
+            .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, `${matched!.name} (${storeOrderId})`, ts);
+          await db
+            .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
+            .run(`${matched!.name} · ${storeOrderId}`, matched!.price_cents, conv.id);
+        });
+        const trackLink = `${origin}/t/${liveStore.slug}?order=${storeOrderId}`;
+        replyText = `${greet} Creamos tu pedido *${storeOrderId}* (${matched.name}) por *${formatSoles(matched.price_cents)}* con stock reservado por 24 h.\n\n💳 *Pago con 360 Pay (Modo A):*\n1. Abre tu banco o Yape → Pago de servicios → *360pay*\n2. Ingresa el código: *${pay360Code}*\n\n🔗 Sigue tu pedido y boleta automática aquí: ${trackLink}`;
+        buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+      } else {
+        replyText = `${greet} ${created.message}`;
+        buttons = [{ id: 'CATALOG', title: 'Ver catálogo' }, { id: 'HUMAN', title: 'Hablar con asesor' }];
+      }
+    } else {
+      const reqId = 'apay_' + uuidv4().substring(0, 10);
+      const saleId = 'sale_' + uuidv4().substring(0, 10);
+      paymentRequestId = reqId;
+      await db.tx(async () => {
+        await db
+          .prepare(
+            `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
+             VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
+          )
+          .run(saleId, merchant.id, matched!.price_cents, matched!.name, msg.customerName, ts);
+        await db
+          .prepare(
+            `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
+          )
+          .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, matched!.name, saleId, ts);
+        await db
+          .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
+          .run(matched!.name, matched!.price_cents, conv.id);
+      });
+      replyText = `${greet} Reservamos ${matched.name} por ${formatSoles(matched.price_cents)}. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
+      buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
   } else if (matched) {
-    replyText = `${greet} Tenemos ${matched.name} a ${formatSoles(matched.price_cents)}. Si deseas pedirlo toca el botón o responde "Quiero ${matched.name}" y ${payHint}.`;
+    // Si el producto tiene foto HTTPS en la tienda, enviamos también la imagen por WhatsApp Cloud API
+    if (matched.photos?.[0] && /^https:\/\//i.test(matched.photos[0])) {
+      await sendWhatsAppImage(customerE164, matched.photos[0], `${matched.name} · ${formatSoles(matched.price_cents)}`, creds).catch(() => {});
+    }
+    const stockNote = matched.available_stock !== null ? ` (Stock disponible: ${matched.available_stock})` : '';
+    replyText = `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo toca el botón o responde "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\n🛍️ Tienda: ${storeUrl}` : ''}`;
     buttons = [
-      { id: `ORDER:${matched.id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
+      { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
       { id: 'CATALOG', title: 'Ver catálogo' },
       { id: 'HUMAN', title: 'Hablar con asesor' }
     ];
-  } else if (products.length > 0) {
-    const top = products.slice(0, 3).map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}`).join('\n');
-    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}\nToca un botón o dime qué deseas pedir.`;
+  } else if (inStockCatalog.length > 0) {
+    const top = inStockCatalog
+      .slice(0, 3)
+      .map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}${p.available_stock !== null ? ` (${p.available_stock} disp.)` : ''}`)
+      .join('\n');
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}${storeUrl ? `\n\n🛍️ Mira todo el catálogo online: ${storeUrl}` : ''}\nToca un botón o dime qué deseas pedir.`;
     buttons = [
-      ...products.slice(0, 2).map((p) => ({ id: `ORDER:${p.id}`, title: p.name.slice(0, 20) })),
+      ...inStockCatalog.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })),
       { id: 'HUMAN', title: 'Hablar con asesor' }
     ];
   } else {
-    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}. Cuéntame qué producto buscas y te ayudo al instante.`;
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}.${storeUrl ? ` Visita nuestra tienda: ${storeUrl}` : ''} Cuéntame qué producto buscas y te ayudo al instante.`;
     buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
   }
 
@@ -791,7 +870,11 @@ async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage): Pro
   return {
     conversation_id: conv.id,
     matched_product: matched?.name ?? null,
+    out_of_stock: matchedOutOfStock,
     payment_request_id: paymentRequestId,
+    store_order_id: storeOrderId,
+    pay360_code: pay360Code,
+    store_url: storeUrl,
     reply: replyText,
     buttons,
     wamid: delivery.message_id ?? null,
@@ -883,9 +966,10 @@ agentRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, res) => {
       .run(st.status, st.wamid);
   }
 
+  const origin = requestOrigin(req);
   const processed: Array<Record<string, unknown>> = [];
   for (const msg of incoming) {
-    processed.push(await processIncomingWhatsAppMessage(msg));
+    processed.push(await processIncomingWhatsAppMessage(msg, origin));
   }
 
   res.status(200).json({
@@ -908,13 +992,113 @@ agentRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (req, res)
   if (phone.length !== 9 || !text) {
     return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y el mensaje de prueba.');
   }
-  const result = await processIncomingWhatsAppMessage({
-    metaPhoneNumberId: cfg.meta_phone_number_id ?? undefined,
-    businessPhone: cleanPhone(cfg.whatsapp_phone),
-    merchantIdHint: merchant.id,
-    customerPhone: phone,
-    customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente Prueba',
-    text
-  });
+  const result = await processIncomingWhatsAppMessage(
+    {
+      metaPhoneNumberId: cfg.meta_phone_number_id ?? undefined,
+      businessPhone: cleanPhone(cfg.whatsapp_phone),
+      merchantIdHint: merchant.id,
+      customerPhone: phone,
+      customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente Prueba',
+      text
+    },
+    requestOrigin(req)
+  );
   res.status(201).json({ sandbox: true, result });
+});
+
+// ── Meta Embedded Signup (Tech Provider · 1-clic para comercios sin tocar Meta for Developers) ──
+agentRouter.get('/meta/embedded-signup/config', async (req, res) => {
+  await getMerchantProfile(req);
+  const origin = requestOrigin(req);
+  const appId = (process.env.META_APP_ID || '').trim();
+  const configId = (process.env.META_EMBEDDED_SIGNUP_CONFIG_ID || '').trim();
+  const graphVersion = process.env.WHATSAPP_API_VERSION || 'v21.0';
+  const redirectUri = `${origin}/api/v1/agent/meta/embedded-signup/callback`;
+  const configured = Boolean(appId && configId);
+  const oauthUrl = configured
+    ? `https://www.facebook.com/${graphVersion}/dialog/oauth?client_id=${encodeURIComponent(appId)}&config_id=${encodeURIComponent(configId)}&response_type=code&override_default_response_type=true&redirect_uri=${encodeURIComponent(redirectUri)}`
+    : null;
+
+  res.json({
+    configured,
+    app_id: appId || null,
+    config_id: configId || null,
+    graph_version: graphVersion,
+    redirect_uri: redirectUri,
+    oauth_url: oauthUrl,
+    webhook_url: `${origin}/api/v1/agent/webhook/whatsapp`,
+    verify_token_hint: process.env.WHATSAPP_VERIFY_TOKEN || (config.isProd ? 'Configurar WHATSAPP_VERIFY_TOKEN' : 'kuota_wa_verify')
+  });
+});
+
+// Callback HTML ligero para capturar `code` tras Facebook Login for Business en navegador/WebView
+agentRouter.get('/meta/embedded-signup/callback', (req, res) => {
+  const code = typeof req.query.code === 'string' ? req.query.code.replace(/[^A-Za-z0-9_.-]/g, '').slice(0, 400) : '';
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.send(
+    `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Meta Embedded Signup · Kuota</title><style>body{font-family:system-ui,sans-serif;background:#f5f7ff;color:#0b2545;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px}.card{background:#fff;border:1px solid #dbe3f6;border-radius:20px;padding:24px;max-width:420px;width:100%;text-align:center}.code{font-family:monospace;background:#eff3ff;padding:12px;border-radius:12px;word-break:break-all;font-size:12px;margin:12px 0}</style></head><body><div class="card"><h2>${code ? '¡Autorización de Meta lista!' : 'No se recibió código OAuth'}</h2><p style="font-size:13px;color:#4a5f7e">${code ? 'Copia este código y pégalo en Kuota → Agente → Configurar (G1) para terminar la conexión automática:' : 'Vuelve a intentarlo desde la app Kuota.'}</p>${code ? `<div class="code">${code}</div>` : ''}</div></body></html>`
+  );
+});
+
+agentRouter.post('/meta/embedded-signup/exchange', agentMsgLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  await ensureConfig(merchant.id);
+  const b = (req.body ?? {}) as Record<string, any>;
+  const code = typeof b.code === 'string' ? b.code.trim() : '';
+  if (!code) return fail(res, 422, 'OAUTH_CODE_REQUIRED', 'Ingresa el código devuelto por Meta Embedded Signup.');
+
+  const exchanged = await exchangeMetaEmbeddedSignupCode({
+    code,
+    wabaId: typeof b.waba_id === 'string' ? b.waba_id : undefined,
+    phoneNumberId: typeof b.phone_number_id === 'string' ? b.phone_number_id : undefined,
+    displayPhone: typeof b.display_phone === 'string' ? b.display_phone : undefined
+  });
+  if (!exchanged.ok) {
+    return fail(res, 422, 'META_EMBEDDED_SIGNUP_FAILED', exchanged.error);
+  }
+
+  const taken = (await db
+    .prepare('SELECT merchant_id FROM agent_configs WHERE meta_phone_number_id = ? AND merchant_id <> ? LIMIT 1')
+    .get(exchanged.phoneNumberId, merchant.id)) as { merchant_id: string } | undefined;
+  if (taken) {
+    return fail(res, 409, 'META_PHONE_IN_USE', 'Ese número de WhatsApp Business ya está vinculado a otro comercio en Kuota.');
+  }
+
+  const ts = nowIso();
+  const encToken = encryptSecret(exchanged.accessToken);
+  const cleanDisplay = exchanged.displayPhone ? cleanPhone(exchanged.displayPhone) : null;
+  await db
+    .prepare(
+      `UPDATE agent_configs
+       SET active = TRUE,
+           whatsapp_connected = TRUE,
+           whatsapp_phone = COALESCE(?, whatsapp_phone),
+           meta_phone_number_id = ?,
+           meta_waba_id = ?,
+           meta_access_token_enc = ?,
+           meta_display_phone = ?,
+           meta_connected_at = ?,
+           updated_at = ?
+       WHERE merchant_id = ?`
+    )
+    .run(
+      cleanDisplay && cleanDisplay.length === 9 ? `+51${cleanDisplay}` : null,
+      exchanged.phoneNumberId,
+      exchanged.wabaId || null,
+      encToken,
+      exchanged.displayPhone,
+      ts,
+      ts,
+      merchant.id
+    );
+
+  res.json({
+    connected: true,
+    mode: 'MERCHANT_META_CLOUD',
+    phone_number_id: exchanged.phoneNumberId,
+    waba_id: exchanged.wabaId || null,
+    display_phone: exchanged.displayPhone,
+    webhook_subscribed: exchanged.webhookSubscribed,
+    webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`
+  });
 });

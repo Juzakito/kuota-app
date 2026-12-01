@@ -102,6 +102,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   }, [view, g8Catalog.length]);
 
   const [busy, setBusy] = useState(false);
+  const [embeddedCfg, setEmbeddedCfg] = useState<{
+    configured: boolean;
+    oauth_url: string | null;
+    webhook_url: string;
+    verify_token_hint: string;
+  } | null>(null);
+  const [embeddedCode, setEmbeddedCode] = useState('');
   const didInitRouteRef = useRef(false);
 
   const loadOverview = useCallback(() => {
@@ -131,7 +138,30 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
 
   useEffect(() => {
     loadOverview();
+    v2Api.getMetaEmbeddedSignupConfig().then(setEmbeddedCfg).catch(() => {});
   }, [loadOverview]);
+
+  const handleExchangeEmbeddedCode = async () => {
+    if (!embeddedCode.trim()) return;
+    setBusy(true);
+    try {
+      const r = await v2Api.exchangeMetaEmbeddedSignup({
+        code: embeddedCode.trim(),
+        waba_id: metaWabaId.trim() || undefined,
+        phone_number_id: metaPhoneId.trim() || undefined,
+        display_phone: waPhone || undefined
+      });
+      setEmbeddedCode('');
+      toast.success(
+        `¡WhatsApp Business conectado automáticamente (${r.phone_number_id})${r.webhook_subscribed ? ' y webhook suscrito' : ''}!`
+      );
+      loadOverview();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos completar Meta Embedded Signup.');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const openConversations = async () => {
     setView('G4');
@@ -497,16 +527,61 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
             </div>
           </div>
 
-          {/* 2. Credenciales oficiales Meta WhatsApp Business Cloud API */}
+          {/* 2. Conexión 1-clic Meta Embedded Signup (Tech Provider) + Modo pruebas Meta Cloud API */}
           <div className="space-y-3 bg-white p-4 rounded-3xl border border-[#e1e8f8]">
-            <h2 className="text-xs font-black text-[#0b2545]">2. Meta WhatsApp Business Cloud API (Oficial)</h2>
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-black text-[#0b2545]">2. Meta WhatsApp Business Cloud API</h2>
+              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                Sincronizado con Tienda + O1
+              </span>
+            </div>
             <p className="text-[11px] text-[#4a5f7e] leading-snug">
-              Ingresa las credenciales de tu app en <strong>developers.facebook.com</strong> (tu token se cifra con AES-256-GCM) y configura este webhook en Meta:
+              Tu agente comparte tu tienda <strong>/t/slug</strong>, verifica <strong>stock real</strong> (ofrece alternativas si algo se agota) y registra pedidos con <strong>360 Pay</strong> directo en Ventas → Pedidos (O1).
             </p>
+
+            {/* Opción A: Meta Embedded Signup (1-clic para comercios) */}
+            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
+              <p className="text-[11px] font-black text-emerald-900">Opción rápida · Meta Embedded Signup (1 clic)</p>
+              {embeddedCfg?.configured && embeddedCfg.oauth_url ? (
+                <>
+                  <p className="text-[10px] text-emerald-900/90 leading-snug">
+                    Inicia sesión con tu cuenta de Facebook/WhatsApp Business y Kuota configurará tu número y webhook automáticamente.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => window.open(embeddedCfg.oauth_url!, '_blank', 'noopener')}
+                    className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer"
+                  >
+                    Abrir conexión Meta WhatsApp Business
+                  </button>
+                  <div className="flex gap-2">
+                    <input
+                      value={embeddedCode}
+                      onChange={(e) => setEmbeddedCode(e.target.value)}
+                      placeholder="Pega aquí el código devuelto por Meta"
+                      className="flex-1 px-2.5 py-2 rounded-xl bg-white border border-emerald-200 font-mono text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      disabled={busy || !embeddedCode.trim()}
+                      onClick={() => void handleExchangeEmbeddedCode()}
+                      className="px-3 py-2 rounded-xl bg-[#00248b] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
+                    >
+                      Activar
+                    </button>
+                  </div>
+                </>
+              ) : (
+                <p className="text-[10px] text-emerald-900/90 leading-snug">
+                  Para habilitar el botón 1-clic en producción para todos los comercios, agrega <code className="font-mono font-bold">META_APP_ID</code> y <code className="font-mono font-bold">META_EMBEDDED_SIGNUP_CONFIG_ID</code> en Railway. Mientras tanto, conecta directo abajo con tu app de Meta for Developers.
+                </p>
+              )}
+            </div>
+
             {overview.meta_cloud?.webhook_url && (
               <div className="p-2.5 rounded-xl bg-[#f7f9ff] border border-[#d3dcf2] space-y-1.5 text-[11px]">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#4a5f7e]">Webhook URL</span>
+                  <span className="font-bold text-[#4a5f7e]">Webhook URL (pegar en Meta)</span>
                   <button
                     type="button"
                     onClick={() => {
