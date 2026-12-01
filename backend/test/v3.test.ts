@@ -722,4 +722,227 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(afterRev.status, 404);
     assert.equal(afterRev.body.error?.code, 'BIOMETRIC_KEY_NOT_FOUND');
   });
+
+  test('v3.2 ACTPRD Fase 3a · Tienda T1–T6, stock con reserva, entrega, 360 Pay Modo A, código entrega O2 y devolución O3 con Nota de Crédito', async () => {
+    // T2: configurar stock finito = 3, categoría, descripción y sugerencia IA
+    const sug = await call('POST', `/store/me/products/${prodCasacaId}/suggest-description`, { category: 'Ropa y moda' }, merchantA.headers);
+    assert.equal(sug.status, 200);
+    assert.ok(String(sug.body.suggestion).includes('Casaca Denim Premium'));
+
+    const updProd = await call(
+      'PUT',
+      `/store/me/products/${prodCasacaId}`,
+      {
+        description: sug.body.suggestion,
+        category: 'Ropa y moda',
+        variants: [{ name: 'Talla', options: ['M', 'L'] }],
+        stock: 3,
+        visible: true,
+        agent_excluded: false
+      },
+      merchantA.headers
+    );
+    assert.equal(updProd.status, 200);
+    assert.equal(updProd.body.product.available_stock, 3);
+
+    // T3: configurar métodos de entrega (Recojo gratis + Delivery local S/ 12)
+    const delSave = await call(
+      'PUT',
+      '/store/me/delivery',
+      {
+        methods: [
+          { type: 'PICKUP', label: 'Recojo en Gamarra', zones: ['La Victoria'], fee_cents: 0, eta_text: '1 h', active: true },
+          { type: 'LOCAL', label: 'Delivery Lima', zones: ['Miraflores', 'Surco', 'San Isidro'], fee_cents: 1200, eta_text: 'Hoy 3 h', active: true }
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(delSave.status, 200);
+    assert.equal(delSave.body.methods.length, 2);
+
+    // T4: controles de agentes (ALL + tope S/ 1,500)
+    const agCtrl = await call('PUT', '/store/me/agents', { agents_mode: 'ALL', agent_max_order_cents: 150_000 }, merchantA.headers);
+    assert.equal(agCtrl.status, 200);
+
+    // W1: página pública oficial /t/:slug (ACTPRD) contiene UCP, MCP y Libro de Reclamaciones
+    const pageT = await fetch(`${origin}/t/${storeSlug}`);
+    assert.equal(pageT.status, 200);
+    const htmlT = await pageT.text();
+    assert.ok(htmlT.includes('UCP + MCP'));
+    assert.ok(htmlT.includes('Libro de Reclamaciones'));
+
+    // W3/W4: pedido web con cupón 360 Pay (Modo A) x2 -> reserva 2 unidades (disponible pasa 3 -> 1)
+    const ord = await call('POST', `/store/public/${storeSlug}/orders`, {
+      items: [{ product_id: prodCasacaId, qty: 2 }],
+      buyer_name: 'Sofía Web',
+      buyer_phone: '922334455',
+      delivery_type: 'LOCAL',
+      delivery_address: 'Av. Larco 450, Miraflores',
+      payment_method: 'PAY360_COUPON',
+      channel: 'WEB'
+    });
+    assert.equal(ord.status, 201);
+    assert.equal(ord.body.status, 'PENDING_PAYMENT');
+    assert.equal(ord.body.shipping_cents, 1200);
+    assert.equal(ord.body.total_cents, 25_200);
+    assert.ok(ord.body.payment?.payment_code);
+
+    const prodsAfterReserve = await call('GET', '/store/me/products', undefined, merchantA.headers);
+    const casacaAfterReserve = prodsAfterReserve.body.items.find((p: Json) => p.product_id === prodCasacaId);
+    assert.equal(casacaAfterReserve.reserved_stock, 2);
+    assert.equal(casacaAfterReserve.available_stock, 1);
+
+    // Webhook firmado 360 Pay (sandbox/360pay/pay-order) -> marca PAID, descuenta stock real, emite boleta y revela delivery_code
+    const paid360 = await call('POST', '/sandbox/360pay/pay-order', { order_id: ord.body.id, method: 'YAPE' });
+    assert.equal(paid360.status, 200);
+    assert.equal(paid360.body.webhook.reason, 'ORDER_PAID');
+    assert.ok(paid360.body.webhook.boleta_number);
+    assert.match(String(paid360.body.webhook.delivery_code), /^[A-Z0-9]{6}$/);
+    const delCode = String(paid360.body.webhook.delivery_code);
+
+    const prodsAfterPay = await call('GET', '/store/me/products', undefined, merchantA.headers);
+    const casacaAfterPay = prodsAfterPay.body.items.find((p: Json) => p.product_id === prodCasacaId);
+    assert.equal(casacaAfterPay.stock, 1);
+    assert.equal(casacaAfterPay.reserved_stock, 0);
+
+    // O2: Aceptar -> En camino -> Código incorrecto rechazado (422) -> Código correcto marca DELIVERED
+    const acc = await call('POST', `/store/me/orders/${ord.body.id}/accept`, {}, merchantA.headers);
+    assert.equal(acc.status, 200);
+    assert.equal(acc.body.status, 'ACCEPTED');
+
+    const shp = await call('POST', `/store/me/orders/${ord.body.id}/ship`, {}, merchantA.headers);
+    assert.equal(shp.status, 200);
+    assert.equal(shp.body.status, 'SHIPPED');
+
+    const badDel = await call('POST', `/store/me/orders/${ord.body.id}/deliver`, { delivery_code: '000000' }, merchantA.headers);
+    assert.equal(badDel.status, 422);
+    assert.equal(badDel.body.error?.code, 'DELIVERY_CODE_INVALID');
+
+    const okDel = await call('POST', `/store/me/orders/${ord.body.id}/deliver`, { delivery_code: delCode }, merchantA.headers);
+    assert.equal(okDel.status, 200);
+    assert.equal(okDel.body.status, 'DELIVERED');
+  });
+
+  test('v3.2 ACTPRD Fase 3b · Protocolos UCP + servidor MCP (7 operaciones) y Comprador Presupuesto con PIN + Propuestas + Aprendizaje borrable', async () => {
+    // 1. /.well-known/ucp
+    const wk = await fetch(`${origin}/.well-known/ucp`);
+    assert.equal(wk.status, 200);
+    const wkJson = (await wk.json()) as Json;
+    assert.equal(wkJson.protocol, 'ucp/2026-01');
+    assert.equal(wkJson.custody, false);
+    assert.equal(wkJson.operations.length, 7);
+
+    // 2. Registrar agente externo UCP/MCP y probar las 7 herramientas vía servidor MCP JSON-RPC 2.0
+    const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
+    assert.equal(regAg.status, 201);
+    assert.ok(String(regAg.body.api_key).startsWith('kag_'));
+    const agHeaders = { 'X-Kuota-Agent-Key': String(regAg.body.api_key) };
+
+    const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
+    assert.equal(mcpList.status, 200);
+    assert.equal(mcpList.body.result.tools.length, 7);
+
+    // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
+    const mcpQuote = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'cart.quote', arguments: { slug: storeSlug, items: [{ product_id: prodCasacaId, qty: 1 }], delivery_type: 'PICKUP' } }
+      },
+      agHeaders
+    );
+    assert.equal(mcpQuote.status, 200);
+    assert.equal(mcpQuote.body.result.isError, false);
+    const quoteId = mcpQuote.body.result.structuredContent.quote_id as string;
+    assert.ok(quoteId);
+
+    const mcpOrder = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'order.create', arguments: { quote_id: quoteId, buyer_name: 'Usuario ChatGPT', buyer_phone: '933112233' } }
+      },
+      agHeaders
+    );
+    assert.equal(mcpOrder.status, 200);
+    const extOrderId = mcpOrder.body.result.structuredContent.order.id as string;
+    assert.equal(mcpOrder.body.result.structuredContent.order.channel, 'EXTERNAL_AGENT');
+    assert.equal(mcpOrder.body.result.structuredContent.order.agent_name, 'ChatGPT Pilot');
+
+    const mcpPayInfo = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 4, method: 'tools/call', params: { name: 'order.payment', arguments: { order_id: extOrderId } } },
+      agHeaders
+    );
+    assert.ok(mcpPayInfo.body.result.structuredContent.payment_code);
+
+    // Cancelar antes del pago vía MCP -> debe liberar la 1 unidad reservada de Casaca
+    const mcpCancel = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'order.cancel', arguments: { order_id: extOrderId } } },
+      agHeaders
+    );
+    assert.equal(mcpCancel.body.result.structuredContent.cancelled, true);
+
+    // 3. Comprador B7: presupuesto autorizado exige PIN (cero custodia)
+    const badBudget = await call('PUT', '/buyer/budget', { monthly_cents: 80_000, per_order_max_cents: 30_000, pin: '000000' }, buyerHeaders);
+    assert.equal(badBudget.status, 401);
+
+    const okBudget = await call('PUT', '/buyer/budget', { monthly_cents: 80_000, per_order_max_cents: 30_000, pin: PIN }, buyerHeaders);
+    assert.equal(okBudget.status, 200);
+    assert.equal(okBudget.body.monthly_cents, 80_000);
+    assert.equal(okBudget.body.custody, false);
+
+    // 4. B2/B3: Comprador pide al agente -> 1 a 3 propuestas explicadas -> elige -> genera cupón 360 Pay Modo A
+    const chatRes = await call('POST', '/buyer/agent/messages', { body: 'Necesito una casaca denim', district: 'Miraflores' }, buyerHeaders);
+    assert.equal(chatRes.status, 201);
+    assert.ok(Array.isArray(chatRes.body.proposals) && chatRes.body.proposals.length >= 1);
+    const chosenPropId = chatRes.body.proposals[0].id as string;
+
+    const chosen = await call('POST', `/buyer/proposals/${chosenPropId}/choose`, { delivery_address: 'Av. Pardo 210' }, buyerHeaders);
+    assert.equal(chosen.status, 201);
+    assert.equal(chosen.body.mode, 'MODE_A_APPROVE_IN_BANK');
+    assert.equal(chosen.body.order.status, 'PENDING_PAYMENT');
+    assert.ok(chosen.body.payment?.payment_code);
+    const bOrderId = chosen.body.order.id as string;
+
+    // 5. Pagar cupón 360 Pay (B4) -> confirmar entrega (B6) -> valorar 5★ (entrena agente) -> devolución + Nota de Crédito (O3) -> borrar memoria (B8)
+    const bPaid = await call('POST', '/sandbox/360pay/pay-order', { order_id: bOrderId, method: 'YAPE' });
+    assert.equal(bPaid.status, 200);
+
+    const bDeliv = await call('POST', `/buyer/orders/${bOrderId}/confirm-delivery`, {}, buyerHeaders);
+    assert.equal(bDeliv.status, 200);
+    assert.equal(bDeliv.body.status, 'DELIVERED');
+
+    const bRate = await call('POST', `/buyer/orders/${bOrderId}/rate`, { rating: 5, comment: 'Excelente calidad y entrega rápida' }, buyerHeaders);
+    assert.equal(bRate.status, 200);
+    assert.equal(bRate.body.learned_preferences.length, 1);
+
+    // B6 -> O3: comprador solicita devolución y comercio sube constancia Yape -> emite Nota de Crédito
+    const bRef = await call('POST', `/buyer/orders/${bOrderId}/refunds`, { reason: 'Cambio de talla M a L' }, buyerHeaders);
+    assert.equal(bRef.status, 201);
+
+    const mResolve = await call(
+      'POST',
+      `/store/me/orders/${bOrderId}/refunds/${bRef.body.id}/resolve`,
+      { decision: 'APPROVE', proof_ref: 'OP-YAPE-998877', proof_channel: 'YAPE' },
+      merchantA.headers
+    );
+    assert.equal(mResolve.status, 200);
+    assert.equal(mResolve.body.status, 'COMPLETED');
+    assert.match(String(mResolve.body.credit_note_number), /^NC01-\d{6}$/);
+
+    // B8: Ley 29733 — borrar todo lo que el agente aprendió
+    const cleared = await call('DELETE', '/buyer/learned-preferences', undefined, buyerHeaders);
+    assert.equal(cleared.status, 200);
+    assert.equal(cleared.body.items.length, 0);
+  });
 });

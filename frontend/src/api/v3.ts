@@ -22,37 +22,180 @@ export interface MerchantStore {
   title: string;
   tagline: string | null;
   whatsapp_phone: string | null;
+  logo_url?: string | null;
   active: boolean;
+  status?: 'DRAFT' | 'LIVE' | 'PAUSED';
   accept_ai_agents: boolean;
+  agents_mode?: 'ALL' | 'KUOTA_ONLY' | 'NONE';
+  agent_max_order_cents?: number;
+  schedule_text?: string;
+  return_policy_text?: string;
+  return_window_days?: number;
   theme_color: string;
+  published_at?: string | null;
   created_at: string;
   updated_at: string;
 }
 
+export interface StoreProductItem {
+  id: string;
+  product_id: string;
+  name: string;
+  price_cents: number;
+  description: string;
+  photos: string[];
+  category: string;
+  variants: Array<{ name: string; options: string[] }>;
+  stock: number | null;
+  reserved_stock: number;
+  available_stock: number | null;
+  visible: boolean;
+  agent_excluded: boolean;
+  is_frequent: boolean;
+}
+
+export interface DeliveryMethodItem {
+  id?: string;
+  type: 'PICKUP' | 'LOCAL' | 'PROVINCE';
+  label: string;
+  zones: string[];
+  fee_cents: number;
+  eta_text: string;
+  active: boolean;
+}
+
 export interface MyStoreResponse {
   is_formal: boolean;
+  merchant_name?: string;
+  merchant_zone?: string | null;
+  merchant_district?: string | null;
+  merchant_address?: string | null;
+  has_agent_store_plan?: boolean;
+  active_agent_plan?: string | null;
+  plan_pricing?: { code: string; name: string; monthly_cents: number; conversations: string };
   suggested_slug: string;
   store: MerchantStore | null;
   storefront_url: string | null;
+  legacy_storefront_url?: string | null;
   agent_manifest_url: string | null;
+  ucp_url?: string | null;
+  mcp_url?: string | null;
   catalog_count: number;
-  catalog: Array<{ id: string; name: string; price_cents: number; is_frequent: number }>;
-  stats: { total_orders: number; paid_orders: number; revenue_cents: number };
+  catalog: StoreProductItem[];
+  delivery_methods?: DeliveryMethodItem[];
+  pending_refunds_count?: number;
+  stats: {
+    total_orders: number;
+    paid_orders: number;
+    revenue_cents: number;
+    awaiting_accept_count?: number;
+    by_channel?: { web_cents: number; whatsapp_cents: number; kuota_agent_cents: number; external_agent_cents: number };
+  };
+}
+
+export interface OrderRefund {
+  id: string;
+  order_id: string;
+  merchant_id: string;
+  buyer_id: string | null;
+  amount_cents: number;
+  reason: string;
+  evidence_photo_url?: string | null;
+  proof_ref?: string | null;
+  proof_channel?: string | null;
+  status: 'REQUESTED' | 'APPROVED_AWAITING_PROOF' | 'COMPLETED' | 'REJECTED' | 'DISPUTED';
+  merchant_response?: string | null;
+  credit_note_number?: string | null;
+  buyer_name?: string | null;
+  boleta_number?: string | null;
+  created_at: string;
+  resolved_at?: string | null;
 }
 
 export interface StoreOrder {
   id: string;
   store_slug: string;
+  store_name?: string;
   buyer_name: string | null;
   buyer_phone: string | null;
-  channel: 'WEB_STORE' | 'BUYER_AGENT' | 'WHATSAPP_CATALOG';
-  items: Array<{ product_id: string; name: string; price_cents: number; qty: number }>;
+  channel: 'WEB_STORE' | 'BUYER_AGENT' | 'WHATSAPP_CATALOG' | 'WEB' | 'WHATSAPP' | 'KUOTA_AGENT' | 'EXTERNAL_AGENT';
+  agent_id?: string | null;
+  agent_name?: string | null;
+  items: Array<{ product_id: string; name: string; price_cents: number; qty: number; variant?: string }>;
+  subtotal_cents?: number;
+  shipping_cents?: number;
   total_cents: number;
-  payment_method: 'KUOTA_BALANCE' | 'KUOTA_PAYMENTS' | 'YAPE_PLIN';
-  status: 'PENDING' | 'PAID' | 'FULFILLED' | 'CANCELLED';
+  delivery_type?: 'PICKUP' | 'LOCAL' | 'PROVINCE';
+  delivery_address?: string | null;
+  delivery_district?: string | null;
+  delivery_eta?: string | null;
+  delivery_code?: string | null;
+  payment_method: 'KUOTA_BALANCE' | 'KUOTA_PAYMENTS' | 'YAPE_PLIN' | 'PAY360_COUPON';
+  status: 'PENDING' | 'PENDING_PAYMENT' | 'PAID' | 'ACCEPTED' | 'REJECTED' | 'SHIPPED' | 'DELIVERED' | 'FULFILLED' | 'CANCELLED' | 'REFUNDED';
   boleta_number: string | null;
+  rejection_reason?: string | null;
+  expires_at?: string | null;
   created_at: string;
   paid_at: string | null;
+  accepted_at?: string | null;
+  shipped_at?: string | null;
+  delivered_at?: string | null;
+  rating?: number | null;
+  rating_comment?: string | null;
+  payment?: {
+    payment_code: string;
+    qr_payload?: string;
+    status: string;
+    expires_at: string;
+    paid_at?: string | null;
+    settled_at?: string | null;
+    pay360_fee_cents?: number;
+    kuota_fee_cents?: number;
+    mode?: string;
+    instructions?: { steps: string[]; sandbox_label?: string | null; payment_code: string; amount_formatted: string };
+  } | null;
+  refund?: OrderRefund | null;
+  refunds?: OrderRefund[];
+}
+
+export interface BuyerBudgetSummary {
+  monthly_cents: number;
+  per_order_max_cents: number;
+  spent_this_month_cents: number;
+  remaining_month_cents: number;
+  category_caps: Record<string, number>;
+  auto_approve: boolean;
+  payment_mode: 'MODE_A_APPROVE_IN_BANK';
+  custody: false;
+  mode_b_available: false;
+  learned_preferences: Array<{ id: string; kind: string; label: string; merchant_id?: string | null; rating?: number | null; created_at: string }>;
+  monthly_orders: Array<{ id: string; store_slug: string; store_name: string; total_cents: number; status: string; created_at: string }>;
+}
+
+export interface BuyerAgentProposal {
+  id: string;
+  group_id: string;
+  store_slug: string;
+  store_name: string;
+  items: Array<{ product_id: string; name: string; price_cents: number; qty: number }>;
+  subtotal_cents: number;
+  shipping_cents: number;
+  total_cents: number;
+  delivery_type: 'PICKUP' | 'LOCAL' | 'PROVINCE';
+  eta_text: string;
+  reasoning: string;
+  status: 'PROPOSED' | 'CHOSEN' | 'EXPIRED' | 'DISMISSED';
+  order_id?: string | null;
+  expires_at: string;
+}
+
+export interface BuyerAgentChatMessage {
+  id: string;
+  sender: 'BUYER' | 'AGENT' | 'SYSTEM';
+  channel: 'APP' | 'VOICE' | 'WHATSAPP';
+  body: string;
+  proposal_group_id?: string | null;
+  created_at: string;
 }
 
 // ── Tipos Fase 3 · Comprador (Saldo + Agente) ─────────────────────────────────
@@ -193,26 +336,120 @@ export interface Phase4Summary {
 }
 
 export const v3Api = {
-  // Fase 3 · Tienda Agentic Commerce (Comercio)
+  // Fase 3 · Tienda Agentic Commerce (Comercio T1–T6 & Pedidos O1–O3)
   getMyStore: () => apiRequest<MyStoreResponse>('/store/me'),
   saveMyStore: (data: {
     slug?: string;
     title?: string;
     tagline?: string;
     whatsapp_phone?: string;
+    logo_url?: string | null;
     active?: boolean;
+    status?: 'DRAFT' | 'LIVE' | 'PAUSED';
     accept_ai_agents?: boolean;
+    agents_mode?: 'ALL' | 'KUOTA_ONLY' | 'NONE';
+    agent_max_order_cents?: number;
+    schedule_text?: string;
+    return_policy_text?: string;
+    return_window_days?: number;
     theme_color?: string;
   }) =>
-    apiRequest<{ store: MerchantStore; storefront_url: string; agent_manifest_url: string }>('/store/me', {
+    apiRequest<{ store: MerchantStore; storefront_url: string; ucp_url?: string; mcp_url?: string; agent_manifest_url: string }>('/store/me', {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
-  getMyStoreOrders: () => apiRequest<{ items: StoreOrder[] }>('/store/me/orders'),
+  publishMyStore: () => apiRequest<{ status: string; store: MerchantStore; storefront_url: string }>('/store/me/publish', { method: 'POST', body: '{}' }),
+  pauseMyStore: () => apiRequest<{ status: string; paused: boolean }>('/store/me/pause', { method: 'POST', body: '{}' }),
+  getStoreProducts: () => apiRequest<{ items: StoreProductItem[] }>('/store/me/products'),
+  updateStoreProduct: (
+    productId: string,
+    data: { description?: string; photos?: string[]; category?: string; variants?: Array<{ name: string; options: string[] }>; stock?: number | null; visible?: boolean; agent_excluded?: boolean }
+  ) =>
+    apiRequest<{ product: StoreProductItem }>(`/store/me/products/${encodeURIComponent(productId)}`, {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  suggestStoreProductDesc: (productId: string, category?: string) =>
+    apiRequest<{ suggestion: string }>(`/store/me/products/${encodeURIComponent(productId)}/suggest-description`, {
+      method: 'POST',
+      body: JSON.stringify({ category })
+    }),
+  getStoreDelivery: () => apiRequest<{ methods: DeliveryMethodItem[] }>('/store/me/delivery'),
+  saveStoreDelivery: (methods: DeliveryMethodItem[]) =>
+    apiRequest<{ methods: DeliveryMethodItem[] }>('/store/me/delivery', {
+      method: 'PUT',
+      body: JSON.stringify({ methods })
+    }),
+  saveStoreAgents: (data: { agents_mode: 'ALL' | 'KUOTA_ONLY' | 'NONE'; agent_max_order_cents: number; excluded_product_ids?: string[] }) =>
+    apiRequest<{ agents_mode: string; agent_max_order_cents: number; updated: boolean }>('/store/me/agents', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  getMyStoreOrders: (status?: string, channel?: string) => {
+    const sp = new URLSearchParams();
+    if (status && status !== 'ALL') sp.set('status', status);
+    if (channel && channel !== 'ALL') sp.set('channel', channel);
+    const qs = sp.toString();
+    return apiRequest<{ items: StoreOrder[]; refunds?: OrderRefund[] }>(`/store/me/orders${qs ? `?${qs}` : ''}`);
+  },
+  acceptStoreOrder: (id: string) => apiRequest<StoreOrder>(`/store/me/orders/${encodeURIComponent(id)}/accept`, { method: 'POST', body: '{}' }),
+  rejectStoreOrder: (id: string, reason: string) =>
+    apiRequest<StoreOrder>(`/store/me/orders/${encodeURIComponent(id)}/reject`, { method: 'POST', body: JSON.stringify({ reason }) }),
+  shipStoreOrder: (id: string) => apiRequest<StoreOrder>(`/store/me/orders/${encodeURIComponent(id)}/ship`, { method: 'POST', body: '{}' }),
+  deliverStoreOrder: (id: string, delivery_code: string) =>
+    apiRequest<StoreOrder>(`/store/me/orders/${encodeURIComponent(id)}/deliver`, { method: 'POST', body: JSON.stringify({ delivery_code }) }),
   fulfillStoreOrder: (id: string) =>
     apiRequest<{ id: string; status: string }>(`/store/me/orders/${encodeURIComponent(id)}/fulfill`, {
       method: 'POST',
       body: '{}'
+    }),
+  getMyStoreRefunds: () => apiRequest<{ items: OrderRefund[] }>('/store/me/refunds'),
+  resolveStoreRefund: (orderId: string, refundId: string, data: { decision: 'APPROVE' | 'REJECT'; proof_ref?: string; proof_channel?: 'YAPE' | 'TRANSFER'; response?: string }) =>
+    apiRequest<OrderRefund>(`/store/me/orders/${encodeURIComponent(orderId)}/refunds/${encodeURIComponent(refundId)}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+
+  // Fase 3b · Comprador (Presupuesto autorizado B1/B7, Chat B2, Propuestas B3, Pago 360 Pay B4, Pedidos B5/B6, Aprendizaje B8)
+  getBuyerBudget: () => buyerRequest<BuyerBudgetSummary>('/buyer/budget'),
+  updateBuyerBudget: (data: { monthly_cents?: number; per_order_max_cents?: number; category_caps?: Record<string, number>; pin: string }) =>
+    buyerRequest<BuyerBudgetSummary>('/buyer/budget', { method: 'PUT', body: JSON.stringify(data) }),
+  getBuyerAgentMessages: () => buyerRequest<{ messages: BuyerAgentChatMessage[]; proposals: BuyerAgentProposal[] }>('/buyer/agent/messages'),
+  sendBuyerAgentMessage: (body: string, channel: 'APP' | 'VOICE' | 'WHATSAPP' = 'APP', district?: string) =>
+    buyerRequest<{ group_id: string; reply: string; proposals: BuyerAgentProposal[]; budget_remaining_cents: number; per_order_max_cents: number }>(
+      '/buyer/agent/messages',
+      { method: 'POST', body: JSON.stringify({ body, channel, district }) }
+    ),
+  chooseBuyerProposal: (proposalId: string, data?: { delivery_address?: string; delivery_district?: string }) =>
+    buyerRequest<{ order: StoreOrder; payment: any; mode: string; sandbox: boolean }>(`/buyer/proposals/${encodeURIComponent(proposalId)}/choose`, {
+      method: 'POST',
+      body: JSON.stringify(data || {})
+    }),
+  getBuyerOrders: () => buyerRequest<{ items: StoreOrder[] }>('/buyer/orders'),
+  confirmBuyerOrderDelivery: (id: string) =>
+    buyerRequest<StoreOrder>(`/buyer/orders/${encodeURIComponent(id)}/confirm-delivery`, { method: 'POST', body: '{}' }),
+  cancelBuyerOrder: (id: string) =>
+    buyerRequest<StoreOrder>(`/buyer/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
+  rateBuyerOrder: (id: string, rating: number, comment?: string) =>
+    buyerRequest<{ rated: boolean; rating: number; learned_preferences: BuyerBudgetSummary['learned_preferences'] }>(
+      `/buyer/orders/${encodeURIComponent(id)}/rate`,
+      { method: 'POST', body: JSON.stringify({ rating, comment }) }
+    ),
+  requestBuyerOrderRefund: (id: string, reason: string, evidence_photo_url?: string) =>
+    buyerRequest<OrderRefund>(`/buyer/orders/${encodeURIComponent(id)}/refunds`, {
+      method: 'POST',
+      body: JSON.stringify({ reason, evidence_photo_url })
+    }),
+  deleteBuyerLearnedPref: (itemId: string) =>
+    buyerRequest<{ deleted: boolean; items: BuyerBudgetSummary['learned_preferences'] }>(`/buyer/learned-preferences/${encodeURIComponent(itemId)}`, {
+      method: 'DELETE'
+    }),
+  clearBuyerLearnedPrefs: () =>
+    buyerRequest<{ cleared: boolean; items: BuyerBudgetSummary['learned_preferences'] }>('/buyer/learned-preferences', { method: 'DELETE' }),
+  simulatePay360Order: (order_id: string, method: 'YAPE' | 'PLIN' | 'BANK' = 'YAPE') =>
+    apiRequest<{ sandbox: boolean; sandbox_label: string; webhook: any }>('/sandbox/360pay/pay-order', {
+      method: 'POST',
+      body: JSON.stringify({ order_id, method })
     }),
 
   // Fase 3 · Comprador (Saldo Prepagado + Agente de Compras)

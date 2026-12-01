@@ -711,18 +711,18 @@ merchantV2Router.get('/v2/products', async (req, res) => {
     {
       code: 'AGENTIC_STORE',
       name: 'Tienda Agentic Commerce',
-      tagline: 'Tienda online en un clic con Kuota Payments; vende a clientes y agentes de IA.',
+      tagline: 'Tienda web en un clic (UCP + MCP) con 360 Pay; vende a personas y agentes de IA.',
       phase: 3,
       status: !isFormal ? 'REQUIRES_RUC' : storeActive ? 'ACTIVE' : 'AVAILABLE',
       chip: !isFormal ? 'Requiere RUC' : storeActive ? 'Activa' : 'Disponible',
       action: !isFormal ? 'FORMALIZE' : storeActive ? 'CONFIGURE' : 'ACTIVATE',
       audience: 'Solo comercios formales (RUC)',
-      pricing_summary: 'Incluida · 1 % + IGV por cobro Kuota Payments',
-      requirements: 'Comercio formal con catálogo activo (V5)',
+      pricing_summary: 'Plan Agente + Tienda · S/ 337/mes (+1,500 conv.) · 1 % mín. S/ 5 + IGV por cobro',
+      requirements: 'Comercio formal (RUC), cuenta 360 Pay y al menos 1 producto en Mi catálogo',
       bullets: [
-        'Genera tu tienda web automáticamente en 1 clic desde Mi catálogo (V5).',
-        'Envíala por WhatsApp con cobro integrado y boleta electrónica automática.',
-        'Publica agent-manifest.json para recibir compras directas de agentes de IA.'
+        'Publica tu tienda /t/tu-negocio en menos de 10 minutos desde Mi catálogo (V5).',
+        'Protocolos abiertos UCP y MCP: vende al Agente Kuota, ChatGPT, Gemini y web.',
+        'Cobro directo con 360 Pay en 48 h (cero custodia de Kuota) y boleta automática.'
       ],
       interest_saved: interestSet.has('AGENTIC_STORE')
     },

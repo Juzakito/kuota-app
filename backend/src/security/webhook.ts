@@ -8,7 +8,7 @@
 //   [{ "event": "ticket.paid", "_id": "<cupón>", "external_ref": "<id del link>", "payment_reference": "…",
 //      "amount": 50, "status": "paid", "paid_at": "…", "operation_number": "…", "bank_tx_id": "BCP" }]
 // `amount` está en soles. KUOTA_WEBHOOK_SECRET es el signing_secret (whsec_…) del hook.
-import { paymentsDb as db } from '../db/client.js';
+import { paymentsDb as db, db as coreDb } from '../db/client.js';
 import { config, secrets } from './config.js';
 import { hmac, randomId, safeEqual, sha256Hex } from './crypto.js';
 import { audit } from './audit.js';
@@ -18,6 +18,7 @@ import { formatSoles, nowIso } from './time.js';
 import { solesToCents } from '../integrations/pay360.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { creditCashbackForPosSale } from '../services/cashback.service.js';
+import { confirmAgenticOrderPayment } from '../services/agenticCommerce.service.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 
 export const signWebhookBody = (rawBody: string, timestamp: string) =>
@@ -58,17 +59,20 @@ export interface Pay360PaidItem {
 
 /** Evento normalizado que procesa Kuota. */
 interface NormalizedEvent {
-  type: 'payment_captured' | 'payment_settled' | 'payment_rejected' | 'unknown';
+  type: 'payment_captured' | 'payment_settled' | 'payment_rejected' | 'case_event' | 'unknown';
   payment: Record<string, unknown>;
 }
 
 function normalize(item: Pay360PaidItem): NormalizedEvent {
-  const settled = item.status === 'settled' || item.event === 'ticket.settled';
-  const paid = item.status === 'paid' || item.event === 'ticket.paid';
-  const rejected = item.status === 'rejected' || item.status === 'failed' || item.event === 'ticket.rejected';
+  const ev = String(item.event || '').toLowerCase();
+  const st = String(item.status || '').toLowerCase();
+  const isCase = ev === 'case_created' || ev === 'case_transitioned' || ev.startsWith('case.');
+  const settled = st === 'settled' || ev === 'ticket.settled' || ev === 'settlement_created' || ev === 'settlement_status_changed';
+  const paid = st === 'paid' || ev === 'ticket.paid' || ev === 'payment_paid';
+  const rejected = st === 'rejected' || st === 'failed' || ev === 'ticket.rejected';
   const amount = typeof item.amount === 'number' && Number.isFinite(item.amount) ? solesToCents(item.amount) : null;
   return {
-    type: settled ? 'payment_settled' : paid ? 'payment_captured' : rejected ? 'payment_rejected' : 'unknown',
+    type: isCase ? 'case_event' : settled ? 'payment_settled' : paid ? 'payment_captured' : rejected ? 'payment_rejected' : 'unknown',
     payment: {
       link_id: typeof item.external_ref === 'string' ? item.external_ref : null,
       amount_minor: amount,
@@ -78,7 +82,9 @@ function normalize(item: Pay360PaidItem): NormalizedEvent {
       payment_reference: typeof item.payment_reference === 'string' ? item.payment_reference.slice(0, 64) : null,
       operation_number: typeof item.operation_number === 'string' ? item.operation_number.slice(0, 64) : null,
       bank: typeof item.bank_tx_id === 'string' ? item.bank_tx_id.slice(0, 32) : null,
-      settled_at: typeof item.settled_at === 'string' ? item.settled_at : null
+      settled_at: typeof item.settled_at === 'string' ? item.settled_at : null,
+      paid_at: typeof item.paid_at === 'string' ? item.paid_at : null,
+      case_status: st || ev
     }
   };
 }
@@ -126,6 +132,16 @@ export async function handleGatewayWebhook(input: WebhookInput): Promise<Webhook
   const itemId = (i: number) => `${eventId}:${String(i).padStart(3, '0')}`;
   const escapedEventPrefix = eventId.replace(/[\\%_]/g, '\\$&');
   const postCommitWhatsApp: Array<{ phone: string; text: string }> = [];
+  const postCommitOrderEvents: Array<{
+    kind: 'paid' | 'settled' | 'case';
+    orderId: string;
+    gatewayRef: string | null;
+    method: string;
+    paidAt: string | null;
+    settledAt: string | null;
+    caseStatus?: string;
+    resultIdx: number;
+  }> = [];
   const result = await db.tx(async () => {
     await db.lock(`webhook:${eventId}`);
     const prior = await db.all<{ payload_sha256: string; response_json: string }>(
@@ -138,12 +154,128 @@ export async function handleGatewayWebhook(input: WebhookInput): Promise<Webhook
     }
     const results: Record<string, unknown>[] = [];
     for (let i = 0; i < items.length; i++) {
-      results.push((await processEvent(itemId(i), payloadHash, normalize(items[i]), input.ip, postCommitWhatsApp)).body);
+      const normalized = normalize(items[i]);
+      const extRef = typeof normalized.payment.link_id === 'string' ? normalized.payment.link_id : '';
+      if (extRef.startsWith('ord_')) {
+        const ordPay = (await db
+          .prepare('SELECT id, order_id, amount_cents, status FROM public.order_payments WHERE order_id = ? LIMIT 1')
+          .get(extRef)) as { id: string; order_id: string; amount_cents: number; status: string } | undefined;
+        const gwRef = typeof normalized.payment.gateway_ref === 'string' ? normalized.payment.gateway_ref : null;
+        const amt = Number.isInteger(normalized.payment.amount_minor) ? (normalized.payment.amount_minor as number) : null;
+        let status: 'PROCESSED' | 'REJECTED' | 'IGNORED' = 'IGNORED';
+        let reason: string | null = 'UNSUPPORTED_ORDER_EVENT';
+
+        if (!ordPay) {
+          status = 'REJECTED';
+          reason = 'UNKNOWN_ORDER';
+        } else if (normalized.type === 'payment_captured') {
+          if (amt !== null && amt !== Number(ordPay.amount_cents)) {
+            status = 'REJECTED';
+            reason = 'AMOUNT_MISMATCH';
+          } else {
+            status = 'PROCESSED';
+            reason = 'ORDER_PAID';
+            postCommitOrderEvents.push({
+              kind: 'paid',
+              orderId: extRef,
+              gatewayRef: gwRef,
+              method: String(normalized.payment.method || 'BANK'),
+              paidAt: typeof normalized.payment.paid_at === 'string' ? normalized.payment.paid_at : null,
+              settledAt: null,
+              resultIdx: i
+            });
+          }
+        } else if (normalized.type === 'payment_settled') {
+          status = 'PROCESSED';
+          reason = 'ORDER_SETTLED';
+          postCommitOrderEvents.push({
+            kind: 'settled',
+            orderId: extRef,
+            gatewayRef: gwRef,
+            method: 'BANK',
+            paidAt: null,
+            settledAt: typeof normalized.payment.settled_at === 'string' ? normalized.payment.settled_at : nowIso(),
+            resultIdx: i
+          });
+        } else if (normalized.type === 'case_event') {
+          status = 'PROCESSED';
+          reason = 'ORDER_CASE_RECORDED';
+          postCommitOrderEvents.push({
+            kind: 'case',
+            orderId: extRef,
+            gatewayRef: gwRef,
+            method: 'BANK',
+            paidAt: null,
+            settledAt: null,
+            caseStatus: String(normalized.payment.case_status || 'CASE_CREATED'),
+            resultIdx: i
+          });
+        }
+        const resp = { received: true, event_id: itemId(i), status, reason, order_id: extRef };
+        await db
+          .prepare(
+            `INSERT INTO webhook_events (event_id, type, status, reason, link_id, gateway_ref, amount_minor, payload_sha256, response_json, received_at)
+             VALUES (?, ?, ?, ?, NULL, ?, ?, ?, ?, ?)`
+          )
+          .run(itemId(i), normalized.type, status, reason, gwRef, amt, payloadHash, JSON.stringify(resp), nowIso());
+        results.push(resp);
+        continue;
+      }
+      results.push((await processEvent(itemId(i), payloadHash, normalized, input.ip, postCommitWhatsApp)).body);
     }
     return { status: 200, body: { received: true, event_id: eventId, results } };
   });
   if (result === 'REUSED') {
     return deny(409, 'EVENT_ID_REUSED', 'El id de evento ya se usó con otro contenido.', input.ip, { event_id: eventId });
+  }
+  // Procesar acciones de pedidos Agentic Commerce (coreDb) fuera de la transacción de paymentsDb.
+  const resultsArr = Array.isArray(result.body.results) ? (result.body.results as Array<Record<string, unknown>>) : [];
+  for (const ev of postCommitOrderEvents) {
+    if (ev.kind === 'paid') {
+      const confirmed = await confirmAgenticOrderPayment(ev.orderId, {
+        providerRef: ev.gatewayRef,
+        method: ev.method,
+        paidAt: ev.paidAt ?? undefined
+      });
+      if (resultsArr[ev.resultIdx]) {
+        resultsArr[ev.resultIdx].boleta_number = confirmed.order.boleta_number;
+        resultsArr[ev.resultIdx].sale_id = confirmed.order.sale_id;
+        resultsArr[ev.resultIdx].delivery_code = confirmed.order.delivery_code;
+        resultsArr[ev.resultIdx].already_paid = confirmed.already_paid;
+      }
+    } else if (ev.kind === 'settled') {
+      const settledAt = ev.settledAt || nowIso();
+      await coreDb.run(
+        "UPDATE order_payments SET status = 'SETTLED', settled_at = ? WHERE order_id = ? AND status IN ('PAID', 'SETTLED')",
+        settledAt,
+        ev.orderId
+      );
+      if (resultsArr[ev.resultIdx]) resultsArr[ev.resultIdx].settled_at = settledAt;
+    } else if (ev.kind === 'case') {
+      const ord = await coreDb.get<{ merchant_id: string; buyer_id: string | null; total_cents: number }>(
+        'SELECT merchant_id, buyer_id, total_cents FROM store_orders WHERE id = ?',
+        ev.orderId
+      );
+      if (ord) {
+        const existingCase = ev.gatewayRef
+          ? await coreDb.get<{ id: string }>('SELECT id FROM order_refunds WHERE external_case_id = ? LIMIT 1', ev.gatewayRef)
+          : undefined;
+        if (!existingCase) {
+          await coreDb.run(
+            `INSERT INTO order_refunds (id, order_id, merchant_id, buyer_id, amount_cents, reason, status, external_case_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, 'DISPUTED', ?, ?)`,
+            randomId('ref', 8),
+            ev.orderId,
+            ord.merchant_id,
+            ord.buyer_id ?? null,
+            Number(ord.total_cents),
+            `Caso reportado por 360 Pay (${ev.caseStatus || 'CASE_CREATED'})`,
+            ev.gatewayRef ?? null,
+            nowIso()
+          );
+        }
+      }
+    }
   }
   // H5: Enviar confirmaciones WhatsApp fuera de la transacción DB para no retener locks durante llamadas HTTP.
   for (const msg of postCommitWhatsApp) {

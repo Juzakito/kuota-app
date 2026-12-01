@@ -145,6 +145,62 @@ sandboxRouter.post(
   }
 );
 
+/**
+ * Simulador 360 Pay (Modo A · Sandbox) para pagar un cupón de pedido de Tienda Agentic / Agente de Compras.
+ * Ejecuta el mismo webhook firmado PAYMENT_PAID de producción.
+ */
+sandboxRouter.post(
+  '/360pay/pay-order',
+  rateLimit({ name: 'sandbox-pay-order', windowMs: 60_000, max: 40 }),
+  async (req, res) => {
+    if (!config.sandboxEnabled) return fail(res, 404, 'NOT_FOUND', 'No disponible.');
+    const orderId = typeof req.body?.order_id === 'string' ? req.body.order_id.trim() : '';
+    const paymentCode = typeof req.body?.payment_code === 'string' ? req.body.payment_code.trim() : '';
+    const method = ['YAPE', 'PLIN', 'CARD', 'BANK'].includes(req.body?.method) ? req.body.method : 'YAPE';
+
+    const pay = orderId
+      ? await coreDb.get<Record<string, any>>('SELECT * FROM order_payments WHERE order_id = ? LIMIT 1', orderId)
+      : paymentCode
+        ? await coreDb.get<Record<string, any>>('SELECT * FROM order_payments WHERE payment_code = ? LIMIT 1', paymentCode)
+        : undefined;
+
+    if (!pay) return fail(res, 404, 'ORDER_PAYMENT_NOT_FOUND', 'Cupón de pago 360 Pay no encontrado.');
+    if (pay.status === 'PAID' || pay.status === 'SETTLED') {
+      return fail(res, 409, 'ALREADY_PAID', 'Este cupón ya fue pagado.');
+    }
+    if (pay.status === 'EXPIRED' || pay.status === 'CANCELLED') {
+      return fail(res, 410, 'COUPON_UNAVAILABLE', 'Este cupón venció o fue anulado.');
+    }
+
+    const items = [
+      {
+        event: 'PAYMENT_PAID',
+        _id: pay.provider_ref || `sbx_${randomToken(10)}`,
+        external_ref: pay.order_id,
+        payment_reference: pay.payment_code,
+        amount: Number(pay.amount_cents) / 100,
+        status: 'paid',
+        paid_at: nowIso(),
+        operation_number: `SBX-${randomToken(6)}`,
+        bank_tx_id: 'SANDBOX_360PAY',
+        payment_method: method
+      }
+    ];
+    const raw = JSON.stringify(items);
+    const ts = new Date().toISOString();
+    const result = await handleGatewayWebhook({
+      rawBody: raw,
+      signature: signWebhookBody(raw, ts),
+      timestamp: ts,
+      eventId: `evt_ord_${randomToken(10)}`,
+      hookId: process.env.KUOTA_360PAY_HOOK_ID,
+      ip: clientIp(req)
+    });
+    const first = Array.isArray(result.body.results) ? (result.body.results[0] as Record<string, unknown>) : result.body;
+    res.status(result.status).json({ sandbox: true, sandbox_label: 'Simulado · sandbox', webhook: first });
+  }
+);
+
 // ─── Openpay: conformidad del enganche ────────────────────────────────────────
 
 /**

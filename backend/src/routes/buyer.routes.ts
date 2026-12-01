@@ -11,6 +11,15 @@ import { rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { addHours, addMinutes, formatSoles, nowIso } from '../security/time.js';
 import { createStoreOrderAndReconcile } from './store.routes.js';
+import {
+  buildPay360Instructions,
+  createAgenticOrder,
+  ensureDefaultDeliveryMethods,
+  formatOrderRow,
+  getEnrichedStoreCatalog,
+  transitionAgenticOrder,
+  type DeliveryType
+} from '../services/agenticCommerce.service.js';
 
 export const buyerRouter = Router();
 
@@ -120,6 +129,72 @@ async function ensureBuyerWalletAndSettings(buyerId: string) {
   };
 }
 
+export interface LearnedPrefItem {
+  id: string;
+  kind: 'FAVORITE_STORE' | 'VETOED_STORE' | 'PREFERENCE';
+  label: string;
+  merchant_id?: string | null;
+  rating?: number | null;
+  created_at: string;
+}
+
+async function getBuyerBudgetSummary(buyerId: string) {
+  const ts = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO buyer_budgets (buyer_id, monthly_cents, per_order_max_cents, category_caps_json, auto_approve, learned_preferences_json, updated_at)
+       VALUES (?, 60000, 20000, '{}', FALSE, '[]', ?) ON CONFLICT (buyer_id) DO NOTHING`
+    )
+    .run(buyerId, ts);
+
+  const row = (await db.prepare('SELECT * FROM buyer_budgets WHERE buyer_id = ?').get(buyerId)) as Record<string, any>;
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(5, 0, 0, 0); // 00:00 Lima del día 1 del mes
+  const monthStartIso = monthStart.toISOString();
+
+  const spentRows = (await db
+    .prepare(
+      `SELECT o.id, o.store_slug, ms.title AS store_name, o.total_cents, o.status, o.created_at
+       FROM store_orders o
+       LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
+       WHERE o.buyer_id = ?
+         AND o.created_at >= ?
+         AND o.status IN ('PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED')
+       ORDER BY o.created_at DESC`
+    )
+    .all(buyerId, monthStartIso)) as Array<Record<string, any>>;
+
+  const spentThisMonthCents = spentRows.reduce((acc, r) => acc + Number(r.total_cents || 0), 0);
+  const monthlyCents = Number(row?.monthly_cents || 60000);
+  const perOrderMaxCents = Number(row?.per_order_max_cents || 20000);
+  let categoryCaps: Record<string, number> = {};
+  let learnedPreferences: LearnedPrefItem[] = [];
+  try { categoryCaps = JSON.parse(row?.category_caps_json || '{}'); } catch { categoryCaps = {}; }
+  try { learnedPreferences = JSON.parse(row?.learned_preferences_json || '[]'); } catch { learnedPreferences = []; }
+
+  return {
+    monthly_cents: monthlyCents,
+    per_order_max_cents: perOrderMaxCents,
+    spent_this_month_cents: spentThisMonthCents,
+    remaining_month_cents: Math.max(0, monthlyCents - spentThisMonthCents),
+    category_caps: categoryCaps,
+    auto_approve: Boolean(row?.auto_approve),
+    payment_mode: 'MODE_A_APPROVE_IN_BANK' as const,
+    custody: false as const,
+    mode_b_available: false as const,
+    learned_preferences: learnedPreferences,
+    monthly_orders: spentRows.map((r) => ({
+      id: r.id,
+      store_slug: r.store_slug,
+      store_name: r.store_name || r.store_slug,
+      total_cents: Number(r.total_cents),
+      status: r.status,
+      created_at: r.created_at
+    }))
+  };
+}
+
 async function buyerView(b: BuyerRow) {
   let preferences: Record<string, any> = {};
   try {
@@ -128,6 +203,7 @@ async function buyerView(b: BuyerRow) {
     preferences = {};
   }
   const { wallet, agent_settings } = await ensureBuyerWalletAndSettings(b.id);
+  const budget = await getBuyerBudgetSummary(b.id);
   const effectiveStatus = b.status === 'WAITLIST' ? 'ACTIVE' : b.status;
 
   return {
@@ -139,21 +215,24 @@ async function buyerView(b: BuyerRow) {
     status: effectiveStatus,
     preferences,
     wallet,
+    budget,
     agent_settings,
     cards: {
       balance: {
         locked: false,
         active: true,
         balance_cents: wallet.balance_cents,
-        label: 'Saldo prepagado Kuota · solo para compras en tiendas Kuota (sin retiro)',
-        model: 'PREPAID_STORE_CREDIT_NO_WITHDRAWAL'
+        remaining_budget_cents: budget.remaining_month_cents,
+        monthly_budget_cents: budget.monthly_cents,
+        label: 'Presupuesto autorizado · sin custodia de dinero (pagas cada compra en tu banco vía 360 Pay)',
+        model: 'AUTHORIZED_BUDGET_MODE_A_360PAY'
       },
       shopping_agent: {
         locked: false,
         active: agent_settings.active,
         label: agent_settings.active
-          ? `Agente activo · tope ${formatSoles(agent_settings.max_per_order_cents)} por pedido`
-          : 'Agente en pausa · actívalo para comprar por ti'
+          ? `Agente activo · tope ${formatSoles(budget.per_order_max_cents)} por compra`
+          : 'Agente en pausa · actívalo para buscar y cotizar por ti'
       },
       preferences: {
         locked: false,
@@ -845,4 +924,524 @@ buyerRouter.post('/account/delete', async (req, res) => {
       .run(nowIso(), buyer.id);
   });
   res.status(201).json({ request_id: id, status: 'REQUESTED', message: 'Tu cuenta de comprador fue cerrada y tu solicitud ARCO quedó registrada.' });
+});
+
+// ══════════════════════════════════════════════════════════════════════════════
+// ACTPRD Fase 3b · Presupuesto autorizado (B1/B7), Chat + 1–3 Propuestas (B2/B3),
+// Pago 360 Pay Modo A (B4), Pedidos + Valoración + Devoluciones (B5/B6),
+// Aprendizaje borrable Ley 29733 (B8)
+// ══════════════════════════════════════════════════════════════════════════════
+
+// B1 / B7 · Consultar presupuesto autorizado del mes (sin custodia de dinero)
+buyerRouter.get('/budget', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  res.json(await getBuyerBudgetSummary(buyer.id));
+});
+
+// B7 · Actualizar presupuesto mensual, tope por compra y topes por categoría (EXIGE PIN · ACTPRD §5)
+buyerRouter.put('/budget', buyerLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const b = (req.body ?? {}) as Record<string, any>;
+  const pin = typeof b.pin === 'string' ? b.pin : '';
+  if (!/^\d{6}$/.test(pin) || !verifyPin(pin, buyer.pin_hash)) {
+    return fail(res, 401, 'PIN_INVALID', 'Ingresa tu PIN de 6 dígitos para modificar tu presupuesto autorizado.');
+  }
+
+  const current = await getBuyerBudgetSummary(buyer.id);
+  const monthlyCents =
+    b.monthly_cents !== undefined && Number.isFinite(Number(b.monthly_cents))
+      ? Math.max(1000, Math.min(5_000_000, Math.round(Number(b.monthly_cents))))
+      : current.monthly_cents;
+  const perOrderMaxCents =
+    b.per_order_max_cents !== undefined && Number.isFinite(Number(b.per_order_max_cents))
+      ? Math.max(1000, Math.min(monthlyCents, Math.round(Number(b.per_order_max_cents))))
+      : Math.min(current.per_order_max_cents, monthlyCents);
+  const categoryCaps =
+    b.category_caps && typeof b.category_caps === 'object' && !Array.isArray(b.category_caps)
+      ? b.category_caps
+      : current.category_caps;
+
+  const ts = nowIso();
+  await db
+    .prepare(
+      `UPDATE buyer_budgets
+       SET monthly_cents = ?, per_order_max_cents = ?, category_caps_json = ?, updated_at = ?
+       WHERE buyer_id = ?`
+    )
+    .run(monthlyCents, perOrderMaxCents, JSON.stringify(categoryCaps), ts, buyer.id);
+  await db
+    .prepare('UPDATE buyer_agent_settings SET max_per_order_cents = ?, updated_at = ? WHERE buyer_id = ?')
+    .run(perOrderMaxCents, ts, buyer.id);
+
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: buyer.id,
+    action: 'BUYER_BUDGET_UPDATED',
+    result: 'OK',
+    ip: clientIp(req),
+    details: { monthly_cents: monthlyCents, per_order_max_cents: perOrderMaxCents }
+  });
+  res.json(await getBuyerBudgetSummary(buyer.id));
+});
+
+// B2 · Historial de chat + propuestas recientes con el Agente de compras
+buyerRouter.get('/agent/messages', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const messages = (await db
+    .prepare('SELECT * FROM buyer_agent_messages WHERE buyer_id = ? ORDER BY created_at ASC LIMIT 80')
+    .all(buyer.id)) as Array<Record<string, any>>;
+  const proposals = (await db
+    .prepare('SELECT * FROM buyer_agent_proposals WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 30')
+    .all(buyer.id)) as Array<Record<string, any>>;
+
+  res.json({
+    messages,
+    proposals: proposals.map((p) => ({
+      ...p,
+      items: (() => {
+        try { return JSON.parse(String(p.items_json || '[]')); } catch { return []; }
+      })()
+    }))
+  });
+});
+
+// B2 + B3 · Enviar pedido al agente (texto o voz) -> busca en tiendas Kuota LIVE y propone 1 a 3 opciones explicadas
+buyerRouter.post('/agent/messages', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+
+  const text = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 400) : typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 400) : '';
+  const channel: 'APP' | 'VOICE' | 'WHATSAPP' = ['APP', 'VOICE', 'WHATSAPP'].includes(req.body?.channel) ? req.body.channel : 'APP';
+  const district = typeof req.body?.district === 'string' ? req.body.district.trim().slice(0, 80) : '';
+  if (text.length < 2) return fail(res, 422, 'MESSAGE_REQUIRED', 'Cuéntame qué necesitas comprar.');
+
+  const budget = await getBuyerBudgetSummary(buyer.id);
+  const ts = nowIso();
+  const groupId = randomId('pg', 8);
+
+  await db
+    .prepare('INSERT INTO buyer_agent_messages (id, buyer_id, sender, channel, body, proposal_group_id, created_at) VALUES (?, ?, \'BUYER\', ?, ?, ?, ?)')
+    .run(randomId('bm', 8), buyer.id, channel, text, groupId, ts);
+
+  // Cargar preferencias declaradas + aprendidas (favoritos y vetados)
+  let prefs: Record<string, any> = {};
+  try { prefs = JSON.parse(buyer.preferences_json || '{}'); } catch { prefs = {}; }
+  const vetoedMerchants = new Set(budget.learned_preferences.filter((lp) => lp.kind === 'VETOED_STORE' && lp.merchant_id).map((lp) => String(lp.merchant_id)));
+  const favoriteMerchants = new Set(budget.learned_preferences.filter((lp) => lp.kind === 'FAVORITE_STORE' && lp.merchant_id).map((lp) => String(lp.merchant_id)));
+
+  // Buscar en todas las tiendas LIVE abiertas al Agente Kuota (ALL o KUOTA_ONLY)
+  const stores = (await db
+    .prepare(
+      `SELECT ms.merchant_id, ms.slug, ms.title, mp.zone, mp.district
+       FROM merchant_stores ms
+       JOIN merchant_profiles mp ON mp.id = ms.merchant_id
+       WHERE (ms.status = 'LIVE' OR (ms.active = TRUE AND ms.status <> 'PAUSED'))
+         AND COALESCE(ms.agents_mode, CASE WHEN ms.accept_ai_agents THEN 'ALL' ELSE 'NONE' END) IN ('ALL', 'KUOTA_ONLY')`
+    )
+    .all()) as Array<Record<string, any>>;
+
+  // Detectar cantidad solicitada (ej. "2 polos", "3 casacas")
+  const qtyMatch = text.match(/\b([1-9])\s+(?:sacos?|unidades?|pares?|[a-zñáéíóú]{3,})/i);
+  const requestedQty = qtyMatch ? Math.min(10, Math.max(1, Number(qtyMatch[1]))) : 1;
+
+  const stopWords = new Set(['quiero', 'necesito', 'busco', 'comprar', 'para', 'unos', 'unas', 'semana', 'algo', 'dame', 'con', 'del', 'las', 'los', 'una', 'por']);
+  const tokens = String(text)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w: string) => w.length >= 3 && !stopWords.has(w));
+
+  type Candidate = {
+    merchant_id: string;
+    store_slug: string;
+    store_name: string;
+    product_id: string;
+    product_name: string;
+    price_cents: number;
+    qty: number;
+    subtotal_cents: number;
+    shipping_cents: number;
+    total_cents: number;
+    delivery_type: DeliveryType;
+    eta_text: string;
+    score: number;
+    reasons: string[];
+  };
+
+  const candidates: Candidate[] = [];
+  const overBudgetCandidates: Candidate[] = [];
+  const maxAllowed = Math.min(budget.per_order_max_cents, budget.remaining_month_cents);
+
+  for (const st of stores) {
+    if (vetoedMerchants.has(String(st.merchant_id))) continue;
+    const products = await getEnrichedStoreCatalog(String(st.merchant_id), { onlyVisible: true, forAgent: true });
+    const methods = (await ensureDefaultDeliveryMethods(String(st.merchant_id))).filter((m) => m.active);
+    const preferredDelivery = methods.find((m) => m.type === 'LOCAL') || methods.find((m) => m.type === 'PICKUP') || methods[0];
+    const shippingCents = Number(preferredDelivery?.fee_cents || 0);
+    const deliveryType: DeliveryType = preferredDelivery?.type || 'PICKUP';
+    const etaText = preferredDelivery?.eta_text || 'Hoy (2 a 4 h)';
+
+    for (const p of products) {
+      if (p.available_stock !== null && p.available_stock < requestedQty) continue;
+      const hay = `${p.name} ${p.description} ${p.category} ${st.title}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      let score = 0;
+      const matchedTokens: string[] = [];
+      for (const tok of tokens) {
+        if (hay.includes(tok)) {
+          score += 15;
+          matchedTokens.push(tok);
+        }
+      }
+      if (tokens.length > 0 && matchedTokens.length === 0) continue;
+
+      const subtotalCents = p.price_cents * requestedQty;
+      const totalCents = subtotalCents + shippingCents;
+      const reasons: string[] = [];
+      if (matchedTokens.length > 0) reasons.push(`Coincide con «${matchedTokens.slice(0, 3).join(', ')}»`);
+      if (favoriteMerchants.has(String(st.merchant_id))) {
+        score += 12;
+        reasons.push('Comercio bien valorado en tus compras anteriores');
+      }
+      if (district && `${st.zone || ''} ${st.district || ''}`.toLowerCase().includes(district.toLowerCase())) {
+        score += 8;
+        reasons.push(`Entrega rápida en ${district}`);
+      }
+      if (prefs.brands_or_tastes && hay.includes(String(prefs.brands_or_tastes).toLowerCase().slice(0, 12))) {
+        score += 6;
+        reasons.push('Alineado con tus gustos declarados');
+      }
+      reasons.push(`Stock verificado · boleta automática · ${etaText}`);
+
+      const cand: Candidate = {
+        merchant_id: String(st.merchant_id),
+        store_slug: String(st.slug),
+        store_name: String(st.title),
+        product_id: p.product_id,
+        product_name: p.name,
+        price_cents: p.price_cents,
+        qty: requestedQty,
+        subtotal_cents: subtotalCents,
+        shipping_cents: shippingCents,
+        total_cents: totalCents,
+        delivery_type: deliveryType,
+        eta_text: etaText,
+        score: score - totalCents / 50000, // leve preferencia por mejor precio
+        reasons
+      };
+
+      if (totalCents <= maxAllowed) candidates.push(cand);
+      else overBudgetCandidates.push(cand);
+    }
+  }
+
+  candidates.sort((a, b) => b.score - a.score);
+  const top3 = candidates.slice(0, 3);
+  const expiresAt = addMinutes(new Date(), 30).toISOString();
+  const savedProposals: Array<Record<string, any>> = [];
+
+  for (const c of top3) {
+    const pid = randomId('prop', 8);
+    const items = [{ product_id: c.product_id, name: c.product_name, price_cents: c.price_cents, qty: c.qty }];
+    const reasoning = c.reasons.join(' · ');
+    await db
+      .prepare(
+        `INSERT INTO buyer_agent_proposals (
+           id, group_id, buyer_id, merchant_id, store_slug, store_name, items_json,
+           subtotal_cents, shipping_cents, total_cents, delivery_type, eta_text,
+           reasoning, status, expires_at, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?)`
+      )
+      .run(pid, groupId, buyer.id, c.merchant_id, c.store_slug, c.store_name, JSON.stringify(items), c.subtotal_cents, c.shipping_cents, c.total_cents, c.delivery_type, c.eta_text, reasoning, expiresAt, ts);
+    savedProposals.push({
+      id: pid,
+      group_id: groupId,
+      store_slug: c.store_slug,
+      store_name: c.store_name,
+      items,
+      subtotal_cents: c.subtotal_cents,
+      shipping_cents: c.shipping_cents,
+      total_cents: c.total_cents,
+      delivery_type: c.delivery_type,
+      eta_text: c.eta_text,
+      reasoning,
+      status: 'PROPOSED',
+      expires_at: expiresAt
+    });
+  }
+
+  let agentReply: string;
+  if (savedProposals.length > 0) {
+    agentReply = `Encontré ${savedProposals.length} ${savedProposals.length === 1 ? 'opción' : 'opciones'} dentro de tu presupuesto disponible (${formatSoles(maxAllowed)}). Revisa el detalle y elige la que prefieras para generar tu código de pago 360 Pay (Modo A):`;
+  } else if (overBudgetCandidates.length > 0) {
+    const cheapest = overBudgetCandidates.sort((a, b) => a.total_cents - b.total_cents)[0];
+    agentReply = `Encontré «${cheapest.product_name}» en ${cheapest.store_name} a ${formatSoles(cheapest.total_cents)} (con envío), pero supera tu tope disponible de ${formatSoles(maxAllowed)}. No puedo exceder tu presupuesto: puedes ajustarlo con tu PIN en «Mi presupuesto» o pedir una alternativa más económica.`;
+  } else {
+    agentReply = 'No encontré productos disponibles que coincidan exactamente en las tiendas Kuota abiertas ahora. Nunca compro «lo más parecido» sin tu aprobación: dime si quieres buscar otra categoría o marca.';
+  }
+
+  await db
+    .prepare('INSERT INTO buyer_agent_messages (id, buyer_id, sender, channel, body, proposal_group_id, created_at) VALUES (?, ?, \'AGENT\', ?, ?, ?, ?)')
+    .run(randomId('bm', 8), buyer.id, channel, agentReply, groupId, nowIso());
+
+  res.status(201).json({
+    group_id: groupId,
+    reply: agentReply,
+    proposals: savedProposals,
+    budget_remaining_cents: budget.remaining_month_cents,
+    per_order_max_cents: budget.per_order_max_cents
+  });
+});
+
+// B3 -> B4 · El comprador elige una propuesta -> crea pedido real y cupón 360 Pay (Modo A: «Apruébalo en tu banco»)
+buyerRouter.post('/proposals/:id/choose', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+
+  const prop = (await db
+    .prepare('SELECT * FROM buyer_agent_proposals WHERE id = ? AND buyer_id = ?')
+    .get(req.params.id, buyer.id)) as Record<string, any> | undefined;
+  if (!prop) return fail(res, 404, 'PROPOSAL_NOT_FOUND', 'Propuesta no encontrada.');
+  if (prop.status !== 'PROPOSED') return fail(res, 409, 'PROPOSAL_ALREADY_RESOLVED', 'Esta propuesta ya fue procesada.');
+  if (new Date(String(prop.expires_at)) < new Date()) {
+    await db.prepare("UPDATE buyer_agent_proposals SET status = 'EXPIRED' WHERE id = ?").run(prop.id);
+    return fail(res, 410, 'PROPOSAL_EXPIRED', 'Esta propuesta venció. Pide al agente una nueva cotización.');
+  }
+
+  const budget = await getBuyerBudgetSummary(buyer.id);
+  const maxAllowed = Math.min(budget.per_order_max_cents, budget.remaining_month_cents);
+  if (Number(prop.total_cents) > maxAllowed) {
+    return fail(res, 409, 'BUDGET_EXCEEDED', `El total (${formatSoles(Number(prop.total_cents))}) supera tu presupuesto disponible (${formatSoles(maxAllowed)}).`);
+  }
+
+  const deliveryAddress = typeof req.body?.delivery_address === 'string' ? req.body.delivery_address.trim().slice(0, 200) : null;
+  const deliveryDistrict = typeof req.body?.delivery_district === 'string' ? req.body.delivery_district.trim().slice(0, 80) : null;
+  const items = JSON.parse(String(prop.items_json || '[]'));
+
+  const created = await createAgenticOrder({
+    slug: String(prop.store_slug),
+    items,
+    buyerId: buyer.id,
+    buyerName: buyer.full_name,
+    buyerPhone: buyer.phone,
+    channel: 'KUOTA_AGENT',
+    paymentMethod: 'PAY360_COUPON',
+    deliveryType: (prop.delivery_type || 'LOCAL') as DeliveryType,
+    deliveryAddress,
+    deliveryDistrict,
+    agentId: 'kuota_shopping_agent',
+    agentName: 'Agente de Compras Kuota',
+    autoMarkPaid: false
+  });
+  if (!created.ok) return fail(res, created.status, created.code, created.message);
+
+  await db.prepare("UPDATE buyer_agent_proposals SET status = 'CHOSEN', order_id = ? WHERE id = ?").run(created.order.id, prop.id);
+  await db
+    .prepare("UPDATE buyer_agent_proposals SET status = 'DISMISSED' WHERE group_id = ? AND id <> ? AND status = 'PROPOSED'")
+    .run(prop.group_id, prop.id);
+
+  await db
+    .prepare('INSERT INTO buyer_agent_messages (id, buyer_id, sender, channel, body, proposal_group_id, created_at) VALUES (?, ?, \'AGENT\', \'APP\', ?, ?, ?)')
+    .run(
+      randomId('bm', 8),
+      buyer.id,
+      `¡Pedido ${created.order.id} creado en ${prop.store_name}! Código 360 Pay: ${created.payment?.payment_code} por ${formatSoles(created.order.total_cents)}. Págalo en tu banco o Yape antes del vencimiento.`,
+      prop.group_id,
+      nowIso()
+    );
+
+  res.status(201).json({
+    order: created.order,
+    payment: created.payment,
+    mode: 'MODE_A_APPROVE_IN_BANK',
+    sandbox: config.sandboxEnabled
+  });
+});
+
+// B5 / B6 · Pedidos del comprador con estado en vivo, cupón 360 Pay, código de entrega y boleta
+buyerRouter.get('/orders', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const rows = (await db
+    .prepare(
+      `SELECT o.*, ms.title AS store_name, ms.return_window_days,
+              op.payment_code, op.qr_payload, op.status AS payment_status, op.expires_at AS payment_expires_at, op.paid_at AS payment_paid_at, op.mode AS payment_mode
+       FROM store_orders o
+       LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
+       LEFT JOIN order_payments op ON op.order_id = o.id
+       WHERE o.buyer_id = ?
+       ORDER BY o.created_at DESC LIMIT 50`
+    )
+    .all(buyer.id)) as Array<Record<string, any>>;
+
+  const refunds = (await db.prepare('SELECT * FROM order_refunds WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 40').all(buyer.id)) as Array<Record<string, any>>;
+  const refByOrder = new Map(refunds.map((r) => [String(r.order_id), r]));
+
+  res.json({
+    items: rows.map((r) => {
+      const formatted = formatOrderRow(r);
+      const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED', 'REFUNDED'].includes(String(r.status));
+      return {
+        ...formatted,
+        store_name: r.store_name || r.store_slug,
+        return_window_days: Number(r.return_window_days || 7),
+        delivery_code: isPaid ? formatted.delivery_code : null,
+        payment: r.payment_code
+          ? {
+              payment_code: r.payment_code,
+              qr_payload: r.qr_payload,
+              status: r.payment_status,
+              expires_at: r.payment_expires_at,
+              paid_at: r.payment_paid_at,
+              mode: r.payment_mode,
+              instructions: buildPay360Instructions(String(r.payment_code), Number(r.total_cents), String(r.payment_expires_at), String(r.store_name || r.store_slug))
+            }
+          : null,
+        refund: refByOrder.get(String(r.id)) ?? null
+      };
+    })
+  });
+});
+
+buyerRouter.post('/orders/:id/confirm-delivery', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const r = await transitionAgenticOrder(req.params.id, 'deliver', { buyerId: buyer.id, byBuyer: true });
+  if (!r.ok) return fail(res, r.status, r.code, r.message);
+  res.json(r.order);
+});
+
+buyerRouter.post('/orders/:id/cancel', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const r = await transitionAgenticOrder(req.params.id, 'cancel', { buyerId: buyer.id, reason: 'Cancelado por comprador antes del pago' });
+  if (!r.ok) return fail(res, r.status, r.code, r.message);
+  res.json(r.order);
+});
+
+// B6 -> B8 · Valorar un pedido entregado: el agente guarda lo aprendido en learned_preferences_json
+buyerRouter.post('/orders/:id/rate', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const rating = Math.round(Number(req.body?.rating || 0));
+  const comment = typeof req.body?.comment === 'string' ? req.body.comment.trim().slice(0, 240) : '';
+  if (rating < 1 || rating > 5) return fail(res, 422, 'RATING_INVALID', 'Califica del 1 al 5.');
+
+  const ord = (await db
+    .prepare(
+      `SELECT o.*, ms.title AS store_name
+       FROM store_orders o
+       LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
+       WHERE o.id = ? AND o.buyer_id = ?`
+    )
+    .get(req.params.id, buyer.id)) as Record<string, any> | undefined;
+  if (!ord) return fail(res, 404, 'ORDER_NOT_FOUND', 'Pedido no encontrado.');
+
+  const ts = nowIso();
+  await db
+    .prepare('UPDATE store_orders SET rating = ?, rating_comment = ?, rated_at = ? WHERE id = ?')
+    .run(rating, comment || null, ts, ord.id);
+
+  // Actualizar aprendizaje del agente (editable y borrable en B8 · Ley 29733)
+  const budget = await getBuyerBudgetSummary(buyer.id);
+  const storeName = String(ord.store_name || ord.store_slug);
+  const learned: LearnedPrefItem[] = budget.learned_preferences.filter((lp) => lp.merchant_id !== ord.merchant_id);
+  const newItem: LearnedPrefItem = {
+    id: randomId('lp', 6),
+    kind: rating >= 4 ? 'FAVORITE_STORE' : rating <= 2 ? 'VETOED_STORE' : 'PREFERENCE',
+    label:
+      rating >= 4
+        ? `Comercio recomendado: ${storeName} (${rating}★${comment ? ` · ${comment}` : ''})`
+        : rating <= 2
+          ? `Evitar comercio: ${storeName} (${rating}★${comment ? ` · ${comment}` : ''})`
+          : `Experiencia regular en ${storeName} (${rating}★)`,
+    merchant_id: String(ord.merchant_id),
+    rating,
+    created_at: ts
+  };
+  learned.unshift(newItem);
+  await db
+    .prepare('UPDATE buyer_budgets SET learned_preferences_json = ?, updated_at = ? WHERE buyer_id = ?')
+    .run(JSON.stringify(learned.slice(0, 40)), ts, buyer.id);
+
+  res.json({ rated: true, rating, learned_item: newItem, learned_preferences: learned.slice(0, 40) });
+});
+
+// B6 · Solicitar devolución con motivo y foto (dentro del plazo de la política del comercio)
+buyerRouter.post('/orders/:id/refunds', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const ord = (await db
+    .prepare(
+      `SELECT o.*, ms.return_window_days
+       FROM store_orders o
+       LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
+       WHERE o.id = ? AND o.buyer_id = ?`
+    )
+    .get(req.params.id, buyer.id)) as Record<string, any> | undefined;
+  if (!ord) return fail(res, 404, 'ORDER_NOT_FOUND', 'Pedido no encontrado.');
+  if (!['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(String(ord.status))) {
+    return fail(res, 409, 'ORDER_NOT_PAID', 'Un pedido sin pagar se cancela directamente sin necesidad de devolución.');
+  }
+
+  const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : '';
+  const evidencePhotoUrl = typeof req.body?.evidence_photo_url === 'string' ? req.body.evidence_photo_url.trim().slice(0, 400) || null : null;
+  if (reason.length < 4) return fail(res, 422, 'REASON_REQUIRED', 'Describe el motivo de tu devolución.');
+
+  const refId = randomId('ref', 8);
+  const ts = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO order_refunds (id, order_id, merchant_id, buyer_id, amount_cents, reason, evidence_photo_url, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'REQUESTED', ?)`
+    )
+    .run(refId, ord.id, ord.merchant_id, buyer.id, Number(ord.total_cents), reason, evidencePhotoUrl, ts);
+
+  await db
+    .prepare(
+      `INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at)
+       VALUES (?, ?, 'STORE_REFUND', ?, ?, ?, ?)`
+    )
+    .run(randomId('ntf', 8), ord.merchant_id, `Solicitud de devolución · ${formatSoles(Number(ord.total_cents))}`, `Pedido ${ord.id}: ${reason}`, ord.id, ts);
+
+  res.status(201).json({
+    id: refId,
+    order_id: ord.id,
+    amount_cents: Number(ord.total_cents),
+    reason,
+    evidence_photo_url: evidencePhotoUrl,
+    status: 'REQUESTED',
+    created_at: ts
+  });
+});
+
+// B8 · Ver y borrar lo que el agente aprendió (Ley 29733)
+buyerRouter.get('/learned-preferences', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const budget = await getBuyerBudgetSummary(buyer.id);
+  res.json({ items: budget.learned_preferences });
+});
+
+buyerRouter.delete('/learned-preferences/:itemId', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const budget = await getBuyerBudgetSummary(buyer.id);
+  const next = budget.learned_preferences.filter((i) => i.id !== req.params.itemId);
+  await db
+    .prepare('UPDATE buyer_budgets SET learned_preferences_json = ?, updated_at = ? WHERE buyer_id = ?')
+    .run(JSON.stringify(next), nowIso(), buyer.id);
+  res.json({ deleted: true, items: next });
+});
+
+buyerRouter.delete('/learned-preferences', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  await db
+    .prepare("UPDATE buyer_budgets SET learned_preferences_json = '[]', updated_at = ? WHERE buyer_id = ?")
+    .run(nowIso(), buyer.id);
+  res.json({ cleared: true, items: [] });
 });

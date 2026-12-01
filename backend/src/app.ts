@@ -19,6 +19,7 @@ import { agentRouter } from './routes/agent.routes.js';
 import { buyerRouter } from './routes/buyer.routes.js';
 import { storeRouter } from './routes/store.routes.js';
 import { storePageRouter } from './routes/storePage.routes.js';
+import { mcpRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
 import { rateLimit } from './security/guards.js';
@@ -91,6 +92,8 @@ export async function createApp() {
   app.use('/api/v1/merchants/me', merchantRouter);
   app.use('/api/v1/merchants/me', phase4Router);
   app.use('/api/v1/store', storeRouter);
+  app.use('/api/v1/ucp', ucpRouter);
+  app.use('/api/v1/mcp', mcpRouter);
   app.use('/api/v1/agent', agentRouter);
   app.use('/api/v1/buyer', buyerRouter);
   app.use('/api/v1/credit', creditRouter);
@@ -111,7 +114,7 @@ export async function createApp() {
     res.json({
       status: 'ok',
       app: 'Kuota Backend API',
-      version: '3.1.0',
+      version: '3.2.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       currency: 'PEN',
       sandbox: config.sandboxEnabled,
@@ -136,8 +139,11 @@ export async function createApp() {
 
   // Página de cobro para clientes (sin sesión, HTML)
   app.use('/pay', payPageRouter);
-  // Fase 3 · Tienda pública Agentic Commerce (/tienda/:slug)
+  // Fase 3 · Tienda pública Agentic Commerce (/t/:slug oficial ACTPRD + /tienda/:slug compatible)
+  app.use('/t', storePageRouter);
   app.use('/tienda', storePageRouter);
+  // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp)
+  app.use('/.well-known/ucp', wellKnownUcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
   app.use('/ops', opsPageRouter);
   // Privacidad, Términos y Libro de Reclamaciones (páginas públicas + POST /api/v1/complaints)

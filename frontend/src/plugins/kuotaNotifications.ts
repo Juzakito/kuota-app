@@ -15,6 +15,7 @@ export interface KuotaNotificationsPlugin {
   checkPermission(): Promise<{ granted: boolean }>;
   drainPending(): Promise<{ items: CapturedPaymentNotification[] }>;
   openSettings(): Promise<void>;
+  openAppInfoSettings(): Promise<void>;
   openBatterySettings(): Promise<void>;
   addListener(
     event: 'notificationCaptured',
@@ -27,6 +28,7 @@ export const KuotaNotifications = registerPlugin<KuotaNotificationsPlugin>('Kuot
     checkPermission: async () => ({ granted: false }),
     drainPending: async () => ({ items: [] }),
     openSettings: async () => {},
+    openAppInfoSettings: async () => {},
     openBatterySettings: async () => {},
     addListener: async () => ({ remove: () => {} })
   }

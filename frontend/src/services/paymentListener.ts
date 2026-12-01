@@ -276,6 +276,11 @@ export async function openBatteryGuideSettings() {
   await KuotaNotifications.openBatterySettings().catch(() => {});
 }
 
+/** Abre Información de la app para habilitar "Permitir ajustes restringidos" en Android 13+ / Xiaomi Redmi / HyperOS. */
+export async function openRestrictedSettingsGuide() {
+  await KuotaNotifications.openAppInfoSettings().catch(() => {});
+}
+
 export async function disableListener() {
   setListenerPreferred(false);
   await refreshListener();

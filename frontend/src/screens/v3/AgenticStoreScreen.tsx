@@ -1,20 +1,32 @@
-// Fase 3 · Tienda Agentic Commerce (generada en 1 clic desde Mi catálogo V5, lista para clientes y agentes IA).
+// Fase 3 · Estudio completo de Tienda Agentic Commerce (T1–T6 + acceso O1–O3 · ACTPRD 30-nov-2026):
+//   T1 Crear / Identidad (nombre, URL /t/slug, logo, colores, horario)
+//   T2 Productos de la tienda (foto, descripción + sugerencia IA, stock/siempre disponible, variantes, categoría, visible)
+//   T3 Entrega y políticas (PICKUP, LOCAL por zonas, PROVINCE, tiempos, devoluciones)
+//   T4 Agentes de IA (ALL UCP+MCP / KUOTA_ONLY / NONE, monto máximo por pedido, productos excluidos)
+//   T5 Vista previa móvil y Publicar / Pausar
+//   T6 Mi tienda (link, QR imprimible, ventas por canal, plan Agente + Tienda S/ 337, UCP/MCP y pedidos O1–O3)
 import React, { useCallback, useEffect, useState } from 'react';
-import { v3Api, type MyStoreResponse, type StoreOrder } from '../../api/v3';
+import { v3Api, type DeliveryMethodItem, type MyStoreResponse, type StoreProductItem } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { QrCode } from '../../components/QrCode';
+import { StoreOrdersPanel } from './StoreOrdersPanel';
 import {
   ArrowLeft,
   Bot,
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
   Lock,
   Package,
+  PauseCircle,
+  PlayCircle,
   Share2,
   ShoppingBag,
   Sparkles,
-  Store
+  Store,
+  Truck
 } from 'lucide-react';
 
 interface AgenticStoreScreenProps {
@@ -23,10 +35,10 @@ interface AgenticStoreScreenProps {
   onOpenCatalog: () => void;
 }
 
+type StoreTab = 'T6' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'O1';
 const SWATCHES = ['#1a3bb0', '#0b2545', '#047857', '#7c3aed', '#b45309', '#be123c'];
-
-const soles = (cents: number) =>
-  `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+const CATEGORIES = ['General', 'Ropa y moda', 'Calzado', 'Bodega y alimentos', 'Restaurantes', 'Tecnología', 'Hogar', 'Belleza'];
+const soles = (cents: number) => `S/ ${(Number(cents || 0) / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   onBack,
@@ -35,32 +47,65 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
 }) => {
   const toast = useToast();
   const [data, setData] = useState<MyStoreResponse | null>(null);
-  const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [fulfillingId, setFulfillingId] = useState<string | null>(null);
+  const [tab, setTab] = useState<StoreTab>('T6');
 
+  // T1 Identidad
   const [slug, setSlug] = useState('');
   const [title, setTitle] = useState('');
   const [tagline, setTagline] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
-  const [active, setActive] = useState(true);
-  const [acceptAgents, setAcceptAgents] = useState(true);
   const [themeColor, setThemeColor] = useState('#1a3bb0');
+  const [scheduleText, setScheduleText] = useState('Lunes a sábado 9:00 a.m. – 8:00 p.m.');
+
+  // T2 Productos
+  const [editingProd, setEditingProd] = useState<StoreProductItem | null>(null);
+  const [pDesc, setPDesc] = useState('');
+  const [pPhoto, setPPhoto] = useState('');
+  const [pCat, setPCat] = useState('General');
+  const [pStock, setPStock] = useState('');
+  const [pVariants, setPVariants] = useState('');
+  const [pVisible, setPVisible] = useState(true);
+  const [pExcluded, setPExcluded] = useState(false);
+
+  // T3 Entrega y políticas
+  const [deliveryMethods, setDeliveryMethods] = useState<DeliveryMethodItem[]>([]);
+  const [returnPolicy, setReturnPolicy] = useState('');
+  const [returnDays, setReturnDays] = useState('7');
+
+  // T4 Agentes IA
+  const [agentsMode, setAgentsMode] = useState<'ALL' | 'KUOTA_ONLY' | 'NONE'>('ALL');
+  const [agentMaxPen, setAgentMaxPen] = useState('2000');
+  const [excludedIds, setExcludedIds] = useState<string[]>([]);
 
   const load = useCallback(() => {
-    Promise.all([v3Api.getMyStore(), v3Api.getMyStoreOrders().catch(() => ({ items: [] }))])
-      .then(([st, ord]) => {
+    v3Api
+      .getMyStore()
+      .then((st) => {
         setData(st);
-        setOrders(ord.items || []);
         setSlug(st.store?.slug || st.suggested_slug || '');
-        setTitle(st.store?.title || '');
+        setTitle(st.store?.title || st.merchant_name || '');
         setTagline(st.store?.tagline || '');
+        setLogoUrl(st.store?.logo_url || '');
         setWhatsapp(st.store?.whatsapp_phone || '');
-        setActive(st.store ? Boolean(st.store.active) : true);
-        setAcceptAgents(st.store ? Boolean(st.store.accept_ai_agents) : true);
         setThemeColor(st.store?.theme_color || '#1a3bb0');
+        setScheduleText(st.store?.schedule_text || 'Lunes a sábado 9:00 a.m. – 8:00 p.m.');
+        setReturnPolicy(st.store?.return_policy_text || 'Cambios y devoluciones dentro de los 7 días calendario presentando tu boleta y el producto sin uso.');
+        setReturnDays(String(st.store?.return_window_days || 7));
+        setAgentsMode(st.store?.agents_mode || (st.store?.accept_ai_agents === false ? 'NONE' : 'ALL'));
+        setAgentMaxPen(String(Math.round((st.store?.agent_max_order_cents || 200000) / 100)));
+        setExcludedIds((st.catalog || []).filter((p) => p.agent_excluded).map((p) => p.product_id));
+        const dm = st.delivery_methods || [];
+        const byType = new Map(dm.map((m) => [m.type, m]));
+        setDeliveryMethods([
+          byType.get('PICKUP') || { type: 'PICKUP', label: 'Recojo en tienda', zones: [st.merchant_address || 'Tienda física'], fee_cents: 0, eta_text: 'Listo en 1 a 2 h', active: true },
+          byType.get('LOCAL') || { type: 'LOCAL', label: 'Delivery local', zones: [st.merchant_district || 'Lima Metropolitana'], fee_cents: 1000, eta_text: 'Mismo día (2 a 4 h)', active: true },
+          byType.get('PROVINCE') || { type: 'PROVINCE', label: 'Envío a provincia', zones: ['Todo el Perú (agencia)'], fee_cents: 2000, eta_text: '2 a 4 días hábiles', active: false }
+        ]);
+        if (!st.store) setTab('T1');
         setLoadError(false);
       })
       .catch(() => {
@@ -74,22 +119,31 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
     load();
   }, [load]);
 
-  const handleSave = async (nextActive = active) => {
+  const copyText = (text: string, label: string) => {
+    navigator.clipboard?.writeText(text).then(
+      () => toast.success(`${label} copiado`),
+      () => toast.info(text)
+    );
+  };
+
+  const saveIdentity = async (nextStatus?: 'DRAFT' | 'LIVE' | 'PAUSED') => {
     setSaving(true);
     try {
       const res = await v3Api.saveMyStore({
         slug: slug.trim() || undefined,
         title: title.trim() || undefined,
         tagline: tagline.trim(),
+        logo_url: logoUrl.trim() || null,
         whatsapp_phone: whatsapp.trim() || undefined,
-        active: nextActive,
-        accept_ai_agents: acceptAgents,
-        theme_color: themeColor
+        theme_color: themeColor,
+        schedule_text: scheduleText.trim(),
+        return_policy_text: returnPolicy.trim(),
+        return_window_days: Math.max(1, Math.min(30, Number(returnDays) || 7)),
+        agents_mode: agentsMode,
+        agent_max_order_cents: Math.max(1000, Math.round((Number(agentMaxPen) || 2000) * 100)),
+        ...(nextStatus ? { status: nextStatus, active: nextStatus === 'LIVE' } : {})
       });
-      setActive(Boolean(res.store.active));
-      setSlug(res.store.slug);
-      setTitle(res.store.title);
-      toast.success(res.store.active ? '¡Tienda Agentic publicada y sincronizada!' : 'Tienda pausada temporalmente');
+      toast.success(res.store.active ? '¡Tienda guardada y publicada!' : 'Cambios guardados');
       load();
     } catch (e: any) {
       toast.error(e?.message || 'No pudimos guardar tu tienda.');
@@ -98,51 +152,173 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
     }
   };
 
-  const handleFulfill = async (id: string) => {
-    setFulfillingId(id);
+  const openEditProd = (p: StoreProductItem) => {
+    setEditingProd(p);
+    setPDesc(p.description || '');
+    setPPhoto(p.photos?.[0] || '');
+    setPCat(p.category || 'General');
+    setPStock(p.stock === null || p.stock === undefined ? '' : String(p.stock));
+    setPVariants(p.variants?.map((v) => `${v.name}: ${v.options.join(', ')}`).join(' | ') || '');
+    setPVisible(p.visible);
+    setPExcluded(p.agent_excluded);
+  };
+
+  const saveProd = async () => {
+    if (!editingProd) return;
+    setSaving(true);
     try {
-      await v3Api.fulfillStoreOrder(id);
-      toast.success('Pedido marcado como entregado');
+      const parsedVariants = pVariants
+        .split('|')
+        .map((seg) => seg.trim())
+        .filter(Boolean)
+        .map((seg) => {
+          const [name, opts] = seg.split(':');
+          return { name: (name || 'Opción').trim(), options: (opts || '').split(',').map((o) => o.trim()).filter(Boolean) };
+        })
+        .filter((v) => v.options.length > 0);
+
+      await v3Api.updateStoreProduct(editingProd.product_id, {
+        description: pDesc.trim(),
+        photos: pPhoto.trim() ? [pPhoto.trim()] : [],
+        category: pCat,
+        variants: parsedVariants,
+        stock: pStock.trim() === '' ? null : Math.max(0, Math.floor(Number(pStock) || 0)),
+        visible: pVisible,
+        agent_excluded: pExcluded
+      });
+      toast.success('Producto actualizado en tienda');
+      setEditingProd(null);
       load();
     } catch (e: any) {
-      toast.error(e?.message || 'No pudimos actualizar el pedido.');
+      toast.error(e?.message || 'No pudimos guardar el producto.');
     } finally {
-      setFulfillingId(null);
+      setSaving(false);
     }
   };
 
-  const copyText = (text: string, label: string) => {
-    navigator.clipboard?.writeText(text).then(
-      () => toast.success(`${label} copiado`),
-      () => toast.info(text)
-    );
+  const suggestDescription = async () => {
+    if (!editingProd) return;
+    try {
+      const r = await v3Api.suggestStoreProductDesc(editingProd.product_id, pCat);
+      setPDesc(r.suggestion);
+      toast.success('Descripción sugerida lista');
+    } catch {
+      toast.error('No pudimos generar la sugerencia.');
+    }
+  };
+
+  const saveDeliveryAndPolicies = async () => {
+    setSaving(true);
+    try {
+      const activeMethods = deliveryMethods.filter((m) => m.active);
+      if (!activeMethods.length) {
+        toast.error('Activa al menos un método de entrega.');
+        setSaving(false);
+        return;
+      }
+      await v3Api.saveStoreDelivery(deliveryMethods);
+      await v3Api.saveMyStore({
+        schedule_text: scheduleText.trim(),
+        return_policy_text: returnPolicy.trim(),
+        return_window_days: Math.max(1, Math.min(30, Number(returnDays) || 7))
+      });
+      toast.success('Entrega y políticas actualizadas');
+      load();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos guardar los métodos de entrega.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAgentsControls = async () => {
+    setSaving(true);
+    try {
+      await v3Api.saveStoreAgents({
+        agents_mode: agentsMode,
+        agent_max_order_cents: Math.max(1000, Math.round((Number(agentMaxPen) || 2000) * 100)),
+        excluded_product_ids: excludedIds
+      });
+      toast.success('Controles de agentes de IA guardados');
+      load();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos guardar los controles de agentes.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const togglePublishPause = async () => {
+    setSaving(true);
+    try {
+      if (data?.store?.active) {
+        await v3Api.pauseMyStore();
+        toast.info('Tienda pausada (modo vacaciones). Tu catálogo sigue intacto.');
+      } else if (data?.store) {
+        await v3Api.publishMyStore();
+        toast.success('¡Tu tienda está en línea en /t/' + data.store.slug + '!');
+      } else {
+        await saveIdentity('LIVE');
+      }
+      load();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos cambiar el estado de la tienda.');
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-10">
-      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 flex items-center justify-between gap-2">
-        <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            aria-label="Volver"
-            onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer shrink-0"
-          >
-            <ArrowLeft size={18} />
-          </button>
-          <div className="min-w-0">
-            <h1 className="text-base font-black text-[#0b2545] truncate">Tienda Agentic Commerce</h1>
-            <p className="text-[11px] text-[#4a5f7e] truncate">Fase 3 · Clientes web, WhatsApp y Agentes IA</p>
+      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              aria-label="Volver"
+              onClick={onBack}
+              className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer shrink-0"
+            >
+              <ArrowLeft size={18} />
+            </button>
+            <div className="min-w-0">
+              <h1 className="text-base font-black text-[#0b2545] truncate">Tienda Agentic Commerce</h1>
+              <p className="text-[11px] text-[#4a5f7e] truncate">UCP + MCP · 360 Pay directo (48 h)</p>
+            </div>
           </div>
+          {data?.store && (
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${data.store.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
+              {data.store.active ? 'LIVE' : 'PAUSADA'}
+            </span>
+          )}
         </div>
-        {data?.store && (
-          <span
-            className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
-              data.store.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-            }`}
-          >
-            {data.store.active ? 'Activa' : 'Pausada'}
-          </span>
+
+        {/* Navegación T1–T6 + O1 */}
+        {data?.is_formal && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {(
+              [
+                { id: 'T6', label: 'Mi tienda' },
+                { id: 'T1', label: 'T1 Identidad' },
+                { id: 'T2', label: `T2 Productos (${data.catalog_count})` },
+                { id: 'T3', label: 'T3 Entrega' },
+                { id: 'T4', label: 'T4 Agentes IA' },
+                { id: 'T5', label: 'T5 Vista previa' },
+                { id: 'O1', label: `Pedidos${data.stats.awaiting_accept_count ? ` (${data.stats.awaiting_accept_count})` : ''}` }
+              ] as const
+            ).map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer border ${
+                  tab === item.id ? 'bg-[#00248b] text-white border-[#00248b]' : 'bg-white text-[#4a5f7e] border-[#dbe3f6]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         )}
       </div>
 
@@ -151,290 +327,447 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
       ) : !data ? (
         <LoadState error={true} onRetry={() => { setLoading(true); load(); }} />
       ) : !data.is_formal ? (
-        <div className="p-4 space-y-4">
+        <div className="p-4">
           <div className="p-5 rounded-3xl bg-amber-50 border border-amber-200 space-y-3">
             <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center">
               <Lock size={22} />
             </div>
-            <h2 className="text-base font-black text-[#0b2545]">Requiere RUC verificado</h2>
+            <h2 className="text-base font-black text-[#0b2545]">Solo comercios formales (RUC verificado)</h2>
             <p className="text-xs text-[#4a5f7e] leading-relaxed">
-              La Tienda Agentic Commerce cobra con Kuota Payments (1% + IGV), genera boletas electrónicas automáticas y permite compras de agentes de IA. Registra tu RUC en 2 minutos para activarla en 1 clic.
+              La Tienda Agentic Commerce cobra directo con 360 Pay (liquidación en 48 h sin custodia de Kuota), emite boletas electrónicas automáticas y se conecta por UCP y MCP a ChatGPT, Gemini y el Agente Kuota.
             </p>
-            <button
-              type="button"
-              onClick={onOpenFormalize}
-              className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer"
-            >
+            <button type="button" onClick={onOpenFormalize} className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer">
               Formalizar mi negocio ahora
             </button>
           </div>
         </div>
       ) : (
         <div className="p-4 space-y-4">
-          {/* Hero KPI / Activación 1-clic */}
-          <section className="p-4 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-3 shadow-lg">
-            <div className="flex items-center justify-between gap-2">
-              <div className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase tracking-wider bg-white/15 px-2.5 py-1 rounded-full">
-                <Sparkles size={12} /> Protocolo kuota-acp/1.0
-              </div>
-              <span className="text-[11px] font-bold text-blue-100">{data.catalog_count} productos en V5</span>
-            </div>
-
-            {data.store?.active && data.storefront_url ? (
-              <>
-                <div>
-                  <p className="text-xs text-blue-100">Tu tienda pública está en vivo</p>
-                  <p className="text-sm font-black truncate mt-0.5">{data.storefront_url.replace(/^https?:\/\//, '')}</p>
+          {/* ── T6 · Mi tienda (Dashboard principal) ────────────────────────── */}
+          {tab === 'T6' && (
+            <>
+              <section className="p-4 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-3 shadow-lg">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black uppercase bg-white/15 px-2.5 py-1 rounded-full">
+                    <Sparkles size={12} /> UCP + MCP · 360 Pay
+                  </span>
+                  <span className="text-[10px] font-bold bg-white/15 px-2.5 py-1 rounded-full">
+                    Plan Agente + Tienda · S/ 337/mes
+                  </span>
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-center">
-                  <div>
-                    <p className="text-[10px] text-blue-200">Pedidos</p>
-                    <p className="text-sm font-black">{data.stats.total_orders}</p>
+
+                {data.store && data.storefront_url ? (
+                  <>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-[11px] text-blue-100">{data.store.active ? 'Tu tienda está en línea' : 'Tienda en pausa (modo vacaciones)'}</p>
+                        <p className="text-sm font-black truncate">{data.storefront_url.replace(/^https?:\/\//, '')}</p>
+                      </div>
+                      <div className="p-1.5 rounded-xl bg-white shrink-0">
+                        <QrCode value={data.storefront_url} size={58} label={`Código QR de ${data.store.title}`} />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-4 gap-1.5 pt-2 border-t border-white/15 text-center">
+                      {[
+                        { label: 'Web', val: data.stats.by_channel?.web_cents ?? 0 },
+                        { label: 'WhatsApp', val: data.stats.by_channel?.whatsapp_cents ?? 0 },
+                        { label: 'Ag. Kuota', val: data.stats.by_channel?.kuota_agent_cents ?? 0 },
+                        { label: 'Ag. Ext.', val: data.stats.by_channel?.external_agent_cents ?? 0 }
+                      ].map((ch) => (
+                        <div key={ch.label} className="bg-white/10 rounded-xl py-1.5 px-1">
+                          <p className="text-[9px] text-blue-100">{ch.label}</p>
+                          <p className="text-[11px] font-black truncate">{soles(ch.val)}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyText(data.storefront_url!, 'Enlace /t/')}
+                        className="py-2.5 rounded-xl bg-white text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy size={13} /> Copiar enlace
+                      </button>
+                      <a
+                        href={data.storefront_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="py-2.5 rounded-xl bg-white/15 text-white text-xs font-black flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink size={13} /> Abrir tienda
+                      </a>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const msg = `¡Compra en ${data.store!.title}! Catálogo con stock en vivo, pago 360 Pay y boleta automática: ${data.storefront_url}`;
+                          window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
+                        }}
+                        className="py-2 rounded-xl bg-emerald-500 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Share2 size={13} /> Compartir WhatsApp
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void togglePublishPause()}
+                        className="py-2 rounded-xl bg-white/15 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        {data.store.active ? <><PauseCircle size={13} /> Pausar tienda</> : <><PlayCircle size={13} /> Publicar tienda</>}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <div className="space-y-2.5">
+                    <h2 className="text-base font-black">Crea tu tienda en menos de 10 minutos</h2>
+                    <p className="text-xs text-blue-100">Se arma con tu catálogo V5, cobra con 360 Pay (48 h directo a tu cuenta) y vende a personas, WhatsApp y agentes IA.</p>
+                    <button type="button" onClick={() => setTab('T1')} className="w-full py-3 rounded-2xl bg-white text-[#00248b] font-black text-sm cursor-pointer">
+                      Empezar (T1 · Crear mi tienda)
+                    </button>
                   </div>
-                  <div>
-                    <p className="text-[10px] text-blue-200">Pagados</p>
-                    <p className="text-sm font-black">{data.stats.paid_orders}</p>
+                )}
+              </section>
+
+              {/* Accesos rápidos a T2, T3, T4, O1 y protocolos UCP/MCP */}
+              <div className="grid grid-cols-2 gap-2.5">
+                {[
+                  { id: 'T2' as StoreTab, icon: Package, title: 'T2 · Productos', sub: `${data.catalog_count} ítems · stock y fotos` },
+                  { id: 'T3' as StoreTab, icon: Truck, title: 'T3 · Entrega', sub: `${deliveryMethods.filter((d) => d.active).length} métodos activos` },
+                  { id: 'T4' as StoreTab, icon: Bot, title: 'T4 · Agentes IA', sub: `Modo: ${agentsMode}` },
+                  { id: 'O1' as StoreTab, icon: ShoppingBag, title: 'O1–O3 · Pedidos', sub: `${data.stats.total_orders} totales · ${data.pending_refunds_count || 0} dev.` }
+                ].map((c) => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setTab(c.id)}
+                    className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] text-left cursor-pointer hover:border-[#b6ccfd] space-y-1"
+                  >
+                    <c.icon size={18} className="text-[#1a3bb0]" />
+                    <p className="text-xs font-black text-[#0b2545]">{c.title}</p>
+                    <p className="text-[10px] text-[#4a5f7e]">{c.sub}</p>
+                  </button>
+                ))}
+              </div>
+
+              {data.ucp_url && (
+                <section className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
+                  <p className="text-[11px] font-black uppercase text-[#4a5f7e]">Puertas abiertas para agentes externos</p>
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => copyText(data.ucp_url!, 'Endpoint UCP')} className="flex-1 py-2 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer">
+                      Copiar UCP
+                    </button>
+                    <button type="button" onClick={() => copyText(data.mcp_url!, 'Servidor MCP')} className="flex-1 py-2 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer">
+                      Copiar MCP Server
+                    </button>
                   </div>
-                  <div>
-                    <p className="text-[10px] text-blue-200">Ingresos</p>
-                    <p className="text-sm font-black">{soles(data.stats.revenue_cents)}</p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-2 gap-2 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => copyText(data.storefront_url!, 'Enlace de tienda')}
-                    className="py-2.5 px-3 rounded-xl bg-white text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Copy size={14} /> Copiar enlace
-                  </button>
-                  <a
-                    href={data.storefront_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="py-2.5 px-3 rounded-xl bg-white/15 text-white text-xs font-black flex items-center justify-center gap-1.5"
-                  >
-                    <ExternalLink size={14} /> Abrir tienda
-                  </a>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const msg = `¡Visita mi tienda online! Catálogo actualizado con pago seguro Kuota: ${data.storefront_url}`;
-                      window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
-                    }}
-                    className="py-2 px-3 rounded-xl bg-emerald-500 text-white text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Share2 size={13} /> Compartir WhatsApp
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => copyText(data.agent_manifest_url!, 'JSON para Agentes IA')}
-                    className="py-2 px-3 rounded-xl bg-white/15 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
-                  >
-                    <Bot size={13} /> Manifest IA (.json)
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="space-y-2.5">
-                <h2 className="text-base font-black leading-snug">Genera tu tienda online en 1 clic</h2>
-                <p className="text-xs text-blue-100 leading-relaxed">
-                  Sincroniza automáticamente tus productos de Mi catálogo (V5), cobra con Kuota Payments (boleta automática + 2.5% cashback) y recibe compras directas de agentes de IA.
-                </p>
-                <button
-                  type="button"
-                  disabled={saving}
-                  onClick={() => void handleSave(true)}
-                  className="w-full py-3 rounded-2xl bg-white text-[#00248b] font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Store size={17} /> {saving ? 'Activando…' : 'Activar mi Tienda Agentic ahora'}
-                </button>
-              </div>
-            )}
-          </section>
+                </section>
+              )}
+            </>
+          )}
 
-          {/* Catálogo sincronizado */}
-          <button
-            type="button"
-            onClick={onOpenCatalog}
-            className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between text-left cursor-pointer"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
-                <Package size={18} />
-              </div>
-              <div className="min-w-0">
-                <p className="text-xs font-black text-[#0b2545]">Mi catálogo sincronizado ({data.catalog_count})</p>
-                <p className="text-[11px] text-[#4a5f7e] truncate">
-                  {data.catalog_count === 0
-                    ? 'Agrega al menos 1 producto en V5 para vender en tu tienda.'
-                    : data.catalog.slice(0, 3).map((c) => c.name).join(' · ')}
-                </p>
-              </div>
-            </div>
-            <span className="text-xs font-black text-[#1a3bb0] shrink-0">Editar V5</span>
-          </button>
-
-          {/* Configuración de la tienda */}
-          <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Configuración</h2>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={active}
-                onClick={() => void handleSave(!active)}
-                disabled={saving}
-                className={`px-3 py-1 rounded-full text-[11px] font-black cursor-pointer ${
-                  active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'
-                }`}
-              >
-                {active ? 'Tienda activa' : 'Tienda pausada'}
-              </button>
-            </div>
-
-            <div className="space-y-2.5">
+          {/* ── T1 · Crear mi tienda (Identidad, URL /t/, logo y colores) ──── */}
+          {tab === 'T1' && (
+            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Store size={16} className="text-[#1a3bb0]" /> T1 · Identidad de tu tienda</h2>
               <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">Enlace público (/tienda/slug)</label>
-                <input
-                  value={slug}
-                  onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                  placeholder={data.suggested_slug}
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
-                />
+                <label className="text-[11px] font-bold text-[#4a5f7e]">URL pública (/t/tu-negocio)</label>
+                <input value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
               </div>
               <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">Nombre visible de tu tienda</label>
-                <input
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ej. Modas María Oficial"
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
-                />
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Nombre visible</label>
+                <input value={title} onChange={(e) => setTitle(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#4a5f7e]">Descripción breve</label>
-                <input
-                  value={tagline}
-                  onChange={(e) => setTagline(e.target.value)}
-                  placeholder="Envíos a todo Lima · Pago con Kuota Payments"
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs text-[#0b2545]"
-                />
+                <input value={tagline} onChange={(e) => setTagline(e.target.value)} placeholder="Ej. Ropa peruana con delivery rápido y boleta automática" className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
               </div>
-              <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">WhatsApp de pedidos (opcional)</label>
-                <input
-                  value={whatsapp}
-                  onChange={(e) => setWhatsapp(e.target.value)}
-                  placeholder="988112233"
-                  inputMode="tel"
-                  className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs text-[#0b2545]"
-                />
-              </div>
-
-              <div className="flex items-center justify-between pt-1">
+              <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <p className="text-xs font-bold text-[#0b2545]">Aceptar compras de Agentes IA</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Expone precios en agent-manifest.json para compradores Kuota.</p>
+                  <label className="text-[11px] font-bold text-[#4a5f7e]">WhatsApp del agente</label>
+                  <input value={whatsapp} onChange={(e) => setWhatsapp(e.target.value)} placeholder="9XXXXXXXX" className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
                 </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={acceptAgents}
-                  onClick={() => setAcceptAgents((v) => !v)}
-                  className={`w-11 h-6 rounded-full p-0.5 transition cursor-pointer ${acceptAgents ? 'bg-[#1a3bb0]' : 'bg-slate-300'}`}
-                >
-                  <span className={`block w-5 h-5 rounded-full bg-white transition ${acceptAgents ? 'translate-x-5' : ''}`} />
-                </button>
+                <div>
+                  <label className="text-[11px] font-bold text-[#4a5f7e]">Logo (URL opcional)</label>
+                  <input value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} placeholder="https://..." className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
+                </div>
               </div>
-
               <div>
-                <p className="text-[11px] font-bold text-[#4a5f7e] mb-1.5">Color de marca</p>
-                <div className="flex items-center gap-2">
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Horario de atención</label>
+                <input value={scheduleText} onChange={(e) => setScheduleText(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs" />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Color principal</label>
+                <div className="flex gap-2 mt-1.5">
                   {SWATCHES.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      aria-label={`Color ${c}`}
-                      onClick={() => setThemeColor(c)}
-                      style={{ backgroundColor: c }}
-                      className={`w-7 h-7 rounded-full cursor-pointer ${themeColor === c ? 'ring-2 ring-offset-2 ring-[#0b2545]' : ''}`}
-                    />
+                    <button key={c} type="button" onClick={() => setThemeColor(c)} className={`w-7 h-7 rounded-full cursor-pointer ${themeColor === c ? 'ring-2 ring-offset-2 ring-[#0b2545]' : ''}`} style={{ backgroundColor: c }} />
                   ))}
                 </div>
               </div>
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                <button type="button" disabled={saving} onClick={() => void saveIdentity()} className="py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                  {saving ? 'Guardando…' : 'Guardar T1'}
+                </button>
+                <button type="button" onClick={() => setTab('T2')} className="py-3 rounded-2xl bg-[#eff3ff] text-[#00248b] text-xs font-black cursor-pointer">
+                  Siguiente: T2 Productos →
+                </button>
+              </div>
+            </section>
+          )}
 
+          {/* ── T2 · Productos de la tienda (foto, descripción, stock, variantes) ── */}
+          {tab === 'T2' && (
+            <section className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-black text-[#0b2545]">T2 · Productos ({data.catalog.length})</h2>
+                <button type="button" onClick={onOpenCatalog} className="text-xs font-black text-[#1a3bb0] cursor-pointer">
+                  + Agregar en Mi catálogo V5
+                </button>
+              </div>
+
+              {editingProd && (
+                <div className="p-4 rounded-3xl bg-white border-2 border-[#1a3bb0] space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <p className="text-xs font-black text-[#0b2545]">Editar: {editingProd.name} ({soles(editingProd.price_cents)})</p>
+                    <button type="button" onClick={() => setEditingProd(null)} className="text-xs font-bold text-[#4a5f7e] cursor-pointer">Cerrar</button>
+                  </div>
+                  <div>
+                    <div className="flex justify-between items-center">
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Descripción corta</label>
+                      <button type="button" onClick={() => void suggestDescription()} className="text-[10px] font-black text-[#1a3bb0] cursor-pointer">
+                        ✨ Sugerir con agente
+                      </button>
+                    </div>
+                    <textarea rows={2} value={pDesc} onChange={(e) => setPDesc(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Categoría</label>
+                      <select value={pCat} onChange={(e) => setPCat(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs bg-white">
+                        {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                    </div>
+                    <div>
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Stock (vacío = siempre)</label>
+                      <input type="number" min={0} value={pStock} onChange={(e) => setPStock(e.target.value)} placeholder="Siempre disponible" className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#4a5f7e]">Foto URL (opcional)</label>
+                    <input value={pPhoto} onChange={(e) => setPPhoto(e.target.value)} placeholder="https://..." className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-bold text-[#4a5f7e]">Variantes (ej. Talla: S, M, L | Color: Azul, Negro)</label>
+                    <input value={pVariants} onChange={(e) => setPVariants(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+                  </div>
+                  <div className="flex gap-4 text-xs font-bold text-[#0b2545]">
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={pVisible} onChange={(e) => setPVisible(e.target.checked)} /> Visible en tienda
+                    </label>
+                    <label className="flex items-center gap-1.5 cursor-pointer">
+                      <input type="checkbox" checked={pExcluded} onChange={(e) => setPExcluded(e.target.checked)} /> Excluir de agentes IA
+                    </label>
+                  </div>
+                  <button type="button" disabled={saving} onClick={() => void saveProd()} className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                    {saving ? 'Guardando…' : 'Guardar producto en tienda'}
+                  </button>
+                </div>
+              )}
+
+              {data.catalog.length === 0 ? (
+                <div className="p-5 rounded-3xl bg-white border border-[#e1e8f8] text-center space-y-2">
+                  <p className="text-xs font-bold text-[#0b2545]">Aún no tienes productos en Mi catálogo V5</p>
+                  <button type="button" onClick={onOpenCatalog} className="px-4 py-2 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                    Ir a Mi catálogo V5
+                  </button>
+                </div>
+              ) : (
+                data.catalog.map((p) => (
+                  <div key={p.product_id} className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-black text-[#0b2545] truncate">{p.name} · {soles(p.price_cents)}</p>
+                      <p className="text-[10px] text-[#4a5f7e] truncate">
+                        {p.category} · {p.available_stock === null ? 'Siempre disponible' : `Stock disp.: ${p.available_stock} (res.: ${p.reserved_stock})`}
+                        {!p.visible ? ' · Oculto' : ''}{p.agent_excluded ? ' · Sin agentes' : ''}
+                      </p>
+                    </div>
+                    <button type="button" onClick={() => openEditProd(p)} className="px-3 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black shrink-0 cursor-pointer">
+                      Editar
+                    </button>
+                  </div>
+                ))
+              )}
+            </section>
+          )}
+
+          {/* ── T3 · Entrega y políticas ────────────────────────────────────── */}
+          {tab === 'T3' && (
+            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Truck size={16} className="text-[#1a3bb0]" /> T3 · Entrega y políticas</h2>
+              {deliveryMethods.map((m, idx) => (
+                <div key={m.type} className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="flex items-center gap-2 text-xs font-black text-[#0b2545] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={m.active}
+                        onChange={(e) => setDeliveryMethods((prev) => prev.map((x, i) => (i === idx ? { ...x, active: e.target.checked } : x)))}
+                      />
+                      {m.label}
+                    </label>
+                    <span className="text-[10px] font-bold text-[#1a3bb0]">{m.type === 'PICKUP' ? 'Gratis' : soles(m.fee_cents)}</span>
+                  </div>
+                  {m.active && (
+                    <div className="grid grid-cols-2 gap-2">
+                      {m.type !== 'PICKUP' && (
+                        <div>
+                          <label className="text-[10px] font-bold text-[#4a5f7e]">Costo envío (S/)</label>
+                          <input
+                            type="number"
+                            min={0}
+                            value={(m.fee_cents / 100).toFixed(0)}
+                            onChange={(e) =>
+                              setDeliveryMethods((prev) =>
+                                prev.map((x, i) => (i === idx ? { ...x, fee_cents: Math.max(0, Math.round(Number(e.target.value || 0) * 100)) } : x))
+                              )
+                            }
+                            className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                          />
+                        </div>
+                      )}
+                      <div className={m.type === 'PICKUP' ? 'col-span-2' : ''}>
+                        <label className="text-[10px] font-bold text-[#4a5f7e]">Tiempo estimado</label>
+                        <input
+                          value={m.eta_text}
+                          onChange={(e) => setDeliveryMethods((prev) => prev.map((x, i) => (i === idx ? { ...x, eta_text: e.target.value } : x)))}
+                          className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                        />
+                      </div>
+                      <div className="col-span-2">
+                        <label className="text-[10px] font-bold text-[#4a5f7e]">Zonas / dirección (separadas por coma)</label>
+                        <input
+                          value={m.zones.join(', ')}
+                          onChange={(e) =>
+                            setDeliveryMethods((prev) =>
+                              prev.map((x, i) => (i === idx ? { ...x, zones: e.target.value.split(',').map((z) => z.trim()).filter(Boolean) } : x))
+                            )
+                          }
+                          className="mt-0.5 w-full px-2.5 py-1.5 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div>
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Plazo de cambios y devoluciones (días)</label>
+                <input type="number" min={1} max={30} value={returnDays} onChange={(e) => setReturnDays(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Política visible en tienda</label>
+                <textarea rows={2} value={returnPolicy} onChange={(e) => setReturnPolicy(e.target.value)} className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs" />
+              </div>
+              <button type="button" disabled={saving} onClick={() => void saveDeliveryAndPolicies()} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                {saving ? 'Guardando…' : 'Guardar entrega y políticas'}
+              </button>
+            </section>
+          )}
+
+          {/* ── T4 · Agentes de IA (UCP + MCP) ──────────────────────────────── */}
+          {tab === 'T4' && (
+            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Bot size={16} className="text-[#1a3bb0]" /> T4 · Vender a agentes de IA</h2>
+              <p className="text-[11px] text-[#4a5f7e] leading-relaxed">
+                Sin integrar código: Kuota expone tu tienda por <strong>UCP</strong> y <strong>MCP</strong>. Los agentes no negocian precios y todo cobro pasa por 360 Pay (tarifa S/ 3.82 · comisión Kuota 1 % mín. S/ 5 + IGV).
+              </p>
+              <div className="space-y-2">
+                {(
+                  [
+                    { id: 'ALL', title: 'Todos los agentes (Recomendado)', desc: 'Agente Kuota + agentes externos (ChatGPT, Gemini, MCP/UCP)' },
+                    { id: 'KUOTA_ONLY', title: 'Solo Agente de compras Kuota', desc: 'Solo compradores verificados dentro de Kuota' },
+                    { id: 'NONE', title: 'Ninguno (solo personas)', desc: 'Solo venta web humana y WhatsApp' }
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setAgentsMode(opt.id)}
+                    className={`w-full p-3 rounded-2xl border text-left cursor-pointer ${agentsMode === opt.id ? 'bg-[#eff3ff] border-[#1a3bb0]' : 'bg-white border-[#e1e8f8]'}`}
+                  >
+                    <p className="text-xs font-black text-[#0b2545]">{opt.title}</p>
+                    <p className="text-[10px] text-[#4a5f7e]">{opt.desc}</p>
+                  </button>
+                ))}
+              </div>
+              <div>
+                <label className="text-[11px] font-bold text-[#4a5f7e]">Monto máximo por pedido de agente (S/)</label>
+                <input type="number" min={10} value={agentMaxPen} onChange={(e) => setAgentMaxPen(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
+                <p className="text-[10px] text-[#4a5f7e] mt-0.5">Por encima de este monto se marca para aprobación manual.</p>
+              </div>
+              {data.catalog.length > 0 && (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-[#4a5f7e]">Productos excluidos de agentes (requieren asesoría)</p>
+                  {data.catalog.map((p) => {
+                    const ex = excludedIds.includes(p.product_id);
+                    return (
+                      <label key={p.product_id} className="flex items-center justify-between p-2 rounded-xl bg-[#f7f9ff] text-xs cursor-pointer">
+                        <span className="font-semibold text-[#0b2545] truncate">{p.name}</span>
+                        <input
+                          type="checkbox"
+                          checked={ex}
+                          onChange={(e) =>
+                            setExcludedIds((prev) => (e.target.checked ? [...prev, p.product_id] : prev.filter((id) => id !== p.product_id)))
+                          }
+                        />
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+              <button type="button" disabled={saving} onClick={() => void saveAgentsControls()} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                {saving ? 'Guardando…' : 'Guardar configuración de agentes'}
+              </button>
+            </section>
+          )}
+
+          {/* ── T5 · Vista previa móvil y Publicar ─────────────────────────── */}
+          {tab === 'T5' && (
+            <section className="space-y-3">
+              <div className="p-4 rounded-[28px] bg-white border-2 border-[#0b2545] shadow-md overflow-hidden space-y-3">
+                <div className="p-4 -mx-4 -mt-4 text-white space-y-1" style={{ backgroundColor: themeColor }}>
+                  <p className="text-[10px] font-bold uppercase opacity-80 flex items-center gap-1"><Eye size={12} /> Vista previa móvil · /t/{slug || data.suggested_slug}</p>
+                  <h3 className="text-lg font-black">{title || data.merchant_name || 'Mi Tienda'}</h3>
+                  <p className="text-[11px] opacity-90">{tagline || 'Compra seguro con 360 Pay y boleta automática'}</p>
+                  <p className="text-[10px] opacity-80">🕒 {scheduleText}</p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  {data.catalog.filter((p) => p.visible).slice(0, 4).map((p) => (
+                    <div key={p.product_id} className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8]">
+                      <p className="text-[11px] font-black text-[#0b2545] truncate">{p.name}</p>
+                      <p className="text-xs font-black mt-1" style={{ color: themeColor }}>{soles(p.price_cents)}</p>
+                    </div>
+                  ))}
+                </div>
+                <div className="text-[10px] text-[#4a5f7e] bg-[#f8fafc] p-2.5 rounded-xl">
+                  <strong>Entregas:</strong> {deliveryMethods.filter((d) => d.active).map((d) => d.label).join(' · ')}<br />
+                  <strong>Agentes IA:</strong> {agentsMode} (UCP + MCP)
+                </div>
+              </div>
               <button
                 type="button"
                 disabled={saving}
-                onClick={() => void handleSave(active)}
-                className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer"
+                onClick={() => void saveIdentity('LIVE').then(() => setTab('T6'))}
+                className="w-full py-3.5 rounded-2xl bg-emerald-600 text-white text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
               >
-                {saving ? 'Guardando…' : 'Guardar cambios de mi tienda'}
+                <CheckCircle2 size={17} /> {data.store?.active ? 'Actualizar tienda en línea' : 'Publicar tienda ahora'}
               </button>
-            </div>
-          </section>
+            </section>
+          )}
 
-          {/* Pedidos recibidos */}
-          <section className="space-y-2">
-            <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e] flex items-center gap-1.5">
-              <ShoppingBag size={14} /> Pedidos de tu tienda ({orders.length})
-            </h2>
-            {orders.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-white border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
-                Comparte el enlace de tu tienda por WhatsApp o espera pedidos de Agentes de IA. Aparecerán aquí y en Mis ventas.
-              </div>
-            ) : (
-              <div className="space-y-2">
-                {orders.map((ord) => (
-                  <div key={ord.id} className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="text-xs font-black text-[#0b2545]">{ord.buyer_name || 'Cliente'}</span>
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-[#eff3ff] text-[#1a3bb0]">
-                            {ord.channel === 'BUYER_AGENT' ? 'Agente IA' : ord.channel === 'WHATSAPP_CATALOG' ? 'WhatsApp' : 'Tienda web'}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-[#4a5f7e] mt-0.5">
-                          {ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}
-                        </p>
-                        {ord.boleta_number && (
-                          <p className="text-[10px] font-bold text-emerald-700 mt-0.5">Boleta automática: {ord.boleta_number}</p>
-                        )}
-                      </div>
-                      <div className="text-right shrink-0">
-                        <p className="text-sm font-black text-[#0b2545]">{soles(ord.total_cents)}</p>
-                        <span
-                          className={`inline-block px-2 py-0.5 rounded-full text-[10px] font-black ${
-                            ord.status === 'FULFILLED'
-                              ? 'bg-emerald-100 text-emerald-800'
-                              : ord.status === 'PAID'
-                                ? 'bg-blue-100 text-[#00248b]'
-                                : 'bg-amber-100 text-amber-800'
-                          }`}
-                        >
-                          {ord.status === 'FULFILLED' ? 'Entregado' : ord.status === 'PAID' ? 'Pagado' : 'Pendiente'}
-                        </span>
-                      </div>
-                    </div>
-                    {ord.status !== 'FULFILLED' && ord.status !== 'CANCELLED' && (
-                      <button
-                        type="button"
-                        disabled={fulfillingId === ord.id}
-                        onClick={() => void handleFulfill(ord.id)}
-                        className="w-full py-2 rounded-xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <CheckCircle2 size={14} /> {fulfillingId === ord.id ? 'Actualizando…' : 'Marcar como entregado'}
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
-            )}
-          </section>
+          {/* ── O1–O3 · Pedidos y Devoluciones ──────────────────────────────── */}
+          {tab === 'O1' && <StoreOrdersPanel />}
         </div>
       )}
     </div>

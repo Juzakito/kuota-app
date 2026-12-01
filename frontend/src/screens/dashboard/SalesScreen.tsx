@@ -8,6 +8,7 @@ import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { useDialog } from '../../hooks/useDialog';
 import { exportOrShareTextFile } from '../../plugins/kuotaFiles';
+import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
 import {
   CheckCircle2,
   CreditCard,
@@ -30,7 +31,7 @@ import {
 interface SalesScreenProps {
   onOpenFormalize?: () => void;
   onOpenPosList?: () => void;
-  initialSubTab?: 'movimientos' | 'boletas' | 'catalogo' | 'liquidaciones';
+  initialSubTab?: 'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones';
   /** V6 → V2: abre directamente el modal de detalle de una venta validada. */
   initialSaleId?: string | null;
   onConsumeInitialSale?: () => void;
@@ -47,7 +48,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   onConsumeInitialSale
 }) => {
   const toast = useToast();
-  const [subTab, setSubTab] = useState<'movimientos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [summary, setSummary] = useState<any>(null);
   const [summaryError, setSummaryError] = useState(false);
@@ -303,10 +304,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         </p>
       </div>
 
-      {/* Sub-pestañas V1 · V7 · V5 · L1 */}
-      <div className="grid grid-cols-4 gap-1 p-1 bg-[#eff3ff] rounded-2xl text-[11px] font-bold">
+      {/* Sub-pestañas V1 · O1 Pedidos · V7 · V5 · L1 */}
+      <div className="grid grid-cols-5 gap-1 p-1 bg-[#eff3ff] rounded-2xl text-[10px] font-bold">
         {[
           { id: 'movimientos', label: 'Ventas' },
+          { id: 'pedidos', label: 'Pedidos' },
           { id: 'boletas', label: 'Boletas' },
           { id: 'catalogo', label: 'Catálogo' },
           { id: 'liquidaciones', label: 'Abonos' }
@@ -323,6 +325,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           </button>
         ))}
       </div>
+
+      {/* ── O1–O3 · Pedidos de Tienda, WhatsApp y Agentes IA ────────────────────────────── */}
+      {subTab === 'pedidos' && <StoreOrdersPanel />}
 
       {/* ── V1 · Movimientos y conciliación ─────────────────────────────────────────────── */}
       {subTab === 'movimientos' && summary && (

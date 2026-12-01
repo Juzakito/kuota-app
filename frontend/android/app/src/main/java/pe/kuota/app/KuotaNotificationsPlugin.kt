@@ -105,6 +105,21 @@ class KuotaNotificationsPlugin : Plugin() {
         }
     }
 
+    /**
+     * Abre Información de la app (ACTION_APPLICATION_DETAILS_SETTINGS) para que equipos
+     * Android 13+ / Xiaomi Redmi / HyperOS puedan tocar ⋮ -> "Permitir ajustes restringidos"
+     * antes de activar Acceso a notificaciones en APKs fuera de Play Store.
+     */
+    @PluginMethod
+    fun openAppInfoSettings(call: PluginCall) {
+        try {
+            openAppDetailsFallback()
+            call.resolve()
+        } catch (e: Exception) {
+            call.reject("No pudimos abrir Información de la app.", "FAILED", e)
+        }
+    }
+
     @PluginMethod
     fun openBatterySettings(call: PluginCall) {
         try {

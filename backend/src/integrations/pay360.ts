@@ -48,6 +48,34 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
 export const centsToSoles = (cents: number) => Math.round(cents) / 100;
 export const solesToCents = (soles: number) => Math.round(soles * 100);
 
+/** Tarifa fija confirmada de 360 Pay por operación: S/ 3.82 sin IGV (ACTPRD §6). */
+export const PAY360_FIXED_FEE_CENTS = 382;
+/** Comisión Kuota Payments: 1 % con mínimo S/ 5.00 sin IGV. */
+export const KUOTA_MIN_FEE_CENTS = 500;
+
+export function computeStorePaymentFees(amountCents: number) {
+  const kuotaFeeCents = Math.max(KUOTA_MIN_FEE_CENTS, Math.round(amountCents * 0.01));
+  const pay360FeeCents = PAY360_FIXED_FEE_CENTS;
+  const kuotaMarginCents = Math.max(0, kuotaFeeCents - pay360FeeCents);
+  const igvOnKuotaFeeCents = Math.round(kuotaFeeCents * 0.18);
+  const netToMerchantCents = Math.max(0, amountCents - kuotaFeeCents - igvOnKuotaFeeCents);
+  return {
+    kuota_fee_cents: kuotaFeeCents,
+    igv_cents: igvOnKuotaFeeCents,
+    pay360_fee_cents: pay360FeeCents,
+    kuota_margin_cents: kuotaMarginCents,
+    net_to_merchant_cents: netToMerchantCents
+  };
+}
+
+export interface Pay360Business {
+  _id: string;
+  name: string;
+  ruc?: string;
+  destination_account?: string;
+  destination_bank?: string;
+}
+
 export interface Pay360Customer {
   _id: string;
   name: string;
@@ -56,12 +84,15 @@ export interface Pay360Customer {
 
 export interface Pay360Coupon {
   _id: string;
-  customer_id: string;
+  customer_id?: string;
+  business_id?: string;
   coupon_code: string;
   external_ref: string;
   amount: number;
   status: string;
+  due_date?: string;
   expiry_date?: string;
+  qr_payload?: string;
 }
 
 export interface Pay360SettlementCoupon {
@@ -73,10 +104,30 @@ export interface Pay360SettlementCoupon {
 }
 
 export const pay360 = {
+  // Partner API (ACTPRD §6 & §9): alta de cada comercio con su cuenta de abono + webhook
+  registerBusiness: (input: {
+    name: string;
+    ruc: string;
+    destination_account: string;
+    destination_bank: string;
+    email?: string;
+    phone?: string;
+  }) => request<Pay360Business>('POST', '/businesses', input),
+  registerBusinessHook: (businessId: string, input: { url: string; events: string[] }) =>
+    request<{ _id: string; secret?: string }>('POST', `/businesses/${encodeURIComponent(businessId)}/hooks`, input),
+
+  // Public / Partner Coupons API
   createCustomer: (input: { name: string; coupon_code: string; email?: string; phone?: string; document_type?: string; document_number?: string }) =>
     request<Pay360Customer>('POST', '/customers', input),
-  createCoupon: (input: { customer_id: string; amount: number; external_ref: string; description?: string; expiry_date?: string }) =>
-    request<Pay360Coupon>('POST', '/coupons', input),
+  createCoupon: (input: {
+    customer_id?: string;
+    business_id?: string;
+    amount: number;
+    external_ref: string;
+    description?: string;
+    due_date?: string;
+    expiry_date?: string;
+  }) => request<Pay360Coupon>('POST', '/coupons', input),
   getCoupon: (id: string) => request<Pay360Coupon>('GET', `/coupons/${encodeURIComponent(id)}`),
   annulCoupon: (id: string) => request<Pay360Coupon>('PUT', `/coupons/${encodeURIComponent(id)}/annul`),
   listSettlements: (page = 1, limit = 50) => request<{ _id: string; [k: string]: unknown }[]>('GET', `/settlements?page=${page}&limit=${limit}`),

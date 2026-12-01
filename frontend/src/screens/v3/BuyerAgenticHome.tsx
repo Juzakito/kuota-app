@@ -1,0 +1,867 @@
+// Fase 3b · App del Comprador (B1–B7 y B9 · ACTPRD 30-nov-2026):
+//   B1 Inicio (Presupuesto autorizado del mes sin custodia, pedidos en curso, Pedir algo, recompra)
+//   B2 Chat con mi agente (texto o voz + continuar hilo en WhatsApp)
+//   B3 Propuestas (1 a 3 opciones con comercio, envío, total, ETA y explicación + Elegir)
+//   B4 Pagar (Modo A · 360 Pay: código de pago + QR + vencimiento + polling automático + Sandbox)
+//   B5 Mis pedidos & B6 Detalle (código de entrega, boleta, valorar 1-5★ y pedir devolución)
+//   B7 Mi presupuesto (mensual + máximo por compra · cambiar pide PIN)
+//   B9 Pago automático (Modo B · Fase 3c al sumar segundo proveedor)
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  v3Api,
+  type BuyerAgentChatMessage,
+  type BuyerAgentProposal,
+  type BuyerBudgetSummary,
+  type StoreOrder
+} from '../../api/v3';
+import { useToast } from '../../components/toast-context';
+import { QrCode } from '../../components/QrCode';
+import { supportDisplay, whatsappLink } from '../../config/support';
+import {
+  Bot,
+  CheckCircle2,
+  Copy,
+  CreditCard,
+  FileText,
+  KeyRound,
+  Lock,
+  MessageCircle,
+  Mic,
+  Package,
+  RefreshCw,
+  RotateCcw,
+  Send,
+  ShieldCheck,
+  Sliders,
+  Sparkles,
+  Star,
+  Wallet
+} from 'lucide-react';
+
+interface BuyerAgenticHomeProps {
+  buyerName: string;
+  hasCommerceAccount?: boolean;
+  onSwitchToCommerce?: () => void;
+  onOpenPrefs: () => void;
+}
+
+type BuyerSubView = 'B1' | 'B2' | 'B4' | 'B5' | 'B7' | 'B9';
+
+const soles = (cents: number) =>
+  `S/ ${(Number(cents || 0) / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+const ORDER_STATUS_LABEL: Record<string, string> = {
+  PENDING: 'Por pagar (360 Pay)',
+  PENDING_PAYMENT: 'Por pagar (360 Pay)',
+  PAID: 'Pagado · esperando comercio',
+  ACCEPTED: 'Aceptado · en preparación',
+  SHIPPED: 'En camino / Listo',
+  DELIVERED: 'Entregado',
+  FULFILLED: 'Entregado',
+  REJECTED: 'Rechazado (devolución)',
+  CANCELLED: 'Cancelado',
+  REFUNDED: 'Devuelto'
+};
+
+export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
+  buyerName,
+  hasCommerceAccount = false,
+  onSwitchToCommerce,
+  onOpenPrefs
+}) => {
+  const toast = useToast();
+  const [view, setView] = useState<BuyerSubView>('B1');
+  const [budget, setBudget] = useState<BuyerBudgetSummary | null>(null);
+  const [messages, setMessages] = useState<BuyerAgentChatMessage[]>([]);
+  const [proposals, setProposals] = useState<BuyerAgentProposal[]>([]);
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [activePayOrder, setActivePayOrder] = useState<StoreOrder | null>(null);
+  const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // B2 Chat / Voz
+  const [inputText, setInputText] = useState('');
+  const [district, setDistrict] = useState('');
+  const [deliveryAddr, setDeliveryAddr] = useState('');
+  const [listening, setListening] = useState(false);
+
+  // B6 Valoración y Devolución
+  const [rateStars, setRateStars] = useState(5);
+  const [rateComment, setRateComment] = useState('');
+  const [refundReason, setRefundReason] = useState('');
+  const [refundPhoto, setRefundPhoto] = useState('');
+  const [showRefundForm, setShowRefundForm] = useState(false);
+
+  // B7 Presupuesto (protegido con PIN)
+  const [monthlyPen, setMonthlyPen] = useState('600');
+  const [maxOrderPen, setMaxOrderPen] = useState('200');
+  const [budgetPin, setBudgetPin] = useState('');
+
+  const loadAll = useCallback(async () => {
+    try {
+      const [b, chat, ord] = await Promise.all([
+        v3Api.getBuyerBudget(),
+        v3Api.getBuyerAgentMessages(),
+        v3Api.getBuyerOrders()
+      ]);
+      setBudget(b);
+      setMonthlyPen(String(Math.round(b.monthly_cents / 100)));
+      setMaxOrderPen(String(Math.round(b.per_order_max_cents / 100)));
+      setMessages(chat.messages || []);
+      setProposals(chat.proposals || []);
+      const list = ord.items || [];
+      setOrders(list);
+      setActivePayOrder((prev) => (prev ? list.find((o) => o.id === prev.id) || prev : null));
+      setSelectedOrder((prev) => (prev ? list.find((o) => o.id === prev.id) || null : null));
+    } catch {
+      /* manejado silenciosamente en refresh */
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay
+  useEffect(() => {
+    if (view !== 'B4' || !activePayOrder) return;
+    if (!['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status)) return;
+    const t = window.setInterval(() => {
+      void loadAll();
+    }, 4000);
+    return () => window.clearInterval(t);
+  }, [view, activePayOrder, loadAll]);
+
+  const sendMessage = async (textOverride?: string, channel: 'APP' | 'VOICE' = 'APP') => {
+    const body = (textOverride ?? inputText).trim();
+    if (body.length < 2 || busy) return;
+    setBusy(true);
+    try {
+      const res = await v3Api.sendBuyerAgentMessage(body, channel, district.trim() || undefined);
+      setInputText('');
+      await loadAll();
+      setView('B2');
+      if (res.proposals.length > 0) {
+        toast.success(`Tu agente encontró ${res.proposals.length} ${res.proposals.length === 1 ? 'opción' : 'opciones'} dentro de tu presupuesto.`);
+      } else {
+        toast.info('Tu agente respondió en el chat.');
+      }
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos consultar a tu agente.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const startVoiceInput = () => {
+    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) {
+      toast.info('Dictado por voz no disponible en este equipo; escribe tu pedido en el chat.');
+      return;
+    }
+    const rec = new SR();
+    rec.lang = 'es-PE';
+    rec.interimResults = false;
+    setListening(true);
+    rec.onresult = (e: any) => {
+      const transcript = e?.results?.[0]?.[0]?.transcript || '';
+      setListening(false);
+      if (transcript) {
+        setInputText(transcript);
+        void sendMessage(transcript, 'VOICE');
+      }
+    };
+    rec.onerror = () => setListening(false);
+    rec.onend = () => setListening(false);
+    rec.start();
+  };
+
+  const chooseProposal = async (prop: BuyerAgentProposal) => {
+    setBusy(true);
+    try {
+      const res = await v3Api.chooseBuyerProposal(prop.id, {
+        delivery_address: deliveryAddr.trim() || undefined,
+        delivery_district: district.trim() || undefined
+      });
+      await loadAll();
+      setActivePayOrder({ ...res.order, payment: res.payment });
+      setView('B4');
+      toast.success('¡Pedido creado! Aprueba el pago en tu banco o Yape con el código 360 Pay.');
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos crear el pedido.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const simulatePayB4 = async (orderId: string) => {
+    setBusy(true);
+    try {
+      await v3Api.simulatePay360Order(orderId, 'YAPE');
+      await loadAll();
+      toast.success('¡Pago confirmado por 360 Pay! Tu boleta y código de entrega están listos.');
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos simular el pago.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const saveBudgetB7 = async () => {
+    if (!/^\d{6}$/.test(budgetPin)) {
+      toast.error('Ingresa tu PIN de 6 dígitos para guardar tu presupuesto.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const updated = await v3Api.updateBuyerBudget({
+        monthly_cents: Math.max(1000, Math.round((Number(monthlyPen) || 600) * 100)),
+        per_order_max_cents: Math.max(1000, Math.round((Number(maxOrderPen) || 200) * 100)),
+        pin: budgetPin
+      });
+      setBudget(updated);
+      setBudgetPin('');
+      toast.success('Presupuesto autorizado actualizado');
+      setView('B1');
+    } catch (e: any) {
+      toast.error(e?.message || 'PIN incorrecto o datos inválidos.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRating = async (orderId: string) => {
+    setBusy(true);
+    try {
+      await v3Api.rateBuyerOrder(orderId, rateStars, rateComment.trim() || undefined);
+      setRateComment('');
+      toast.success('¡Gracias! Tu agente aprendió de esta valoración (puedes verla o borrarla en Preferencias).');
+      await loadAll();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos guardar tu valoración.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitRefund = async (orderId: string) => {
+    if (refundReason.trim().length < 4) {
+      toast.error('Describe el motivo de la devolución.');
+      return;
+    }
+    setBusy(true);
+    try {
+      await v3Api.requestBuyerOrderRefund(orderId, refundReason.trim(), refundPhoto.trim() || undefined);
+      setRefundReason('');
+      setRefundPhoto('');
+      setShowRefundForm(false);
+      toast.success('Devolución enviada al comercio.');
+      await loadAll();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos registrar la devolución.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const openProposals = proposals.filter((p) => p.status === 'PROPOSED');
+  const activeOrders = orders.filter((o) => !['DELIVERED', 'FULFILLED', 'CANCELLED', 'REFUNDED', 'REJECTED'].includes(o.status));
+  const usedPct = budget && budget.monthly_cents > 0 ? Math.min(100, Math.round((budget.spent_this_month_cents / budget.monthly_cents) * 100)) : 0;
+
+  return (
+    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
+      {/* Cabecera y navegación rápida B1–B7 / B9 */}
+      <div className="space-y-2.5">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#1a3bb0]">Kuota Agentic Commerce · Comprador</p>
+            <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Hola, {buyerName.split(' ')[0]}</h1>
+          </div>
+          {hasCommerceAccount && onSwitchToCommerce && (
+            <button type="button" onClick={onSwitchToCommerce} className="px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer">
+              Ir a Comercio
+            </button>
+          )}
+        </div>
+
+        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+          {(
+            [
+              { id: 'B1', label: 'Inicio' },
+              { id: 'B2', label: `Mi agente${openProposals.length ? ` (${openProposals.length})` : ''}` },
+              { id: 'B5', label: `Pedidos (${orders.length})` },
+              { id: 'B7', label: 'Presupuesto' },
+              { id: 'B9', label: 'Auto (3c)' }
+            ] as const
+          ).map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => setView(t.id)}
+              className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer border ${
+                view === t.id || (view === 'B4' && t.id === 'B5')
+                  ? 'bg-[#00248b] text-white border-[#00248b]'
+                  : 'bg-white text-[#4a5f7e] border-[#dbe3f6]'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* ── B1 · Inicio del Comprador ─────────────────────────────────────────── */}
+      {view === 'B1' && (
+        <>
+          <section className="p-5 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-3 shadow-lg">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-black uppercase">
+                <ShieldCheck size={12} /> Cero custodia · Modo A (360 Pay)
+              </span>
+              <button type="button" onClick={() => setView('B7')} className="text-[11px] font-black underline cursor-pointer">
+                Ajustar con PIN
+              </button>
+            </div>
+            <div>
+              <p className="text-[11px] text-blue-100">Presupuesto disponible este mes</p>
+              <p className="text-3xl font-black tracking-tight">{soles(budget?.remaining_month_cents ?? 60000)}</p>
+              <p className="text-[11px] text-blue-100 mt-0.5">
+                Usado: {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 20000)}/compra
+              </p>
+            </div>
+            <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
+              <div className="h-full bg-emerald-400 rounded-full transition-all" style={{ width: `${usedPct}%` }} />
+            </div>
+            <p className="text-[10px] text-blue-100/90 leading-snug">
+              Tu presupuesto es un tope autorizado, no dinero guardado en Kuota. Apruebas cada compra y pagas directo en tu banco o Yape vía 360 Pay.
+            </p>
+          </section>
+
+          <button
+            type="button"
+            onClick={() => setView('B2')}
+            className="w-full p-4 rounded-3xl bg-white border-2 border-[#1a3bb0] flex items-center justify-between text-left cursor-pointer shadow-xs"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
+                <Bot size={22} />
+              </div>
+              <div>
+                <p className="text-sm font-black text-[#0b2545]">Pedir algo a mi agente</p>
+                <p className="text-[11px] text-[#4a5f7e]">Busca en tiendas Kuota y compara 1 a 3 opciones por texto o voz</p>
+              </div>
+            </div>
+            <Sparkles size={18} className="text-[#1a3bb0] shrink-0" />
+          </button>
+
+          {/* Pedidos en curso */}
+          {activeOrders.length > 0 && (
+            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h2 className="text-xs font-black uppercase text-[#4a5f7e]">Pedidos en curso ({activeOrders.length})</h2>
+                <button type="button" onClick={() => setView('B5')} className="text-[11px] font-black text-[#1a3bb0] cursor-pointer">Ver todos</button>
+              </div>
+              {activeOrders.slice(0, 3).map((ord) => (
+                <button
+                  key={ord.id}
+                  type="button"
+                  onClick={() => {
+                    if (ord.status === 'PENDING' || ord.status === 'PENDING_PAYMENT') {
+                      setActivePayOrder(ord);
+                      setView('B4');
+                    } else {
+                      setSelectedOrder(ord);
+                      setView('B5');
+                    }
+                  }}
+                  className="w-full p-3 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] flex items-center justify-between text-left cursor-pointer"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-black text-[#0b2545] truncate">{ord.store_name || ord.store_slug}</p>
+                    <p className="text-[10px] font-bold text-[#1a3bb0]">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
+                  </div>
+                  <span className="text-xs font-black text-[#00248b] shrink-0">{soles(ord.total_cents)}</span>
+                </button>
+              ))}
+            </section>
+          )}
+
+          {/* Sugerencias de recompra */}
+          <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
+            <h2 className="text-xs font-black uppercase text-[#4a5f7e]">Sugerencias rápidas</h2>
+            <div className="flex flex-wrap gap-2">
+              {(orders.length > 0 && orders[0].items?.[0]
+                ? [`Repetir ${orders[0].items[0].name}`, 'Casaca denim premium', 'Polo algodón pima']
+                : ['Busco casaca denim', 'Quiero un polo de algodón', 'Productos disponibles hoy']
+              ).map((sug) => (
+                <button
+                  key={sug}
+                  type="button"
+                  onClick={() => void sendMessage(sug)}
+                  className="px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[11px] font-bold cursor-pointer"
+                >
+                  ✨ {sug}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          <button
+            type="button"
+            onClick={onOpenPrefs}
+            className="w-full p-4 rounded-3xl bg-white border border-[#e1e8f8] flex items-center justify-between text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3">
+              <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><Sliders size={17} /></div>
+              <div>
+                <p className="text-xs font-black text-[#0b2545]">Mis preferencias y aprendizaje (B8)</p>
+                <p className="text-[10px] text-[#4a5f7e]">{budget?.learned_preferences?.length || 0} recuerdos guardados · editable y borrable (Ley 29733)</p>
+              </div>
+            </div>
+            <CheckCircle2 size={16} className="text-emerald-600" />
+          </button>
+        </>
+      )}
+
+      {/* ── B2 · Chat con mi agente + B3 · Propuestas (1 a 3 opciones) ────────── */}
+      {view === 'B2' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-[#e1e8f8]">
+            <div className="flex items-center gap-2">
+              <Bot size={18} className="text-[#1a3bb0]" />
+              <div>
+                <p className="text-xs font-black text-[#0b2545]">Agente de compras Kuota</p>
+                <p className="text-[10px] text-[#4a5f7e]">Tope: {soles(budget?.per_order_max_cents ?? 20000)}/compra · Modo A</p>
+              </div>
+            </div>
+            <a
+              href={whatsappLink(`Hola Agente Kuota, quiero continuar mi búsqueda de compras desde WhatsApp (${buyerName}).`)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[10px] font-black flex items-center gap-1"
+            >
+              <MessageCircle size={12} /> WhatsApp
+            </a>
+          </div>
+
+          {/* Hilo de mensajes */}
+          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+            {messages.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] text-xs text-[#4a5f7e]">
+                Escribe o dicta lo que buscas (ej. «necesito una casaca denim» o «2 polos algodón»). Buscaré en las tiendas Kuota abiertas a agentes dentro de tu presupuesto.
+              </div>
+            ) : (
+              messages.slice(-12).map((m) => (
+                <div
+                  key={m.id}
+                  className={`p-3 rounded-2xl text-xs max-w-[88%] ${
+                    m.sender === 'BUYER'
+                      ? 'ml-auto bg-[#00248b] text-white rounded-br-sm'
+                      : 'bg-white border border-[#e1e8f8] text-[#0b2545] rounded-bl-sm'
+                  }`}
+                >
+                  <p className="leading-relaxed">{m.body}</p>
+                </div>
+              ))
+            )}
+          </div>
+
+          {/* B3 · Propuestas activas (1 a 3 opciones explicadas) */}
+          {openProposals.length > 0 && (
+            <section className="space-y-2.5">
+              <p className="text-[11px] font-black uppercase text-[#1a3bb0]">B3 · Opciones propuestas ({openProposals.length})</p>
+              <input
+                value={deliveryAddr}
+                onChange={(e) => setDeliveryAddr(e.target.value)}
+                placeholder="Tu dirección de entrega (opcional para delivery)"
+                className="w-full px-3 py-2 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+              />
+              {openProposals.slice(0, 3).map((p, idx) => (
+                <div key={p.id} className="p-4 rounded-3xl bg-white border-2 border-[#dbe3f6] space-y-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[10px] font-black">Opción {idx + 1} · {p.store_name}</span>
+                      <p className="text-xs font-black text-[#0b2545] mt-1">
+                        {p.items.map((it) => `${it.qty}x ${it.name}`).join(', ')}
+                      </p>
+                    </div>
+                    <p className="text-base font-black text-[#00248b] shrink-0">{soles(p.total_cents)}</p>
+                  </div>
+                  <p className="text-[11px] text-[#4a5f7e]">
+                    Subtotal {soles(p.subtotal_cents)} + Envío {p.shipping_cents ? soles(p.shipping_cents) : 'Gratis'} · {p.eta_text}
+                  </p>
+                  <p className="text-[11px] text-emerald-800 bg-emerald-50 rounded-xl p-2">
+                    <strong>Por qué elegí esta opción:</strong> {p.reasoning}
+                  </p>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void chooseProposal(p)}
+                    className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                  >
+                    Elegir y generar pago 360 Pay (Modo A)
+                  </button>
+                </div>
+              ))}
+            </section>
+          )}
+
+          {/* Barra de entrada texto + voz */}
+          <div className="p-3 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
+            <input
+              value={district}
+              onChange={(e) => setDistrict(e.target.value)}
+              placeholder="Tu distrito (opcional, ej. Miraflores, Surco)"
+              className="w-full px-3 py-1.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] text-[11px]"
+            />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={startVoiceInput}
+                aria-label="Dictar por voz"
+                className={`px-3 py-2.5 rounded-xl border cursor-pointer ${listening ? 'bg-red-500 text-white border-red-500' : 'bg-[#eff3ff] text-[#00248b] border-[#d3dcf2]'}`}
+              >
+                <Mic size={16} />
+              </button>
+              <input
+                value={inputText}
+                onChange={(e) => setInputText(e.target.value)}
+                onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
+                placeholder="Ej. Necesito una casaca denim…"
+                className="flex-1 px-3 py-2.5 rounded-xl bg-[#f7f9ff] border border-[#d3dcf2] text-xs"
+              />
+              <button
+                type="button"
+                disabled={busy || inputText.trim().length < 2}
+                onClick={() => void sendMessage()}
+                className="px-4 py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
+              >
+                <Send size={14} />
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ── B4 · Pagar con 360 Pay (Modo A: «Apruébalo en tu banco») ─────────── */}
+      {view === 'B4' && activePayOrder && (
+        <section className="p-5 rounded-3xl bg-white border border-[#e1e8f8] space-y-4">
+          <div className="flex items-center justify-between">
+            <div>
+              <p className="text-[10px] font-black uppercase text-[#1a3bb0]">B4 · Modo A · 360 Pay</p>
+              <h2 className="text-base font-black text-[#0b2545]">Pedido {activePayOrder.id}</h2>
+            </div>
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED'].includes(activePayOrder.status) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+              {ORDER_STATUS_LABEL[activePayOrder.status] || activePayOrder.status}
+            </span>
+          </div>
+
+          {['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status) && activePayOrder.payment ? (
+            <>
+              {activePayOrder.payment.instructions?.sandbox_label && (
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
+                  {activePayOrder.payment.instructions.sandbox_label}
+                </span>
+              )}
+              <div className="p-4 rounded-2xl bg-[#eff3ff] border-2 border-dashed border-[#8fb0fa] text-center space-y-2">
+                <p className="text-[11px] font-bold text-[#4a5f7e]">Código de pago 360 Pay</p>
+                <p className="font-mono text-2xl font-black tracking-widest text-[#00248b]">{activePayOrder.payment.payment_code}</p>
+                <div className="flex justify-center pt-1">
+                  <div className="p-2 rounded-xl bg-white">
+                    <QrCode value={activePayOrder.payment.qr_payload || activePayOrder.payment.payment_code} size={120} label={`QR 360 Pay ${activePayOrder.payment.payment_code}`} />
+                  </div>
+                </div>
+                <p className="text-sm font-black text-[#0b2545]">{soles(activePayOrder.total_cents)}</p>
+              </div>
+              <ol className="text-xs text-[#4a5f7e] space-y-1 list-decimal pl-4">
+                {(activePayOrder.payment.instructions?.steps || []).map((st, i) => <li key={i}>{st}</li>)}
+              </ol>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
+                    toast.success('Código 360 Pay copiado');
+                  }}
+                  className="py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={14} /> Copiar código
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void simulatePayB4(activePayOrder.id)}
+                  className="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                >
+                  Simular pago (Sandbox)
+                </button>
+              </div>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  try {
+                    await v3Api.cancelBuyerOrder(activePayOrder.id);
+                    toast.info('Pedido cancelado y cupón 360 Pay anulado.');
+                    await loadAll();
+                    setView('B5');
+                  } catch (e: any) {
+                    toast.error(e?.message || 'No pudimos cancelar.');
+                  } finally {
+                    setBusy(false);
+                  }
+                }}
+                className="w-full py-2 rounded-xl text-xs font-bold text-red-600 cursor-pointer"
+              >
+                Cancelar pedido antes de pagar
+              </button>
+            </>
+          ) : (
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-center">
+              <CheckCircle2 size={30} className="mx-auto text-emerald-600" />
+              <p className="text-sm font-black text-emerald-900">¡Pago confirmado por 360 Pay!</p>
+              {activePayOrder.delivery_code && (
+                <div className="p-3 rounded-xl bg-white border border-emerald-200">
+                  <p className="text-[10px] font-bold text-emerald-800 uppercase">Tu código de entrega</p>
+                  <p className="font-mono text-2xl font-black tracking-widest text-emerald-700">{activePayOrder.delivery_code}</p>
+                </div>
+              )}
+              {activePayOrder.boleta_number && <p className="text-xs font-bold text-emerald-800">Boleta electrónica: {activePayOrder.boleta_number}</p>}
+              <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+                Ver detalle del pedido (B6)
+              </button>
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* ── B5 · Mis pedidos & B6 · Detalle, código entrega, valoración y devolución ── */}
+      {view === 'B5' && (
+        <div className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-black text-[#0b2545]">B5 · Mis pedidos ({orders.length})</h2>
+            <button type="button" onClick={() => void loadAll()} className="p-2 rounded-xl bg-white border border-[#dbe3f6] text-[#1a3bb0] cursor-pointer">
+              <RefreshCw size={14} />
+            </button>
+          </div>
+
+          {selectedOrder ? (
+            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-black uppercase text-[#1a3bb0]">B6 · Detalle · {selectedOrder.id}</p>
+                  <h3 className="text-sm font-black text-[#0b2545]">{selectedOrder.store_name || selectedOrder.store_slug}</h3>
+                </div>
+                <button type="button" onClick={() => setSelectedOrder(null)} className="text-xs font-bold text-[#1a3bb0] cursor-pointer">← Volver</button>
+              </div>
+              <p className="text-xs font-bold text-[#00248b]">{ORDER_STATUS_LABEL[selectedOrder.status] || selectedOrder.status}</p>
+              <div className="text-xs space-y-1 p-3 rounded-2xl bg-[#f7f9ff]">
+                {selectedOrder.items.map((it, i) => (
+                  <div key={i} className="flex justify-between">
+                    <span>{it.qty}x {it.name}</span>
+                    <strong>{soles(it.price_cents * it.qty)}</strong>
+                  </div>
+                ))}
+                <div className="flex justify-between pt-1 border-t border-[#e1e8f8] font-black">
+                  <span>Total</span>
+                  <span>{soles(selectedOrder.total_cents)}</span>
+                </div>
+              </div>
+
+              {['PENDING', 'PENDING_PAYMENT'].includes(selectedOrder.status) && (
+                <button
+                  type="button"
+                  onClick={() => { setActivePayOrder(selectedOrder); setView('B4'); }}
+                  className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer"
+                >
+                  Ver código de pago 360 Pay (B4)
+                </button>
+              )}
+
+              {selectedOrder.delivery_code && (
+                <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-center">
+                  <p className="text-[10px] font-bold text-emerald-800 uppercase">Código de entrega (muéstralo al recibir)</p>
+                  <p className="font-mono text-2xl font-black tracking-widest text-emerald-700">{selectedOrder.delivery_code}</p>
+                </div>
+              )}
+
+              {selectedOrder.boleta_number && (
+                <p className="text-xs font-bold text-[#0b2545] flex items-center gap-1.5">
+                  <FileText size={14} className="text-[#1a3bb0]" /> Boleta electrónica: {selectedOrder.boleta_number}
+                </p>
+              )}
+
+              {['PAID', 'ACCEPTED', 'SHIPPED'].includes(selectedOrder.status) && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true);
+                    try {
+                      await v3Api.confirmBuyerOrderDelivery(selectedOrder.id);
+                      toast.success('¡Entrega confirmada! Ahora puedes valorar tu compra.');
+                      await loadAll();
+                    } finally {
+                      setBusy(false);
+                    }
+                  }}
+                  className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer"
+                >
+                  Confirmar que ya lo recibí
+                </button>
+              )}
+
+              {/* Valoración que entrena al agente */}
+              {['DELIVERED', 'FULFILLED'].includes(selectedOrder.status) && !selectedOrder.rating && (
+                <div className="p-3 rounded-2xl bg-[#eff3ff] space-y-2">
+                  <p className="text-xs font-black text-[#00248b] flex items-center gap-1.5"><Star size={14} /> Valora tu compra (tu agente aprende)</p>
+                  <div className="flex gap-1.5">
+                    {[1, 2, 3, 4, 5].map((n) => (
+                      <button
+                        key={n}
+                        type="button"
+                        onClick={() => setRateStars(n)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-black cursor-pointer ${rateStars >= n ? 'bg-amber-400 text-white' : 'bg-white text-[#4a5f7e]'}`}
+                      >
+                        {n}★
+                      </button>
+                    ))}
+                  </div>
+                  <input
+                    value={rateComment}
+                    onChange={(e) => setRateComment(e.target.value)}
+                    placeholder="¿Qué te gustó o qué debería evitar tu agente?"
+                    className="w-full px-3 py-2 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                  />
+                  <button type="button" disabled={busy} onClick={() => void submitRating(selectedOrder.id)} className="w-full py-2 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+                    Guardar valoración
+                  </button>
+                </div>
+              )}
+
+              {selectedOrder.rating && (
+                <p className="text-xs font-bold text-amber-700">Tu calificación: {selectedOrder.rating}★ {selectedOrder.rating_comment ? `· ${selectedOrder.rating_comment}` : ''}</p>
+              )}
+
+              {/* Solicitar devolución */}
+              {['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(selectedOrder.status) && !selectedOrder.refund && (
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowRefundForm((v) => !v)}
+                    className="text-xs font-bold text-red-600 flex items-center gap-1 cursor-pointer"
+                  >
+                    <RotateCcw size={13} /> Solicitar devolución
+                  </button>
+                  {showRefundForm && (
+                    <div className="p-3 rounded-2xl bg-red-50 border border-red-200 space-y-2">
+                      <input value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Motivo de devolución" className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs" />
+                      <input value={refundPhoto} onChange={(e) => setRefundPhoto(e.target.value)} placeholder="URL de foto de evidencia (opcional)" className="w-full px-3 py-2 rounded-xl bg-white border border-red-200 text-xs" />
+                      <button type="button" disabled={busy} onClick={() => void submitRefund(selectedOrder.id)} className="w-full py-2 rounded-xl bg-red-600 text-white text-xs font-black cursor-pointer">
+                        Enviar solicitud de devolución
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {selectedOrder.refund && (
+                <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
+                  <strong>Devolución ({selectedOrder.refund.status}):</strong> {selectedOrder.refund.reason}
+                  {selectedOrder.refund.credit_note_number && <p className="font-bold text-emerald-800 mt-1">Nota de crédito: {selectedOrder.refund.credit_note_number}</p>}
+                </div>
+              )}
+            </section>
+          ) : orders.length === 0 ? (
+            <div className="p-6 bg-white rounded-3xl border border-[#e1e8f8] text-center space-y-2">
+              <Package size={24} className="mx-auto text-[#94a3b8]" />
+              <p className="text-xs font-bold text-[#0b2545]">Todavía no tienes pedidos</p>
+              <button type="button" onClick={() => setView('B2')} className="px-4 py-2 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+                Pedir algo a mi agente
+              </button>
+            </div>
+          ) : (
+            orders.map((ord) => (
+              <button
+                key={ord.id}
+                type="button"
+                onClick={() => setSelectedOrder(ord)}
+                className="w-full p-3.5 rounded-3xl bg-white border border-[#e1e8f8] flex items-center justify-between text-left cursor-pointer"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#0b2545] truncate">{ord.store_name || ord.store_slug}</p>
+                  <p className="text-[10px] text-[#4a5f7e] truncate">{ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}</p>
+                  <p className="text-[10px] font-bold text-[#1a3bb0] mt-0.5">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
+                </div>
+                <span className="text-sm font-black text-[#00248b] shrink-0">{soles(ord.total_cents)}</span>
+              </button>
+            ))
+          )}
+        </div>
+      )}
+
+      {/* ── B7 · Mi presupuesto autorizado (cambiar exige PIN) ───────────────── */}
+      {view === 'B7' && (
+        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+          <div className="flex items-center gap-2">
+            <Wallet size={18} className="text-[#1a3bb0]" />
+            <div>
+              <h2 className="text-sm font-black text-[#0b2545]">B7 · Mi presupuesto autorizado</h2>
+              <p className="text-[11px] text-[#4a5f7e]">Tope de gasto del agente (no es dinero guardado en Kuota)</p>
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="text-[11px] font-bold text-[#4a5f7e]">Presupuesto mensual (S/)</label>
+              <input type="number" min={10} value={monthlyPen} onChange={(e) => setMonthlyPen(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-[#4a5f7e]">Máximo por compra (S/)</label>
+              <input type="number" min={10} value={maxOrderPen} onChange={(e) => setMaxOrderPen(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
+            </div>
+          </div>
+          <div>
+            <label className="text-[11px] font-bold text-[#4a5f7e] flex items-center gap-1"><KeyRound size={12} /> Confirma con tu PIN de 6 dígitos</label>
+            <input
+              type="password"
+              inputMode="numeric"
+              maxLength={6}
+              value={budgetPin}
+              onChange={(e) => setBudgetPin(e.target.value.replace(/\D/g, ''))}
+              placeholder="••••••"
+              className="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#eff3ff] border border-[#b6ccfd] text-center font-mono tracking-[0.4em] font-black text-sm"
+            />
+            <p className="text-[10px] text-[#4a5f7e] mt-1">Tu agente nunca puede subir este límite por su cuenta.</p>
+          </div>
+          <button type="button" disabled={busy || budgetPin.length !== 6} onClick={() => void saveBudgetB7()} className="w-full py-3 rounded-2xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-50">
+            {busy ? 'Guardando…' : 'Guardar presupuesto autorizado'}
+          </button>
+        </section>
+      )}
+
+      {/* ── B9 · Pago automático (Modo B · Fase 3c) ──────────────────────────── */}
+      {view === 'B9' && (
+        <section className="p-5 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><CreditCard size={22} /></div>
+            <div>
+              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">Fase 3c · Próximamente</span>
+              <h2 className="text-sm font-black text-[#0b2545] mt-0.5">B9 · Pago automático (Modo B)</h2>
+            </div>
+          </div>
+          <p className="text-xs text-[#4a5f7e] leading-relaxed">
+            Hoy todas tus compras operan en <strong>Modo A («Apruébalo en tu banco»)</strong> mediante cupones 360 Pay, para que tengas control total en cada operación sin que Kuota custodie fondos.
+          </p>
+          <p className="text-xs text-[#4a5f7e] leading-relaxed">
+            En la <strong>Fase 3c</strong> sumaremos un procesador con tokenización de tarjetas y mandatos firmados (AP2) para permitir compras automáticas bajo tu tope sin aprobación manual.
+          </p>
+          <div className="p-3 rounded-2xl bg-[#f7f9ff] text-[11px] text-[#4a5f7e] flex items-center gap-2">
+            <Lock size={14} className="text-[#1a3bb0] shrink-0" />
+            <span>¿Dudas? Escríbenos por WhatsApp ({supportDisplay()}).</span>
+          </div>
+        </section>
+      )}
+    </div>
+  );
+};

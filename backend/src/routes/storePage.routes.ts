@@ -1,8 +1,13 @@
-// Fase 3 · Página web pública de la Tienda Agentic Commerce (/tienda/:slug).
-// Auto-generada desde Mi catálogo (V5), sin CDNs externos, lista para WhatsApp y agentes de IA.
+// Fase 3 · Tienda web pública sin app (W1–W5 en /t/:slug y /tienda/:slug · ACTPRD §3 & §8).
+// Auto-generada desde Mi catálogo (V5) + store_products + delivery_methods, sin CDNs externos:
+//   W1 Portada (nombre, logo, horario, zonas, buscador, categorías, botón WhatsApp, UCP/MCP, Libro de Reclamaciones)
+//   W2 Ficha de producto (foto, descripción, precio con IGV, variantes, stock disponible, Agregar)
+//   W3 Carrito y entrega (método PICKUP/LOCAL/PROVINCE, dirección/distrito, datos del comprador, total con envío)
+//   W4 Pago 360 Pay Modo A (código de pago + QR + vencimiento + polling automático + botón Sandbox etiquetado)
+//   W5 Estado del pedido en vivo (línea de tiempo, código de entrega de 6 caracteres y boleta electrónica)
 import { Router } from 'express';
-import { db } from '../db/database.js';
 import { config } from '../security/config.js';
+import { getEnrichedStoreCatalog, getLiveStoreBySlug } from '../services/agenticCommerce.service.js';
 import { requestOrigin } from './store.routes.js';
 
 export const storePageRouter = Router();
@@ -18,33 +23,33 @@ function esc(v: unknown): string {
 
 storePageRouter.get('/:slug', async (req, res) => {
   const slug = String(req.params.slug || '').toLowerCase().trim();
-  const store = (await db
-    .prepare(
-      `SELECT ms.*, mp.business_name, mp.category, mp.zone, mp.district, mp.ruc_verified
-       FROM merchant_stores ms
-       JOIN merchant_profiles mp ON mp.id = ms.merchant_id
-       WHERE ms.slug = ? AND ms.active = TRUE`
-    )
-    .get(slug)) as Record<string, any> | undefined;
+  const store = await getLiveStoreBySlug(slug);
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Referrer-Policy', 'no-referrer');
-  res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'");
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+  );
 
   if (!store) {
-    return res.status(404).send(`<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tienda no disponible · Kuota</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0b2545;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:28px;max-width:380px}</style></head><body><div class="card"><h2>Tienda no disponible</h2><p style="color:#4a5f7e;font-size:14px">Esta tienda Kuota no existe o se encuentra pausada temporalmente.</p></div></body></html>`);
+    return res
+      .status(404)
+      .send(
+        `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tienda no disponible · Kuota</title><style>body{font-family:system-ui,-apple-system,sans-serif;background:#f8fafc;color:#0b2545;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:24px;text-align:center}.card{background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:28px;max-width:380px}</style></head><body><div class="card"><h2>Tienda no disponible</h2><p style="color:#4a5f7e;font-size:14px">Esta tienda Kuota no existe o está en modo vacaciones temporalmente.</p></div></body></html>`
+      );
   }
 
-  const products = (await db
-    .prepare('SELECT id, name, price_cents, is_frequent FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
-    .all(store.merchant_id)) as Array<{ id: string; name: string; price_cents: number; is_frequent: number }>;
-
+  const products = await getEnrichedStoreCatalog(String(store.merchant_id), { onlyVisible: true, forAgent: false });
   const accent = /^#[0-9a-fA-F]{6}$/.test(String(store.theme_color || '')) ? String(store.theme_color) : '#1a3bb0';
   const origin = requestOrigin(req);
   const manifestUrl = `${origin}/api/v1/store/public/${encodeURIComponent(store.slug)}/agent-manifest.json`;
-  const productsJson = JSON.stringify(
-    products.map((p) => ({ id: p.id, name: p.name, price_cents: Number(p.price_cents) }))
-  ).replace(/</g, '\\u003c');
+  const ucpUrl = `${origin}/api/v1/ucp/stores/${encodeURIComponent(store.slug)}`;
+  const cleanWa = String(store.whatsapp_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+  const waHref = cleanWa.length === 9 ? `https://wa.me/51${cleanWa}?text=${encodeURIComponent(`Hola ${store.title}, vi tu tienda en Kuota y quiero hacer una consulta.`)}` : '';
+
+  const productsJson = JSON.stringify(products).replace(/</g, '\\u003c');
+  const deliveryJson = JSON.stringify(store.delivery_methods || []).replace(/</g, '\\u003c');
 
   const html = `<!doctype html>
 <html lang="es">
@@ -56,130 +61,387 @@ storePageRouter.get('/:slug', async (req, res) => {
     :root { --accent: ${accent}; }
     * { box-sizing: border-box; }
     body { margin: 0; font-family: system-ui, -apple-system, 'Segoe UI', sans-serif; background: #f5f7ff; color: #0b2545; }
-    header { background: linear-gradient(135deg, #00248b, var(--accent)); color: #fff; padding: 28px 20px 32px; }
-    .wrap { max-width: 680px; margin: 0 auto; }
-    .badge { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.16); padding: 5px 10px; border-radius: 999px; }
-    h1 { margin: 10px 0 6px; font-size: 26px; font-weight: 900; letter-spacing: -.02em; }
-    .sub { margin: 0; font-size: 14px; opacity: .9; }
-    main { padding: 18px 16px 120px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }
-    .card { background: #fff; border: 1px solid #e1e8f8; border-radius: 18px; padding: 14px; display: flex; flex-direction: column; justify-content: space-between; gap: 10px; box-shadow: 0 2px 8px rgba(11,37,69,.04); }
-    .pname { font-weight: 800; font-size: 14px; line-height: 1.25; }
-    .price { font-size: 18px; font-weight: 900; color: var(--accent); }
-    .row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .btn { border: 0; border-radius: 12px; padding: 9px 14px; font-weight: 800; font-size: 12px; cursor: pointer; background: var(--accent); color: #fff; }
+    header { background: linear-gradient(135deg, #00248b, var(--accent)); color: #fff; padding: 22px 16px 26px; }
+    .wrap { max-width: 740px; margin: 0 auto; }
+    .top-row { display: flex; align-items: center; gap: 12px; }
+    .logo { width: 52px; height: 52px; border-radius: 16px; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 22px; overflow: hidden; flex-shrink: 0; }
+    .logo img { width: 100%; height: 100%; object-fit: cover; }
+    .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,.18); padding: 4px 10px; border-radius: 999px; }
+    h1 { margin: 6px 0 3px; font-size: 23px; font-weight: 900; letter-spacing: -.02em; }
+    .sub { margin: 0; font-size: 13px; opacity: .92; }
+    .meta { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 10px; font-size: 11px; opacity: .88; }
+    .wa-pill { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; background: #10b981; color: #fff; padding: 8px 14px; border-radius: 999px; font-size: 12px; font-weight: 800; text-decoration: none; }
+    main { padding: 16px 14px 120px; }
+    .search-row { display: flex; gap: 8px; margin-bottom: 10px; }
+    .search-row input { flex: 1; padding: 11px 14px; border: 1px solid #d4dff5; border-radius: 14px; font-size: 13px; background: #fff; }
+    .chips { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 8px; margin-bottom: 10px; }
+    .chip { border: 1px solid #d4dff5; background: #fff; color: #0b2545; border-radius: 999px; padding: 6px 12px; font-size: 11px; font-weight: 800; cursor: pointer; white-space: nowrap; }
+    .chip.on { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 12px; }
+    .card { background: #fff; border: 1px solid #e1e8f8; border-radius: 18px; overflow: hidden; display: flex; flex-direction: column; justify-content: space-between; box-shadow: 0 2px 8px rgba(11,37,69,.04); }
+    .pimg { height: 120px; background: #eef3ff; display: flex; align-items: center; justify-content: center; font-size: 30px; font-weight: 900; color: var(--accent); overflow: hidden; cursor: pointer; }
+    .pimg img { width: 100%; height: 100%; object-fit: cover; }
+    .pbody { padding: 12px; display: flex; flex-direction: column; gap: 6px; flex: 1; justify-content: space-between; }
+    .pname { font-weight: 800; font-size: 13px; line-height: 1.25; cursor: pointer; }
+    .pcat { font-size: 10px; font-weight: 700; color: #64748b; text-transform: uppercase; }
+    .pstock { font-size: 10px; font-weight: 700; color: #059669; }
+    .pstock.out { color: #dc2626; }
+    .price { font-size: 17px; font-weight: 900; color: var(--accent); }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
+    .btn { border: 0; border-radius: 12px; padding: 9px 12px; font-weight: 800; font-size: 12px; cursor: pointer; background: var(--accent); color: #fff; }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
     .btn-ghost { background: #eff3ff; color: #00248b; }
-    .qty-box { display: inline-flex; align-items: center; gap: 8px; background: #eff3ff; border-radius: 12px; padding: 4px 8px; font-weight: 800; }
-    .qty-box button { border: 0; background: #fff; color: #0b2545; width: 24px; height: 24px; border-radius: 8px; font-weight: 900; cursor: pointer; }
-    .cart { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #d9e2f6; padding: 12px 16px; box-shadow: 0 -8px 24px rgba(11,37,69,.1); }
-    .cart-inner { max-width: 680px; margin: 0 auto; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-    input { padding: 9px 12px; border: 1px solid #cbd5e1; border-radius: 10px; font-size: 13px; }
-    .agent-bar { margin-top: 16px; background: #eff3ff; border: 1px solid #c7d7fe; border-radius: 14px; padding: 12px 14px; font-size: 12px; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
-    .agent-bar a { color: #00248b; font-weight: 800; text-decoration: none; }
-    .msg { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: #ecfdf5; border: 1px solid #a7f3d0; color: #065f46; font-size: 13px; font-weight: 700; display: none; }
+    .btn-green { background: #059669; color: #fff; }
+    .qty-box { display: inline-flex; align-items: center; gap: 7px; background: #eff3ff; border-radius: 10px; padding: 3px 7px; font-weight: 800; font-size: 12px; }
+    .qty-box button { border: 0; background: #fff; color: #0b2545; width: 22px; height: 22px; border-radius: 7px; font-weight: 900; cursor: pointer; }
+    .cart { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-top: 1px solid #d9e2f6; padding: 12px 16px; box-shadow: 0 -8px 24px rgba(11,37,69,.12); z-index: 30; }
+    .cart-inner { max-width: 740px; margin: 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(11,37,69,.55); display: none; align-items: flex-end; justify-content: center; z-index: 50; padding: 0; }
+    .modal-bg.open { display: flex; }
+    .sheet { background: #fff; width: 100%; max-width: 560px; max-height: 92vh; overflow-y: auto; border-radius: 24px 24px 0 0; padding: 20px 18px 28px; }
+    .sheet h3 { margin: 0 0 8px; font-size: 18px; font-weight: 900; }
+    .field { margin-bottom: 10px; }
+    .field label { display: block; font-size: 11px; font-weight: 800; color: #4a5f7e; margin-bottom: 4px; }
+    .field input, .field select { width: 100%; padding: 10px 12px; border: 1px solid #cbd5e1; border-radius: 12px; font-size: 13px; }
+    .pay-code { font-family: ui-monospace, SFMono-Regular, monospace; font-size: 26px; font-weight: 900; letter-spacing: .08em; background: #eff3ff; color: #00248b; padding: 14px; border-radius: 16px; text-align: center; border: 2px dashed #93b4fb; margin: 10px 0; }
+    .timeline { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0; text-align: center; font-size: 10px; font-weight: 800; }
+    .step { padding: 8px 4px; border-radius: 12px; background: #f1f5f9; color: #64748b; }
+    .step.done { background: #d1fae5; color: #065f46; }
+    .del-code { background: #ecfdf5; border: 2px solid #34d399; border-radius: 16px; padding: 12px; text-align: center; margin: 10px 0; }
+    .agent-bar { margin-top: 20px; background: #eff3ff; border: 1px solid #c7d7fe; border-radius: 16px; padding: 12px 14px; font-size: 11px; color: #1e3a8a; display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .agent-bar a { color: #00248b; font-weight: 800; text-decoration: none; margin-right: 10px; }
+    .policy { margin-top: 14px; font-size: 11px; color: #4a5f7e; background: #fff; border: 1px solid #e1e8f8; border-radius: 14px; padding: 12px; line-height: 1.5; }
+    .sbx-tag { display: inline-block; background: #fef3c7; color: #92400e; font-size: 10px; font-weight: 900; padding: 3px 8px; border-radius: 999px; }
   </style>
 </head>
 <body>
   <header>
     <div class="wrap">
-      <div class="badge">✓ Comercio formal verificado · Kuota Payments</div>
-      <h1>${esc(store.title)}</h1>
-      <p class="sub">${esc(store.tagline || 'Catálogo oficial con pago seguro y boleta automática')}</p>
-      <p style="font-size:12px;opacity:.8;margin:8px 0 0">${esc([store.zone, store.district].filter(Boolean).join(' · ') || 'Perú')}</p>
+      <div class="top-row">
+        <div class="logo">${store.logo_url ? `<img src="${esc(store.logo_url)}" alt="${esc(store.title)}" />` : esc(String(store.title || 'K').slice(0, 1).toUpperCase())}</div>
+        <div>
+          <div class="badge">✓ Comercio formal verificado · 360 Pay (48 h) · Boleta automática</div>
+          <h1>${esc(store.title)}</h1>
+          <p class="sub">${esc(store.tagline || 'Catálogo oficial · Precios en soles con IGV incluido')}</p>
+        </div>
+      </div>
+      <div class="meta">
+        <span>🕒 ${esc(store.schedule_text)}</span>
+        <span>📍 ${esc([store.zone, store.district].filter(Boolean).join(' · ') || 'Perú')}</span>
+      </div>
+      ${waHref ? `<a class="wa-pill" href="${esc(waHref)}" target="_blank" rel="noopener">💬 Consultar al Agente WhatsApp</a>` : ''}
     </div>
   </header>
 
   <main class="wrap">
-    <div id="feedback" class="msg"></div>
-    ${
-      products.length === 0
-        ? '<div class="card"><p style="margin:0;color:#4a5f7e;font-size:14px">Este comercio aún está agregando productos a su catálogo.</p></div>'
-        : `<div class="grid" id="catalog"></div>`
-    }
+    <!-- W1 · Buscador y categorías -->
+    <div class="search-row">
+      <input id="searchInput" type="search" placeholder="Buscar productos en ${esc(store.title)}…" />
+    </div>
+    <div class="chips" id="catChips"></div>
+    <div class="grid" id="catalog"></div>
+
+    <div class="policy">
+      <strong>Política de cambios y devoluciones (${Number(store.return_window_days || 7)} días):</strong> ${esc(store.return_policy_text)}<br/>
+      <a href="/libro-de-reclamaciones" target="_blank" rel="noopener" style="color:#00248b;font-weight:800">📖 Libro de Reclamaciones</a>
+    </div>
 
     <div class="agent-bar">
-      <div><strong>Agentic Commerce Ready</strong> · Los agentes de IA pueden leer precios y comprar en esta tienda.</div>
-      <a href="${esc(manifestUrl)}" target="_blank" rel="noopener">Ver agent-manifest.json →</a>
+      <div><strong>Agentic Commerce Ready (UCP + MCP)</strong> · Compatible con Agente Kuota, ChatGPT y Gemini.</div>
+      <div>
+        <a href="${esc(ucpUrl)}" target="_blank" rel="noopener">UCP JSON</a>
+        <a href="/api/v1/mcp" target="_blank" rel="noopener">MCP Server</a>
+        <a href="${esc(manifestUrl)}" target="_blank" rel="noopener">agent-manifest.json</a>
+      </div>
     </div>
   </main>
 
+  <!-- Barra fija de carrito -->
   <div class="cart" id="cartBar" style="display:none">
     <div class="cart-inner">
       <div>
-        <div style="font-size:11px;color:#4a5f7e;font-weight:700">Tu pedido (<span id="cartCount">0</span>)</div>
+        <div style="font-size:11px;color:#4a5f7e;font-weight:700">Tu carrito (<span id="cartCount">0</span>)</div>
         <div style="font-size:18px;font-weight:900;color:#0b2545" id="cartTotal">S/ 0.00</div>
       </div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <input id="buyerName" placeholder="Tu nombre" style="width:140px" />
-        <button class="btn" id="payBtn" type="button">${config.sandboxEnabled ? 'Pagar con Kuota (Sandbox)' : 'Pagar con Kuota Payments'}</button>
-        <button class="btn btn-ghost" id="waBtn" type="button">Pedir por WhatsApp</button>
-      </div>
+      <button class="btn" id="openCartBtn" type="button" style="padding:12px 18px">Continuar al envío →</button>
     </div>
+  </div>
+
+  <!-- W2 · Modal Ficha de producto -->
+  <div class="modal-bg" id="productModal">
+    <div class="sheet" id="productSheet"></div>
+  </div>
+
+  <!-- W3 · Modal Carrito y entrega -->
+  <div class="modal-bg" id="checkoutModal">
+    <div class="sheet">
+      <div class="row" style="margin-bottom:10px">
+        <h3>Carrito y entrega</h3>
+        <button class="btn btn-ghost" type="button" onclick="closeModals()">Cerrar</button>
+      </div>
+      <div id="checkoutItems" style="font-size:13px;margin-bottom:12px"></div>
+      <div class="field">
+        <label>Método de entrega</label>
+        <select id="deliverySelect"></select>
+      </div>
+      <div class="field" id="addrWrap">
+        <label>Dirección y distrito de entrega</label>
+        <input id="deliveryAddress" placeholder="Ej. Av. Larco 450, Miraflores" />
+      </div>
+      <div class="field">
+        <label>Tu nombre</label>
+        <input id="buyerName" placeholder="Nombre completo" />
+      </div>
+      <div class="field">
+        <label>Tu celular (para boleta y código de entrega por WhatsApp)</label>
+        <input id="buyerPhone" placeholder="9XXXXXXXX" inputmode="tel" />
+      </div>
+      <div style="background:#f8fafc;border-radius:14px;padding:12px;margin:12px 0;font-size:13px">
+        <div class="row"><span>Subtotal (IGV inc.)</span><strong id="sumSub">S/ 0.00</strong></div>
+        <div class="row"><span>Envío</span><strong id="sumShip">S/ 0.00</strong></div>
+        <div class="row" style="font-size:16px;margin-top:6px;border-top:1px solid #e2e8f0;padding-top:6px">
+          <span>Total a pagar</span><strong style="color:var(--accent)" id="sumTotal">S/ 0.00</strong>
+        </div>
+      </div>
+      <div id="checkoutErr" style="color:#dc2626;font-size:12px;font-weight:700;margin-bottom:8px"></div>
+      <button class="btn" id="createOrderBtn" type="button" style="width:100%;padding:13px;font-size:14px">Generar código de pago 360 Pay</button>
+      <button class="btn btn-ghost" id="waOrderBtn" type="button" style="width:100%;padding:10px;margin-top:8px">Pedir por WhatsApp</button>
+    </div>
+  </div>
+
+  <!-- W4 / W5 · Modal Pago 360 Pay y Estado del Pedido en Vivo -->
+  <div class="modal-bg" id="orderModal">
+    <div class="sheet" id="orderSheet"></div>
   </div>
 
   <script>
     const PRODUCTS = ${productsJson};
+    const DELIVERY = ${deliveryJson};
     const SLUG = ${JSON.stringify(String(store.slug))};
+    const SANDBOX = ${JSON.stringify(Boolean(config.sandboxEnabled))};
     const cart = {};
-    const fmt = (c) => 'S/ ' + (c / 100).toFixed(2);
-    const catalogEl = document.getElementById('catalog');
+    let activeCat = 'Todas';
+    let query = '';
+    let activeOrderId = new URLSearchParams(location.search).get('order') || '';
+    let pollTimer = null;
+    const fmt = (c) => 'S/ ' + (Number(c || 0) / 100).toFixed(2);
+    const escH = (s) => String(s || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 
-    function render() {
-      if (catalogEl) {
-        catalogEl.innerHTML = PRODUCTS.map((p) => {
-          const q = cart[p.id] || 0;
-          return '<div class="card"><div><div class="pname">' + p.name.replace(/</g,'&lt;') + '</div></div>'
+    function closeModals() {
+      document.querySelectorAll('.modal-bg').forEach((m) => m.classList.remove('open'));
+    }
+
+    function renderCats() {
+      const cats = ['Todas', ...Array.from(new Set(PRODUCTS.map((p) => p.category || 'General')))];
+      document.getElementById('catChips').innerHTML = cats.map((c) =>
+        '<button class="chip ' + (c === activeCat ? 'on' : '') + '" data-cat="' + escH(c) + '">' + escH(c) + '</button>'
+      ).join('');
+    }
+
+    function renderCatalog() {
+      const q = query.trim().toLowerCase();
+      const filtered = PRODUCTS.filter((p) => {
+        if (activeCat !== 'Todas' && (p.category || 'General') !== activeCat) return false;
+        if (q && !(p.name + ' ' + (p.description || '') + ' ' + (p.category || '')).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      const el = document.getElementById('catalog');
+      if (!filtered.length) {
+        el.innerHTML = '<div class="card" style="padding:18px;grid-column:1/-1;color:#4a5f7e;font-size:13px">No encontramos productos con ese filtro.</div>';
+      } else {
+        el.innerHTML = filtered.map((p) => {
+          const qQty = cart[p.product_id] || 0;
+          const out = p.available_stock !== null && p.available_stock <= 0;
+          const stockTxt = p.available_stock === null ? 'Disponible' : out ? 'Agotado' : ('Stock: ' + p.available_stock);
+          const photo = (p.photos && p.photos[0]) ? '<img src="' + escH(p.photos[0]) + '" alt="' + escH(p.name) + '" />' : escH(p.name.slice(0, 2).toUpperCase());
+          return '<div class="card">'
+            + '<div class="pimg" data-open="' + escH(p.product_id) + '">' + photo + '</div>'
+            + '<div class="pbody"><div><div class="pcat">' + escH(p.category || 'General') + '</div>'
+            + '<div class="pname" data-open="' + escH(p.product_id) + '">' + escH(p.name) + '</div>'
+            + '<div class="pstock ' + (out ? 'out' : '') + '">' + stockTxt + '</div></div>'
             + '<div class="row"><span class="price">' + fmt(p.price_cents) + '</span>'
-            + (q > 0
-                ? '<div class="qty-box"><button data-dec="' + p.id + '">−</button><span>' + q + '</span><button data-inc="' + p.id + '">+</button></div>'
-                : '<button class="btn" data-inc="' + p.id + '">Agregar</button>')
-            + '</div></div>';
+            + (out ? '<button class="btn" disabled>Agotado</button>'
+              : qQty > 0
+                ? '<div class="qty-box"><button data-dec="' + escH(p.product_id) + '">−</button><span>' + qQty + '</span><button data-inc="' + escH(p.product_id) + '">+</button></div>'
+                : '<button class="btn" data-inc="' + escH(p.product_id) + '">Agregar</button>')
+            + '</div></div></div>';
         }).join('');
       }
       let count = 0, total = 0;
-      for (const p of PRODUCTS) { const q = cart[p.id] || 0; count += q; total += q * p.price_cents; }
+      for (const p of PRODUCTS) { const qty = cart[p.product_id] || 0; count += qty; total += qty * p.price_cents; }
       document.getElementById('cartCount').textContent = String(count);
       document.getElementById('cartTotal').textContent = fmt(total);
       document.getElementById('cartBar').style.display = count > 0 ? 'block' : 'none';
     }
 
-    document.addEventListener('click', (e) => {
-      const inc = e.target.getAttribute && e.target.getAttribute('data-inc');
-      const dec = e.target.getAttribute && e.target.getAttribute('data-dec');
-      if (inc) { cart[inc] = Math.min(50, (cart[inc] || 0) + 1); render(); }
-      if (dec) { cart[dec] = Math.max(0, (cart[dec] || 0) - 1); if (!cart[dec]) delete cart[dec]; render(); }
-    });
+    function openProductW2(pid) {
+      const p = PRODUCTS.find((x) => x.product_id === pid);
+      if (!p) return;
+      const out = p.available_stock !== null && p.available_stock <= 0;
+      const photo = (p.photos && p.photos[0]) ? '<img src="' + escH(p.photos[0]) + '" style="width:100%;max-height:220px;object-fit:cover;border-radius:16px;margin-bottom:12px" />' : '';
+      const variantsHtml = (p.variants && p.variants.length)
+        ? '<div style="margin:8px 0;font-size:12px;color:#4a5f7e"><strong>Variantes:</strong> ' + p.variants.map((v) => escH(v.name) + ': ' + (v.options || []).map(escH).join(', ')).join(' · ') + '</div>'
+        : '';
+      document.getElementById('productSheet').innerHTML =
+        '<div class="row"><h3>' + escH(p.name) + '</h3><button class="btn btn-ghost" onclick="closeModals()">Cerrar</button></div>'
+        + photo
+        + '<div class="price" style="font-size:22px;margin:4px 0">' + fmt(p.price_cents) + ' <span style="font-size:11px;color:#64748b;font-weight:700">IGV incluido</span></div>'
+        + '<p style="font-size:13px;color:#4a5f7e;line-height:1.5">' + escH(p.description || 'Producto oficial con boleta electrónica automática.') + '</p>'
+        + variantsHtml
+        + '<p class="pstock ' + (out ? 'out' : '') + '">' + (p.available_stock === null ? 'Siempre disponible' : out ? 'Sin stock' : 'Stock disponible: ' + p.available_stock) + '</p>'
+        + '<button class="btn" style="width:100%;padding:13px;margin-top:10px" ' + (out ? 'disabled' : 'onclick="addFromModal(\\'' + escH(p.product_id) + '\\')"') + '>' + (out ? 'Agotado' : 'Agregar al carrito') + '</button>';
+      document.getElementById('productModal').classList.add('open');
+    }
 
-    async function checkout(method) {
-      const items = Object.entries(cart).filter(([,q]) => q > 0).map(([product_id, qty]) => ({ product_id, qty }));
+    window.addFromModal = (pid) => {
+      cart[pid] = Math.min(50, (cart[pid] || 0) + 1);
+      renderCatalog();
+      closeModals();
+    };
+
+    function renderCheckoutW3() {
+      const sel = document.getElementById('deliverySelect');
+      const methods = DELIVERY.length ? DELIVERY : [{ type: 'PICKUP', label: 'Recojo en tienda', fee_cents: 0, eta_text: '1-2 h' }];
+      if (!sel.options.length) {
+        sel.innerHTML = methods.map((m) =>
+          '<option value="' + escH(m.type) + '" data-fee="' + Number(m.fee_cents || 0) + '">' + escH(m.label) + ' · ' + (m.fee_cents ? fmt(m.fee_cents) : 'Gratis') + ' (' + escH(m.eta_text) + ')</option>'
+        ).join('');
+      }
+      const chosenType = sel.value || methods[0].type;
+      const chosen = methods.find((m) => m.type === chosenType) || methods[0];
+      document.getElementById('addrWrap').style.display = chosen.type === 'PICKUP' ? 'none' : 'block';
+
+      let sub = 0;
+      const lines = [];
+      for (const p of PRODUCTS) {
+        const q = cart[p.product_id] || 0;
+        if (!q) continue;
+        sub += q * p.price_cents;
+        lines.push('<div class="row" style="padding:4px 0;border-bottom:1px solid #f1f5f9"><span>' + q + 'x ' + escH(p.name) + '</span><strong>' + fmt(q * p.price_cents) + '</strong></div>');
+      }
+      const ship = Number(chosen.fee_cents || 0);
+      document.getElementById('checkoutItems').innerHTML = lines.join('');
+      document.getElementById('sumSub').textContent = fmt(sub);
+      document.getElementById('sumShip').textContent = ship ? fmt(ship) : 'Gratis';
+      document.getElementById('sumTotal').textContent = fmt(sub + ship);
+    }
+
+    async function loadOrderW4W5(orderId) {
+      activeOrderId = orderId;
+      const res = await fetch('/api/v1/store/public/' + encodeURIComponent(SLUG) + '/orders/' + encodeURIComponent(orderId));
+      const data = await res.json();
+      if (!res.ok) return;
+      const o = data.order;
+      const p = data.payment;
+      const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(o.status);
+      const isCancelled = ['CANCELLED', 'REJECTED', 'REFUNDED'].includes(o.status);
+
+      let html = '<div class="row"><h3>Pedido ' + escH(o.id) + '</h3><button class="btn btn-ghost" onclick="closeModals()">Cerrar</button></div>';
+      if (!isPaid && !isCancelled && p) {
+        html += (SANDBOX ? '<span class="sbx-tag">Simulado · sandbox</span>' : '')
+          + '<p style="font-size:13px;color:#4a5f7e;margin:8px 0"><strong>Modo A · Apruébalo en tu banco:</strong> busca <strong>360pay</strong> en Pago de servicios de tu banco o Yapear Servicios e ingresa este código:</p>'
+          + '<div class="pay-code">' + escH(p.payment_code) + '</div>'
+          + '<div class="row" style="font-size:12px;color:#4a5f7e"><span>Monto: <strong>' + fmt(o.total_cents) + '</strong></span><span>Vence: ' + new Date(p.expires_at).toLocaleTimeString('es-PE', { hour: '2-digit', minute: '2-digit' }) + '</span></div>'
+          + '<p style="font-size:11px;color:#64748b;margin-top:8px">El estado cambia a «Pagado» automáticamente apenas 360 Pay confirme el pago.</p>'
+          + '<div style="display:flex;gap:8px;margin-top:12px">'
+          + '<button class="btn btn-ghost" style="flex:1" onclick="navigator.clipboard && navigator.clipboard.writeText(\\'' + escH(p.payment_code) + '\\')">Copiar código</button>'
+          + (SANDBOX ? '<button class="btn btn-green" style="flex:1" onclick="simulatePay(\\'' + escH(o.id) + '\\')">Simular pago 360 Pay (Sandbox)</button>' : '')
+          + '</div>';
+      } else if (isPaid) {
+        const steps = [
+          { k: 'PAID', l: 'Pagado' },
+          { k: 'ACCEPTED', l: 'Aceptado' },
+          { k: 'SHIPPED', l: o.delivery_type === 'PICKUP' ? 'Listo' : 'En camino' },
+          { k: 'DELIVERED', l: 'Entregado' }
+        ];
+        const idx = o.status === 'DELIVERED' || o.status === 'FULFILLED' ? 3 : o.status === 'SHIPPED' ? 2 : o.status === 'ACCEPTED' ? 1 : 0;
+        html += '<div style="background:#ecfdf5;color:#065f46;padding:10px 12px;border-radius:12px;font-size:13px;font-weight:800">✓ Pago confirmado vía 360 Pay · ' + fmt(o.total_cents) + '</div>'
+          + '<div class="timeline">' + steps.map((s, i) => '<div class="step ' + (i <= idx ? 'done' : '') + '">' + s.l + '</div>').join('') + '</div>'
+          + (o.delivery_code ? '<div class="del-code"><div style="font-size:11px;color:#065f46;font-weight:700">TU CÓDIGO DE ENTREGA (muéstralo al recibir)</div><div style="font-family:monospace;font-size:26px;font-weight:900;letter-spacing:.12em;color:#065f46">' + escH(o.delivery_code) + '</div></div>' : '')
+          + (o.boleta_number ? '<p style="font-size:13px"><strong>Boleta electrónica automática:</strong> ' + escH(o.boleta_number) + '</p>' : '')
+          + '<p style="font-size:12px;color:#4a5f7e">Entrega: ' + escH(o.delivery_type) + (o.delivery_eta ? ' · ' + escH(o.delivery_eta) : '') + '</p>';
+      } else {
+        html += '<div style="background:#fef2f2;color:#991b1b;padding:12px;border-radius:12px;font-size:13px;font-weight:700">Estado: ' + escH(o.status) + (o.rejection_reason ? ' · ' + escH(o.rejection_reason) : '') + '</div>';
+      }
+
+      document.getElementById('orderSheet').innerHTML = html;
+      document.getElementById('orderModal').classList.add('open');
+
+      clearTimeout(pollTimer);
+      if (!isPaid && !isCancelled) {
+        pollTimer = setTimeout(() => loadOrderW4W5(orderId), 4000);
+      }
+    }
+
+    window.simulatePay = async (orderId) => {
+      await fetch('/api/v1/sandbox/360pay/pay-order', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ order_id: orderId, method: 'YAPE' })
+      });
+      await loadOrderW4W5(orderId);
+    };
+
+    async function submitOrder(method) {
+      const items = Object.entries(cart).filter(([, q]) => q > 0).map(([product_id, qty]) => ({ product_id, qty }));
       if (!items.length) return;
       const buyer_name = (document.getElementById('buyerName').value || 'Cliente Web').trim();
+      const buyer_phone = (document.getElementById('buyerPhone').value || '').trim();
+      const delivery_type = document.getElementById('deliverySelect').value || 'PICKUP';
+      const delivery_address = (document.getElementById('deliveryAddress').value || '').trim();
+      document.getElementById('checkoutErr').textContent = '';
+
       const res = await fetch('/api/v1/store/public/' + encodeURIComponent(SLUG) + '/orders', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ items, buyer_name, payment_method: method, channel: method === 'YAPE_PLIN' ? 'WHATSAPP_CATALOG' : 'WEB_STORE' })
+        body: JSON.stringify({
+          items,
+          buyer_name,
+          buyer_phone,
+          delivery_type,
+          delivery_address,
+          payment_method: method,
+          channel: method === 'YAPE_PLIN' ? 'WHATSAPP' : 'WEB'
+        })
       });
       const data = await res.json();
-      const fb = document.getElementById('feedback');
       if (!res.ok) {
-        fb.style.display = 'block';
-        fb.style.background = '#fef2f2'; fb.style.color = '#991b1b';
-        fb.textContent = (data.error && data.error.message) || 'No pudimos registrar el pedido.';
+        document.getElementById('checkoutErr').textContent = (data.error && data.error.message) || 'No pudimos crear el pedido.';
         return;
       }
       for (const k of Object.keys(cart)) delete cart[k];
-      render();
-      fb.style.display = 'block';
-      fb.style.background = '#ecfdf5'; fb.style.color = '#065f46';
-      fb.textContent = data.status === 'PAID'
-        ? '¡Pedido ' + data.id + ' pagado! ' + (data.boleta_number ? 'Boleta automática: ' + data.boleta_number : '')
-        : 'Pedido ' + data.id + ' creado. Abriendo WhatsApp para coordinar el pago…';
-      if (method === 'YAPE_PLIN' && data.whatsapp_url) window.open(data.whatsapp_url, '_blank', 'noopener');
+      renderCatalog();
+      closeModals();
+      if (method === 'YAPE_PLIN' && data.whatsapp_url) {
+        window.open(data.whatsapp_url, '_blank', 'noopener');
+      } else {
+        history.replaceState(null, '', '?order=' + encodeURIComponent(data.id));
+        await loadOrderW4W5(data.id);
+      }
     }
 
-    document.getElementById('payBtn').addEventListener('click', () => checkout('KUOTA_PAYMENTS'));
-    document.getElementById('waBtn').addEventListener('click', () => checkout('YAPE_PLIN'));
-    render();
+    document.addEventListener('click', (e) => {
+      const t = e.target;
+      if (!t || !t.getAttribute) return;
+      const cat = t.getAttribute('data-cat');
+      const inc = t.getAttribute('data-inc');
+      const dec = t.getAttribute('data-dec');
+      const openPid = t.getAttribute('data-open');
+      if (cat) { activeCat = cat; renderCats(); renderCatalog(); }
+      if (inc) { cart[inc] = Math.min(50, (cart[inc] || 0) + 1); renderCatalog(); }
+      if (dec) { cart[dec] = Math.max(0, (cart[dec] || 0) - 1); if (!cart[dec]) delete cart[dec]; renderCatalog(); }
+      if (openPid) openProductW2(openPid);
+    });
+
+    document.getElementById('searchInput').addEventListener('input', (e) => { query = e.target.value; renderCatalog(); });
+    document.getElementById('deliverySelect').addEventListener('change', renderCheckoutW3);
+    document.getElementById('openCartBtn').addEventListener('click', () => { renderCheckoutW3(); document.getElementById('checkoutModal').classList.add('open'); });
+    document.getElementById('createOrderBtn').addEventListener('click', () => submitOrder('PAY360_COUPON'));
+    document.getElementById('waOrderBtn').addEventListener('click', () => submitOrder('YAPE_PLIN'));
+
+    renderCats();
+    renderCatalog();
+    if (activeOrderId) loadOrderW4W5(activeOrderId);
   </script>
 </body>
 </html>`;

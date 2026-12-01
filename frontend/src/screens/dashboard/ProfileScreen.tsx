@@ -47,6 +47,7 @@ import {
   listenerStatus,
   onListenerChange,
   openBatteryGuideSettings,
+  openRestrictedSettingsGuide,
   refreshListener,
   type ListenerStatus
 } from '../../services/paymentListener';
@@ -724,6 +725,27 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 />
               </button>
             </div>
+
+            {listenerState === 'NO_PERMISSION' && (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+                <p className="text-[11px] font-black text-amber-900">
+                  ¿Tu celular (Xiaomi / Redmi / Android 13+) bloquea el interruptor?
+                </p>
+                <ol className="text-[10px] text-amber-900/90 list-decimal pl-4 space-y-0.5 leading-snug">
+                  <li>Toca <strong>“1. Permitir ajustes restringidos”</strong> abajo.</li>
+                  <li>En Información de la app toca <strong>⋮ (arriba derecha)</strong> o baja al final y activa <strong>“Permitir ajustes restringidos”</strong>.</li>
+                  <li>Vuelve aquí y toca el interruptor de arriba para activar Kuota en Acceso a notificaciones.</li>
+                </ol>
+                <button
+                  type="button"
+                  onClick={() => void openRestrictedSettingsGuide()}
+                  className="w-full py-2 px-3 rounded-xl bg-amber-500 text-white text-[11px] font-black flex items-center justify-between cursor-pointer"
+                >
+                  <span>1. Abrir Info de la app (Permitir ajustes restringidos)</span>
+                  <ChevronRight size={14} />
+                </button>
+              </div>
+            )}
 
             <button
               type="button"
