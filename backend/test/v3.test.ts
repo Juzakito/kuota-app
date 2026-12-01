@@ -1009,5 +1009,52 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(esExch.body.connected, true);
     assert.equal(esExch.body.mode, 'MERCHANT_META_CLOUD');
     assert.equal(esExch.body.webhook_subscribed, true);
+
+    // 4. Hardening Meta Cloud: rechaza Verify Token / tokens sin prefijo EAA, limpia "Bearer ", y usa hello_world antes de ventana 24h
+    const badVerifyTok = await call(
+      'PUT',
+      '/agent/meta-cloud',
+      { phone_number_id: '109876543210987', access_token: 'kuota_meta_wa_2026' },
+      merchantA.headers
+    );
+    assert.equal(badVerifyTok.status, 422);
+    assert.equal(badVerifyTok.body.error?.code, 'META_TOKEN_IS_VERIFY_TOKEN');
+
+    const badShortTok = await call(
+      'PUT',
+      '/agent/meta-cloud',
+      { phone_number_id: '109876543210987', access_token: 'abc123_not_a_meta_token' },
+      merchantA.headers
+    );
+    assert.equal(badShortTok.status, 422);
+    assert.equal(badShortTok.body.error?.code, 'META_TOKEN_INVALID');
+
+    // Acepta y sanitiza token con "Bearer ", comillas y espacios/saltos accidentales
+    const bearerTok = await call(
+      'PUT',
+      '/agent/meta-cloud',
+      { phone_number_id: '109876543210987', access_token: '  "Bearer EAATEST_sanitized_token_with_prefix_001"\n' },
+      merchantA.headers
+    );
+    assert.equal(bearerTok.status, 200);
+    assert.equal(bearerTok.body.connected, true);
+
+    // Primer test a número sin ventana 24h -> usa plantilla hello_world
+    const testTpl = await call('POST', '/agent/whatsapp/test', { to_phone: '933643445' }, merchantA.headers);
+    assert.equal(testTpl.status, 200);
+    assert.equal(testTpl.body.delivered, true);
+    assert.equal(testTpl.body.used_template, 'hello_world');
+    assert.ok(String(testTpl.body.note).includes('hello_world'));
+
+    // Tras mensaje entrante de ese mismo número (ventana 24h abierta) -> usa texto directo
+    const testText = await call('POST', '/agent/whatsapp/test', { to_phone: '977889900' }, merchantA.headers);
+    assert.equal(testText.status, 200);
+    assert.equal(testText.body.delivered, true);
+    assert.equal(testText.body.used_template, null);
+
+    // Desconectar Meta Cloud vuelve a SANDBOX
+    const disc = await call('PUT', '/agent/meta-cloud', { disconnect: true }, merchantA.headers);
+    assert.equal(disc.status, 200);
+    assert.equal(disc.body.disconnected, true);
   });
 });

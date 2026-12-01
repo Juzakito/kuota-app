@@ -2,12 +2,15 @@
 // Soporta credenciales Meta Cloud API por comercio (multi-tenant) y fallback a credenciales de plataforma.
 // Cuando las credenciales no están configuradas (dev/test), opera en modo SANDBOX sin lanzar error.
 import crypto from 'node:crypto';
+import { config } from '../security/config.js';
 
 export interface MessagingResult {
   delivered: boolean;
   provider: 'META_WHATSAPP' | 'TWILIO_SMS' | 'SANDBOX';
   message_id?: string;
   error?: string;
+  error_code?: number;
+  raw_error?: string;
 }
 
 export interface MetaCloudCredentials {
@@ -22,6 +25,50 @@ export interface WhatsAppReplyButton {
 
 const META_GRAPH_VERSION = process.env.WHATSAPP_API_VERSION || 'v21.0';
 
+/** Limpia un Access Token pegado desde Meta for Developers (quita "Bearer ", comillas, saltos y espacios). */
+export function sanitizeMetaAccessToken(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  let s = raw.trim();
+  // Quita comillas envolventes si el usuario copió desde JSON o curl
+  if ((s.startsWith('"') && s.endsWith('"')) || (s.startsWith("'") && s.endsWith("'"))) {
+    s = s.slice(1, -1).trim();
+  }
+  // Quita prefijo "Authorization:" y/o "Bearer "
+  s = s.replace(/^authorization\s*:\s*/i, '').replace(/^bearer\s+/i, '');
+  // Quita espacios, tabs y saltos de línea accidentales al copiar desde móvil
+  s = s.replace(/\s+/g, '');
+  return s;
+}
+
+/** Traduce errores crudos de Meta Graph API a mensajes accionables en español. */
+export function humanizeMetaError(rawMessage: string, code?: number, subcode?: number): string {
+  const msg = (rawMessage || '').trim();
+  const lower = msg.toLowerCase();
+
+  if (lower.includes('cannot parse access token')) {
+    return 'Access Token mal formado. Copia el «Token de acceso» que empieza con EAA… en Meta for Developers → WhatsApp → Configuración de la API (no pegues el Verify Token, el App Secret ni la palabra Bearer).';
+  }
+  if (code === 190 && (subcode === 463 || lower.includes('expired'))) {
+    return 'Tu Access Token temporal de Meta expiró (dura 24 h). Genera uno nuevo en Meta for Developers → WhatsApp → Configuración de la API o crea un token permanente de Usuario del Sistema.';
+  }
+  if (code === 190 || lower.includes('invalid oauth access token') || lower.includes('error validating access token')) {
+    return 'Meta rechazó el Access Token (código 190). Verifica que copiaste completo el token «EAA…» de tu app en Meta for Developers → WhatsApp → Configuración de la API.';
+  }
+  if (code === 131030 || lower.includes('not in allowed list')) {
+    return 'Tu número destino aún no está autorizado en el número de pruebas de Meta (#131030). Agrégalo en Meta for Developers → WhatsApp → Configuración de la API → «Para» → Administrar lista de números.';
+  }
+  if (code === 131047 || lower.includes('re-engagement') || lower.includes('more than 24 hours')) {
+    return 'Ventana de 24 h cerrada (#131047). Escribe primero «Hola» desde tu WhatsApp al número del bot o prueba enviando la plantilla hello_world.';
+  }
+  if (code === 131026 || lower.includes('undeliverable')) {
+    return 'WhatsApp no pudo entregar el mensaje (#131026). Verifica que el número tenga WhatsApp activo y esté autorizado en Meta.';
+  }
+  if (code === 100 && (lower.includes('does not exist') || lower.includes('unsupported') || lower.includes('missing permissions'))) {
+    return 'El Phone Number ID no existe o no coincide con este Access Token (#100). Copia el «Identificador de número de teléfono» exacto desde Meta for Developers → WhatsApp → Configuración de la API.';
+  }
+  return msg || 'Meta Cloud API devolvió un error al procesar la solicitud.';
+}
+
 const normalizeE164 = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 9 && digits.startsWith('9')) return `51${digits}`;
@@ -31,7 +78,7 @@ const normalizeE164 = (phone: string): string => {
 
 export function resolveMetaCredentials(creds?: Partial<MetaCloudCredentials> | null): MetaCloudCredentials | null {
   const phoneNumberId = (creds?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
-  const accessToken = (creds?.accessToken || process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  const accessToken = sanitizeMetaAccessToken(creds?.accessToken || process.env.WHATSAPP_ACCESS_TOKEN || '');
   if (!phoneNumberId || !accessToken) return null;
   return { phoneNumberId, accessToken };
 }
@@ -46,15 +93,63 @@ export function twilioSmsEnabled(): boolean {
 
 /** Verifica firma HMAC-SHA256 `X-Hub-Signature-256` del webhook de Meta WhatsApp Cloud API. */
 export function verifyMetaSignature(rawBody: string | Buffer, signatureHeader: string | undefined): boolean {
-  const secret = process.env.WHATSAPP_APP_SECRET;
+  const secret = (process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim();
   if (!secret) {
-    // En desarrollo/test sin secreto configurado permite pruebas locales; en producción exige firma.
-    return process.env.NODE_ENV !== 'production';
+    // En desarrollo/test o modo sandbox beta explícito (KUOTA_SANDBOX=1 sin pasarela real)
+    // permite pruebas de webhook; en producción real exige siempre WHATSAPP_APP_SECRET.
+    if (!config.isProd || config.sandboxEnabled) {
+      if (config.isProd) {
+        console.warn('[WA_WEBHOOK] WHATSAPP_APP_SECRET no está configurado; aceptando webhook solo porque KUOTA_SANDBOX=1 está activo.');
+      }
+      return true;
+    }
+    return false;
   }
   if (!signatureHeader || !signatureHeader.startsWith('sha256=')) return false;
   const expected = 'sha256=' + crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
   if (expected.length !== signatureHeader.length) return false;
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureHeader));
+}
+
+/** Valida en vivo Phone Number ID + Access Token contra Meta Graph API antes de guardarlos. */
+export async function verifyMetaCloudCredentials(creds: MetaCloudCredentials): Promise<{
+  ok: true;
+  displayPhone?: string;
+  verifiedName?: string;
+} | {
+  ok: false;
+  error: string;
+  error_code?: number;
+}> {
+  const phoneNumberId = creds.phoneNumberId.trim();
+  const accessToken = sanitizeMetaAccessToken(creds.accessToken);
+  if (process.env.NODE_ENV === 'test' && accessToken.startsWith('EAATEST_')) {
+    return { ok: true, displayPhone: '+51 987 111 222', verifiedName: 'Kuota Test Store' };
+  }
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(phoneNumberId)}?fields=id,display_phone_number,verified_name`,
+      {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(8000)
+      }
+    );
+    const json = (await res.json().catch(() => ({}))) as Record<string, any>;
+    if (!res.ok) {
+      const code = typeof json?.error?.code === 'number' ? json.error.code : undefined;
+      const subcode = typeof json?.error?.error_subcode === 'number' ? json.error.error_subcode : undefined;
+      const raw = typeof json?.error?.message === 'string' ? json.error.message : `HTTP ${res.status}`;
+      return { ok: false, error: humanizeMetaError(raw, code, subcode), error_code: code };
+    }
+    return {
+      ok: true,
+      displayPhone: typeof json?.display_phone_number === 'string' ? json.display_phone_number : undefined,
+      verifiedName: typeof json?.verified_name === 'string' ? json.verified_name : undefined
+    };
+  } catch (e: any) {
+    return { ok: false, error: `No pudimos conectar con Meta Graph API para validar el token: ${e?.message || 'Error de red'}` };
+  }
 }
 
 async function postMetaMessages(payload: Record<string, unknown>, creds?: Partial<MetaCloudCredentials> | null): Promise<MessagingResult> {
@@ -80,12 +175,42 @@ async function postMetaMessages(payload: Record<string, unknown>, creds?: Partia
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, any>;
     if (!res.ok) {
-      return { delivered: false, provider: 'META_WHATSAPP', error: json?.error?.message || `HTTP ${res.status}` };
+      const code = typeof json?.error?.code === 'number' ? json.error.code : undefined;
+      const subcode = typeof json?.error?.error_subcode === 'number' ? json.error.error_subcode : undefined;
+      const raw = typeof json?.error?.message === 'string' ? json.error.message : `HTTP ${res.status}`;
+      return {
+        delivered: false,
+        provider: 'META_WHATSAPP',
+        error: humanizeMetaError(raw, code, subcode),
+        error_code: code,
+        raw_error: raw
+      };
     }
     return { delivered: true, provider: 'META_WHATSAPP', message_id: json?.messages?.[0]?.id };
   } catch (e: any) {
     return { delivered: false, provider: 'META_WHATSAPP', error: e?.message || 'Network error' };
   }
+}
+
+/** Envía una plantilla oficial de Meta WhatsApp (por defecto `hello_world`) para abrir la ventana de 24 h. */
+export async function sendWhatsAppTemplate(
+  toPhone: string,
+  templateName = 'hello_world',
+  languageCode = 'en_US',
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<MessagingResult> {
+  const to = normalizeE164(toPhone);
+  return postMetaMessages(
+    {
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode }
+      }
+    },
+    creds
+  );
 }
 
 /** Envía un mensaje de texto por Meta WhatsApp Business Cloud API v21.0. */

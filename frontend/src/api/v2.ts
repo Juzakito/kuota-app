@@ -131,6 +131,7 @@ export interface AgentOverview {
     has_custom_token: boolean;
     webhook_url: string;
     verify_token_hint: string;
+    webhook_secret_configured?: boolean;
   };
   config: {
     whatsapp_phone: string | null;
@@ -263,7 +264,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '11',
+          'X-App-Version-Code': '12',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -321,12 +322,22 @@ export const v2Api = {
       body: JSON.stringify({ whatsapp_phone })
     }),
   saveAgentMetaCloud: (data: { phone_number_id?: string; waba_id?: string; access_token?: string; display_phone?: string; disconnect?: boolean }) =>
-    apiRequest<{ connected?: boolean; disconnected?: boolean; mode: string; webhook_url?: string }>('/agent/meta-cloud', {
+    apiRequest<{ connected?: boolean; disconnected?: boolean; mode: string; verified_name?: string | null; webhook_url?: string }>('/agent/meta-cloud', {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
   testAgentWhatsApp: (to_phone?: string) =>
-    apiRequest<{ to: string; delivered: boolean; provider: string; message_id: string | null; error: string | null; whatsapp_url: string }>('/agent/whatsapp/test', {
+    apiRequest<{
+      to: string;
+      delivered: boolean;
+      provider: string;
+      message_id: string | null;
+      used_template?: string | null;
+      note?: string | null;
+      error: string | null;
+      error_code?: number | null;
+      whatsapp_url: string;
+    }>('/agent/whatsapp/test', {
       method: 'POST',
       body: JSON.stringify({ to_phone })
     }),

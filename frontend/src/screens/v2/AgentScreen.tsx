@@ -338,17 +338,36 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   const handleSaveMetaCloud = async () => {
     setBusy(true);
     try {
-      await v2Api.saveAgentMetaCloud({
+      const cleanedToken = metaToken.trim().replace(/^bearer\s+/i, '').replace(/\s+/g, '');
+      const saved = await v2Api.saveAgentMetaCloud({
         phone_number_id: metaPhoneId.trim(),
         waba_id: metaWabaId.trim() || undefined,
-        access_token: metaToken.trim(),
+        access_token: cleanedToken,
         display_phone: waPhone || undefined
       });
       setMetaToken('');
-      toast.success('¡Meta WhatsApp Cloud API conectado! El chat opera directo en WhatsApp.');
+      toast.success(
+        saved.verified_name
+          ? `¡Meta Cloud API verificado (${saved.verified_name})! Ya puedes tocar «Probar WhatsApp».`
+          : '¡Meta WhatsApp Cloud API conectado! El chat opera directo en WhatsApp.'
+      );
       loadOverview();
     } catch (e: any) {
-      toast.error(e?.message || 'Revisa tu Phone Number ID y Access Token de Meta.');
+      toast.error(e?.message || 'Revisa tu Phone Number ID y Access Token (empieza con EAA…) de Meta.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDisconnectMetaCloud = async () => {
+    setBusy(true);
+    try {
+      await v2Api.saveAgentMetaCloud({ disconnect: true });
+      setMetaToken('');
+      toast.info('Credenciales de Meta desconectadas. El agente volvió a modo Sandbox.');
+      loadOverview();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos desconectar las credenciales de Meta.');
     } finally {
       setBusy(false);
     }
@@ -359,9 +378,9 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
     try {
       const r = await v2Api.testAgentWhatsApp(waPhone || undefined);
       if (r.provider === 'META_WHATSAPP' && r.delivered) {
-        toast.success(`Mensaje real enviado a tu WhatsApp (${r.to}) vía Meta Cloud API.`);
+        toast.success(r.note || `Mensaje real enviado a tu WhatsApp (${r.to}) vía Meta Cloud API.`);
       } else if (r.error) {
-        toast.error(`Meta API respondió: ${r.error}`);
+        toast.error(r.error);
       } else {
         toast.info('Modo Sandbox activo: configura tu Access Token de Meta para envío automático, o abre WhatsApp.');
         if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
@@ -601,6 +620,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               </div>
             )}
 
+            <div className="p-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-[10.5px] text-amber-950 space-y-1 leading-snug">
+              <p className="font-black text-amber-900">Guía rápida en Meta for Developers:</p>
+              <p><strong>1.</strong> Ve a <em>WhatsApp → Configuración de la API</em> y copia el <strong>Identificador de número de teléfono</strong> (solo dígitos) y el <strong>Token de acceso</strong> que empieza con <code className="font-mono font-bold">EAA…</code> (no pegues el Verify Token ni el App Secret).</p>
+              <p><strong>2.</strong> Si usas el número de pruebas de Meta, agrega tu celular (<code className="font-mono">+51 {waPhone || '9XXXXXXXX'}</code>) en <strong>«Para» → Administrar lista de números</strong>.</p>
+              <p><strong>3.</strong> En <em>WhatsApp → Configuración (Webhook)</em>, pega el Webhook URL y Verify Token de arriba y suscribe <code className="font-mono font-bold">messages</code>.</p>
+            </div>
+
             <div className="space-y-2">
               <div>
                 <label className="text-[11px] font-bold text-[#4a5f7e]">Phone Number ID (Meta)</label>
@@ -622,13 +648,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               </div>
               <div>
                 <label className="text-[11px] font-bold text-[#4a5f7e]">
-                  Access Token permanente (Meta) {overview.meta_cloud?.has_custom_token ? '· ya guardado (ingresa uno nuevo para rotar)' : ''}
+                  Access Token de Meta (empieza con EAA…) {overview.meta_cloud?.has_custom_token ? '· ya guardado (pega uno nuevo para actualizar)' : ''}
                 </label>
                 <input
                   type="password"
                   value={metaToken}
                   onChange={(e) => setMetaToken(e.target.value)}
-                  placeholder="EAAG…"
+                  placeholder="EAA…"
                   className="mt-0.5 w-full px-3 py-2 rounded-xl border border-[#c5cfe8] font-mono text-xs"
                 />
               </div>
@@ -638,8 +664,18 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 onClick={() => void handleSaveMetaCloud()}
                 className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-xs cursor-pointer disabled:opacity-50"
               >
-                {busy ? 'Conectando…' : 'Conectar Meta Cloud API'}
+                {busy ? 'Validando con Meta…' : 'Validar y conectar Meta Cloud API'}
               </button>
+              {overview.meta_cloud?.has_custom_token && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDisconnectMetaCloud()}
+                  className="w-full py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer disabled:opacity-50"
+                >
+                  Desconectar credenciales Meta (volver a Sandbox)
+                </button>
+              )}
             </div>
           </div>
 

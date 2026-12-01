@@ -17,9 +17,12 @@ import { fail, headerString } from '../security/http.js';
 import {
   exchangeMetaEmbeddedSignupCode,
   markWhatsAppAsRead,
+  sanitizeMetaAccessToken,
   sendWhatsAppImage,
   sendWhatsAppInteractiveButtons,
+  sendWhatsAppTemplate,
   sendWhatsAppText,
+  verifyMetaCloudCredentials,
   verifyMetaSignature,
   whatsappCloudEnabled,
   type MetaCloudCredentials
@@ -130,7 +133,8 @@ agentRouter.get('/overview', async (req, res) => {
       connected_at: cfg.meta_connected_at ?? null,
       has_custom_token: ownMeta,
       webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`,
-      verify_token_hint: verifyToken
+      verify_token_hint: verifyToken,
+      webhook_secret_configured: Boolean((process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim())
     },
     config: {
       whatsapp_phone: cfg.whatsapp_phone ?? merchant.phone ?? null,
@@ -206,16 +210,36 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
     return res.json({ disconnected: true, mode: whatsappCloudEnabled() ? 'PLATFORM_META_CLOUD' : 'SANDBOX' });
   }
 
-  const phoneNumberId = typeof b.phone_number_id === 'string' ? b.phone_number_id.trim() : '';
-  const wabaId = typeof b.waba_id === 'string' && b.waba_id.trim() ? b.waba_id.trim().slice(0, 40) : null;
-  const accessToken = typeof b.access_token === 'string' ? b.access_token.trim() : '';
+  const phoneNumberId = typeof b.phone_number_id === 'string' ? b.phone_number_id.replace(/\D/g, '').trim() : '';
+  const wabaId = typeof b.waba_id === 'string' && b.waba_id.replace(/\D/g, '').trim() ? b.waba_id.replace(/\D/g, '').trim().slice(0, 40) : null;
+  const accessToken = sanitizeMetaAccessToken(b.access_token);
   const displayPhone = cleanPhone(b.display_phone);
 
   if (!/^\d{6,25}$/.test(phoneNumberId)) {
-    return fail(res, 422, 'META_PHONE_ID_INVALID', 'Ingresa un Phone Number ID válido de Meta WhatsApp Cloud API (solo dígitos).');
+    return fail(res, 422, 'META_PHONE_ID_INVALID', 'Ingresa un Phone Number ID válido de Meta WhatsApp Cloud API (solo dígitos, cópialo de «Identificador de número de teléfono»).');
   }
-  if (accessToken.length < 16 || accessToken.length > 1024) {
-    return fail(res, 422, 'META_TOKEN_INVALID', 'Ingresa un Access Token válido de Meta for Developers.');
+  const verifyTokenEnv = (process.env.WHATSAPP_VERIFY_TOKEN || 'kuota_wa_verify').trim();
+  if (accessToken === verifyTokenEnv || accessToken === 'kuota_meta_wa_2026' || accessToken === 'kuota_wa_verify') {
+    return fail(
+      res,
+      422,
+      'META_TOKEN_IS_VERIFY_TOKEN',
+      'Pegaste el Verify Token del webhook. Aquí debes pegar el «Token de acceso» de Meta que empieza con EAA… (Meta for Developers → WhatsApp → Configuración de la API).'
+    );
+  }
+  if (!/^EAA[A-Za-z0-9_-]{25,1020}$/.test(accessToken)) {
+    return fail(
+      res,
+      422,
+      'META_TOKEN_INVALID',
+      'El Access Token de Meta debe empezar con «EAA…» (sin «Bearer » ni espacios). Cópialo en Meta for Developers → WhatsApp → Configuración de la API → Token de acceso.'
+    );
+  }
+
+  // Valida en vivo contra Meta Graph API antes de guardar (evita almacenar tokens expirados o Phone Number IDs erróneos)
+  const check = await verifyMetaCloudCredentials({ phoneNumberId, accessToken });
+  if (!check.ok) {
+    return fail(res, 422, 'META_CREDENTIALS_REJECTED', check.error);
   }
 
   const duplicate = await db
@@ -227,6 +251,7 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
 
   const ts = nowIso();
   const encrypted = encryptSecret(accessToken);
+  const metaDisplayPhone = displayPhone ? `+51${displayPhone}` : (check.displayPhone ?? null);
   await db
     .prepare(
       `UPDATE agent_configs
@@ -237,7 +262,7 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
            meta_phone_number_id = ?,
            meta_waba_id = ?,
            meta_access_token_enc = ?,
-           meta_display_phone = CASE WHEN ? <> '' THEN ? ELSE meta_display_phone END,
+           meta_display_phone = COALESCE(?, meta_display_phone),
            meta_connected_at = ?,
            updated_at = ?
        WHERE merchant_id = ?`
@@ -248,8 +273,7 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
       phoneNumberId,
       wabaId,
       encrypted,
-      displayPhone,
-      displayPhone ? `+51${displayPhone}` : null,
+      metaDisplayPhone,
       ts,
       ts,
       merchant.id
@@ -260,7 +284,8 @@ agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
     mode: 'MERCHANT_META_CLOUD',
     phone_number_id: phoneNumberId,
     waba_id: wabaId,
-    display_phone: displayPhone ? `+51${displayPhone}` : null,
+    display_phone: metaDisplayPhone,
+    verified_name: check.verifiedName ?? null,
     webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`,
     connected_at: ts
   });
@@ -277,13 +302,54 @@ agentRouter.post('/whatsapp/test', agentMsgLimiter, async (req, res) => {
   const toE164 = `+51${target9}`;
   const creds = merchantMetaCreds(cfg);
   const text = `Hola ${merchant.business_name || 'comercio'}! Tu agente de ventas Kuota está conectado a WhatsApp Business Cloud API y listo para atender pedidos.`;
-  const result = await sendWhatsAppText(toE164, text, creds);
+
+  const metaLive = whatsappCloudEnabled(creds);
+  let usedTemplate: string | null = null;
+  let result;
+
+  if (metaLive && req.body?.mode !== 'text') {
+    // Verifica si ya existe una ventana activa de 24 h (el usuario escribió primero al bot)
+    const sinceIso = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const recentInbound = (await db
+      .prepare(
+        `SELECT m.id
+         FROM agent_messages m
+         JOIN agent_conversations c ON c.id = m.conversation_id
+         WHERE c.merchant_id = ? AND c.customer_phone = ? AND m.sender = 'CUSTOMER' AND m.created_at >= ?
+         LIMIT 1`
+      )
+      .get(merchant.id, toE164, sinceIso)) as { id: string } | undefined;
+
+    if (recentInbound) {
+      result = await sendWhatsAppText(toE164, text, creds);
+    } else {
+      // Sin ventana de 24 h abierta: usa la plantilla oficial `hello_world` de Meta para garantizar entrega real
+      usedTemplate = 'hello_world';
+      result = await sendWhatsAppTemplate(toE164, 'hello_world', 'en_US', creds);
+      // Si la WABA productiva no tiene `hello_world` (#132001), intenta texto directo
+      if (!result.delivered && result.error_code === 132001) {
+        usedTemplate = null;
+        result = await sendWhatsAppText(toE164, text, creds);
+      }
+    }
+  } else {
+    result = await sendWhatsAppText(toE164, text, creds);
+  }
+
+  const note =
+    result.delivered && usedTemplate === 'hello_world'
+      ? `Enviamos la plantilla oficial "${usedTemplate}" de Meta a ${toE164} para abrir la ventana de 24 h. Respóndele «Hola» o «Catálogo» desde tu WhatsApp y tu agente Kuota te contestará al instante.`
+      : null;
+
   res.json({
     to: toE164,
     delivered: result.delivered,
     provider: result.provider,
     message_id: result.message_id ?? null,
+    used_template: usedTemplate,
+    note,
     error: result.error ?? null,
+    error_code: result.error_code ?? null,
     whatsapp_url: `https://wa.me/51${target9}?text=${encodeURIComponent(text)}`
   });
 });
