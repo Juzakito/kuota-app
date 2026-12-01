@@ -8,7 +8,7 @@ const QrScannerModal = React.lazy(() => import('../../components/QrScannerModal'
 import { api } from '../../api/client';
 import {
   ShoppingBag, CheckCircle2, MapPin, AlertCircle, ArrowLeft,
-  Search, Star, ChevronRight, Package, ArrowRight, Check, QrCode, ScanLine
+  Search, Star, ChevronRight, Package, ArrowRight, Check, QrCode
 } from 'lucide-react';
 import { useToast } from '../../components/toast-context';
 
@@ -48,7 +48,18 @@ export const BuyOnCreditScreen: React.FC<BuyOnCreditScreenProps> = ({ onBack }) 
   };
 
   useEffect(() => {
-    loadData();
+    let alive = true;
+    api.getActivePurchase()
+      .then((res) => {
+        if (alive) setData(res && res.id ? res : null);
+      })
+      .catch(console.error)
+      .finally(() => {
+        if (alive) setLoading(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   const startNewPurchase = () => {

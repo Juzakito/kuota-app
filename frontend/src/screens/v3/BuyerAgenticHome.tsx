@@ -121,8 +121,9 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   }, []);
 
   useEffect(() => {
-    void loadAll();
+    const t = window.setTimeout(() => void loadAll(), 0);
     v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
+    return () => clearTimeout(t);
   }, [loadAll]);
 
   // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay

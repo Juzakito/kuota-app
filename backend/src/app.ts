@@ -114,7 +114,7 @@ export async function createApp() {
     res.json({
       status: 'ok',
       app: 'Kuota Backend API',
-      version: '3.6.0',
+      version: '3.7.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       currency: 'PEN',
       sandbox: config.sandboxEnabled,

@@ -7,6 +7,7 @@ import { useSecureScreen } from '../plugins/kuotaSecure';
 import { biometricPinAvailable, forgetBiometric, pinFromBiometric } from '../services/biometricPin';
 import { deviceHasRisk } from '../services/deviceRisk';
 import { DialogPanel } from './DialogPanel';
+import { hapticLight } from '../lib/haptics';
 import { PinPromptContext, type PinRequestState } from './pin-prompt-context';
 
 // Pedido de PIN para abrir sesión o confirmar una operación sensible. El
@@ -21,33 +22,33 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   useEffect(() => {
     setPinHandler(
       (opts: PinPromptOptions) =>
-        new Promise<void>(async (resolve, reject) => {
+        new Promise<void>((resolve, reject) => {
           if (busy.current) {
             reject(new ApiError(0, 'PIN_BUSY', 'Ya hay una confirmación con PIN en curso.'));
             return;
           }
-          // Verificar riesgo de accesibilidad/root antes de mostrar el PIN (muestra aviso visible sin bloquear usuarios legítimos).
-          const { safe, risks } = await deviceHasRisk();
-          const riskWarning = !safe && risks.length > 0
-            ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
-            : null;
-          busy.current = true;
-          const done = () => {
-            busy.current = false;
-            setRequest(null);
-          };
-          setRequest({
-            id: nextId.current++,
-            opts,
-            riskWarning,
-            resolve: () => {
-              done();
-              resolve();
-            },
-            reject: (e) => {
-              done();
-              reject(e);
-            }
+          void deviceHasRisk().then(({ safe, risks }) => {
+            const riskWarning = !safe && risks.length > 0
+              ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
+              : null;
+            busy.current = true;
+            const done = () => {
+              busy.current = false;
+              setRequest(null);
+            };
+            setRequest({
+              id: nextId.current++,
+              opts,
+              riskWarning,
+              resolve: () => {
+                done();
+                resolve();
+              },
+              reject: (e) => {
+                done();
+                reject(e);
+              }
+            });
           });
         })
     );
@@ -295,7 +296,10 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
                   key={i}
                   type="button"
                   disabled={busy || ok}
-                  onClick={() => press(key)}
+                  onClick={() => {
+                    hapticLight();
+                    press(key);
+                  }}
                   aria-label={key === 'del' ? 'Borrar último dígito' : key}
                   className="h-12 rounded-2xl bg-[#f9f9ff] border border-[#e1e8f8] text-lg font-black text-[#0b2545] flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
                 >

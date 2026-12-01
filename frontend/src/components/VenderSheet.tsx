@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { ArrowLeft, BadgeCheck, ChevronRight, HandCoins, Percent, QrCode, ShieldCheck, X } from 'lucide-react';
+import { ArrowLeft, BadgeCheck, ChevronRight, HandCoins, Percent, QrCode, X } from 'lucide-react';
 import { useDialog } from '../hooks/useDialog';
 
 /** "Vender": hoja inferior con los dos canales (diseño Stitch). Cobrar con QR o link abre "Cobrar y pagar". */

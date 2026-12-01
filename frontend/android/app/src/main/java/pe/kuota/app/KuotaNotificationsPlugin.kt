@@ -9,6 +9,9 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.app.NotificationManagerCompat
@@ -247,8 +250,9 @@ class KuotaNotificationsPlugin : Plugin() {
         val apiBase = call.getString("apiBase")?.trim().orEmpty()
         val merchantId = call.getString("merchantId")?.trim().orEmpty()
         val merchantToken = call.getString("merchantToken")?.trim().orEmpty()
+        val refreshToken = call.getString("refreshToken")?.trim().orEmpty()
         val deviceId = call.getString("deviceId")?.trim().orEmpty()
-        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "17" }
+        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "18" }
 
         if (apiBase.isBlank() || merchantId.isBlank() || merchantToken.isBlank()) {
             call.resolve(JSObject().put("synced", false))
@@ -260,6 +264,7 @@ class KuotaNotificationsPlugin : Plugin() {
                 apiBase = apiBase,
                 merchantId = merchantId,
                 merchantToken = merchantToken,
+                refreshToken = refreshToken,
                 deviceId = deviceId,
                 appVersionCode = appVersionCode
             )
@@ -269,6 +274,59 @@ class KuotaNotificationsPlugin : Plugin() {
             KuotaBackgroundSyncWorker.scheduleImmediate(context)
         }
         call.resolve(JSObject().put("synced", true))
+    }
+
+    @PluginMethod
+    fun getVoiceAnnouncement(call: PluginCall) {
+        call.resolve(JSObject().put("enabled", KuotaVoiceSpeaker.isEnabled(context)))
+    }
+
+    @PluginMethod
+    fun setVoiceAnnouncement(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", true) ?: true
+        KuotaVoiceSpeaker.setEnabled(context, enabled)
+        call.resolve(JSObject().put("enabled", enabled))
+    }
+
+    @PluginMethod
+    fun speakTestPayment(call: PluginCall) {
+        val amountCents = call.getInt("amountCents", 2500) ?: 2500
+        val payerName = call.getString("payerName") ?: "Juan Pérez"
+        val securityCode = call.getString("securityCode") ?: "482"
+        val channel = call.getString("channel") ?: "YAPE"
+        val phrase = KuotaVoiceSpeaker.buildPaymentPhrase(channel, amountCents, payerName, securityCode)
+        KuotaVoiceSpeaker.speak(context, phrase, forceIfDisabled = true)
+        call.resolve(JSObject().put("spoken", true).put("phrase", phrase))
+    }
+
+    @PluginMethod
+    fun hapticFeedback(call: PluginCall) {
+        val style = call.getString("style") ?: "light"
+        try {
+            val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    val effect = when (style) {
+                        "success" -> VibrationEffect.createWaveform(longArrayOf(0, 18, 45, 24), intArrayOf(0, 140, 0, 200), -1)
+                        "medium" -> VibrationEffect.createOneShot(20, 140)
+                        else -> VibrationEffect.createOneShot(11, 80)
+                    }
+                    vibrator.vibrate(effect)
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(if (style == "medium") 20L else 12L)
+                }
+            }
+        } catch (_: Exception) {
+            // Best-effort haptic
+        }
+        call.resolve(JSObject().put("ok", true))
     }
 
     @PluginMethod

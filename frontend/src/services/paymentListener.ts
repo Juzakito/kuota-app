@@ -4,12 +4,13 @@
 //      con client_id idempotente para no perder cobros sin red ni duplicarlos.
 //   3. Reproduce sonido de validación y dispara banner in-app V6 («Te yapearon S/ 25.00 · Validado»).
 import { Capacitor } from '@capacitor/core';
-import { API_BASE, getMerchantId, getMerchantToken } from '../api/client';
+import { API_BASE, getMerchantId, getMerchantToken, getRefreshToken } from '../api/client';
 import { deviceId } from '../api/payments';
 import { v2Api } from '../api/v2';
 import { KuotaNotifications, type CapturedPaymentNotification } from '../plugins/kuotaNotifications';
 import { isListenerPreferred, onSettingsChange, setListenerPreferred } from './appSettings';
 import { playAlertSound } from './notificationAlerts';
+import { hapticSuccess } from '../lib/haptics';
 
 export type ListenerStatus = 'UNSUPPORTED' | 'NO_PERMISSION' | 'OFF' | 'ACTIVE';
 
@@ -55,6 +56,7 @@ export const setCaptureHandler = (fn: typeof onCaptured) => {
 /** Reproduce el timbre de pago validado (nativo Kuota en Android o Web Audio en navegador). */
 export function playPaymentChime() {
   playAlertSound('payment');
+  hapticSuccess();
 }
 
 /** Sincroniza credenciales cifradas hacia Android WorkManager para conciliar Yape/Plin con la app cerrada. */
@@ -67,8 +69,9 @@ export async function syncNativeBackgroundSession(): Promise<void> {
     apiBase: API_BASE,
     merchantId: mid,
     merchantToken: tok,
+    refreshToken: getRefreshToken() || '',
     deviceId: deviceId(),
-    appVersionCode: '17'
+    appVersionCode: '18'
   }).catch(() => {});
 }
 

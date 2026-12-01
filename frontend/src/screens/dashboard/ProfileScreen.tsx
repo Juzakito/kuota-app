@@ -164,11 +164,12 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const [biometricEnabled, setBiometricOn] = useState<boolean>(isBiometricEnabled());
   const [bioSheet, setBioSheet] = useState(false);
 
-  // P10 · Canales de notificaciones + sonido y emergentes
+  // P10 · Canales de notificaciones + sonido, emergentes y Yape Parlante (voz)
   const [pushEnabled, setPushEnabled] = useState(true);
   const [workshopReminder, setWorkshopReminder] = useState(true);
   const [headsUpOn, setHeadsUpOn] = useState<boolean>(() => isHeadsUpEnabled());
   const [soundOn, setSoundOn] = useState<boolean>(() => isNotificationSoundEnabled());
+  const [voiceOn, setVoiceOn] = useState<boolean>(true);
   const [androidPostGranted, setAndroidPostGranted] = useState<boolean>(true);
   const [channels, setChannels] = useState({
     validated_payments: true,
@@ -220,7 +221,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     let alive = true;
     const sc = getMerchantId() || 'anon';
     const cached = readSwr<any>('account_profile', sc);
-    if (cached) applyProfile(cached);
+    const cacheTimer = cached ? window.setTimeout(() => { if (alive) applyProfile(cached); }, 0) : undefined;
     v2Api
       .getAccountProfile()
       .then((p: any) => {
@@ -238,6 +239,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         .catch(() => {});
     }
     return () => {
+      if (cacheTimer) clearTimeout(cacheTimer);
       alive = false;
     };
   }, [applyProfile]);
@@ -270,6 +272,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     } else if (activeModal === 'modal-invoices') {
       v2Api.getKuotaInvoices().then((r) => setKuotaInvoices(r.items ?? [])).catch(() => setKuotaInvoices([]));
     } else if (activeModal === 'modal-notif-prefs') {
+      KuotaNotifications.getVoiceAnnouncement()
+        .then((r) => setVoiceOn(Boolean(r?.enabled)))
+        .catch(() => {});
       if (Capacitor.isNativePlatform()) {
         KuotaNotifications.checkPostPermission()
           .then((r) => setAndroidPostGranted(Boolean(r?.granted)))
@@ -1351,6 +1356,35 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                         className="w-4 h-4 accent-[#1a3bb0]"
                       />
                     </label>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-[11px] font-bold text-emerald-950 cursor-pointer flex-1 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={voiceOn}
+                        onChange={(e) => {
+                          const next = e.target.checked;
+                          setVoiceOn(next);
+                          void KuotaNotifications.setVoiceAnnouncement({ enabled: next });
+                        }}
+                        className="w-4 h-4 accent-emerald-600 shrink-0"
+                      />
+                      <span className="truncate">Yape Parlante (anunciar monto y código por voz)</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void KuotaNotifications.speakTestPayment({
+                          channel: 'YAPE',
+                          amountCents: 2500,
+                          payerName: 'Juan Pérez',
+                          securityCode: '482'
+                        })
+                      }
+                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0 cursor-pointer"
+                    >
+                      Probar voz
+                    </button>
                   </div>
                   <div className="flex gap-2">
                     <button

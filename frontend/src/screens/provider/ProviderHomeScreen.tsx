@@ -3,7 +3,7 @@ import { Activity, ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Clock, Ho
 import { api, apiRequest, getMerchantId } from '../../api/client';
 import { paymentsApi } from '../../api/payments';
 import type { PaymentLink } from '../../api/payments';
-import { ProfileSwitcher, SWITCH_EVENT } from '../../components/ProfileSwitcher';
+import { ProfileSwitcher } from '../../components/ProfileSwitcher';
 import { useDialog } from '../../hooks/useDialog';
 import { VenderSheet } from '../../components/VenderSheet';
 import { Avatar } from '../../components/Avatar';
@@ -110,7 +110,6 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
   }, []);
   const toast = useToast();
   const [sel, setSel] = useState<string | null>(null);
-  const [openDay, setOpenDay] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialog(sheetRef, () => setSel(null), { enabled: sel !== null });
 

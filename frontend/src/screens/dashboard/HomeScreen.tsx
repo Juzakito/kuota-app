@@ -5,9 +5,13 @@ import { getMerchantId } from '../../api/client';
 import { v2Api, type V2HomeData } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { Avatar } from '../../components/Avatar';
+import { CounterModeSheet } from '../../components/CounterModeSheet';
 import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { LoadState } from '../../components/LoadState';
+import { PullToRefresh } from '../../components/PullToRefresh';
+import { HomeSkeleton } from '../../components/ScreenSkeleton';
 import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
+import { hapticLight } from '../../lib/haptics';
 import { readSwr, writeSwr } from '../../lib/swrCache';
 import {
   enableListener,
@@ -33,6 +37,7 @@ import {
   Lock,
   Radio,
   Receipt,
+  ShieldCheck,
   Sparkles,
   Store,
   Wallet
@@ -90,6 +95,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [valStatus, setValStatus] = useState<ListenerStatus>(listenerStatus());
   const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
+  const [counterOpen, setCounterOpen] = useState(false);
   const [testerOpen, setTesterOpen] = useState(false);
   const [expandAllTools, setExpandAllTools] = useState<boolean>(() => {
     try {
@@ -140,12 +146,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   }, [loadData]);
 
   if (loading && !data) {
-    return (
-      <div className="flex-1 flex flex-col items-center justify-center p-6 text-[#4a5f7e]">
-        <div className="w-8 h-8 border-[3px] border-[#1a3bb0] border-t-transparent rounded-full motion-safe:animate-spin" />
-        <span className="text-xs font-semibold mt-3">Cargando tu comercio…</span>
-      </div>
-    );
+    return <HomeSkeleton />;
   }
 
   if (!data) {
@@ -191,7 +192,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff]">
+    <PullToRefresh onRefresh={loadData} className="flex-1 p-4 space-y-4 bg-[#f9f9ff]">
       {/* 1. Encabezado: avatar, saludo, negocio, chip de formalidad y campana */}
       <div className="flex items-center justify-between pt-0.5 gap-2">
         <button
@@ -433,24 +434,41 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </motion.section>
       ) : (
-        <motion.button
-          type="button"
-          {...cardEnter(0.1)}
-          whileTap={reduced ? undefined : { scale: 0.985 }}
-          onClick={() => setDailyCloseOpen(true)}
-          className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
-        >
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
-              <BarChart3 size={17} />
+        <motion.div {...cardEnter(0.1)} className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              hapticLight();
+              setCounterOpen(true);
+            }}
+            className="p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-emerald-300 shadow-xs flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition"
+          >
+            <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center shrink-0">
+              <ShieldCheck size={16} />
             </span>
             <div className="min-w-0">
-              <p className="text-xs font-black text-[#0b2545]">Cierre de caja de hoy</p>
-              <p className="text-[10px] text-[#4a5f7e] truncate">Desglose por canal, vs. ayer y resumen 9 PM</p>
+              <p className="text-xs font-black text-[#0b2545] truncate">Mostrador</p>
+              <p className="text-[9.5px] text-[#4a5f7e] truncate">Voz y cód. Yape</p>
             </div>
-          </div>
-          <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
-        </motion.button>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              hapticLight();
+              setDailyCloseOpen(true);
+            }}
+            className="p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition"
+          >
+            <span className="w-8 h-8 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
+              <BarChart3 size={16} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-[#0b2545] truncate">Cierre de caja</p>
+              <p className="text-[9.5px] text-[#4a5f7e] truncate">Resumen 9 PM</p>
+            </div>
+          </button>
+        </motion.div>
       )}
 
       {/* 5. Tarjeta Mis productos (con los íconos de los 6 productos) */}
@@ -625,6 +643,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       )}
 
       <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
+      <CounterModeSheet open={counterOpen} onClose={() => setCounterOpen(false)} />
 
       {testerOpen && (
         <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center p-3" onClick={() => setTesterOpen(false)}>
@@ -639,6 +658,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </PullToRefresh>
   );
 };

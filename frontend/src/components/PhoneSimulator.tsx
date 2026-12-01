@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
+import { hapticLight, hapticMedium } from '../lib/haptics';
 import {
   ArrowLeft,
   Battery,
@@ -64,6 +65,11 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   const scale = useFitScale();
   const reduced = useReducedMotion();
   const navSpring = { type: 'spring' as const, stiffness: 520, damping: 34 };
+  const handleNavTap = (tab: string, heavy = false) => {
+    if (heavy) hapticMedium();
+    else hapticLight();
+    onTabChange?.(tab);
+  };
 
   const frame = (
     <div
@@ -130,7 +136,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <motion.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
-              onClick={() => onTabChange?.('inicio')}
+              onClick={() => handleNavTap('inicio')}
               aria-current={activeTab === 'inicio' ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'inicio' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
@@ -153,7 +159,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <motion.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
-              onClick={() => onTabChange?.('ventas')}
+              onClick={() => handleNavTap('ventas')}
               aria-current={activeTab === 'ventas' ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'ventas' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
@@ -176,7 +182,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <motion.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.9 }}
-              onClick={() => onTabChange?.('cobros')}
+              onClick={() => handleNavTap('cobros', true)}
               className="relative -top-3.5 flex flex-col items-center justify-center group cursor-pointer min-w-0"
               title={isFormal ? 'Cobrar con tarjeta' : 'Requiere RUC para cobrar con tarjeta'}
             >
@@ -208,7 +214,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <motion.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
-              onClick={() => onTabChange?.('agente')}
+              onClick={() => handleNavTap('agente')}
               aria-current={activeTab === 'agente' ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'agente' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
@@ -231,7 +237,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             <motion.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
-              onClick={() => onTabChange?.('perfil')}
+              onClick={() => handleNavTap('perfil')}
               aria-current={activeTab === 'perfil' || currentScreenKey === 'profile' ? 'page' : undefined}
               className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'perfil' || currentScreenKey === 'profile' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'

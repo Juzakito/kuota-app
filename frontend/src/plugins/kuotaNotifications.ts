@@ -64,11 +64,21 @@ export interface KuotaNotificationsPlugin {
     apiBase: string;
     merchantId: string;
     merchantToken: string;
+    refreshToken?: string;
     deviceId?: string;
     appVersionCode?: string;
   }): Promise<{ synced: boolean }>;
   clearBackgroundAuth(): Promise<{ cleared: boolean }>;
   getBackgroundSyncStatus(): Promise<{ active: boolean; lastSyncAt: number; syncedCount: number; pendingCount: number }>;
+  getVoiceAnnouncement(): Promise<{ enabled: boolean }>;
+  setVoiceAnnouncement(options: { enabled: boolean }): Promise<{ enabled: boolean }>;
+  speakTestPayment(options?: {
+    amountCents?: number;
+    payerName?: string;
+    securityCode?: string;
+    channel?: 'YAPE' | 'PLIN' | 'BANK';
+  }): Promise<{ spoken: boolean; phrase?: string }>;
+  hapticFeedback(options?: { style?: 'light' | 'medium' | 'success' }): Promise<{ ok: boolean }>;
   openSettings(): Promise<void>;
   openAppNotificationSettings(): Promise<void>;
   openAppInfoSettings(): Promise<void>;
@@ -119,6 +129,51 @@ export const KuotaNotifications = registerPlugin<KuotaNotificationsPlugin>('Kuot
     syncBackgroundAuth: async () => ({ synced: false }),
     clearBackgroundAuth: async () => ({ cleared: true }),
     getBackgroundSyncStatus: async () => ({ active: false, lastSyncAt: 0, syncedCount: 0, pendingCount: 0 }),
+    getVoiceAnnouncement: async () => {
+      try {
+        return { enabled: localStorage.getItem('kuota.voice.enabled') !== '0' };
+      } catch {
+        return { enabled: true };
+      }
+    },
+    setVoiceAnnouncement: async (opts: { enabled: boolean }) => {
+      try {
+        localStorage.setItem('kuota.voice.enabled', opts.enabled ? '1' : '0');
+      } catch {
+        /* sin almacenamiento */
+      }
+      return { enabled: opts.enabled };
+    },
+    speakTestPayment: async (opts?: { amountCents?: number; payerName?: string; securityCode?: string; channel?: 'YAPE' | 'PLIN' | 'BANK' }) => {
+      const soles = Math.floor((opts?.amountCents ?? 2500) / 100);
+      const cents = (opts?.amountCents ?? 2500) % 100;
+      const amountText = cents > 0 ? `${soles} soles con ${cents} céntimos` : `${soles} ${soles === 1 ? 'sol' : 'soles'}`;
+      const payer = opts?.payerName || 'Juan Pérez';
+      const code = (opts?.securityCode || '482').replace(/\D/g, '').split('').join(', ');
+      const phrase = `Te yapearon ${amountText} de ${payer}${code ? `, código ${code}` : ''}.`;
+      try {
+        if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+          const u = new SpeechSynthesisUtterance(phrase);
+          u.lang = 'es-PE';
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          return { spoken: true, phrase };
+        }
+      } catch {
+        /* sin speechSynthesis */
+      }
+      return { spoken: false, phrase };
+    },
+    hapticFeedback: async (opts?: { style?: 'light' | 'medium' | 'success' }) => {
+      try {
+        if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
+          navigator.vibrate(opts?.style === 'success' ? [18, 45, 24] : opts?.style === 'medium' ? 20 : 10);
+        }
+      } catch {
+        /* sin vibración */
+      }
+      return { ok: true };
+    },
     openSettings: async () => {},
     openAppNotificationSettings: async () => {},
     openAppInfoSettings: async () => {},

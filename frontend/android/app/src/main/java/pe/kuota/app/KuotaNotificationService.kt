@@ -526,6 +526,14 @@ class KuotaNotificationService : NotificationListenerService() {
             lastAlertKey = dedupKey
             lastAlertAt = now
             postValidatedAlert(result.channel, result.amountCents, result.payerName, result.operationRef, result.securityCode)
+            // v3.7 · "Yape Parlante": lectura por voz en español (es-PE) incluso con pantalla bloqueada.
+            KuotaVoiceSpeaker.announcePayment(
+                applicationContext,
+                result.channel,
+                result.amountCents,
+                result.payerName,
+                result.securityCode
+            )
         }
     }
 

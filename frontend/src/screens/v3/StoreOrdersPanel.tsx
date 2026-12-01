@@ -69,9 +69,8 @@ export const StoreOrdersPanel: React.FC = () => {
   const [proofChannel, setProofChannel] = useState<'YAPE' | 'TRANSFER'>('YAPE');
   const [refundReply, setRefundReply] = useState('');
 
-  const load = useCallback(() => {
-    setLoading(true);
-    v3Api
+  const fetchOrders = useCallback(() => {
+    return v3Api
       .getMyStoreOrders()
       .then((res) => {
         setOrders(res.items || []);
@@ -82,9 +81,14 @@ export const StoreOrdersPanel: React.FC = () => {
       .finally(() => setLoading(false));
   }, [toast]);
 
+  const load = useCallback(() => {
+    setLoading(true);
+    void fetchOrders();
+  }, [fetchOrders]);
+
   useEffect(() => {
-    load();
-  }, [load]);
+    void fetchOrders();
+  }, [fetchOrders]);
 
   const act = async (id: string, fn: () => Promise<any>, okMsg: string) => {
     setBusyId(id);

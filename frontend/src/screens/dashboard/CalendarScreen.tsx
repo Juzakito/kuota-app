@@ -29,7 +29,7 @@ const STATUS: Record<Status, { label: string; chip: string; dot: string; icon: R
 };
 
 export const CalendarScreen: React.FC<{ onBack: () => void }> = ({ onBack }) => {
-  const today = limaDay(new Date());
+  const [today] = useState(() => limaDay(new Date()));
   const [cursor, setCursor] = useState(() => ({ y: Number(today.slice(0, 4)), m: Number(today.slice(5, 7)) - 1 }));
   const [selected, setSelected] = useState<string>(today);
   const [view, setView] = useState<'calendario' | 'lista'>('calendario');

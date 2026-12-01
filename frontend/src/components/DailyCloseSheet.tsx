@@ -23,14 +23,12 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose 
   useDialog(sheetRef, onClose, { enabled: open });
 
   const [report, setReport] = useState<DailyCloseReport | null>(null);
-  const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
     if (!open) return;
     let alive = true;
-    setLoading(true);
     v2Api
       .getDailyClose()
       .then((r) => {
@@ -38,9 +36,6 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose 
       })
       .catch(() => {
         if (alive) toast.error('No pudimos cargar el cierre de caja.');
-      })
-      .finally(() => {
-        if (alive) setLoading(false);
       });
     return () => {
       alive = false;
@@ -127,12 +122,12 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose 
               </button>
             </div>
 
-            {loading && !report ? (
+            {!report ? (
               <div className="py-10 flex flex-col items-center gap-2 text-xs text-[#4a5f7e]">
                 <div className="w-7 h-7 border-[3px] border-[#1a3bb0] border-t-transparent rounded-full motion-safe:animate-spin" />
                 Calculando tus ventas del día…
               </div>
-            ) : report ? (
+            ) : (
               <>
                 {/* Hero Total + vs ayer */}
                 <div className="p-4 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-2.5 shadow-md">
@@ -271,7 +266,7 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose 
                   </button>
                 </div>
               </>
-            ) : null}
+            )}
           </motion.div>
         </motion.div>
       )}

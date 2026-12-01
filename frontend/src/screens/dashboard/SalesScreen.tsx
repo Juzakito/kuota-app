@@ -6,7 +6,11 @@ import { Capacitor } from '@capacitor/core';
 import { api, getMerchantId } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
+import { CounterModeSheet } from '../../components/CounterModeSheet';
 import { DailyCloseSheet } from '../../components/DailyCloseSheet';
+import { PullToRefresh } from '../../components/PullToRefresh';
+import { SalesInsightsCard } from '../../components/SalesInsightsCard';
+import { SalesSkeleton } from '../../components/ScreenSkeleton';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { readSwr, writeSwr } from '../../lib/swrCache';
@@ -28,6 +32,7 @@ import {
   Search,
   Send,
   Share2,
+  ShieldCheck,
   ShoppingBag,
   Trash2,
   X
@@ -96,6 +101,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [summaryError, setSummaryError] = useState(false);
   const [sales, setSales] = useState<any[]>(() => readSwr<any[]>('sales_list_month', scope) ?? []);
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
+  const [counterOpen, setCounterOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -348,10 +354,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     }
   };
 
-  if (!summary && subTab === 'movimientos') return <LoadState error={summaryError} onRetry={loadSummary} />;
+  if (!summary && subTab === 'movimientos') {
+    return summaryError ? <LoadState error={summaryError} onRetry={loadSummary} /> : <SalesSkeleton />;
+  }
 
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] pb-8">
+    <PullToRefresh onRefresh={loadSummary} className="flex-1 p-4 space-y-4 bg-[#f9f9ff] pb-8">
       <div className="pt-0.5">
         <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Ventas</h1>
         <p className="text-[11px] text-[#4a5f7e]">Pagos físicos y online validados automáticamente.</p>
@@ -415,8 +423,15 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               <AnimatedAmount cents={summary.total_revenue_cents || 0} />
             </div>
 
-            {/* APK-015 Exportar reporte + Cierre de caja diario + K1 Mis cobros POS */}
+            {/* APK-015 Exportar reporte + Cierre de caja diario + Modo Mostrador + K1 Mis cobros POS */}
             <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setCounterOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
+              >
+                <ShieldCheck size={12} /> Mostrador
+              </button>
               <button
                 type="button"
                 onClick={() => setDailyCloseOpen(true)}
@@ -481,6 +496,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               </div>
             )}
           </div>
+
+          {/* v3.7 · Tendencia 7 días y Clientes frecuentes automáticos */}
+          <SalesInsightsCard />
 
           {/* Buscador y chips de filtro por canal, estado y físico/online */}
           <div className="space-y-2">
@@ -989,6 +1007,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       </AnimatePresence>
 
       <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
-    </div>
+      <CounterModeSheet open={counterOpen} onClose={() => setCounterOpen(false)} />
+    </PullToRefresh>
   );
 };

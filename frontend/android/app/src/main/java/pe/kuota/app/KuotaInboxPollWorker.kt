@@ -58,7 +58,10 @@ class KuotaInboxPollWorker(
     override fun doWork(): Result {
         if (MainActivity.isForeground) return Result.success()
         val auth = KuotaBackgroundAuth.load(applicationContext) ?: return Result.success()
+        return pollInbox(auth, allowRefresh = true)
+    }
 
+    private fun pollInbox(auth: BackgroundAuthConfig, allowRefresh: Boolean): Result {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("${auth.apiBase}/merchants/me/notifications/inbox?unread=1&limit=6")
@@ -72,6 +75,15 @@ class KuotaInboxPollWorker(
                 setRequestProperty("X-App-Version-Code", auth.appVersionCode)
             }
             val code = conn.responseCode
+            if (code == 401 && allowRefresh) {
+                conn.disconnect()
+                conn = null
+                val refreshed = KuotaBackgroundAuth.refreshSession(applicationContext, auth)
+                if (refreshed != null) {
+                    return pollInbox(refreshed, allowRefresh = false)
+                }
+                return Result.success()
+            }
             if (code !in 200..299) {
                 return if (code == 401 || code == 403) Result.success() else Result.retry()
             }

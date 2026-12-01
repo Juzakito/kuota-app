@@ -5,6 +5,9 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import org.json.JSONObject
+import java.io.OutputStreamWriter
+import java.net.HttpURLConnection
+import java.net.URL
 import java.security.KeyStore
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -15,13 +18,15 @@ data class BackgroundAuthConfig(
     val apiBase: String,
     val merchantId: String,
     val merchantToken: String,
+    val refreshToken: String,
     val deviceId: String,
     val appVersionCode: String
 )
 
 /**
  * Almacén cifrado con AndroidKeyStore (AES-256-GCM) para que WorkManager pueda
- * sincronizar pagos Yape/Plin y consultar alertas en segundo plano con el celular bloqueado.
+ * sincronizar pagos Yape/Plin, rotar su token ante un 401 y consultar alertas
+ * indefinidamente con el celular bloqueado.
  */
 object KuotaBackgroundAuth {
 
@@ -31,6 +36,7 @@ object KuotaBackgroundAuth {
     private const val KEY_LAST_SYNC_COUNT = "last_sync_count"
     private const val KEY_ALIAS = "kuota_bg_sync_aes_key_v1"
     private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+    private val refreshLock = Any()
 
     private fun getOrCreateKey(): SecretKey? {
         return try {
@@ -96,6 +102,7 @@ object KuotaBackgroundAuth {
             put("apiBase", cfg.apiBase.trimEnd('/'))
             put("merchantId", cfg.merchantId)
             put("merchantToken", cfg.merchantToken)
+            put("refreshToken", cfg.refreshToken)
             put("deviceId", cfg.deviceId)
             put("appVersionCode", cfg.appVersionCode)
         }.toString()
@@ -119,11 +126,55 @@ object KuotaBackgroundAuth {
                 apiBase = apiBase,
                 merchantId = merchantId,
                 merchantToken = merchantToken,
+                refreshToken = obj.optString("refreshToken", ""),
                 deviceId = obj.optString("deviceId", ""),
-                appVersionCode = obj.optString("appVersionCode", "17")
+                appVersionCode = obj.optString("appVersionCode", "18")
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    /**
+     * Rota el token de identidad en segundo plano llamando a POST /auth/token/refresh
+     * cuando WorkManager recibe HTTP 401 por vencimiento de sesión corta.
+     */
+    fun refreshSession(ctx: Context, current: BackgroundAuthConfig): BackgroundAuthConfig? {
+        if (current.refreshToken.isBlank()) return null
+        synchronized(refreshLock) {
+            // Releer por si otro worker ya rotó el token justo antes
+            val latest = load(ctx)
+            if (latest != null && latest.merchantToken != current.merchantToken) {
+                return latest
+            }
+            var conn: HttpURLConnection? = null
+            return try {
+                val url = URL("${current.apiBase}/auth/token/refresh")
+                conn = (url.openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    doOutput = true
+                    setRequestProperty("Content-Type", "application/json")
+                    if (current.deviceId.isNotBlank()) setRequestProperty("X-Device-Id", current.deviceId)
+                    setRequestProperty("X-App-Version-Code", current.appVersionCode)
+                }
+                val body = JSONObject().put("refresh_token", current.refreshToken).toString()
+                OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(body) }
+                if (conn.responseCode !in 200..299) return null
+                val respText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                val obj = JSONObject(respText)
+                val newIdentity = obj.optString("identity_token", "")
+                if (newIdentity.isBlank()) return null
+                val newRefresh = obj.optString("refresh_token", "").ifBlank { current.refreshToken }
+                val updated = current.copy(merchantToken = newIdentity, refreshToken = newRefresh)
+                save(ctx, updated)
+                updated
+            } catch (_: Exception) {
+                null
+            } finally {
+                conn?.disconnect()
+            }
         }
     }
 

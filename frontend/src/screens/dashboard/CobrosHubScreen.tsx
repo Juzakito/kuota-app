@@ -78,13 +78,9 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
   // Validación automática: al completar los 9 dígitos se consulta si ya tiene Kuota.
   useEffect(() => {
     const mine = ++seq.current;
-    if (!phone) {
-      setState('idle');
-      setResult(null);
-      return;
-    }
-    setState('loading');
+    if (!phone) return;
     const t = window.setTimeout(() => {
+      setState('loading');
       api
         .lookupContact(phone)
         .then((r) => {
@@ -123,6 +119,7 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
   };
 
   const resultCard = () => {
+    if (!phone) return null;
     if (state === 'loading') {
       return (
         <div className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-sm flex items-center gap-3 text-sm text-[#4a5f7e]" aria-live="polite">

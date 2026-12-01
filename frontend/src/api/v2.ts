@@ -274,6 +274,14 @@ export interface DailyCloseReport {
   settings: DailyCloseSettings;
 }
 
+export interface SalesInsightsResponse {
+  days: Array<{ date: string; label: string; total_cents: number; count: number; is_today: boolean }>;
+  week_total_cents: number;
+  week_count: number;
+  best_day: { date: string; label: string; total_cents: number; count: number; is_today: boolean } | null;
+  top_customers: Array<{ name: string; visits: number; total_cents: number; last_paid_at: string; favorite_channel: string }>;
+}
+
 export const v2Api = {
   getHealth: () => apiRequest<{ status: string; version?: string; sandbox?: boolean }>('/health'),
 
@@ -349,7 +357,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '17',
+          'X-App-Version-Code': '18',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -701,5 +709,7 @@ export const v2Api = {
   getPushStatus: () =>
     apiRequest<{ fcm_configured: boolean; active_devices: number; devices: Array<{ device_id: string; platform: string; updated_at: string }> }>(
       '/merchants/me/devices/push-status'
-    )
+    ),
+  getSalesInsights: (days = 7) =>
+    apiRequest<SalesInsightsResponse>(`/merchants/me/sales/insights?days=${days}`)
 };

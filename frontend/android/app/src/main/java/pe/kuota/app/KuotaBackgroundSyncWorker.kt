@@ -75,6 +75,10 @@ class KuotaBackgroundSyncWorker(
         }
 
         val payload = JSONObject().put("events", eventsArr).toString()
+        return sendBatch(auth, payload, allowRefresh = true)
+    }
+
+    private fun sendBatch(auth: BackgroundAuthConfig, payload: String, allowRefresh: Boolean): Result {
         var conn: HttpURLConnection? = null
         return try {
             val url = URL("${auth.apiBase}/merchants/me/sales/ingest")
@@ -92,6 +96,16 @@ class KuotaBackgroundSyncWorker(
 
             OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload) }
             val code = conn.responseCode
+
+            if (code == 401 && allowRefresh) {
+                conn.disconnect()
+                conn = null
+                val refreshed = KuotaBackgroundAuth.refreshSession(applicationContext, auth)
+                if (refreshed != null) {
+                    return sendBatch(refreshed, payload, allowRefresh = false)
+                }
+                return Result.failure()
+            }
 
             if (code in 200..299) {
                 val body = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }

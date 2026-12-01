@@ -7,6 +7,7 @@ import { PayPage } from '../screens/pay/PayPage';
 
 installMock(); // antes de montar: ninguna pantalla llega a ver la red real
 
+// eslint-disable-next-line react/only-export-components
 function Demo() {
   const [view, setView] = useState<'app' | 'pay'>('app');
   const tab = (v: 'app' | 'pay', label: string) => (

@@ -88,7 +88,7 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
   useEffect(() => {
     if (view !== 'K1') return;
     let alive = true;
-    setLoadingK1(true);
+    const t = window.setTimeout(() => setLoadingK1(true), 0);
     paymentsApi
       .getOverview()
       .then((ov) => {
@@ -98,9 +98,11 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
         if (alive && !isCancelled(e)) toast.error(e?.message || 'No pudimos cargar tus cobros POS.');
       })
       .finally(() => {
+        clearTimeout(t);
         if (alive) setLoadingK1(false);
       });
     return () => {
+      clearTimeout(t);
       alive = false;
     };
   }, [view, toast]);

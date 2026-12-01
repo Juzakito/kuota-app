@@ -14,6 +14,7 @@ import {
   saveDailyCloseSettings,
   sendDailyCloseSummary
 } from '../services/dailyClose.service.js';
+import { buildSalesInsights } from '../services/salesInsights.service.js';
 
 export const dailyCloseAndPushRouter = Router();
 
@@ -72,4 +73,11 @@ dailyCloseAndPushRouter.post('/daily-close/send', async (req, res) => {
   const date = typeof req.body?.date === 'string' ? req.body.date : undefined;
   const result = await sendDailyCloseSummary(merchant.id, { date, force: true });
   res.status(201).json(result);
+});
+
+dailyCloseAndPushRouter.get('/sales/insights', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const days = req.query?.days ? Number(req.query.days) : 7;
+  const insights = await buildSalesInsights(merchant.id, days);
+  res.json(insights);
 });

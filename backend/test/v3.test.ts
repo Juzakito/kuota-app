@@ -1541,5 +1541,14 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(unregPush.status, 200);
     const pushStatusAfter = await call('GET', '/merchants/me/devices/push-status', undefined, merchantA.headers);
     assert.equal(pushStatusAfter.body.active_devices, 0);
+
+    // 6. v3.7 · Analítica de tendencia 7 días y clientes frecuentes automáticos
+    const insights = await call('GET', '/merchants/me/sales/insights?days=7', undefined, merchantA.headers);
+    assert.equal(insights.status, 200);
+    assert.equal(insights.body.days.length, 7);
+    assert.equal(insights.body.days[6].is_today, true);
+    assert.ok(insights.body.week_total_cents >= 2500);
+    assert.ok(Array.isArray(insights.body.top_customers) && insights.body.top_customers.length >= 1);
+    assert.ok((insights.body.top_customers as Json[]).some((c) => c.name === 'Juan Carlos Pérez'));
   });
 });

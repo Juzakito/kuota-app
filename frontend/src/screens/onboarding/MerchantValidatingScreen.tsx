@@ -113,7 +113,7 @@ export const MerchantValidatingScreen: React.FC<MerchantValidatingScreenProps> =
     return () => {
       if (pollRef.current) clearInterval(pollRef.current);
     };
-  }, [phase, requestId]);
+  }, [phase, requestId, sessionId]);
 
   return (
     <div className="flex-1 flex flex-col justify-between p-4 bg-[#f9f9ff] overflow-y-auto select-none">

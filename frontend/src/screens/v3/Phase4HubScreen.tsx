@@ -58,6 +58,11 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   const swrScope = getMerchantId() || 'anon';
   const cachedP4 = readSwr<any>('phase4_bundle', swrScope);
   const [tab, setTab] = useState<Phase4Tab>(initialTab);
+  const [prevInitialTab, setPrevInitialTab] = useState<Phase4Tab>(initialTab);
+  if (initialTab !== prevInitialTab) {
+    setPrevInitialTab(initialTab);
+    setTab(initialTab);
+  }
   const [loading, setLoading] = useState(() => !cachedP4);
   const [loadError, setLoadError] = useState(false);
 
@@ -73,10 +78,6 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   const [activeCredit, setActiveCredit] = useState<Awaited<ReturnType<typeof v3Api.getActiveCreditPurchase>>>(
     () => cachedP4?.activeCredit ?? null
   );
-
-  useEffect(() => {
-    setTab(initialTab);
-  }, [initialTab]);
 
   // Formulario BNPL 0%
   const [bnplSupplierId, setBnplSupplierId] = useState('prov_donlucho');
