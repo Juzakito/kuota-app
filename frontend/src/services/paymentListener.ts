@@ -26,6 +26,7 @@ interface QueuedEvent {
   channel: 'YAPE' | 'PLIN' | 'BANK';
   payer_name?: string;
   operation_ref?: string;
+  title?: string;
   raw_text?: string;
   device_timestamp: number;
 }
@@ -173,6 +174,7 @@ function enqueueCapture(data: CapturedPaymentNotification) {
     channel,
     payer_name: data.payerName || undefined,
     operation_ref: data.operationRef || undefined,
+    title: data.title ? data.title.trim().slice(0, 120) : undefined,
     raw_text: `${data.title || ''} ${data.text || ''}`.trim().slice(0, 240) || undefined,
     device_timestamp: ts
   };

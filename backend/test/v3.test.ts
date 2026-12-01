@@ -22,6 +22,7 @@ const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
+const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
 
 let base = '';
 let origin = '';
@@ -1316,5 +1317,173 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(testAway.body.would_reply, true);
     assert.equal(testAway.body.reason, 'AFTER_HOURS_AWAY');
     assert.ok(String(testAway.body.reply).includes('Estamos cerrados'));
+  });
+
+  test('v3.5.2 · Detector inteligente Yape/Plin/Bancos: distingue dinero recibido (INCOMING) vs yapeo de pago saliente (OUTGOING) vs promos/OTP (IGNORED)', async () => {
+    // 1. Pruebas unitarias exhaustivas con textos reales de Yape, Plin y bancos peruanos
+    const incomingCases = [
+      {
+        title: 'Confirmación de Pago',
+        text: 'Yape! Juan Carlos Pérez te envió un pago por S/ 25.00. El cód. de seguridad es: 482',
+        pkg: 'com.bcp.innovacxion.yapeapp',
+        expectedChannel: 'YAPE',
+        expectedCents: 2500,
+        expectedPayer: 'Juan Carlos Pérez',
+        expectedRef: 'SEG-482',
+        expectedSec: '482'
+      },
+      {
+        title: 'Yape',
+        text: 'María López te yapeó S/ 1,250.50',
+        pkg: 'com.bcp.innovacxion.yapeapp',
+        expectedChannel: 'YAPE',
+        expectedCents: 125050,
+        expectedPayer: 'María López'
+      },
+      {
+        title: 'Plin',
+        text: '¡Recibiste un Plin! Sofía Ramos te plineó S/ 45.00',
+        pkg: 'pe.com.interbank.mobilebanking',
+        expectedChannel: 'PLIN',
+        expectedCents: 4500,
+        expectedPayer: 'Sofía Ramos'
+      },
+      {
+        title: 'BBVA Perú',
+        text: 'Plin recibido: S/ 60.00 de Andrea Silva',
+        pkg: 'com.bbva.nxt_peru',
+        expectedChannel: 'PLIN',
+        expectedCents: 6000,
+        expectedPayer: 'Andrea Silva'
+      },
+      {
+        title: 'BCP',
+        text: 'Recibiste una transferencia de S/ 350.00 de Empresa SAC. Nro Op: 00458921',
+        pkg: 'com.bcp.bank.bcp',
+        expectedChannel: 'BANK',
+        expectedCents: 35000,
+        expectedRef: '00458921'
+      },
+      {
+        title: 'BBVA',
+        text: 'Abono en tu cuenta por S/ 500.00. Op. 982341',
+        pkg: 'com.bbva.nxt_peru',
+        expectedChannel: 'BANK',
+        expectedCents: 50000,
+        expectedRef: '982341'
+      },
+      {
+        title: 'Yape',
+        text: 'Te yapeó Pedro Ruiz S/ 40.00',
+        pkg: 'com.bcp.innovacxion.yapeapp',
+        expectedChannel: 'YAPE',
+        expectedCents: 4000,
+        expectedPayer: 'Pedro Ruiz'
+      }
+    ];
+
+    for (const c of incomingCases) {
+      const r = classifyPaymentNotification(c.title, c.text, c.pkg);
+      assert.equal(r.direction, 'INCOMING', `Debe ser INCOMING: ${c.title} | ${c.text} (fue ${r.direction}:${r.reason})`);
+      assert.equal(r.channel, c.expectedChannel);
+      assert.equal(r.amountCents, c.expectedCents);
+      if (c.expectedPayer) assert.equal(r.payerName, c.expectedPayer);
+      if (c.expectedRef) assert.equal(r.operationRef, c.expectedRef);
+      if (c.expectedSec) assert.equal(r.securityCode, c.expectedSec);
+    }
+
+    const outgoingCases = [
+      ['Yape', 'Yapeaste S/ 25.00 a Bodega Don Pepe', 'com.bcp.innovacxion.yapeapp'],
+      ['Yapeo exitoso', 'Enviaste S/ 50.00 a Carlos Mendoza', 'com.bcp.innovacxion.yapeapp'],
+      ['Confirmación de Pago', 'Realizaste un yapeo por S/ 30.00 a Tambo', 'com.bcp.innovacxion.yapeapp'],
+      ['Confirmación de Pago', 'Yapeo exitoso a Pollería Rokys por S/ 65.00', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Tu yapeo de S/ 12.00 a Ana fue exitoso', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Pago de servicio exitoso: Luz del Sur por S/ 125.40', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Pagaste S/ 20.00 con QR en Plaza Vea', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Recarga exitosa de S/ 10.00 al 987654321', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Recibiste tu comprobante de pago por S/ 45.00 a Luz del Sur', 'com.bcp.innovacxion.yapeapp'],
+      ['Plin', 'Plineaste S/ 40.00 a Juan Torres', 'pe.com.interbank.mobilebanking'],
+      ['BCP', 'Consumo aprobado por S/ 89.90 en Wong', 'com.bcp.bank.bcp'],
+      ['BBVA', 'Transferiste S/ 200.00 a Cuenta BCP', 'com.bbva.nxt_peru'],
+      ['Scotiabank', 'Cargo en tu cuenta por S/ 49.90 - Netflix', 'pe.com.scotiabank.banca_movil'],
+      ['BCP', 'Retiro en cajero por S/ 100.00', 'com.bcp.bank.bcp']
+    ];
+
+    for (const [title, text, pkg] of outgoingCases) {
+      const r = classifyPaymentNotification(title, text, pkg);
+      assert.equal(r.direction, 'OUTGOING', `Debe ser OUTGOING: ${title} | ${text} (fue ${r.direction}:${r.reason})`);
+    }
+
+    const ignoredCases = [
+      ['Yape', '¡Gana S/ 50 yapeando tus servicios hoy!', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Pide tu crédito Yape hasta S/ 1,500 al instante', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Carlos te solicita un yapeo de S/ 30.00', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Tu código de aprobación es 482910 para tu operación de S/ 50.00', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Tu yapeo de S/ 25.00 no pudo realizarse', 'com.bcp.innovacxion.yapeapp'],
+      ['Yape', 'Recordatorio: tu cuota de S/ 85.00 vence mañana', 'com.bcp.innovacxion.yapeapp']
+    ];
+
+    for (const [title, text, pkg] of ignoredCases) {
+      const r = classifyPaymentNotification(title, text, pkg);
+      assert.equal(r.direction, 'IGNORED', `Debe ser IGNORED: ${title} | ${text} (fue ${r.direction}:${r.reason})`);
+    }
+
+    // 2. Integración en POST /merchants/me/sales/ingest: solo registra INCOMING, rechaza OUTGOING y promos
+    const batch = await call(
+      'POST',
+      '/merchants/me/sales/ingest',
+      {
+        events: [
+          {
+            client_id: 'cls_in_01',
+            app_package: 'com.bcp.innovacxion.yapeapp',
+            amount_cents: 2500,
+            title: 'Confirmación de Pago',
+            raw_text: 'Yape! Juan Carlos Pérez te envió un pago por S/ 25.00. El cód. de seguridad es: 482',
+            device_timestamp: Date.now()
+          },
+          {
+            client_id: 'cls_out_01',
+            app_package: 'com.bcp.innovacxion.yapeapp',
+            amount_cents: 1850,
+            title: 'Yapeo exitoso',
+            raw_text: 'Yapeaste S/ 18.50 a Bodega Don Pepe',
+            device_timestamp: Date.now()
+          },
+          {
+            client_id: 'cls_out_02',
+            app_package: 'com.bcp.innovacxion.yapeapp',
+            amount_cents: 6500,
+            title: 'Confirmación de Pago',
+            raw_text: 'Yapeo exitoso a Pollería Rokys por S/ 65.00',
+            device_timestamp: Date.now()
+          },
+          {
+            client_id: 'cls_promo_01',
+            app_package: 'com.bcp.innovacxion.yapeapp',
+            amount_cents: 5000,
+            title: 'Yape',
+            raw_text: '¡Gana S/ 50 yapeando tus servicios hoy!',
+            device_timestamp: Date.now()
+          }
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(batch.status, 201);
+    assert.equal(batch.body.results[0].status, 'VALIDATED');
+    assert.ok(batch.body.results[0].sale_id);
+    assert.equal(batch.body.results[1].status, 'REJECTED');
+    assert.equal(batch.body.results[1].reason, 'OUTGOING_PAYMENT');
+    assert.equal(batch.body.results[2].status, 'REJECTED');
+    assert.equal(batch.body.results[2].reason, 'OUTGOING_PAYMENT');
+    assert.equal(batch.body.results[3].status, 'REJECTED');
+    assert.equal(batch.body.results[3].reason, 'NOT_INCOMING_PAYMENT');
+
+    // Verificar que la venta validada extrajo el pagador y el código de seguridad SEG-482
+    const detail = await call('GET', `/merchants/me/sales/${batch.body.results[0].sale_id}`, undefined, merchantA.headers);
+    assert.equal(detail.status, 200);
+    assert.equal(detail.body.payer_name, 'Juan Carlos Pérez');
+    assert.equal(detail.body.operation_ref, 'SEG-482');
   });
 });

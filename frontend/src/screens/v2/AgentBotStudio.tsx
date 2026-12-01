@@ -1,5 +1,6 @@
 // Estudio del Bot WhatsApp (IA Generativa, Horarios Lima, Escudo Personales vs. Clientes y Probador en vivo)
 import React, { useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { v2Api, type AgentOverview } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import {
@@ -63,6 +64,7 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
   onDisconnectWhatsApp
 }) => {
   const toast = useToast();
+  const reduced = useReducedMotion();
   const [tab, setTab] = useState<BotStudioTab>(initialTab);
   const [saving, setSaving] = useState(false);
 
@@ -224,11 +226,20 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition ${
-              tab === t.id ? 'bg-[#1a3bb0] text-white shadow-xs' : 'text-[#4a5f7e]'
+            className={`relative py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              tab === t.id ? 'text-white' : 'text-[#4a5f7e]'
             }`}
           >
-            <t.icon size={13} /> {t.label}
+            {tab === t.id && (
+              <motion.span
+                layoutId="bot-studio-tab-pill"
+                transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
+                className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"
+              />
+            )}
+            <span className="relative z-10 inline-flex items-center gap-1">
+              <t.icon size={13} /> {t.label}
+            </span>
           </button>
         ))}
       </div>

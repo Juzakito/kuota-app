@@ -1,4 +1,9 @@
 import { registerPlugin } from '@capacitor/core';
+import {
+  classifyPaymentNotificationLocal,
+  type PaymentClassification,
+  type PaymentDirection
+} from '../services/paymentNotificationClassifier';
 
 export interface CapturedPaymentNotification {
   appPackage: string;
@@ -8,7 +13,22 @@ export interface CapturedPaymentNotification {
   channel?: 'YAPE' | 'PLIN' | 'BANK';
   payerName?: string;
   operationRef?: string;
+  securityCode?: string;
   deviceTimestamp?: number;
+}
+
+export interface DetectedAuditItem {
+  direction: PaymentDirection;
+  reason: string;
+  channel: 'YAPE' | 'PLIN' | 'BANK';
+  amountCents: number;
+  payerName?: string;
+  operationRef?: string;
+  securityCode?: string;
+  title: string;
+  text: string;
+  appPackage: string;
+  deviceTimestamp: number;
 }
 
 export interface NotificationTapPayload {
@@ -36,6 +56,9 @@ export interface KuotaNotificationsPlugin {
   playNotificationSound(options?: { kind?: 'payment' | 'alert' | 'warning' }): Promise<{ played: boolean }>;
   consumeInitialTap(): Promise<NotificationTapPayload>;
   drainPending(): Promise<{ items: CapturedPaymentNotification[] }>;
+  classifySample(options: { title: string; text: string; appPackage?: string }): Promise<PaymentClassification>;
+  getRecentDetections(): Promise<{ items: DetectedAuditItem[] }>;
+  clearRecentDetections(): Promise<{ cleared: boolean }>;
   openSettings(): Promise<void>;
   openAppNotificationSettings(): Promise<void>;
   openAppInfoSettings(): Promise<void>;
@@ -43,6 +66,10 @@ export interface KuotaNotificationsPlugin {
   addListener(
     event: 'notificationCaptured',
     handler: (data: CapturedPaymentNotification) => void
+  ): Promise<{ remove: () => void }>;
+  addListener(
+    event: 'outgoingPaymentIgnored',
+    handler: (data: DetectedAuditItem) => void
   ): Promise<{ remove: () => void }>;
   addListener(
     event: 'notificationTapped',
@@ -75,6 +102,10 @@ export const KuotaNotifications = registerPlugin<KuotaNotificationsPlugin>('Kuot
     playNotificationSound: async () => ({ played: false }),
     consumeInitialTap: async () => ({}),
     drainPending: async () => ({ items: [] }),
+    classifySample: async (opts: { title: string; text: string; appPackage?: string }) =>
+      classifyPaymentNotificationLocal(opts.title, opts.text, opts.appPackage),
+    getRecentDetections: async () => ({ items: [] }),
+    clearRecentDetections: async () => ({ cleared: true }),
     openSettings: async () => {},
     openAppNotificationSettings: async () => {},
     openAppInfoSettings: async () => {},

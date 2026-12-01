@@ -1,5 +1,6 @@
 // Fase 4 · Hub financiero y comercial: BNPL diario 0%, Crédito por niveles, Cashback 2.5% y Red de Proveedores Unificada.
 import React, { useCallback, useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   v3Api,
   type BnplOverview,
@@ -8,6 +9,7 @@ import {
   type NetworkSupplier
 } from '../../api/v3';
 import { isCancelled, promptPin } from '../../api/payments';
+import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import {
@@ -50,6 +52,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   onOpenProfile
 }) => {
   const toast = useToast();
+  const reduced = useReducedMotion();
   const [tab, setTab] = useState<Phase4Tab>(initialTab);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -384,11 +387,18 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`py-2 rounded-xl text-[11px] font-black cursor-pointer transition ${
-                tab === t.id ? 'bg-[#1a3bb0] text-white shadow-xs' : 'text-[#4a5f7e]'
+              className={`relative py-2 rounded-xl text-[11px] font-black cursor-pointer transition-colors ${
+                tab === t.id ? 'text-white' : 'text-[#4a5f7e]'
               }`}
             >
-              {t.label}
+              {tab === t.id && (
+                <motion.span
+                  layoutId="phase4-tab-pill"
+                  transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
+                  className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"
+                />
+              )}
+              <span className="relative z-10">{t.label}</span>
             </button>
           ))}
         </div>
@@ -399,7 +409,13 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
       ) : !bnpl || !cashback ? (
         <LoadState error={true} onRetry={() => { setLoading(true); loadAll(); }} />
       ) : (
-        <div className="p-4 space-y-4">
+        <motion.div
+          key={tab}
+          initial={reduced ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="p-4 space-y-4"
+        >
           {/* ── TAB 1: BNPL DIARIO 0% ─────────────────────────────────────── */}
           {tab === 'bnpl' && (
             <>
@@ -414,7 +430,9 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                 </div>
                 <div>
                   <p className="text-[11px] text-blue-200">Disponible para mercadería hoy</p>
-                  <p className="text-3xl font-black tabular-nums">{soles(bnpl.available_cents)}</p>
+                  <p className="text-3xl font-black tabular-nums">
+                    <AnimatedAmount cents={bnpl.available_cents} />
+                  </p>
                   <p className="text-[11px] text-blue-100 mt-0.5">
                     Línea total: {soles(bnpl.limit_cents)} · {bnpl.is_formal ? 'Comercio formal (tope alto)' : 'Informal · con RUC subes hasta S/ 5,000'}
                   </p>
@@ -621,7 +639,9 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
 
                 <div>
                   <p className="text-[11px] text-blue-200">Línea disponible a financiar</p>
-                  <p className="text-3xl font-black tabular-nums">{soles(availableCreditCents)}</p>
+                  <p className="text-3xl font-black tabular-nums">
+                    <AnimatedAmount cents={availableCreditCents} />
+                  </p>
                   <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-bold text-blue-100">
                     <span className="px-2 py-0.5 rounded-full bg-white/10">Tope {soles(totalLimitCents)}</span>
                     <span className="px-2 py-0.5 rounded-full bg-white/10">Inicial {currentDownPct}%</span>
@@ -641,11 +661,13 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       </span>
                     </div>
                     <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <div
-                        className="h-full rounded-full bg-emerald-400 transition-all"
-                        style={{
-                          width: `${Math.min(100, Math.round((creditLine.next_level.progress.current / Math.max(1, creditLine.next_level.progress.target)) * 100))}%`
+                      <motion.div
+                        className="h-full rounded-full bg-emerald-400 origin-left"
+                        initial={reduced ? false : { scaleX: 0 }}
+                        animate={{
+                          scaleX: Math.min(1, creditLine.next_level.progress.current / Math.max(1, creditLine.next_level.progress.target))
                         }}
+                        transition={{ type: 'spring', stiffness: 180, damping: 24 }}
                       />
                     </div>
                   </div>
@@ -674,7 +696,12 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       <span className="text-[#1a3bb0]">{activeCredit.amortized_pct}% pagado</span>
                     </div>
                     <div className="h-2 rounded-full bg-[#eff3ff] overflow-hidden">
-                      <div className="h-full rounded-full bg-[#1a3bb0] transition-all" style={{ width: `${activeCredit.amortized_pct}%` }} />
+                      <motion.div
+                        className="h-full rounded-full bg-[#1a3bb0] origin-left"
+                        initial={reduced ? false : { scaleX: 0 }}
+                        animate={{ scaleX: Math.min(1, Math.max(0, Number(activeCredit.amortized_pct || 0) / 100)) }}
+                        transition={{ type: 'spring', stiffness: 180, damping: 24 }}
+                      />
                     </div>
                   </div>
 
@@ -870,7 +897,9 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                 </div>
                 <div>
                   <p className="text-[11px] text-emerald-100">Saldo cashback disponible</p>
-                  <p className="text-3xl font-black tabular-nums">{soles(cashback.wallet.balance_cents)}</p>
+                  <p className="text-3xl font-black tabular-nums">
+                    <AnimatedAmount cents={cashback.wallet.balance_cents} />
+                  </p>
                 </div>
                 <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-[10px]">
                   <div>
@@ -1165,7 +1194,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               </div>
             </>
           )}
-        </div>
+        </motion.div>
       )}
     </div>
   );

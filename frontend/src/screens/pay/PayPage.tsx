@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   BadgeCheck,
   Check,
-  CheckCircle2,
   ChevronDown,
   Clock,
   Copy,
@@ -15,6 +15,7 @@ import { v2Api } from '../../api/v2';
 import { paymentsApi, type PublicLink } from '../../api/payments';
 import { Avatar } from '../../components/Avatar';
 import { QrCode } from '../../components/QrCode';
+import { SuccessBurst } from '../../components/SuccessBurst';
 
 // Pantalla pública de cobro del cliente: foto/nombre verificado del comercio, monto fijo,
 // código 360pay copiable en 1 toque, QR escaneable, guía paso a paso (Yape/Plin/Bancos) y
@@ -65,6 +66,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
   const [copiedCode, setCopiedCode] = useState(false);
   const [showSteps, setShowSteps] = useState(true);
   const [nowTick, setNowTick] = useState(0);
+  const reduced = useReducedMotion();
 
   useEffect(() => {
     let alive = true;
@@ -248,20 +250,28 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
                       <span>¿Cómo pagar con Yape, Plin o tu banco?</span>
                       <ChevronDown size={14} className={`transition-transform ${showSteps ? 'rotate-180' : ''}`} />
                     </button>
-                    {showSteps && (
-                      <ol className="mt-2 space-y-1 text-[11px] text-[#304670] list-decimal list-inside">
-                        <li>
-                          Abre <strong>Yape</strong> (<em>Yapear Servicios</em>), <strong>Plin</strong> o tu banca móvil.
-                        </li>
-                        <li>
-                          Busca la empresa <strong>360pay</strong>.
-                        </li>
-                        <li>
-                          Ingresa el código <strong className="font-mono">{state.link.payment_code}</strong> y confirma{' '}
-                          <strong>{formatSoles(state.link.amount_cents)}</strong>.
-                        </li>
-                      </ol>
-                    )}
+                    <AnimatePresence initial={false}>
+                      {showSteps && (
+                        <motion.ol
+                          initial={reduced ? false : { opacity: 0, height: 0 }}
+                          animate={{ opacity: 1, height: 'auto' }}
+                          exit={reduced ? undefined : { opacity: 0, height: 0 }}
+                          transition={{ duration: 0.2 }}
+                          className="mt-2 space-y-1 text-[11px] text-[#304670] list-decimal list-inside overflow-hidden"
+                        >
+                          <li>
+                            Abre <strong>Yape</strong> (<em>Yapear Servicios</em>), <strong>Plin</strong> o tu banca móvil.
+                          </li>
+                          <li>
+                            Busca la empresa <strong>360pay</strong>.
+                          </li>
+                          <li>
+                            Ingresa el código <strong className="font-mono">{state.link.payment_code}</strong> y confirma{' '}
+                            <strong>{formatSoles(state.link.amount_cents)}</strong>.
+                          </li>
+                        </motion.ol>
+                      )}
+                    </AnimatePresence>
                   </div>
                 </div>
               )}
@@ -322,13 +332,14 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
         )}
 
         {state.kind === 'paid' && (
-          <section
+          <motion.section
+            initial={reduced ? false : { opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 26 }}
             className="p-6 bg-white rounded-[28px] border border-emerald-200 shadow-md text-center space-y-3"
             role="status"
           >
-            <div className="w-14 h-14 mx-auto rounded-full bg-emerald-100 text-emerald-700 flex items-center justify-center">
-              <CheckCircle2 size={32} aria-hidden="true" />
-            </div>
+            <SuccessBurst size="md" />
             <div>
               <h1 className="text-lg font-black text-[#0b2545]">¡Pago confirmado!</h1>
               <p className="text-xs text-[#4a5f7e] mt-1">
@@ -353,7 +364,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
                 </div>
               )}
             </div>
-          </section>
+          </motion.section>
         )}
       </div>
     </main>

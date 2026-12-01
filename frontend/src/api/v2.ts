@@ -284,6 +284,7 @@ export const v2Api = {
     channel?: 'YAPE' | 'PLIN' | 'BANK';
     payer_name?: string;
     operation_ref?: string;
+    title?: string;
     raw_text?: string;
     device_timestamp: number;
   }>) =>
@@ -317,7 +318,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '15',
+          'X-App-Version-Code': '16',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()

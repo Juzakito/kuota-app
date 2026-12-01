@@ -935,9 +935,10 @@ function AppShell() {
           <AnimatePresence>
             {validatedBanner && (
               <motion.div
-                initial={{ opacity: 0, y: -24 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -24 }}
+                initial={{ opacity: 0, y: -28, scale: 0.96 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                exit={{ opacity: 0, y: -24, scale: 0.96 }}
+                transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                 className="absolute top-3 left-3 right-3 z-50"
               >
                 <div className="rounded-2xl bg-emerald-600 text-white px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2">

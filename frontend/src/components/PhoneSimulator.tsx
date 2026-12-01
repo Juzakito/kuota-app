@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import {
   ArrowLeft,
   Battery,
@@ -61,6 +62,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
 }) => {
   const isOnboarding = currentScreenKey.startsWith('onboarding') || currentScreenKey === 'formalization';
   const scale = useFitScale();
+  const reduced = useReducedMotion();
+  const navSpring = { type: 'spring' as const, stiffness: 520, damping: 34 };
 
   const frame = (
     <div
@@ -124,39 +127,68 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
         {showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login' && navMode === 'commerce' && (
           <nav aria-label="Navegación principal del comercio" className="bg-white border-t border-[#e1e8f8] px-1 py-1.5 grid grid-cols-5 items-center z-40 shadow-lg">
             {/* 1. Inicio */}
-            <button
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => onTabChange?.('inicio')}
               aria-current={activeTab === 'inicio' ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'inicio' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <Home size={21} strokeWidth={activeTab === 'inicio' ? 2.5 : 2} aria-hidden="true" />
+              {activeTab === 'inicio' && (
+                <motion.span
+                  layoutId="kuota-nav-pill"
+                  transition={reduced ? { duration: 0 } : navSpring}
+                  className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
+                />
+              )}
+              <motion.span animate={reduced ? undefined : { y: activeTab === 'inicio' ? -1 : 0 }} transition={navSpring}>
+                <Home size={21} strokeWidth={activeTab === 'inicio' ? 2.5 : 2} aria-hidden="true" />
+              </motion.span>
               <span className="text-[10px] tracking-tight truncate">Inicio</span>
-            </button>
+            </motion.button>
 
             {/* 2. Ventas */}
-            <button
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => onTabChange?.('ventas')}
               aria-current={activeTab === 'ventas' ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'ventas' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <Receipt size={21} strokeWidth={activeTab === 'ventas' ? 2.5 : 2} aria-hidden="true" />
+              {activeTab === 'ventas' && (
+                <motion.span
+                  layoutId="kuota-nav-pill"
+                  transition={reduced ? { duration: 0 } : navSpring}
+                  className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
+                />
+              )}
+              <motion.span animate={reduced ? undefined : { y: activeTab === 'ventas' ? -1 : 0 }} transition={navSpring}>
+                <Receipt size={21} strokeWidth={activeTab === 'ventas' ? 2.5 : 2} aria-hidden="true" />
+              </motion.span>
               <span className="text-[10px] tracking-tight truncate">Ventas</span>
-            </button>
+            </motion.button>
 
             {/* 3. Botón Central v2: Cobrar con tarjeta (V2-005 / V2-006) */}
-            <button
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.9 }}
               onClick={() => onTabChange?.('cobros')}
-              className="relative -top-3.5 flex flex-col items-center justify-center group cursor-pointer active:scale-95 transition min-w-0"
+              className="relative -top-3.5 flex flex-col items-center justify-center group cursor-pointer min-w-0"
               title={isFormal ? 'Cobrar con tarjeta' : 'Requiere RUC para cobrar con tarjeta'}
             >
-              <div className="relative w-12 h-12 bg-gradient-to-tr from-[#00248b] to-[#1a3bb0] text-white rounded-full shadow-lg shadow-blue-900/35 group-active:scale-95 transition flex items-center justify-center ring-4 ring-white">
+              <div className="relative w-12 h-12 bg-gradient-to-tr from-[#00248b] to-[#1a3bb0] text-white rounded-full shadow-lg shadow-blue-900/35 flex items-center justify-center ring-4 ring-white">
+                {!reduced && isFormal && (
+                  <motion.span
+                    aria-hidden="true"
+                    animate={{ scale: [1, 1.24, 1], opacity: [0.35, 0, 0.35] }}
+                    transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
+                    className="absolute inset-0 rounded-full ring-2 ring-[#1a3bb0]/50 pointer-events-none"
+                  />
+                )}
                 <CreditCard size={22} strokeWidth={2.3} aria-hidden="true" />
                 {!isFormal && (
                   <span
@@ -170,33 +202,56 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               <span className="text-[10px] font-black text-[#1a3bb0] mt-0.5 tracking-tight truncate">
                 Cobrar
               </span>
-            </button>
+            </motion.button>
 
             {/* 4. Agente */}
-            <button
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => onTabChange?.('agente')}
               aria-current={activeTab === 'agente' ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'agente' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <Bot size={21} strokeWidth={activeTab === 'agente' ? 2.5 : 2} aria-hidden="true" />
+              {activeTab === 'agente' && (
+                <motion.span
+                  layoutId="kuota-nav-pill"
+                  transition={reduced ? { duration: 0 } : navSpring}
+                  className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
+                />
+              )}
+              <motion.span animate={reduced ? undefined : { y: activeTab === 'agente' ? -1 : 0 }} transition={navSpring}>
+                <Bot size={21} strokeWidth={activeTab === 'agente' ? 2.5 : 2} aria-hidden="true" />
+              </motion.span>
               <span className="text-[10px] tracking-tight truncate">Agente</span>
-            </button>
+            </motion.button>
 
             {/* 5. Cuenta */}
-            <button
+            <motion.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => onTabChange?.('perfil')}
               aria-current={activeTab === 'perfil' || currentScreenKey === 'profile' ? 'page' : undefined}
-              className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+              className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                 activeTab === 'perfil' || currentScreenKey === 'profile' ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
               }`}
             >
-              <User size={21} strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.5 : 2} aria-hidden="true" />
+              {(activeTab === 'perfil' || currentScreenKey === 'profile') && (
+                <motion.span
+                  layoutId="kuota-nav-pill"
+                  transition={reduced ? { duration: 0 } : navSpring}
+                  className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
+                />
+              )}
+              <motion.span
+                animate={reduced ? undefined : { y: activeTab === 'perfil' || currentScreenKey === 'profile' ? -1 : 0 }}
+                transition={navSpring}
+              >
+                <User size={21} strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.5 : 2} aria-hidden="true" />
+              </motion.span>
               <span className="text-[10px] tracking-tight truncate">Cuenta</span>
-            </button>
+            </motion.button>
           </nav>
         )}
 
@@ -208,18 +263,26 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               { id: 'buyer_prefs', Icon: SlidersHorizontal, label: 'Preferencias' },
               { id: 'buyer_account', Icon: User, label: 'Cuenta' }
             ].map(({ id, Icon, label }) => (
-              <button
+              <motion.button
                 key={id}
                 type="button"
+                whileTap={reduced ? undefined : { scale: 0.9 }}
                 onClick={() => onTabChange?.(id)}
                 aria-current={activeTab === id ? 'page' : undefined}
-                className={`flex flex-col items-center justify-center gap-0.5 py-1 transition cursor-pointer active:scale-95 min-w-0 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-1 transition-colors cursor-pointer min-w-0 ${
                   activeTab === id ? 'text-[#1a3bb0] font-bold' : 'text-[#4a5f7e]'
                 }`}
               >
+                {activeTab === id && (
+                  <motion.span
+                    layoutId="kuota-buyer-pill"
+                    transition={reduced ? { duration: 0 } : navSpring}
+                    className="absolute -top-2 w-8 h-1 rounded-full bg-[#1a3bb0]"
+                  />
+                )}
                 <Icon size={21} strokeWidth={activeTab === id ? 2.5 : 2} aria-hidden="true" />
                 <span className="text-[10px] tracking-tight truncate">{label}</span>
-              </button>
+              </motion.button>
             ))}
           </nav>
         )}

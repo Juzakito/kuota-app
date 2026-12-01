@@ -1,9 +1,11 @@
 // V1 Ventas y conciliación · V2 Detalle de venta · V5 Mi catálogo · V7 Boletas · L1 Liquidaciones (Kuota App v2).
 // Sin botón de registrar venta manual, sin OCR y sin tarjeta de Score visible.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { api } from '../../api/client';
 import { v2Api } from '../../api/v2';
+import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { useDialog } from '../../hooks/useDialog';
@@ -83,6 +85,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   onConsumeInitialSale
 }) => {
   const toast = useToast();
+  const reduced = useReducedMotion();
   const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [summary, setSummary] = useState<any>(null);
@@ -377,16 +380,23 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                     key={p}
                     type="button"
                     onClick={() => setPeriod(p)}
-                    className={`px-2.5 py-1 rounded-lg cursor-pointer ${period === p ? 'bg-[#1a3bb0] text-white' : 'text-[#4a5f7e]'}`}
+                    className={`relative px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${period === p ? 'text-white' : 'text-[#4a5f7e]'}`}
                   >
-                    {p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}
+                    {period === p && (
+                      <motion.span
+                        layoutId="sales-period-pill"
+                        transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 }}
+                        className="absolute inset-0 rounded-lg bg-[#1a3bb0]"
+                      />
+                    )}
+                    <span className="relative z-10">{p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}</span>
                   </button>
                 ))}
               </div>
             </div>
 
             <div className="text-3xl font-black text-[#0b2545] tabular-nums">
-              {soles(summary.total_revenue_cents || 0)}
+              <AnimatedAmount cents={summary.total_revenue_cents || 0} />
             </div>
 
             {/* APK-015 Exportar reporte + acceso a K1 Mis cobros POS */}
@@ -823,104 +833,137 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       )}
 
       {/* ── V2 · Modal Detalle de venta ─────────────────────────────────────────────────── */}
-      {detail && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setDetail(null)}>
-          <div ref={detailRef} role="dialog" aria-modal="true" aria-label="Detalle de venta" onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4">
-            <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-[#0b2545]">Detalle de venta</h3>
-              <button type="button" aria-label="Cerrar detalle" onClick={() => setDetail(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
-                <X size={16} />
-              </button>
-            </div>
-            <div className="text-center py-2">
-              <p className="text-3xl font-black text-[#00248b] tabular-nums">{soles(detail.amount_cents)}</p>
-              <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                <CheckCircle2 size={12} /> {detail.status === 'PENDING' ? 'Pendiente' : 'Validada'}
-              </span>
-            </div>
-            <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
-              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{saleChannelLabel(detail.source)}</strong></div>
-              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Concepto</span><strong className="text-[#0b2545] text-right">{detail.concept || '—'}</strong></div>
-              {detail.matched_product && (
-                <div className="flex justify-between gap-2">
-                  <span className="text-[#4a5f7e]">Producto (Mi catálogo)</span>
-                  <strong className="text-[#1a3bb0] text-right">{detail.matched_product.name}</strong>
+      <AnimatePresence>
+        {detail && (
+          <motion.div
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
+            onClick={() => setDetail(null)}
+          >
+            <motion.div
+              ref={detailRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Detalle de venta"
+              initial={reduced ? false : { y: '100%' }}
+              animate={{ y: 0 }}
+              exit={reduced ? undefined : { y: '100%' }}
+              transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4"
+            >
+              <div className="flex items-center justify-between">
+                <h3 className="text-base font-black text-[#0b2545]">Detalle de venta</h3>
+                <button type="button" aria-label="Cerrar detalle" onClick={() => setDetail(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+                  <X size={16} />
+                </button>
+              </div>
+              <div className="text-center py-2">
+                <p className="text-3xl font-black text-[#00248b] tabular-nums">{soles(detail.amount_cents)}</p>
+                <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                  <CheckCircle2 size={12} /> {detail.status === 'PENDING' ? 'Pendiente' : 'Validada'}
+                </span>
+              </div>
+              <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
+                <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{saleChannelLabel(detail.source)}</strong></div>
+                <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Concepto</span><strong className="text-[#0b2545] text-right">{detail.concept || '—'}</strong></div>
+                {detail.matched_product && (
+                  <div className="flex justify-between gap-2">
+                    <span className="text-[#4a5f7e]">Producto (Mi catálogo)</span>
+                    <strong className="text-[#1a3bb0] text-right">{detail.matched_product.name}</strong>
+                  </div>
+                )}
+                {detail.payer_name && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Cliente</span><strong className="text-[#0b2545] text-right">{detail.payer_name}</strong></div>}
+                {detail.operation_ref && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Operación</span><strong className="font-mono text-[#0b2545]">{detail.operation_ref}</strong></div>}
+                <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Fecha y hora</span><strong className="text-[#0b2545]">{new Date(detail.occurred_at).toLocaleString('es-PE')}</strong></div>
+              </div>
+
+              {detail.boleta && (
+                <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+                  <div>
+                    <p className="text-[10px] font-black uppercase text-emerald-800">Boleta automática Kuota Payments</p>
+                    <p className="text-sm font-black text-[#0b2545]">{detail.boleta.number}</p>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => void handleOpenBoletaPdf(detail.boleta)}
+                      className="px-2.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Download size={13} /> PDF
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleResendBoleta(detail.boleta.id)}
+                      className="px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
+                    >
+                      <Send size={13} /> Reenviar
+                    </button>
+                  </div>
                 </div>
               )}
-              {detail.payer_name && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Cliente</span><strong className="text-[#0b2545] text-right">{detail.payer_name}</strong></div>}
-              {detail.operation_ref && <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Operación</span><strong className="font-mono text-[#0b2545]">{detail.operation_ref}</strong></div>}
-              <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Fecha y hora</span><strong className="text-[#0b2545]">{new Date(detail.occurred_at).toLocaleString('es-PE')}</strong></div>
-            </div>
-
-            {detail.boleta && (
-              <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-[10px] font-black uppercase text-emerald-800">Boleta automática Kuota Payments</p>
-                  <p className="text-sm font-black text-[#0b2545]">{detail.boleta.number}</p>
-                </div>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => void handleOpenBoletaPdf(detail.boleta)}
-                    className="px-2.5 py-2 rounded-xl bg-white border border-emerald-200 text-emerald-800 text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Download size={13} /> PDF
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleResendBoleta(detail.boleta.id)}
-                    className="px-3 py-2 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center gap-1 cursor-pointer"
-                  >
-                    <Send size={13} /> Reenviar
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {/* ── V7 · Modal Vista previa de Boleta Electrónica (in-app seguro para Android WebView) ── */}
-      {boletaPreview && (
-        <div className="fixed inset-0 z-[55] bg-black/55 flex items-end justify-center" onClick={() => setBoletaPreview(null)}>
-          <div
-            ref={boletaPreviewRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Comprobante ${boletaPreview.number}`}
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md bg-white rounded-t-3xl p-4 pb-6 space-y-3"
+      <AnimatePresence>
+        {boletaPreview && (
+          <motion.div
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-[55] bg-black/55 flex items-end justify-center"
+            onClick={() => setBoletaPreview(null)}
           >
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Comprobante electrónico</p>
-                <h3 className="text-base font-black text-[#0b2545]">{boletaPreview.number}</h3>
+            <motion.div
+              ref={boletaPreviewRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Comprobante ${boletaPreview.number}`}
+              initial={reduced ? false : { y: '100%' }}
+              animate={{ y: 0 }}
+              exit={reduced ? undefined : { y: '100%' }}
+              transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-t-3xl p-4 pb-6 space-y-3"
+            >
+              <div className="flex items-center justify-between">
+                <div>
+                  <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Comprobante electrónico</p>
+                  <h3 className="text-base font-black text-[#0b2545]">{boletaPreview.number}</h3>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Cerrar comprobante"
+                  onClick={() => setBoletaPreview(null)}
+                  className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
               </div>
+              <iframe
+                title={`Vista previa ${boletaPreview.number}`}
+                srcDoc={boletaPreview.html}
+                sandbox=""
+                className="w-full h-[58vh] rounded-2xl border border-[#e1e8f8] bg-white"
+              />
               <button
                 type="button"
-                aria-label="Cerrar comprobante"
-                onClick={() => setBoletaPreview(null)}
-                className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
+                onClick={() => void handleShareBoletaFile()}
+                className="w-full h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
               >
-                <X size={16} />
+                <Share2 size={15} /> {Capacitor.isNativePlatform() ? 'Compartir / Guardar comprobante' : 'Descargar comprobante'}
               </button>
-            </div>
-            <iframe
-              title={`Vista previa ${boletaPreview.number}`}
-              srcDoc={boletaPreview.html}
-              sandbox=""
-              className="w-full h-[58vh] rounded-2xl border border-[#e1e8f8] bg-white"
-            />
-            <button
-              type="button"
-              onClick={() => void handleShareBoletaFile()}
-              className="w-full h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <Share2 size={15} /> {Capacitor.isNativePlatform() ? 'Compartir / Guardar comprobante' : 'Descargar comprobante'}
-            </button>
-          </div>
-        </div>
-      )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 };

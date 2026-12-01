@@ -54,10 +54,27 @@ class KuotaNotificationsPlugin : Plugin() {
     override fun load() {
         instance = this
         KuotaAlertChannels.ensureChannels(context)
-        val filter = IntentFilter(KuotaNotificationService.ACTION_PAYMENT)
+        val filter = IntentFilter().apply {
+            addAction(KuotaNotificationService.ACTION_PAYMENT)
+            addAction(KuotaNotificationService.ACTION_PAYMENT_OUTGOING)
+        }
         receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
                 intent ?: return
+                if (intent.action == KuotaNotificationService.ACTION_PAYMENT_OUTGOING) {
+                    val outPayload = JSObject().apply {
+                        put("appPackage", intent.getStringExtra(KuotaNotificationService.EXTRA_APP) ?: "")
+                        put("title", intent.getStringExtra(KuotaNotificationService.EXTRA_TITLE) ?: "")
+                        put("text", intent.getStringExtra(KuotaNotificationService.EXTRA_TEXT) ?: "")
+                        put("amountCents", intent.getIntExtra(KuotaNotificationService.EXTRA_AMOUNT_CENTS, 0))
+                        put("channel", intent.getStringExtra(KuotaNotificationService.EXTRA_CHANNEL) ?: "YAPE")
+                        put("direction", "OUTGOING")
+                        put("reason", intent.getStringExtra(KuotaNotificationService.EXTRA_REASON) ?: "OUTGOING")
+                        put("deviceTimestamp", intent.getLongExtra(KuotaNotificationService.EXTRA_TIMESTAMP, System.currentTimeMillis()))
+                    }
+                    notifyListeners("outgoingPaymentIgnored", outPayload, true)
+                    return
+                }
                 val payload = JSObject().apply {
                     put("appPackage", intent.getStringExtra(KuotaNotificationService.EXTRA_APP) ?: "")
                     put("title", intent.getStringExtra(KuotaNotificationService.EXTRA_TITLE) ?: "")
@@ -66,6 +83,7 @@ class KuotaNotificationsPlugin : Plugin() {
                     put("channel", intent.getStringExtra(KuotaNotificationService.EXTRA_CHANNEL) ?: "YAPE")
                     put("payerName", intent.getStringExtra(KuotaNotificationService.EXTRA_PAYER_NAME) ?: "")
                     put("operationRef", intent.getStringExtra(KuotaNotificationService.EXTRA_OPERATION_REF) ?: "")
+                    put("securityCode", intent.getStringExtra(KuotaNotificationService.EXTRA_SECURITY_CODE) ?: "")
                     put("deviceTimestamp", intent.getLongExtra(KuotaNotificationService.EXTRA_TIMESTAMP, System.currentTimeMillis()))
                 }
                 notifyListeners("notificationCaptured", payload, true)
@@ -167,11 +185,60 @@ class KuotaNotificationsPlugin : Plugin() {
                 put("channel", item.optString("channel", "YAPE"))
                 put("payerName", item.optString("payerName", ""))
                 put("operationRef", item.optString("operationRef", ""))
+                put("securityCode", item.optString("securityCode", ""))
                 put("deviceTimestamp", item.optLong("deviceTimestamp", System.currentTimeMillis()))
             }
             arr.put(obj)
         }
         call.resolve(JSObject().put("items", arr))
+    }
+
+    @PluginMethod
+    fun classifySample(call: PluginCall) {
+        val pkg = call.getString("appPackage") ?: "com.bcp.innovacxion.yapeapp"
+        val title = call.getString("title") ?: ""
+        val text = call.getString("text") ?: ""
+        val res = KuotaNotificationService.classifyNotification(pkg, title, text)
+        call.resolve(
+            JSObject().apply {
+                put("direction", res.direction.name)
+                put("reason", res.reason)
+                put("channel", res.channel)
+                put("amountCents", res.amountCents)
+                put("payerName", res.payerName)
+                put("operationRef", res.operationRef)
+                put("securityCode", res.securityCode)
+            }
+        )
+    }
+
+    @PluginMethod
+    fun getRecentDetections(call: PluginCall) {
+        val items = KuotaNotificationService.getRecentAudit(context)
+        val arr = JSArray()
+        for (item in items) {
+            val obj = JSObject().apply {
+                put("direction", item.optString("direction", "IGNORED"))
+                put("reason", item.optString("reason", ""))
+                put("channel", item.optString("channel", "YAPE"))
+                put("amountCents", item.optInt("amountCents", 0))
+                put("payerName", item.optString("payerName", ""))
+                put("operationRef", item.optString("operationRef", ""))
+                put("securityCode", item.optString("securityCode", ""))
+                put("title", item.optString("title", ""))
+                put("text", item.optString("text", ""))
+                put("appPackage", item.optString("appPackage", ""))
+                put("deviceTimestamp", item.optLong("deviceTimestamp", System.currentTimeMillis()))
+            }
+            arr.put(obj)
+        }
+        call.resolve(JSObject().put("items", arr))
+    }
+
+    @PluginMethod
+    fun clearRecentDetections(call: PluginCall) {
+        KuotaNotificationService.clearRecentAudit(context)
+        call.resolve(JSObject().put("cleared", true))
     }
 
     private fun openAppDetailsFallback() {

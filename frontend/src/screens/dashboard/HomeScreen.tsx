@@ -1,6 +1,8 @@
 // I1 · Inicio del Comercio (Kuota App v2 · sin crédito, centrado en ventas hoy y Mis productos).
 import React, { useCallback, useEffect, useState } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 import { v2Api, type V2HomeData } from '../../api/v2';
+import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { Avatar } from '../../components/Avatar';
 import { LoadState } from '../../components/LoadState';
 import {
@@ -78,6 +80,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [loadErrorMsg, setLoadErrorMsg] = useState<string | null>(null);
   const [valStatus, setValStatus] = useState<ListenerStatus>(listenerStatus());
   const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
+  const reduced = useReducedMotion();
+
+  const cardEnter = (delay = 0) =>
+    reduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 10 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.24, delay, ease: [0.22, 1, 0.36, 1] as const }
+        };
 
   const loadData = useCallback(() => {
     v2Api
@@ -169,19 +181,34 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </button>
 
-        <button
+        <motion.button
           type="button"
+          whileTap={reduced ? undefined : { scale: 0.9 }}
           onClick={onOpenNotifications}
           aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
           className="w-10 h-10 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#0b2545] relative shrink-0 cursor-pointer shadow-xs"
         >
-          <Bell size={18} />
+          <motion.span
+            animate={
+              unread > 0 && !reduced
+                ? { rotate: [0, -14, 14, -8, 8, 0] }
+                : { rotate: 0 }
+            }
+            transition={{ duration: 0.65, repeat: unread > 0 ? Infinity : 0, repeatDelay: 4.5 }}
+          >
+            <Bell size={18} />
+          </motion.span>
           {unread > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white">
+            <motion.span
+              initial={reduced ? false : { scale: 0 }}
+              animate={{ scale: 1 }}
+              transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+              className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white"
+            >
               {unread > 9 ? '9+' : unread}
-            </span>
+            </motion.span>
           )}
-        </button>
+        </motion.button>
       </div>
 
       {/* 3. Alerta roja fija si el Validador Yape/Plin está apagado */}
@@ -222,13 +249,21 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       )}
 
       {/* 2. Ventas de hoy (tarjeta principal) */}
-      <button
+      <motion.button
         type="button"
+        {...cardEnter(0.03)}
+        whileTap={reduced ? undefined : { scale: 0.985 }}
         onClick={() => onNavigateTab('ventas')}
-        className="w-full text-left p-4.5 bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#254bdb] rounded-3xl text-white shadow-xl shadow-blue-900/20 space-y-3 cursor-pointer active:scale-[0.99] transition"
+        className="w-full text-left p-4.5 bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#254bdb] rounded-3xl text-white shadow-xl shadow-blue-900/20 space-y-3 cursor-pointer"
       >
         <div className="flex items-center justify-between">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-blue-200">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-200">
+            {valStatus === 'ACTIVE' && (
+              <span className="relative flex h-2 w-2" aria-hidden="true">
+                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+              </span>
+            )}
             Ventas de hoy
           </span>
           <span className="text-[11px] font-bold bg-white/15 px-2.5 py-0.5 rounded-full">
@@ -237,7 +272,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
 
         <div className="text-3xl font-black tracking-tight tabular-nums">
-          {soles(data.today_sales.total_cents)}
+          <AnimatedAmount cents={data.today_sales.total_cents} />
         </div>
 
         <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/15 text-[10px]">
@@ -261,10 +296,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <ChevronRight size={15} />
           </div>
         )}
-      </button>
+      </motion.button>
 
       {/* 4. Accesos rápidos (4) */}
-      <div className="grid grid-cols-4 gap-2">
+      <motion.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">
         <button
           type="button"
           onClick={onOpenCharge}
@@ -313,7 +348,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
           <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Mis productos</span>
         </button>
-      </div>
+      </motion.div>
 
       {/* 5. Tarjeta Mis productos (con los íconos de los 6 productos) */}
       <button
@@ -432,14 +467,16 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         ) : (
           <div className="space-y-2">
-            {data.recent_sales.map((s) => {
+            {data.recent_sales.map((s, idx) => {
               const isPending = s.status === 'PENDING';
               return (
-                <button
+                <motion.button
                   key={s.id}
                   type="button"
+                  {...cardEnter(0.12 + idx * 0.035)}
+                  whileTap={reduced ? undefined : { scale: 0.985 }}
                   onClick={() => (onOpenSaleDetail ? onOpenSaleDetail(s.id) : onNavigateTab('ventas'))}
-                  className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer hover:border-[#b6ccfd] transition"
+                  className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer hover:border-[#b6ccfd] transition-colors"
                 >
                   <div className="min-w-0">
                     <p className="text-xs font-bold text-[#0b2545] truncate">
@@ -459,7 +496,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       {isPending ? 'Pendiente' : 'Validada'}
                     </span>
                   </div>
-                </button>
+                </motion.button>
               );
             })}
           </div>

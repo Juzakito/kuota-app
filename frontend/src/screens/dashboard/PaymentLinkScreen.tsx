@@ -1,15 +1,15 @@
 // K3–K5 · Monto y productos de Mi catálogo (V5), QR/código 360pay (K4), recordatorios WhatsApp y Pago recibido (K5).
 import React, { useState, useEffect, useRef } from 'react';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { api, ApiError } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { profilesApi } from '../../api/profiles';
 import { isCancelled, newIdempotencyKey, paymentsApi, type PaymentLink } from '../../api/payments';
 import { dispatchEmergingAlert } from '../../services/notificationAlerts';
+import { SuccessBurst } from '../../components/SuccessBurst';
 import { track } from '../../lib/analytics';
 import {
   ArrowRight,
-  CheckCircle2,
   Copy,
   ArrowLeft,
   ShieldCheck,
@@ -77,6 +77,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
   initialConcept = null
 }) => {
   const toast = useToast();
+  const reduced = useReducedMotion();
   const [amountStr, setAmountStr] = useState<string>(initialAmountCents ? String((initialAmountCents / 100).toFixed(2)) : '50');
   const [concept, setConcept] = useState<string>(initialConcept ?? '');
   const [catalog, setCatalog] = useState<Array<{ id: string; name: string; price_cents: number }>>([]);
@@ -573,7 +574,12 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
           </div>
         </div>
       ) : link && !paymentSuccess ? (
-        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-md space-y-3.5">
+        <motion.section
+          initial={reduced ? false : { opacity: 0, y: 12, scale: 0.97 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+          className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-md space-y-3.5"
+        >
           <div className="flex items-center justify-between gap-2">
             <h2 className="flex items-center gap-2 text-sm font-black text-[#0b2545]">
               <QrIcon size={18} aria-hidden="true" /> Cobro listo
@@ -715,12 +721,15 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
               <Plus size={13} aria-hidden="true" /> Nuevo cobro
             </button>
           </div>
-        </section>
+        </motion.section>
       ) : link ? (
-        <section className="p-6 bg-white rounded-3xl border border-emerald-200 shadow-md text-center space-y-3">
-          <div className="w-16 h-16 mx-auto rounded-full bg-emerald-500 text-white flex items-center justify-center">
-            <CheckCircle2 size={34} aria-hidden="true" />
-          </div>
+        <motion.section
+          initial={reduced ? false : { opacity: 0, scale: 0.94, y: 10 }}
+          animate={{ opacity: 1, scale: 1, y: 0 }}
+          transition={{ type: 'spring', stiffness: 360, damping: 26 }}
+          className="p-6 bg-white rounded-3xl border border-emerald-200 shadow-md text-center space-y-3"
+        >
+          <SuccessBurst size="lg" />
           <h3 className="text-lg font-black text-[#0b2545]">
             {buyerName.trim() ? `¡Te pagó ${buyerName.trim()}!` : '¡Pago recibido!'}
           </h3>
@@ -736,7 +745,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
             <button
               type="button"
               onClick={resetFlow}
-              className="flex-1 h-11 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-sm font-bold cursor-pointer"
+              className="flex-1 h-11 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-sm font-bold cursor-pointer active:scale-95 transition"
             >
               Nuevo cobro
             </button>
@@ -746,12 +755,12 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
                 resetFlow();
                 onNavigateTab('ventas');
               }}
-              className="flex-1 h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-sm font-bold cursor-pointer"
+              className="flex-1 h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-sm font-bold cursor-pointer active:scale-95 transition"
             >
               Ver ventas y boleta
             </button>
           </div>
-        </section>
+        </motion.section>
       ) : null}
     </div>
   );

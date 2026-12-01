@@ -25,6 +25,7 @@ import { sendMerchantWhatsAppText } from './agent.routes.js';
 import { renderBoletaHtml } from '../integrations/sunatBilling.js';
 import { chargeRecurringSubscription, verifyBankAccountOwnership } from '../integrations/billingAndBank.js';
 import { nextWorkshop, unreadCount } from './notifications.js';
+import { classifyPaymentNotification } from '../security/paymentNotificationClassifier.js';
 
 export const merchantV2Router = Router();
 
@@ -77,9 +78,27 @@ merchantV2Router.post('/sales/ingest', async (req, res) => {
 
     const appPackage = typeof ev?.app_package === 'string' ? ev.app_package.trim().slice(0, 80) : '';
     const rawText = typeof ev?.raw_text === 'string' ? ev.raw_text.trim().slice(0, 240) : '';
-    const source = classifyListenerSource(appPackage, rawText, ev?.channel);
-    const payerName = typeof ev?.payer_name === 'string' && ev.payer_name.trim() ? ev.payer_name.trim().slice(0, 80) : null;
-    const opRef = typeof ev?.operation_ref === 'string' && ev.operation_ref.trim() ? ev.operation_ref.trim().slice(0, 40) : null;
+    const rawTitle = typeof ev?.title === 'string' ? ev.title.trim().slice(0, 120) : '';
+
+    // Defensa en profundidad v3.5.2: valida en servidor que la notificación sea realmente un INGRESO recibido
+    // y nunca un yapeo de pago saliente, pago de servicios, recarga, promo o solicitud de cobro.
+    const classified = rawText || rawTitle ? classifyPaymentNotification(rawTitle, rawText, appPackage) : null;
+    if (classified && classified.direction === 'OUTGOING') {
+      results.push({ client_id: clientId, sale_id: null, status: 'REJECTED', reason: 'OUTGOING_PAYMENT' });
+      continue;
+    }
+    if (classified && classified.direction === 'IGNORED') {
+      results.push({ client_id: clientId, sale_id: null, status: 'REJECTED', reason: 'NOT_INCOMING_PAYMENT' });
+      continue;
+    }
+
+    const source = classifyListenerSource(appPackage, rawText, ev?.channel ?? classified?.channel);
+    const payerName =
+      (typeof ev?.payer_name === 'string' && ev.payer_name.trim() ? ev.payer_name.trim().slice(0, 80) : null) ||
+      (classified?.payerName ? classified.payerName.slice(0, 80) : null);
+    const opRef =
+      (typeof ev?.operation_ref === 'string' && ev.operation_ref.trim() ? ev.operation_ref.trim().slice(0, 40) : null) ||
+      (classified?.operationRef ? classified.operationRef.slice(0, 40) : null);
     const rawTs = Number(ev?.device_timestamp);
     const minTs = Date.UTC(2020, 0, 1);
     const maxTs = Date.now() + 86_400_000;
