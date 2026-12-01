@@ -1057,4 +1057,151 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(disc.status, 200);
     assert.equal(disc.body.disconnected, true);
   });
+
+  test('v3.4 · OpenWA (Open Source WhatsApp API Gateway): QR real, código de 8 dígitos, webhook firmado HMAC, menú numerado 1/2/3 -> pedido O1 360 Pay y ack READ', async () => {
+    const signOpenWa = (payload: unknown) => {
+      const raw = JSON.stringify(payload);
+      const secret = (process.env.OPENWA_WEBHOOK_SECRET || process.env.WHATSAPP_VERIFY_TOKEN || 'kuota_openwa_webhook_secret_2026').trim();
+      const effectiveSecret = secret.length >= 16 ? secret : `${secret}_kuota_openwa_sec`;
+      return {
+        raw,
+        sig: 'sha256=' + crypto.createHmac('sha256', effectiveSecret).update(raw).digest('hex')
+      };
+    };
+
+    // 1. Conectar sesión OpenWA con gateway de pruebas -> devuelve QR PNG Data URL + webhook registrado
+    const conn = await call(
+      'POST',
+      '/agent/openwa/connect',
+      {
+        custom_base_url: 'http://openwa.test',
+        custom_api_key: 'owa_test_master_key_1234567890',
+        phone_number: '933643445'
+      },
+      merchantA.headers
+    );
+    assert.equal(conn.status, 200);
+    assert.ok(conn.body.session_id);
+    assert.ok(String(conn.body.qr_code).startsWith('data:image/png;base64,'));
+    assert.equal(conn.body.webhook_registered, true);
+    const sessionId = conn.body.session_id as string;
+
+    // 2. Solicitar código de vinculación real de 8 dígitos (para vincular desde el mismo celular sin cámara)
+    const pair = await call(
+      'POST',
+      '/agent/openwa/pairing-code',
+      { phone_number: '933643445' },
+      merchantA.headers
+    );
+    assert.equal(pair.status, 200);
+    assert.equal(pair.body.formatted_code, 'KUOT-8291');
+
+    // 3. Webhook con firma inválida -> 401
+    const badSig = await call(
+      'POST',
+      '/agent/webhook/openwa',
+      { event: 'session.authenticated', sessionId, data: { phone: '51933643445' } },
+      { 'X-OpenWA-Signature': 'sha256=0000000000000000000000000000000000000000000000000000000000000000' }
+    );
+    assert.equal(badSig.status, 401);
+    assert.equal(badSig.body.error?.code, 'INVALID_OPENWA_SIGNATURE');
+
+    // 4. Webhook firmado `session.authenticated` -> marca OpenWA como ready en vivo
+    const authPayload = {
+      event: 'session.authenticated',
+      timestamp: new Date().toISOString(),
+      sessionId,
+      data: { sessionId, phone: '51933643445', pushName: 'Modas Ana WA' }
+    };
+    const signedAuth = signOpenWa(authPayload);
+    const authRes = await call('POST', '/agent/webhook/openwa', authPayload, { 'X-OpenWA-Signature': signedAuth.sig });
+    assert.equal(authRes.status, 200);
+    assert.equal(authRes.body.status, 'ready');
+
+    const ov = await call('GET', '/agent/overview', undefined, merchantA.headers);
+    assert.equal(ov.status, 200);
+    assert.equal(ov.body.active_provider, 'OPENWA');
+    assert.equal(ov.body.openwa.live, true);
+    assert.equal(ov.body.openwa.phone, '51933643445');
+
+    // 5. Prueba de envío directo vía OpenWA (sin Meta ni ventana de 24h!)
+    const testWa = await call('POST', '/agent/whatsapp/test', { to_phone: '933643445' }, merchantA.headers);
+    assert.equal(testWa.status, 200);
+    assert.equal(testWa.body.provider, 'OPENWA');
+    assert.equal(testWa.body.delivered, true);
+    assert.equal(testWa.body.used_template, null);
+
+    // 6. Cliente escribe por WhatsApp (llega por webhook OpenWA con senderPhone @lid resuelto)
+    const msg1 = {
+      event: 'message.received',
+      timestamp: new Date().toISOString(),
+      sessionId,
+      data: {
+        id: 'false_51944887766@c.us_OWA001',
+        from: '12345678901234@lid',
+        senderPhone: '51944887766',
+        to: '51933643445@c.us',
+        body: 'Hola, qué productos tienen?',
+        type: 'text',
+        kind: 'individual',
+        isGroup: false,
+        fromMe: false,
+        contact: { pushName: 'Camila OpenWA' }
+      }
+    };
+    const sMsg1 = signOpenWa(msg1);
+    const rMsg1 = await call('POST', '/agent/webhook/openwa', msg1, { 'X-OpenWA-Signature': sMsg1.sig });
+    assert.equal(rMsg1.status, 200);
+    assert.equal(rMsg1.body.processed.delivery_provider, 'OPENWA');
+    assert.equal(rMsg1.body.processed.delivery_status, 'SENT');
+    const convId = rMsg1.body.processed.conversation_id as string;
+    const replyId = rMsg1.body.processed.wamid as string;
+
+    // 7. Cliente responde simplemente "1" -> resuelve opción #1 del menú OpenWA y crea pedido O1 con 360 Pay!
+    const msg2 = {
+      event: 'message.received',
+      timestamp: new Date().toISOString(),
+      sessionId,
+      data: {
+        id: 'false_51944887766@c.us_OWA002',
+        from: '51944887766@c.us',
+        to: '51933643445@c.us',
+        body: '1',
+        type: 'text',
+        kind: 'individual',
+        isGroup: false,
+        fromMe: false,
+        contact: { pushName: 'Camila OpenWA' }
+      }
+    };
+    const sMsg2 = signOpenWa(msg2);
+    const rMsg2 = await call('POST', '/agent/webhook/openwa', msg2, { 'X-OpenWA-Signature': sMsg2.sig });
+    assert.equal(rMsg2.status, 200);
+    assert.equal(rMsg2.body.processed.delivery_provider, 'OPENWA');
+    assert.ok(rMsg2.body.processed.store_order_id);
+    assert.ok(rMsg2.body.processed.pay360_code);
+
+    // 8. Webhook `message.ack` -> actualiza estado del mensaje enviado a READ
+    const ackPayload = {
+      event: 'message.ack',
+      timestamp: new Date().toISOString(),
+      sessionId,
+      data: { messageId: replyId, status: 'read' }
+    };
+    const sAck = signOpenWa(ackPayload);
+    const rAck = await call('POST', '/agent/webhook/openwa', ackPayload, { 'X-OpenWA-Signature': sAck.sig });
+    assert.equal(rAck.status, 200);
+
+    const conv = await call('GET', `/agent/conversations/${convId}`, undefined, merchantA.headers);
+    assert.equal(conv.status, 200);
+    assert.equal(conv.body.active_provider, 'OPENWA');
+    const acked = (conv.body.messages as Json[]).find((m) => m.wamid === replyId);
+    assert.ok(acked);
+    assert.equal(acked.delivery_status, 'READ');
+
+    // 9. Desconectar OpenWA cleanly
+    const discOwa = await call('POST', '/agent/openwa/disconnect', { clear_custom: true }, merchantA.headers);
+    assert.equal(discOwa.status, 200);
+    assert.equal(discOwa.body.disconnected, true);
+  });
 });

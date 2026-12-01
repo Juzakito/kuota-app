@@ -114,12 +114,27 @@ export interface AgentOverview {
   status: 'INACTIVE' | 'ONLINE' | 'PAUSED';
   is_formal: boolean;
   sandbox?: boolean;
+  active_provider?: 'OPENWA' | 'META_WHATSAPP' | 'SANDBOX';
   plan: {
     code: string;
     name: string;
     monthly_limit: number;
     used_this_month: number;
     limit_reached: boolean;
+  };
+  openwa?: {
+    gateway_configured: boolean;
+    platform_gateway_configured: boolean;
+    has_custom_gateway: boolean;
+    custom_base_url: string | null;
+    session_id: string | null;
+    session_name: string | null;
+    status: string;
+    live: boolean;
+    phone: string | null;
+    push_name: string | null;
+    connected_at: string | null;
+    webhook_url: string;
   };
   meta_cloud?: {
     mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'SANDBOX';
@@ -264,7 +279,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '12',
+          'X-App-Version-Code': '13',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -325,6 +340,61 @@ export const v2Api = {
     apiRequest<{ connected?: boolean; disconnected?: boolean; mode: string; verified_name?: string | null; webhook_url?: string }>('/agent/meta-cloud', {
       method: 'PUT',
       body: JSON.stringify(data)
+    }),
+  connectOpenWa: (data?: {
+    phone_number?: string;
+    custom_base_url?: string;
+    custom_api_key?: string;
+    request_pairing_code?: boolean;
+  }) =>
+    apiRequest<{
+      connected: boolean;
+      gateway_source: 'PLATFORM' | 'MERCHANT';
+      session_id: string;
+      session_name: string;
+      status: string;
+      qr_code: string | null;
+      pairing_code: string | null;
+      formatted_pairing_code: string | null;
+      phone: string | null;
+      push_name: string | null;
+      webhook_registered: boolean;
+      webhook_url: string;
+    }>('/agent/openwa/connect', {
+      method: 'POST',
+      body: JSON.stringify(data ?? {})
+    }),
+  getOpenWaStatus: () =>
+    apiRequest<{
+      gateway_configured: boolean;
+      session_id: string | null;
+      status: string;
+      connected: boolean;
+      qr_code: string | null;
+      phone: string | null;
+      push_name: string | null;
+      last_error: string | null;
+    }>('/agent/openwa/status'),
+  requestOpenWaPairingCode: (data: {
+    phone_number: string;
+    custom_base_url?: string;
+    custom_api_key?: string;
+  }) =>
+    apiRequest<{
+      already_connected: boolean;
+      session_id: string;
+      status: string;
+      phone: string;
+      pairing_code: string | null;
+      formatted_code: string | null;
+    }>('/agent/openwa/pairing-code', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  disconnectOpenWa: (clear_custom = false) =>
+    apiRequest<{ disconnected: boolean; status: string }>('/agent/openwa/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ clear_custom })
     }),
   testAgentWhatsApp: (to_phone?: string) =>
     apiRequest<{
