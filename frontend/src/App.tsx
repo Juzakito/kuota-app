@@ -15,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { KuotaBiometric } from './plugins/kuotaBiometric';
+import { loginWithBiometric } from './services/biometricPin';
 import { verifyDeviceBeforeCharge } from './plugins/kuotaIntegrity';
 import { useSecureScreen } from './plugins/kuotaSecure';
 import { useToast } from './components/toast-context';
@@ -336,17 +337,27 @@ function AppShell() {
     try {
       if (!pinOnly && isBiometricEnabled()) {
         try {
-          await KuotaBiometric.authenticate({
-            title: 'Desbloquear Kuota',
-            subtitle: 'Usa tu huella o rostro',
-            negativeText: 'Usar PIN'
-          });
+          const st = await KuotaBiometric.status();
+          if (st.hasSigningKey) {
+            // Desbloqueo estilo Yape: desafío firmado con llave EC P-256 en hardware + verificación en servidor
+            await loginWithBiometric({
+              merchantId: getMerchantId(),
+              title: 'Desbloquear Kuota',
+              subtitle: 'Usa tu huella o rostro para validar tu acceso'
+            });
+          } else {
+            await KuotaBiometric.authenticate({
+              title: 'Desbloquear Kuota',
+              subtitle: 'Usa tu huella o rostro',
+              negativeText: 'Usar PIN'
+            });
+          }
           setLocked(false);
           return;
         } catch (e: any) {
-          if (e?.code === 'INVALIDATED' || e?.code === 'NOT_REGISTERED') {
+          if (e?.code === 'INVALIDATED' || e?.code === 'NOT_REGISTERED' || e?.code === 'BIOMETRIC_KEY_NOT_FOUND') {
             setBiometricEnabled(false);
-            toastRef.current.info('Registra tu huella nuevamente desde Mi cuenta.');
+            toastRef.current.info('Las huellas de tu teléfono cambiaron. Vuelve a vincular tu huella en Mi cuenta.');
           }
         }
       }

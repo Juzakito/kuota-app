@@ -9,6 +9,8 @@ export interface BiometricAvailability {
 export interface BiometricStatus extends BiometricAvailability {
   /** Kuota ya tiene su registro vinculado a las huellas del teléfono. */
   registered: boolean;
+  /** Tiene llave asimétrica EC P-256 activa en el Enclave Seguro / Android Keystore (modelo Yape). */
+  hasSigningKey?: boolean;
   /** Cambiaron las huellas del teléfono: el registro anterior ya no vale. */
   invalidated: boolean;
 }
@@ -26,6 +28,11 @@ interface KuotaBiometricPlugin {
   authenticate(options: { title?: string; subtitle?: string; negativeText?: string }): Promise<void>;
   /** Quita el registro (borra la clave del teléfono). */
   disable(): Promise<void>;
+  /**
+   * Arquitectura Yape: crea llave EC P-256 en hardware (Android Keystore / iOS Secure Enclave),
+   * pide la huella en el sensor y devuelve solo la llave pública SPKI DER base64 (sin guardar PIN).
+   */
+  enrollSigningKey(options?: { title?: string; subtitle?: string; negativeText?: string }): Promise<{ publicKey: string; enrolled: boolean; algorithm: string }>;
   /**
    * P1-5: crea la llave EC P-256 en el Keystore y devuelve la llave pública SPKI base64.
    * Llama una vez por dispositivo al registrar la biometría.
@@ -54,6 +61,9 @@ export const KuotaBiometric = registerPlugin<KuotaBiometricPlugin>('KuotaBiometr
       throw Object.assign(new Error('Biometría no disponible en el navegador.'), { code: 'FAILED' });
     },
     disable: async () => {},
+    enrollSigningKey: async () => {
+      throw Object.assign(new Error('Biometría no disponible en el navegador.'), { code: 'FAILED' });
+    },
     registerSigningKey: async () => {
       throw Object.assign(new Error('Biometría no disponible en el navegador.'), { code: 'FAILED' });
     },

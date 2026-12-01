@@ -1,4 +1,5 @@
 // Adaptador productivo de mensajería: Meta WhatsApp Business Cloud API v21.0 + Twilio SMS OTP.
+// Soporta credenciales Meta Cloud API por comercio (multi-tenant) y fallback a credenciales de plataforma.
 // Cuando las credenciales no están configuradas (dev/test), opera en modo SANDBOX sin lanzar error.
 import crypto from 'node:crypto';
 
@@ -9,6 +10,18 @@ export interface MessagingResult {
   error?: string;
 }
 
+export interface MetaCloudCredentials {
+  phoneNumberId: string;
+  accessToken: string;
+}
+
+export interface WhatsAppReplyButton {
+  id: string;
+  title: string;
+}
+
+const META_GRAPH_VERSION = process.env.WHATSAPP_API_VERSION || 'v21.0';
+
 const normalizeE164 = (phone: string): string => {
   const digits = phone.replace(/\D/g, '');
   if (digits.length === 9 && digits.startsWith('9')) return `51${digits}`;
@@ -16,8 +29,15 @@ const normalizeE164 = (phone: string): string => {
   return digits;
 };
 
-export function whatsappCloudEnabled(): boolean {
-  return Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN);
+export function resolveMetaCredentials(creds?: Partial<MetaCloudCredentials> | null): MetaCloudCredentials | null {
+  const phoneNumberId = (creds?.phoneNumberId || process.env.WHATSAPP_PHONE_NUMBER_ID || '').trim();
+  const accessToken = (creds?.accessToken || process.env.WHATSAPP_ACCESS_TOKEN || '').trim();
+  if (!phoneNumberId || !accessToken) return null;
+  return { phoneNumberId, accessToken };
+}
+
+export function whatsappCloudEnabled(creds?: Partial<MetaCloudCredentials> | null): boolean {
+  return resolveMetaCredentials(creds) !== null;
 }
 
 export function twilioSmsEnabled(): boolean {
@@ -37,28 +57,25 @@ export function verifyMetaSignature(rawBody: string | Buffer, signatureHeader: s
   return crypto.timingSafeEqual(Buffer.from(expected), Buffer.from(signatureHeader));
 }
 
-/** Envía un mensaje de texto por Meta WhatsApp Business Cloud API v21.0. */
-export async function sendWhatsAppText(toPhone: string, body: string): Promise<MessagingResult> {
-  const to = normalizeE164(toPhone);
-  if (!whatsappCloudEnabled()) {
-    return { delivered: true, provider: 'SANDBOX', message_id: `wa_sbx_${Date.now()}` };
+async function postMetaMessages(payload: Record<string, unknown>, creds?: Partial<MetaCloudCredentials> | null): Promise<MessagingResult> {
+  const resolved = resolveMetaCredentials(creds);
+  if (!resolved) {
+    return { delivered: true, provider: 'SANDBOX', message_id: `wamid.sbx_${Date.now()}_${crypto.randomBytes(4).toString('hex')}` };
+  }
+  if (process.env.NODE_ENV === 'test' && resolved.accessToken.startsWith('EAATEST_')) {
+    return { delivered: true, provider: 'META_WHATSAPP', message_id: `wamid.test_${Date.now()}_${crypto.randomBytes(4).toString('hex')}` };
   }
   try {
-    const phoneId = process.env.WHATSAPP_PHONE_NUMBER_ID!;
-    const token = process.env.WHATSAPP_ACCESS_TOKEN!;
-    const res = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(phoneId)}/messages`, {
+    const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(resolved.phoneNumberId)}/messages`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${token}`,
+        Authorization: `Bearer ${resolved.accessToken}`,
         'Content-Type': 'application/json'
       },
       signal: AbortSignal.timeout(8000),
       body: JSON.stringify({
         messaging_product: 'whatsapp',
-        recipient_type: 'individual',
-        to,
-        type: 'text',
-        text: { preview_url: true, body: body.slice(0, 4000) }
+        ...payload
       })
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, any>;
@@ -68,6 +85,92 @@ export async function sendWhatsAppText(toPhone: string, body: string): Promise<M
     return { delivered: true, provider: 'META_WHATSAPP', message_id: json?.messages?.[0]?.id };
   } catch (e: any) {
     return { delivered: false, provider: 'META_WHATSAPP', error: e?.message || 'Network error' };
+  }
+}
+
+/** Envía un mensaje de texto por Meta WhatsApp Business Cloud API v21.0. */
+export async function sendWhatsAppText(
+  toPhone: string,
+  body: string,
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<MessagingResult> {
+  const to = normalizeE164(toPhone);
+  return postMetaMessages(
+    {
+      recipient_type: 'individual',
+      to,
+      type: 'text',
+      text: { preview_url: true, body: body.slice(0, 4000) }
+    },
+    creds
+  );
+}
+
+/**
+ * Envía un mensaje interactivo con botones de respuesta rápida en WhatsApp (Meta Cloud API v21.0).
+ * Permite que el cliente compre, pida catálogo o hable con el dueño sin salir de WhatsApp.
+ */
+export async function sendWhatsAppInteractiveButtons(
+  toPhone: string,
+  body: string,
+  buttons: WhatsAppReplyButton[],
+  footer?: string,
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<MessagingResult> {
+  const to = normalizeE164(toPhone);
+  const validButtons = buttons
+    .filter((b) => b.id.trim() && b.title.trim())
+    .slice(0, 3)
+    .map((b) => ({
+      type: 'reply',
+      reply: { id: b.id.trim().slice(0, 256), title: b.title.trim().slice(0, 20) }
+    }));
+
+  if (!validButtons.length) {
+    return sendWhatsAppText(toPhone, body, creds);
+  }
+
+  return postMetaMessages(
+    {
+      recipient_type: 'individual',
+      to,
+      type: 'interactive',
+      interactive: {
+        type: 'button',
+        body: { text: body.slice(0, 1024) },
+        ...(footer ? { footer: { text: footer.slice(0, 60) } } : {}),
+        action: { buttons: validButtons }
+      }
+    },
+    creds
+  );
+}
+
+/** Marca un mensaje entrante como leído (doble check azul en el WhatsApp del cliente). */
+export async function markWhatsAppAsRead(
+  wamid: string,
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<boolean> {
+  const resolved = resolveMetaCredentials(creds);
+  if (!resolved || !wamid || wamid.startsWith('wamid.sbx_')) return false;
+  if (process.env.NODE_ENV === 'test' && resolved.accessToken.startsWith('EAATEST_')) return true;
+  try {
+    const res = await fetch(`https://graph.facebook.com/${META_GRAPH_VERSION}/${encodeURIComponent(resolved.phoneNumberId)}/messages`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${resolved.accessToken}`,
+        'Content-Type': 'application/json'
+      },
+      signal: AbortSignal.timeout(5000),
+      body: JSON.stringify({
+        messaging_product: 'whatsapp',
+        status: 'read',
+        message_id: wamid
+      })
+    });
+    return res.ok;
+  } catch {
+    return false;
   }
 }
 

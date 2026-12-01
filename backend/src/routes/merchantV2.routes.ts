@@ -21,6 +21,7 @@ import { RUC_IN_REVIEW, RUC_NOT_YOURS, rucOwnership } from '../security/rucOwner
 import { addHours, formatSoles, limaDate, limaDayStart, nowIso, parseTime } from '../security/time.js';
 import { sunatService } from '../services/sunat.service.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
+import { merchantMetaCreds } from './agent.routes.js';
 import { renderBoletaHtml } from '../integrations/sunatBilling.js';
 import { chargeRecurringSubscription, verifyBankAccountOwnership } from '../integrations/billingAndBank.js';
 import { nextWorkshop, unreadCount } from './notifications.js';
@@ -174,7 +175,8 @@ merchantV2Router.post('/sales/ingest', async (req, res) => {
           .prepare("INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, 'AGENT', ?, ?)")
           .run('amsg_' + uuidv4().substring(0, 10), reconciledAgent.conversation_id, confirmText, occurredIso);
         if (reconciledAgent.customer_phone) {
-          await sendWhatsAppText(String(reconciledAgent.customer_phone), confirmText);
+          const agCfg = (await db.prepare('SELECT meta_phone_number_id, meta_access_token_enc FROM agent_configs WHERE merchant_id = ?').get(merchant.id)) as Record<string, any> | undefined;
+          await sendWhatsAppText(String(reconciledAgent.customer_phone), confirmText, merchantMetaCreds(agCfg));
         }
       }
     }

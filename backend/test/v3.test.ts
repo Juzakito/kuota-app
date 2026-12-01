@@ -7,6 +7,7 @@
 //   - Fase 4: Crédito por niveles comprando a un comercio de la Red de Proveedores
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -440,5 +441,285 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(prods.body.products.find((p: Json) => p.code === 'AGENTIC_STORE').status, 'ACTIVE');
     assert.equal(prods.body.products.find((p: Json) => p.code === 'BNPL_DAILY').status, 'ACTIVE');
     assert.equal(prods.body.products.find((p: Json) => p.code === 'LEVEL_CREDIT').status, 'ACTIVE');
+  });
+
+  test('v3.1 · Agente WhatsApp Meta Cloud API multi-comercio: cifrado de token, webhook por phone_number_id, botones interactivos y estados READ', async () => {
+    // 1. Activar suscripción del Agente de ventas
+    const sub = await call(
+      'POST',
+      '/merchants/me/v2/subscriptions',
+      { product_code: 'SALES_AGENT', plan_code: 'BASICO', billing_cycle: 'MONTHLY' },
+      merchantA.headers
+    );
+    assert.equal(sub.status, 201);
+
+    // 2. Guardar credenciales Meta Cloud API propias del comercio (token cifrado AES-256-GCM en BD)
+    const metaPhoneId = '109876543210987';
+    const saveMeta = await call(
+      'PUT',
+      '/agent/meta-cloud',
+      {
+        phone_number_id: metaPhoneId,
+        waba_id: '209876543210111',
+        access_token: 'EAATEST_super_secret_meta_cloud_token_001',
+        display_phone: '987111222'
+      },
+      merchantA.headers
+    );
+    assert.equal(saveMeta.status, 200);
+    assert.equal(saveMeta.body.connected, true);
+    assert.equal(saveMeta.body.mode, 'MERCHANT_META_CLOUD');
+
+    // Overview muestra estado Meta Cloud live pero NUNCA filtra el token
+    const ov = await call('GET', '/agent/overview', undefined, merchantA.headers);
+    assert.equal(ov.status, 200);
+    assert.equal(ov.body.meta_cloud.mode, 'MERCHANT_META_CLOUD');
+    assert.equal(ov.body.meta_cloud.live, true);
+    assert.equal(ov.body.meta_cloud.phone_number_id, metaPhoneId);
+    assert.equal(ov.body.meta_cloud.has_custom_token, true);
+    assert.equal(JSON.stringify(ov.body).includes('EAATEST_super_secret'), false);
+
+    // 3. Prueba de envío directo vía Meta Cloud API
+    const testSend = await call('POST', '/agent/whatsapp/test', { to_phone: '987111222' }, merchantA.headers);
+    assert.equal(testSend.status, 200);
+    assert.equal(testSend.body.provider, 'META_WHATSAPP');
+    assert.equal(testSend.body.delivered, true);
+    assert.ok(String(testSend.body.message_id).startsWith('wamid.test_'));
+
+    // 4. Webhook entrante oficial de Meta enrutado automáticamente por metadata.phone_number_id
+    const inbound1 = await call('POST', '/agent/webhook/whatsapp', {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { display_phone_number: '51987111222', phone_number_id: metaPhoneId },
+                contacts: [{ wa_id: '51944556677', profile: { name: 'Mateo WhatsApp' } }],
+                messages: [
+                  {
+                    from: '51944556677',
+                    id: 'wamid.in_0001',
+                    type: 'text',
+                    text: { body: 'Hola, cuánto cuesta la Casaca Denim Premium?' }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    });
+    assert.equal(inbound1.status, 200);
+    assert.ok(Array.isArray(inbound1.body.processed));
+    assert.equal(inbound1.body.processed.length, 1);
+    const firstProcessed = inbound1.body.processed[0] as Json;
+    assert.equal(firstProcessed.delivery_provider, 'META_WHATSAPP');
+    assert.equal(firstProcessed.delivery_status, 'SENT');
+    assert.ok(firstProcessed.conversation_id);
+    assert.ok(Array.isArray(firstProcessed.buttons) && firstProcessed.buttons.length >= 2);
+    const convId = firstProcessed.conversation_id as string;
+    const replyWamid = firstProcessed.wamid as string;
+
+    // 5. Webhook de botón interactivo nativo ORDER:<prodId> -> genera cobro pendiente en WhatsApp
+    const inbound2 = await call('POST', '/agent/webhook/whatsapp', {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { display_phone_number: '51987111222', phone_number_id: metaPhoneId },
+                contacts: [{ wa_id: '51944556677', profile: { name: 'Mateo WhatsApp' } }],
+                messages: [
+                  {
+                    from: '51944556677',
+                    id: 'wamid.in_0002',
+                    type: 'interactive',
+                    interactive: {
+                      type: 'button_reply',
+                      button_reply: { id: `ORDER:${prodCasacaId}`, title: 'Pedir Casaca' }
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    });
+    assert.equal(inbound2.status, 200);
+    assert.ok(Array.isArray(inbound2.body.processed) && inbound2.body.processed.length === 1);
+    assert.ok((inbound2.body.processed[0] as Json).payment_request_id);
+
+    // 6. Webhook de estado READ desde Meta -> actualiza delivery_status del wamid a READ
+    const statusUpdate = await call('POST', '/agent/webhook/whatsapp', {
+      object: 'whatsapp_business_account',
+      entry: [
+        {
+          changes: [
+            {
+              value: {
+                metadata: { display_phone_number: '51987111222', phone_number_id: metaPhoneId },
+                statuses: [{ id: replyWamid, status: 'read', recipient_id: '51944556677' }]
+              }
+            }
+          ]
+        }
+      ]
+    });
+    assert.equal(statusUpdate.status, 200);
+    assert.equal(statusUpdate.body.statuses_updated, 1);
+
+    // 7. Consultar conversación G5: verifica whatsapp_chat_url, meta_cloud_live y tick READ
+    const convDetail = await call('GET', `/agent/conversations/${convId}`, undefined, merchantA.headers);
+    assert.equal(convDetail.status, 200);
+    assert.equal(convDetail.body.meta_cloud_live, true);
+    assert.ok(String(convDetail.body.whatsapp_chat_url).includes('https://wa.me/51944556677'));
+    const readMsg = (convDetail.body.messages as Json[]).find((m) => m.wamid === replyWamid);
+    assert.ok(readMsg);
+    assert.equal(readMsg.delivery_status, 'READ');
+    assert.equal(readMsg.delivery_provider, 'META_WHATSAPP');
+
+    // 8. Simulador de mensaje entrante en Sandbox funciona sobre el mismo comercio
+    const sim = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      { customer_name: 'Mateo WhatsApp', customer_phone: '944556677', text: 'catalogo' },
+      merchantA.headers
+    );
+    assert.equal(sim.status, 201);
+    assert.equal(sim.body.sandbox, true);
+    assert.ok(sim.body.result?.conversation_id);
+  });
+
+  test('v3.1 · Biometría estilo Yape (Enclave Seguro / Keystore EC P-256 + PIN + OTP + login sin PIN + revocación)', async () => {
+    const devId = 'dev_v3_merchant_a';
+
+    // 1. Paso 1 con PIN incorrecto -> 401
+    const badStart = await call(
+      'POST',
+      '/auth/biometric/enroll/start',
+      { pin: '000000', channel: 'WHATSAPP' },
+      merchantA.headers
+    );
+    assert.equal(badStart.status, 401);
+
+    // 2. Paso 1 con PIN correcto -> genera OTP de 6 dígitos (en sandbox devuelve dev_code)
+    const start = await call(
+      'POST',
+      '/auth/biometric/enroll/start',
+      { pin: PIN, channel: 'WHATSAPP' },
+      merchantA.headers
+    );
+    assert.equal(start.status, 201);
+    assert.ok(start.body.otp_id);
+    assert.ok(/^\d{6}$/.test(String(start.body.dev_code)));
+
+    // 3. Simular Secure Enclave / Android Keystore: genera par EC P-256 (private key nunca sale del equipo)
+    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const spkiDerBase64 = (publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString('base64');
+
+    // Paso 2 con OTP incorrecto -> 401
+    const badOtp = await call(
+      'POST',
+      '/auth/biometric/enroll/complete',
+      { otp_id: start.body.otp_id, otp_code: '999999', publicKey: spkiDerBase64 },
+      merchantA.headers
+    );
+    assert.equal(badOtp.status, 401);
+
+    // Paso 2+3 con OTP válido + llave pública SPKI DER -> registrada
+    const complete = await call(
+      'POST',
+      '/auth/biometric/enroll/complete',
+      { otp_id: start.body.otp_id, otp_code: start.body.dev_code, publicKey: spkiDerBase64 },
+      merchantA.headers
+    );
+    assert.equal(complete.status, 201);
+    assert.equal(complete.body.enrolled, true);
+    assert.equal(complete.body.algorithm, 'ECDSA_P256_SHA256');
+
+    // 4. Login estilo Yape (sin PIN ni headers de sesión): pedir desafío aleatorio de 256 bits
+    const ch = await call('POST', '/auth/biometric/login/challenge', {
+      merchant_id: merchantA.id,
+      device_id: devId
+    });
+    assert.equal(ch.status, 201);
+    assert.ok(ch.body.challenge_id);
+    assert.match(String(ch.body.challenge), /^[0-9a-f]{64}$/);
+
+    // 5. Firma forjada con otra llave EC -> 401 BIOMETRIC_SIGNATURE_INVALID
+    const attacker = crypto.generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+    const fakeSig = crypto
+      .createSign('SHA256')
+      .update(Buffer.from(ch.body.challenge as string, 'hex'))
+      .sign(attacker.privateKey)
+      .toString('base64');
+    const badVerify = await call('POST', '/auth/biometric/login/verify', {
+      challenge_id: ch.body.challenge_id,
+      signature: fakeSig,
+      device_id: devId
+    });
+    assert.equal(badVerify.status, 401);
+    assert.equal(badVerify.body.error?.code, 'BIOMETRIC_SIGNATURE_INVALID');
+
+    // 6. Firma auténtica del Enclave Seguro -> emite tokens reales sin PIN!
+    const ch2 = await call('POST', '/auth/biometric/login/challenge', {
+      phone: '987111222',
+      device_id: devId
+    });
+    assert.equal(ch2.status, 201);
+    const realSig = crypto
+      .createSign('SHA256')
+      .update(Buffer.from(ch2.body.challenge as string, 'hex'))
+      .sign(privateKey)
+      .toString('base64');
+
+    const okLogin = await call('POST', '/auth/biometric/login/verify', {
+      challenge_id: ch2.body.challenge_id,
+      signature: realSig,
+      device_id: devId,
+      device_label: 'Android Keystore Test'
+    });
+    assert.equal(okLogin.status, 201);
+    assert.equal(okLogin.body.biometric_verified, true);
+    assert.equal(okLogin.body.merchant_id, merchantA.id);
+    assert.ok(okLogin.body.access_token);
+    assert.ok(okLogin.body.identity_token);
+    assert.ok(okLogin.body.refresh_token);
+
+    // Verificar que el token emitido por biometría accede a rutas protegidas del comercio
+    const bioHome = await call('GET', '/merchants/me/v2/home', undefined, {
+      'X-Merchant-Id': okLogin.body.merchant_id,
+      'X-Merchant-Token': okLogin.body.identity_token,
+      'X-Device-Id': devId
+    });
+    assert.equal(bioHome.status, 200);
+    assert.ok(typeof bioHome.body.business_name === 'string' && bioHome.body.business_name.length > 0);
+
+    // 7. Reintento / replay del mismo challenge -> 409 CHALLENGE_USED
+    const replay = await call('POST', '/auth/biometric/login/verify', {
+      challenge_id: ch2.body.challenge_id,
+      signature: realSig,
+      device_id: devId
+    });
+    assert.equal(replay.status, 409);
+
+    // 8. Revocar biometría del equipo -> próximos challenges devuelven 404 BIOMETRIC_NOT_ENROLLED
+    const rev = await call('POST', '/auth/biometric/revoke', {}, {
+      'X-Merchant-Id': okLogin.body.merchant_id,
+      'X-Merchant-Token': okLogin.body.identity_token,
+      'X-Device-Id': devId
+    });
+    assert.equal(rev.status, 200);
+    assert.equal(rev.body.revoked, true);
+
+    const afterRev = await call('POST', '/auth/biometric/login/challenge', {
+      merchant_id: merchantA.id,
+      device_id: devId
+    });
+    assert.equal(afterRev.status, 404);
+    assert.equal(afterRev.body.error?.code, 'BIOMETRIC_KEY_NOT_FOUND');
   });
 });

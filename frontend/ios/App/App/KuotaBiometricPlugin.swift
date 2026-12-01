@@ -19,6 +19,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         CAPPluginMethod(name: "getPin", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "authenticate", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "disable", returnType: CAPPluginReturnPromise),
+        CAPPluginMethod(name: "enrollSigningKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "registerSigningKey", returnType: CAPPluginReturnPromise),
         CAPPluginMethod(name: "signChallenge", returnType: CAPPluginReturnPromise)
     ]
@@ -36,11 +37,14 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func status(_ call: CAPPluginCall) {
         let avail = evaluateAvailability()
         let hasPin = readSecret(account: pinAccount) != nil
-        let invalidated = hasPin && isBiometryDomainChanged()
+        let hasKey = readSecret(account: signKeyAccount) != nil
+        let anyReg = hasPin || hasKey
+        let invalidated = anyReg && isBiometryDomainChanged()
         call.resolve([
             "available": avail.available,
             "reason": avail.reason,
-            "registered": hasPin && !invalidated,
+            "registered": anyReg && !invalidated,
+            "hasSigningKey": hasKey && !invalidated,
             "invalidated": invalidated
         ])
     }
@@ -126,6 +130,33 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
+    /// Arquitectura Yape iOS: valida Face ID/Touch ID, genera par de llaves EC P-256 en Keychain hardware
+    /// y devuelve únicamente la llave pública SPKI DER base64 (sin almacenar PIN ni datos biométricos).
+    @objc func enrollSigningKey(_ call: CAPPluginCall) {
+        let reason = call.getString("subtitle") ?? call.getString("title") ?? "Confirma con Face ID o Touch ID para vincular Kuota"
+        evaluateBiometrics(reason: reason) { [weak self] result in
+            guard let self = self else { return }
+            switch result {
+            case .success(let domainState):
+                let key = P256.Signing.PrivateKey()
+                guard self.saveSecret(account: self.signKeyAccount, data: key.rawRepresentation) else {
+                    call.reject("No pudimos guardar la llave criptográfica en Keychain.", "FAILED")
+                    return
+                }
+                if let ds = domainState {
+                    self.saveSecret(account: self.domainStateAccount, data: ds)
+                }
+                call.resolve([
+                    "publicKey": key.publicKey.derRepresentation.base64EncodedString(),
+                    "enrolled": true,
+                    "algorithm": "ECDSA_P256_SHA256"
+                ])
+            case .failure(let err):
+                call.reject(err.message, err.code)
+            }
+        }
+    }
+
     @objc func registerSigningKey(_ call: CAPPluginCall) {
         let key = P256.Signing.PrivateKey()
         guard saveSecret(account: signKeyAccount, data: key.rawRepresentation) else {
@@ -138,8 +169,9 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func signChallenge(_ call: CAPPluginCall) {
-        guard let challenge = call.getString("challenge"), !challenge.isEmpty else {
-            call.reject("Falta challenge.", "FAILED")
+        guard let challenge = call.getString("challenge"), !challenge.isEmpty,
+              let challengeData = decodeHex(challenge) else {
+            call.reject("El desafío criptográfico no es hex válido.", "FAILED")
             return
         }
         guard let rawKey = readSecret(account: signKeyAccount),
@@ -156,8 +188,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         evaluateBiometrics(reason: reason) { result in
             switch result {
             case .success:
-                guard let data = challenge.data(using: .utf8),
-                      let sig = try? privKey.signature(for: data) else {
+                guard let sig = try? privKey.signature(for: challengeData) else {
                     call.reject("No pudimos firmar el reto.", "FAILED")
                     return
                 }
@@ -166,6 +197,19 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
                 call.reject(err.message, err.code)
             }
         }
+    }
+
+    private func decodeHex(_ hex: String) -> Data? {
+        let chars = Array(hex)
+        guard chars.count % 2 == 0 else { return nil }
+        var data = Data(capacity: chars.count / 2)
+        var i = 0
+        while i < chars.count {
+            guard let byte = UInt8(String(chars[i...i + 1]), radix: 16) else { return nil }
+            data.append(byte)
+            i += 2
+        }
+        return data
     }
 
     // MARK: - Helpers

@@ -113,12 +113,24 @@ export interface AgentOverview {
   paused: boolean;
   status: 'INACTIVE' | 'ONLINE' | 'PAUSED';
   is_formal: boolean;
+  sandbox?: boolean;
   plan: {
     code: string;
     name: string;
     monthly_limit: number;
     used_this_month: number;
     limit_reached: boolean;
+  };
+  meta_cloud?: {
+    mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'SANDBOX';
+    live: boolean;
+    phone_number_id: string | null;
+    waba_id: string | null;
+    display_phone: string | null;
+    connected_at: string | null;
+    has_custom_token: boolean;
+    webhook_url: string;
+    verify_token_hint: string;
   };
   config: {
     whatsapp_phone: string | null;
@@ -251,7 +263,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '8',
+          'X-App-Version-Code': '9',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -304,9 +316,24 @@ export const v2Api = {
   // G1–G6, G8–G9 · Agente de venta por WhatsApp
   getAgentOverview: () => apiRequest<AgentOverview>('/agent/overview'),
   connectAgentWhatsApp: (whatsapp_phone: string) =>
-    apiRequest<{ connected: boolean; whatsapp_phone: string; pairing_code: string; qr_payload: string }>('/agent/connect', {
+    apiRequest<{ connected: boolean; whatsapp_phone: string; pairing_code: string; qr_payload: string; webhook_url?: string }>('/agent/connect', {
       method: 'POST',
       body: JSON.stringify({ whatsapp_phone })
+    }),
+  saveAgentMetaCloud: (data: { phone_number_id?: string; waba_id?: string; access_token?: string; display_phone?: string; disconnect?: boolean }) =>
+    apiRequest<{ connected?: boolean; disconnected?: boolean; mode: string; webhook_url?: string }>('/agent/meta-cloud', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  testAgentWhatsApp: (to_phone?: string) =>
+    apiRequest<{ to: string; delivered: boolean; provider: string; message_id: string | null; error: string | null; whatsapp_url: string }>('/agent/whatsapp/test', {
+      method: 'POST',
+      body: JSON.stringify({ to_phone })
+    }),
+  simulateAgentInbound: (data: { customer_name: string; customer_phone: string; text: string }) =>
+    apiRequest<{ sandbox: boolean; result: Record<string, any> }>('/agent/webhook/whatsapp/simulate', {
+      method: 'POST',
+      body: JSON.stringify(data)
     }),
   updateAgentConfig: (data: {
     agent_name?: string;
@@ -320,11 +347,25 @@ export const v2Api = {
   }) => apiRequest('/agent/config', { method: 'PUT', body: JSON.stringify(data) }),
   getAgentConversations: (status?: string) =>
     apiRequest<{ data: any[] }>(`/agent/conversations${status && status !== 'ALL' ? `?status=${status}` : ''}`),
-  getAgentConversation: (id: string) => apiRequest<{ conversation: any; messages: any[]; payment_request: any | null }>(`/agent/conversations/${encodeURIComponent(id)}`),
+  getAgentConversation: (id: string) =>
+    apiRequest<{
+      conversation: any;
+      messages: any[];
+      payment_request: any | null;
+      whatsapp_chat_url?: string | null;
+      meta_cloud_live?: boolean;
+    }>(`/agent/conversations/${encodeURIComponent(id)}`),
   toggleAgentTakeover: (id: string, taken: boolean) =>
     apiRequest(`/agent/conversations/${encodeURIComponent(id)}/takeover`, { method: 'POST', body: JSON.stringify({ taken }) }),
   sendAgentMessage: (id: string, body: string) =>
-    apiRequest(`/agent/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ body, sender: 'OWNER' }) }),
+    apiRequest<{
+      message: any;
+      delivered: boolean;
+      delivery_provider: string;
+      delivery_error?: string | null;
+      wamid?: string | null;
+      whatsapp_url?: string | null;
+    }>(`/agent/conversations/${encodeURIComponent(id)}/messages`, { method: 'POST', body: JSON.stringify({ body, sender: 'OWNER' }) }),
   getAgentPayments: (status?: string) =>
     apiRequest<{ data: any[] }>(`/agent/payments${status && status !== 'ALL' ? `?status=${status}` : ''}`),
   cancelAgentPayment: (id: string) =>

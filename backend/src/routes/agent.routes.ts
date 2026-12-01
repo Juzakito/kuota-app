@@ -1,19 +1,27 @@
-// Agente de venta por WhatsApp (Kuota App v2 · G1–G6, G8–G9).
-// Atiende clientes por WhatsApp, cobra con el QR de Yape/Plin del comercio o con Kuota Payments
-// (solo formales), confirma pagos automáticamente cuando el validador o Kuota Payments los detecta
-// y concilia todo en Ventas (V1). El agente NO emite boletas: Kuota Payments las genera solas.
-import { Router } from 'express';
+// Agente de venta por WhatsApp con Meta WhatsApp Business Cloud API v21.0 (G1–G6, G8–G9).
+// La conversación ocurre en WhatsApp real: los mensajes entrantes llegan por webhook de Meta,
+// el agente responde con mensajes interactivos (botones) en WhatsApp, cobra con QR Yape/Plin o
+// Kuota Payments (solo formales), concilia automáticamente en Ventas (V1) y la app Kuota actúa
+// como panel de control, monitoreo y toma de control ("Abrir en WhatsApp" o envío vía Meta API).
+import { Router, type Request } from 'express';
 import { randomInt } from 'node:crypto';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { config } from '../security/config.js';
-import { safeEqual } from '../security/crypto.js';
+import { decryptSecret, encryptSecret, safeEqual } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { fail, headerString } from '../security/http.js';
-import { sendWhatsAppText, verifyMetaSignature } from '../integrations/messaging.js';
+import {
+  markWhatsAppAsRead,
+  sendWhatsAppInteractiveButtons,
+  sendWhatsAppText,
+  verifyMetaSignature,
+  whatsappCloudEnabled,
+  type MetaCloudCredentials
+} from '../integrations/messaging.js';
 
 export const agentRouter = Router();
 
@@ -21,6 +29,19 @@ const agentMsgLimiter = rateLimit({ name: 'agent-outbound', windowMs: 60_000, ma
 const agentWebhookLimiter = rateLimit({ name: 'agent-webhook', windowMs: 60_000, max: 300 });
 
 const cleanPhone = (v: unknown) => String(v ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+
+function requestOrigin(req: Request): string {
+  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-app-production.up.railway.app').split(',')[0].trim();
+  return `${proto}://${host}`;
+}
+
+export function merchantMetaCreds(cfg: Record<string, any> | undefined): MetaCloudCredentials | undefined {
+  if (!cfg?.meta_phone_number_id || !cfg?.meta_access_token_enc) return undefined;
+  const tok = decryptSecret(String(cfg.meta_access_token_enc));
+  if (!tok) return undefined;
+  return { phoneNumberId: String(cfg.meta_phone_number_id), accessToken: tok };
+}
 
 async function ensureConfig(merchantId: string) {
   let cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchantId)) as Record<string, any> | undefined;
@@ -40,7 +61,7 @@ async function ensureConfig(merchantId: string) {
   return cfg;
 }
 
-// G3 · Panel principal del agente
+// G3 · Panel principal del agente (incluye estado real de Meta Cloud API)
 agentRouter.get('/overview', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const cfg = await ensureConfig(merchant.id);
@@ -79,12 +100,17 @@ agentRouter.get('/overview', async (req, res) => {
     .get(merchant.id)) as { n: number };
 
   const usedConvs = Math.max(Number(cfg.conversations_this_month || 0), Number(convStats?.total || 0));
+  const ownMeta = Boolean(cfg.meta_phone_number_id && cfg.meta_access_token_enc);
+  const platformMeta = whatsappCloudEnabled();
+  const metaMode = ownMeta ? 'MERCHANT_META_CLOUD' : platformMeta ? 'PLATFORM_META_CLOUD' : 'SANDBOX';
+  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || (config.isProd ? 'Configurar WHATSAPP_VERIFY_TOKEN' : 'kuota_wa_verify');
 
   res.json({
     active: isActive,
     paused: Boolean(cfg.paused),
     status: !isActive ? 'INACTIVE' : cfg.paused ? 'PAUSED' : 'ONLINE',
     is_formal: isFormal,
+    sandbox: config.sandboxEnabled,
     plan: {
       code: plan.id,
       name: plan.name,
@@ -92,9 +118,20 @@ agentRouter.get('/overview', async (req, res) => {
       used_this_month: usedConvs,
       limit_reached: usedConvs >= plan.monthly_conversations
     },
+    meta_cloud: {
+      mode: metaMode,
+      live: metaMode !== 'SANDBOX',
+      phone_number_id: cfg.meta_phone_number_id ?? (platformMeta ? process.env.WHATSAPP_PHONE_NUMBER_ID ?? null : null),
+      waba_id: cfg.meta_waba_id ?? null,
+      display_phone: cfg.meta_display_phone ?? cfg.whatsapp_phone ?? null,
+      connected_at: cfg.meta_connected_at ?? null,
+      has_custom_token: ownMeta,
+      webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`,
+      verify_token_hint: verifyToken
+    },
     config: {
       whatsapp_phone: cfg.whatsapp_phone ?? merchant.phone ?? null,
-      whatsapp_connected: Boolean(cfg.whatsapp_connected),
+      whatsapp_connected: Boolean(cfg.whatsapp_connected || ownMeta),
       pairing_code: cfg.pairing_code ?? null,
       qr_payload: cfg.pairing_code ? `kuota-wa-link://${merchant.id}/${cfg.pairing_code}` : null,
       agent_name: cfg.agent_name,
@@ -117,7 +154,7 @@ agentRouter.get('/overview', async (req, res) => {
   });
 });
 
-// G1 · Conecta tu WhatsApp
+// G1 · Conecta tu WhatsApp (número comercial + código de vinculación)
 agentRouter.post('/connect', agentMsgLimiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   await ensureConfig(merchant.id);
@@ -125,7 +162,6 @@ agentRouter.post('/connect', agentMsgLimiter, async (req, res) => {
   if (phone.length !== 9 || !phone.startsWith('9')) {
     return fail(res, 422, 'PHONE_INVALID', 'Ingresa un número de WhatsApp peruano de 9 dígitos.');
   }
-  // H1: Impedir que un comercio reclame el número WhatsApp ya conectado por otro comercio.
   const other = await db
     .prepare("SELECT merchant_id FROM agent_configs WHERE right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 9) = ? AND merchant_id <> ? AND whatsapp_connected = TRUE LIMIT 1")
     .get(phone, merchant.id);
@@ -145,11 +181,111 @@ agentRouter.post('/connect', agentMsgLimiter, async (req, res) => {
     connected: true,
     whatsapp_phone: `+51${phone}`,
     pairing_code: pairingCode,
-    qr_payload: `kuota-wa-link://${merchant.id}/${pairingCode}`
+    qr_payload: `kuota-wa-link://${merchant.id}/${pairingCode}`,
+    webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`
   });
 });
 
-// G2 & G9 · Configura / edita tu agente (sin configuración de boletas: las emite Kuota Payments)
+// G1-META · Configurar credenciales oficiales de Meta WhatsApp Business Cloud API por comercio
+agentRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  await ensureConfig(merchant.id);
+  const b = (req.body ?? {}) as Record<string, any>;
+
+  if (b.disconnect === true) {
+    await db
+      .prepare(
+        `UPDATE agent_configs
+         SET meta_phone_number_id = NULL, meta_waba_id = NULL, meta_access_token_enc = NULL, meta_display_phone = NULL, meta_connected_at = NULL, updated_at = ?
+         WHERE merchant_id = ?`
+      )
+      .run(nowIso(), merchant.id);
+    return res.json({ disconnected: true, mode: whatsappCloudEnabled() ? 'PLATFORM_META_CLOUD' : 'SANDBOX' });
+  }
+
+  const phoneNumberId = typeof b.phone_number_id === 'string' ? b.phone_number_id.trim() : '';
+  const wabaId = typeof b.waba_id === 'string' && b.waba_id.trim() ? b.waba_id.trim().slice(0, 40) : null;
+  const accessToken = typeof b.access_token === 'string' ? b.access_token.trim() : '';
+  const displayPhone = cleanPhone(b.display_phone);
+
+  if (!/^\d{6,25}$/.test(phoneNumberId)) {
+    return fail(res, 422, 'META_PHONE_ID_INVALID', 'Ingresa un Phone Number ID válido de Meta WhatsApp Cloud API (solo dígitos).');
+  }
+  if (accessToken.length < 16 || accessToken.length > 1024) {
+    return fail(res, 422, 'META_TOKEN_INVALID', 'Ingresa un Access Token válido de Meta for Developers.');
+  }
+
+  const duplicate = await db
+    .prepare('SELECT merchant_id FROM agent_configs WHERE meta_phone_number_id = ? AND merchant_id <> ? LIMIT 1')
+    .get(phoneNumberId, merchant.id);
+  if (duplicate) {
+    return fail(res, 409, 'META_PHONE_ALREADY_CONNECTED', 'Ese Phone Number ID ya está vinculado a otro comercio.');
+  }
+
+  const ts = nowIso();
+  const encrypted = encryptSecret(accessToken);
+  await db
+    .prepare(
+      `UPDATE agent_configs
+       SET active = TRUE,
+           paused = FALSE,
+           whatsapp_connected = TRUE,
+           whatsapp_phone = CASE WHEN ? <> '' THEN ? ELSE whatsapp_phone END,
+           meta_phone_number_id = ?,
+           meta_waba_id = ?,
+           meta_access_token_enc = ?,
+           meta_display_phone = CASE WHEN ? <> '' THEN ? ELSE meta_display_phone END,
+           meta_connected_at = ?,
+           updated_at = ?
+       WHERE merchant_id = ?`
+    )
+    .run(
+      displayPhone,
+      displayPhone ? `+51${displayPhone}` : null,
+      phoneNumberId,
+      wabaId,
+      encrypted,
+      displayPhone,
+      displayPhone ? `+51${displayPhone}` : null,
+      ts,
+      ts,
+      merchant.id
+    );
+
+  res.json({
+    connected: true,
+    mode: 'MERCHANT_META_CLOUD',
+    phone_number_id: phoneNumberId,
+    waba_id: wabaId,
+    display_phone: displayPhone ? `+51${displayPhone}` : null,
+    webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`,
+    connected_at: ts
+  });
+});
+
+// G1-TEST · Enviar un mensaje de prueba real vía Meta Cloud API al WhatsApp del comercio
+agentRouter.post('/whatsapp/test', agentMsgLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const cfg = await ensureConfig(merchant.id);
+  const target9 = cleanPhone(req.body?.to_phone || cfg.whatsapp_phone || merchant.phone);
+  if (target9.length !== 9) {
+    return fail(res, 422, 'PHONE_INVALID', 'Configura primero un número de WhatsApp peruano de 9 dígitos.');
+  }
+  const toE164 = `+51${target9}`;
+  const creds = merchantMetaCreds(cfg);
+  const text = `Hola ${merchant.business_name || 'comercio'}! Tu agente de ventas Kuota está conectado a WhatsApp Business Cloud API y listo para atender pedidos.`;
+  const result = await sendWhatsAppText(toE164, text, creds);
+  res.json({
+    to: toE164,
+    delivered: result.delivered,
+    provider: result.provider,
+    message_id: result.message_id ?? null,
+    error: result.error ?? null,
+    whatsapp_url: `https://wa.me/51${target9}?text=${encodeURIComponent(text)}`
+  });
+});
+
+// G2 & G9 · Configura / edita tu agente
 agentRouter.put('/config', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const cfg = await ensureConfig(merchant.id);
@@ -211,9 +347,10 @@ agentRouter.get('/conversations', async (req, res) => {
   res.json({ data: rows });
 });
 
-// G5 · Detalle de conversación
+// G5 · Detalle de conversación (espejo en vivo del chat en WhatsApp + enlace directo wa.me)
 agentRouter.get('/conversations/:id', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const cfg = await ensureConfig(merchant.id);
   const conv = (await db
     .prepare('SELECT * FROM agent_conversations WHERE id = ? AND merchant_id = ?')
     .get(req.params.id, merchant.id)) as Record<string, any> | undefined;
@@ -224,7 +361,17 @@ agentRouter.get('/conversations/:id', async (req, res) => {
   const paymentRequest = await db
     .prepare('SELECT * FROM agent_payment_requests WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 1')
     .get(conv.id);
-  res.json({ conversation: conv, messages, payment_request: paymentRequest ?? null });
+  const phone9 = cleanPhone(conv.customer_phone);
+  const ownMeta = Boolean(cfg.meta_phone_number_id && cfg.meta_access_token_enc);
+  const metaLive = ownMeta || whatsappCloudEnabled();
+
+  res.json({
+    conversation: conv,
+    messages,
+    payment_request: paymentRequest ?? null,
+    whatsapp_chat_url: phone9.length === 9 ? `https://wa.me/51${phone9}` : null,
+    meta_cloud_live: metaLive
+  });
 });
 
 // G5 · Tomar o devolver conversación al agente
@@ -238,43 +385,67 @@ agentRouter.post('/conversations/:id/takeover', async (req, res) => {
   res.json({ id: req.params.id, taken_by_owner: taken });
 });
 
-// G5 · Responder en la conversación (cuando el dueño la tomó)
+// G5 · Enviar mensaje al WhatsApp del cliente (vía Meta Cloud API; devuelve wa.me como respaldo)
 agentRouter.post('/conversations/:id/messages', agentMsgLimiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const cfg = await ensureConfig(merchant.id);
   const conv = (await db
     .prepare('SELECT * FROM agent_conversations WHERE id = ? AND merchant_id = ?')
     .get(req.params.id, merchant.id)) as Record<string, any> | undefined;
   if (!conv) return fail(res, 404, 'CONVERSATION_NOT_FOUND', 'Conversación no encontrada.');
   const body = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 1000) : '';
   if (!body) return fail(res, 422, 'MESSAGE_REQUIRED', 'Escribe un mensaje para enviar.');
-  // L2: En producción un comercio nunca puede falsificar mensajes con sender = CUSTOMER.
   const sender = !config.isProd && req.body?.sender === 'CUSTOMER' ? 'CUSTOMER' : 'OWNER';
   const id = 'amsg_' + uuidv4().substring(0, 10);
   const ts = nowIso();
+
+  let delivery: { delivered: boolean; provider: string; message_id?: string; error?: string } = {
+    delivered: false,
+    provider: 'SANDBOX'
+  };
+  if (sender === 'OWNER' && conv.customer_phone) {
+    delivery = await sendWhatsAppText(String(conv.customer_phone), body, merchantMetaCreds(cfg));
+  }
+  const deliveryStatus =
+    sender === 'CUSTOMER'
+      ? 'RECEIVED'
+      : delivery.provider === 'SANDBOX'
+        ? 'SANDBOX'
+        : delivery.delivered
+          ? 'SENT'
+          : 'FAILED';
+
   await db
-    .prepare('INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, ?, ?, ?)')
-    .run(id, conv.id, sender, body, ts);
+    .prepare(
+      `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(id, conv.id, sender, body, delivery.message_id ?? null, deliveryStatus, delivery.provider, ts);
   await db
-    .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ?, taken_by_owner = CASE WHEN ? = \'OWNER\' THEN TRUE ELSE taken_by_owner END WHERE id = ?')
+    .prepare(
+      `UPDATE agent_conversations
+       SET last_message = ?, last_message_at = ?, taken_by_owner = CASE WHEN ? = 'OWNER' THEN TRUE ELSE taken_by_owner END
+       WHERE id = ?`
+    )
     .run(body.slice(0, 160), ts, sender, conv.id);
 
-  let delivery: { delivered: boolean; provider: string } = { delivered: false, provider: 'SANDBOX' };
-  if (sender === 'OWNER' && conv.customer_phone) {
-    const resWa = await sendWhatsAppText(String(conv.customer_phone), body);
-    delivery = { delivered: resWa.delivered, provider: resWa.provider };
-  }
+  const phone9 = cleanPhone(conv.customer_phone);
   res.status(201).json({
     id,
     conversation_id: conv.id,
     sender,
     body,
     created_at: ts,
+    wamid: delivery.message_id ?? null,
+    delivery_status: deliveryStatus,
     delivered: delivery.delivered,
-    delivery_provider: delivery.provider
+    delivery_provider: delivery.provider,
+    delivery_error: delivery.error ?? null,
+    whatsapp_url: phone9.length === 9 ? `https://wa.me/51${phone9}?text=${encodeURIComponent(body)}` : null
   });
 });
 
-// G6 · Pagos por confirmar (solo consulta y anulación; confirmación es SIEMPRE automática)
+// G6 · Pagos por confirmar
 agentRouter.get('/payments', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const status = typeof req.query.status === 'string' ? req.query.status.toUpperCase() : null;
@@ -289,7 +460,7 @@ agentRouter.get('/payments', async (req, res) => {
   res.json({ data: rows });
 });
 
-// G6 · Anular cobro pendiente (nunca confirmar manualmente — regla v2)
+// G6 · Anular cobro pendiente
 agentRouter.post('/payments/:id/cancel', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const item = (await db
@@ -309,7 +480,7 @@ agentRouter.post('/payments/:id/cancel', async (req, res) => {
   res.json({ id: item.id, status: 'CANCELLED', resolved_at: ts });
 });
 
-// G8 · Enviar cobro por WhatsApp (QR Yape/Plin para todos; Kuota Payments solo para formales)
+// G8 · Enviar cobro al WhatsApp del cliente (Meta Cloud API + enlace directo wa.me)
 agentRouter.post('/charge', agentMsgLimiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const cfg = await ensureConfig(merchant.id);
@@ -346,6 +517,10 @@ agentRouter.post('/charge', agentMsgLimiter, async (req, res) => {
       ? `¡Hola ${customerName}! Tu pedido (${concept}) es de ${amountText}. ${payDetails ? `${payDetails}. ` : ''}Paga con tarjeta, billetera o código Kuota Payments. Al confirmarse te enviaremos tu boleta automáticamente.`
       : `¡Hola ${customerName}! Tu pedido (${concept}) es de ${amountText}. Escanea nuestro QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'nuestro negocio'}) y te confirmamos apenas llegue el depósito.`;
 
+  const whatsappUrl = `https://wa.me/51${phone}?text=${encodeURIComponent(agentMsg)}`;
+  const delivery = await sendWhatsAppText(`+51${phone}`, agentMsg, merchantMetaCreds(cfg));
+  const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
+
   await db.tx(async () => {
     await db
       .prepare(
@@ -355,8 +530,11 @@ agentRouter.post('/charge', agentMsgLimiter, async (req, res) => {
       .run(convId, merchant.id, customerName, `+51${phone}`, concept, amountCents, agentMsg.slice(0, 160), ts, ts);
 
     await db
-      .prepare('INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, \'AGENT\', ?, ?)')
-      .run('amsg_' + uuidv4().substring(0, 10), convId, agentMsg, ts);
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+      )
+      .run('amsg_' + uuidv4().substring(0, 10), convId, agentMsg, delivery.message_id ?? null, deliveryStatus, delivery.provider, ts);
 
     await db
       .prepare(
@@ -377,9 +555,6 @@ agentRouter.post('/charge', agentMsgLimiter, async (req, res) => {
       .run(ts, merchant.id);
   });
 
-  const whatsappUrl = `https://wa.me/51${phone}?text=${encodeURIComponent(agentMsg)}`;
-  const delivery = await sendWhatsAppText(`+51${phone}`, agentMsg);
-
   res.status(201).json({
     id: reqId,
     conversation_id: convId,
@@ -390,12 +565,242 @@ agentRouter.post('/charge', agentMsgLimiter, async (req, res) => {
     concept,
     message: agentMsg,
     whatsapp_url: whatsappUrl,
+    wamid: delivery.message_id ?? null,
+    delivery_status: deliveryStatus,
     delivered: delivery.delivered,
     delivery_provider: delivery.provider
   });
 });
 
-// ── Meta WhatsApp Business Cloud API Webhook (V2-003 / V2-012 / V2-013 / V2-016) ────────────────
+// ── Núcleo de procesamiento de mensajes entrantes desde WhatsApp (Meta Cloud API) ──────────────
+type IncomingWhatsAppMessage = {
+  wamid?: string;
+  metaPhoneNumberId?: string;
+  businessPhone: string;
+  merchantIdHint?: string;
+  customerPhone: string;
+  customerName: string;
+  text: string;
+  buttonReplyId?: string;
+};
+
+async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage): Promise<Record<string, unknown>> {
+  if (msg.wamid) {
+    const fresh = await db
+      .prepare('INSERT INTO whatsapp_webhook_events (wamid, received_at) VALUES (?, ?) ON CONFLICT (wamid) DO NOTHING')
+      .run(msg.wamid, nowIso());
+    if (fresh.changes === 0) {
+      return { wamid: msg.wamid, status: 'DUPLICATE' };
+    }
+  }
+
+  let cfg: Record<string, any> | undefined;
+  // 1. Enrutamiento exacto multi-comercio por Meta Phone Number ID
+  if (msg.metaPhoneNumberId) {
+    cfg = (await db
+      .prepare('SELECT * FROM agent_configs WHERE meta_phone_number_id = ? LIMIT 1')
+      .get(msg.metaPhoneNumberId)) as Record<string, any> | undefined;
+  }
+  // 2. Respaldo por número comercial registrado (9 dígitos)
+  if (!cfg && msg.businessPhone) {
+    cfg = (await db
+      .prepare("SELECT * FROM agent_configs WHERE right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 9) = ? LIMIT 1")
+      .get(msg.businessPhone)) as Record<string, any> | undefined;
+  }
+  // 3. Respaldo para simulador sandbox autenticado
+  if (!cfg && msg.merchantIdHint) {
+    cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(msg.merchantIdHint)) as Record<string, any> | undefined;
+  }
+  if (!cfg || !cfg.active || cfg.paused) {
+    return { customer_phone: `+51${msg.customerPhone}`, status: 'IGNORED_INACTIVE' };
+  }
+
+  const merchant = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(cfg.merchant_id)) as Record<string, any> | undefined;
+  if (!merchant) return { status: 'MERCHANT_NOT_FOUND' };
+
+  const creds = merchantMetaCreds(cfg);
+  if (msg.wamid) {
+    void markWhatsAppAsRead(msg.wamid, creds);
+  }
+
+  const ts = nowIso();
+  const customerE164 = `+51${msg.customerPhone}`;
+  let conv = (await db
+    .prepare('SELECT * FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
+    .get(merchant.id, customerE164)) as Record<string, any> | undefined;
+
+  const plan = agentPlanOf(cfg.plan_code);
+  const isNewConv = !conv;
+
+  if (isNewConv && Number(cfg.conversations_this_month || 0) >= plan.monthly_conversations) {
+    const convId = 'aconv_' + uuidv4().substring(0, 10);
+    await db
+      .prepare(
+        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, taken_by_owner, created_at)
+         VALUES (?, ?, ?, ?, 'NEEDS_HELP', ?, ?, TRUE, ?)`
+      )
+      .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', 'META_WHATSAPP', ?)`
+      )
+      .run('amsg_' + uuidv4().substring(0, 10), convId, msg.text, msg.wamid ?? null, ts);
+    await db
+      .prepare("INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'AGENT_LIMIT', ?, ?, ?, ?)")
+      .run(
+        'ntf_' + uuidv4().substring(0, 10),
+        merchant.id,
+        'Límite mensual del Agente alcanzado',
+        `Llegaste a ${plan.monthly_conversations} conversaciones este mes. Atiende a ${msg.customerName} desde WhatsApp o amplía tu plan.`,
+        convId,
+        ts
+      );
+    return { conversation_id: convId, status: 'MONTHLY_LIMIT_REACHED' };
+  }
+
+  if (!conv) {
+    const convId = 'aconv_' + uuidv4().substring(0, 10);
+    await db
+      .prepare(
+        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, created_at)
+         VALUES (?, ?, ?, ?, 'ORDERING', ?, ?, ?)`
+      )
+      .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
+    await db
+      .prepare('UPDATE agent_configs SET conversations_this_month = conversations_this_month + 1, updated_at = ? WHERE merchant_id = ?')
+      .run(ts, merchant.id);
+    conv = (await db.prepare('SELECT * FROM agent_conversations WHERE id = ?').get(convId)) as Record<string, any>;
+  } else {
+    await db
+      .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ? WHERE id = ?')
+      .run(msg.text.slice(0, 160), ts, conv.id);
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+       VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', 'META_WHATSAPP', ?)`
+    )
+    .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text, msg.wamid ?? null, ts);
+
+  // Si el cliente tocó el botón interactivo "Hablar con asesor" -> deriva al dueño en WhatsApp
+  if (msg.buttonReplyId === 'HUMAN' || /\b(asesor|humano|dueñ[oa]|hablar con alguien)\b/i.test(msg.text)) {
+    await db.prepare("UPDATE agent_conversations SET taken_by_owner = TRUE, status = 'NEEDS_HELP' WHERE id = ?").run(conv.id);
+    const handoff = `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`;
+    const delivery = await sendWhatsAppText(customerE164, handoff, creds);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+      )
+      .run('amsg_' + uuidv4().substring(0, 10), conv.id, handoff, delivery.message_id ?? null, delivery.provider === 'SANDBOX' ? 'SANDBOX' : 'SENT', delivery.provider, nowIso());
+    return { conversation_id: conv.id, status: 'HANDED_TO_OWNER', reply: handoff, delivery_provider: delivery.provider };
+  }
+
+  // Si el dueño tomó la conversación en G5, el agente NO interviene en WhatsApp.
+  if (conv.taken_by_owner) {
+    return { conversation_id: conv.id, status: 'OWNER_HANDLING' };
+  }
+
+  const products = (await db
+    .prepare('SELECT id, name, price_cents FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
+    .all(merchant.id)) as Array<{ id: string; name: string; price_cents: number }>;
+
+  const lower = msg.text.toLowerCase();
+  let matched = msg.buttonReplyId?.startsWith('ORDER:')
+    ? products.find((p) => p.id === msg.buttonReplyId!.slice(6))
+    : undefined;
+  if (!matched) {
+    matched = products.find((p) => {
+      const tokens = p.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
+      return tokens.some((t) => lower.includes(t));
+    });
+  }
+
+  const buyIntent = Boolean(msg.buttonReplyId?.startsWith('ORDER:')) || /(quiero|dame|llevo|comprar|pedido|yape|plin|pagar|enviar|confirm)/i.test(lower);
+  const greet = cfg.tone === 'PROFESIONAL' ? `Estimado/a ${msg.customerName},` : cfg.tone === 'DIRECTO' ? `Hola ${msg.customerName}:` : `¡Hola ${msg.customerName}!`;
+  const isFormal = merchant.ruc_verified === true;
+  const payHint =
+    isFormal && cfg.accept_kuota_payments
+      ? `puedes pagar con Yape/Plin (${cfg.yape_qr_label || merchant.business_name}) o con tarjeta vía Kuota Payments (con boleta electrónica automática)`
+      : `puedes pagar escaneando nuestro QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'nuestro negocio'})`;
+
+  let replyText: string;
+  let paymentRequestId: string | null = null;
+  let buttons: Array<{ id: string; title: string }> = [];
+
+  if (matched && buyIntent) {
+    const reqId = 'apay_' + uuidv4().substring(0, 10);
+    const saleId = 'sale_' + uuidv4().substring(0, 10);
+    paymentRequestId = reqId;
+    await db.tx(async () => {
+      await db
+        .prepare(
+          `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
+           VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
+        )
+        .run(saleId, merchant.id, matched!.price_cents, matched!.name, msg.customerName, ts);
+      await db
+        .prepare(
+          `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
+        )
+        .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched!.price_cents, matched!.name, saleId, ts);
+      await db
+        .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
+        .run(matched!.name, matched!.price_cents, conv.id);
+    });
+    replyText = `${greet} Reservamos ${matched.name} por ${formatSoles(matched.price_cents)}. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
+    buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+  } else if (matched) {
+    replyText = `${greet} Tenemos ${matched.name} a ${formatSoles(matched.price_cents)}. Si deseas pedirlo toca el botón o responde "Quiero ${matched.name}" y ${payHint}.`;
+    buttons = [
+      { id: `ORDER:${matched.id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
+      { id: 'CATALOG', title: 'Ver catálogo' },
+      { id: 'HUMAN', title: 'Hablar con asesor' }
+    ];
+  } else if (products.length > 0) {
+    const top = products.slice(0, 3).map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}`).join('\n');
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}\nToca un botón o dime qué deseas pedir.`;
+    buttons = [
+      ...products.slice(0, 2).map((p) => ({ id: `ORDER:${p.id}`, title: p.name.slice(0, 20) })),
+      { id: 'HUMAN', title: 'Hablar con asesor' }
+    ];
+  } else {
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}. Cuéntame qué producto buscas y te ayudo al instante.`;
+    buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+  }
+
+  const delivery =
+    buttons.length > 0
+      ? await sendWhatsAppInteractiveButtons(customerE164, replyText, buttons, 'Atendido por Kuota', creds)
+      : await sendWhatsAppText(customerE164, replyText, creds);
+  const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
+
+  await db
+    .prepare(
+      `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+       VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+    )
+    .run('amsg_' + uuidv4().substring(0, 10), conv.id, replyText, delivery.message_id ?? null, deliveryStatus, delivery.provider, nowIso());
+  await db
+    .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ? WHERE id = ?')
+    .run(replyText.slice(0, 160), nowIso(), conv.id);
+
+  return {
+    conversation_id: conv.id,
+    matched_product: matched?.name ?? null,
+    payment_request_id: paymentRequestId,
+    reply: replyText,
+    buttons,
+    wamid: delivery.message_id ?? null,
+    delivery_status: deliveryStatus,
+    delivery_provider: delivery.provider
+  };
+}
+
+// ── Meta WhatsApp Business Cloud API Webhook ──────────────────────────────────
 // GET: verificación de reto Meta (hub.mode=subscribe & hub.verify_token)
 agentRouter.get('/webhook/whatsapp', agentWebhookLimiter, (req, res) => {
   const mode = String(req.query['hub.mode'] ?? '');
@@ -409,7 +814,7 @@ agentRouter.get('/webhook/whatsapp', agentWebhookLimiter, (req, res) => {
   return fail(res, 403, 'WEBHOOK_VERIFY_FAILED', 'Token de verificación de WhatsApp inválido.');
 });
 
-// POST: recepción de mensajes entrantes del cliente, cruce con Mi catálogo (V5), tope mensual y respuesta automática.
+// POST: recepción oficial de Meta Cloud API (mensajes entrantes + estados sent/delivered/read)
 agentRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, res) => {
   const raw = req.rawBody ?? JSON.stringify(req.body ?? {});
   const sig = headerString(req, 'x-hub-signature-256');
@@ -417,15 +822,8 @@ agentRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, res) => {
     return fail(res, 401, 'INVALID_SIGNATURE', 'Firma X-Hub-Signature-256 inválida.');
   }
 
-  type IncomingMsg = {
-    wamid?: string;
-    businessPhone: string;
-    merchantIdHint?: string;
-    customerPhone: string;
-    customerName: string;
-    text: string;
-  };
-  const incoming: IncomingMsg[] = [];
+  const incoming: IncomingWhatsAppMessage[] = [];
+  const statusUpdates: Array<{ wamid: string; status: string }> = [];
   const body = (req.body ?? {}) as Record<string, any>;
 
   if (Array.isArray(body.entry)) {
@@ -433,21 +831,32 @@ agentRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, res) => {
       for (const change of Array.isArray(entry?.changes) ? entry.changes : []) {
         const val = change?.value ?? {};
         const bizPhone = cleanPhone(val?.metadata?.display_phone_number);
+        const metaPhoneNumberId = typeof val?.metadata?.phone_number_id === 'string' ? val.metadata.phone_number_id.trim() : undefined;
         const contacts: Record<string, string> = {};
         for (const c of Array.isArray(val?.contacts) ? val.contacts : []) {
           if (c?.wa_id) contacts[String(c.wa_id)] = String(c?.profile?.name || 'Cliente WhatsApp');
         }
+        for (const st of Array.isArray(val?.statuses) ? val.statuses : []) {
+          const wamid = typeof st?.id === 'string' ? st.id.trim() : '';
+          const statusRaw = String(st?.status || '').toUpperCase();
+          if (wamid && ['SENT', 'DELIVERED', 'READ', 'FAILED'].includes(statusRaw)) {
+            statusUpdates.push({ wamid, status: statusRaw });
+          }
+        }
         for (const m of Array.isArray(val?.messages) ? val.messages : []) {
-          const text = String(m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || '').trim();
+          const buttonReplyId = typeof m?.interactive?.button_reply?.id === 'string' ? m.interactive.button_reply.id : undefined;
+          const text = String(m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || m?.interactive?.list_reply?.title || '').trim();
           const from = cleanPhone(m?.from);
           const wamid = typeof m?.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 120) : undefined;
           if (from.length === 9 && text) {
             incoming.push({
               wamid,
+              metaPhoneNumberId,
               businessPhone: bizPhone,
               customerPhone: from,
               customerName: (contacts[String(m.from)] || 'Cliente WhatsApp').slice(0, 80),
-              text: text.slice(0, 1000)
+              text: text.slice(0, 1000),
+              buttonReplyId
             });
           }
         }
@@ -457,176 +866,55 @@ agentRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, res) => {
     const from = cleanPhone(body.from_phone);
     if (from.length === 9 && body.text.trim()) {
       incoming.push({
+        metaPhoneNumberId: typeof body.phone_number_id === 'string' ? body.phone_number_id.trim() : undefined,
         businessPhone: cleanPhone(body.business_phone),
         merchantIdHint: typeof body.merchant_id === 'string' ? body.merchant_id : undefined,
         customerPhone: from,
         customerName: typeof body.customer_name === 'string' && body.customer_name.trim() ? body.customer_name.trim().slice(0, 80) : 'Cliente WhatsApp',
-        text: body.text.trim().slice(0, 1000)
+        text: body.text.trim().slice(0, 1000),
+        buttonReplyId: typeof body.button_reply_id === 'string' ? body.button_reply_id : undefined
       });
     }
+  }
+
+  for (const st of statusUpdates) {
+    await db
+      .prepare('UPDATE agent_messages SET delivery_status = ? WHERE wamid = ?')
+      .run(st.status, st.wamid);
   }
 
   const processed: Array<Record<string, unknown>> = [];
-
   for (const msg of incoming) {
-    // H1: Idempotencia por wamid para reintentos de Meta Cloud API.
-    if (msg.wamid) {
-      const fresh = await db
-        .prepare('INSERT INTO whatsapp_webhook_events (wamid, received_at) VALUES (?, ?) ON CONFLICT (wamid) DO NOTHING')
-        .run(msg.wamid, nowIso());
-      if (fresh.changes === 0) {
-        processed.push({ wamid: msg.wamid, status: 'DUPLICATE' });
-        continue;
-      }
-    }
-    let cfg = msg.businessPhone
-      ? ((await db
-          .prepare("SELECT * FROM agent_configs WHERE right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 9) = ? LIMIT 1")
-          .get(msg.businessPhone)) as Record<string, any> | undefined)
-      : undefined;
-    if (!cfg && msg.merchantIdHint) {
-      cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(msg.merchantIdHint)) as Record<string, any> | undefined;
-    }
-    if (!cfg || !cfg.active || cfg.paused) {
-      processed.push({ customer_phone: `+51${msg.customerPhone}`, status: 'IGNORED_INACTIVE' });
-      continue;
-    }
-
-    const merchant = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(cfg.merchant_id)) as Record<string, any> | undefined;
-    if (!merchant) continue;
-
-    const ts = nowIso();
-    const customerE164 = `+51${msg.customerPhone}`;
-    let conv = (await db
-      .prepare('SELECT * FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
-      .get(merchant.id, customerE164)) as Record<string, any> | undefined;
-
-    const plan = agentPlanOf(cfg.plan_code);
-    const isNewConv = !conv;
-
-    // Tope mensual de conversaciones según plan (150 QR / 1,500 Tienda)
-    if (isNewConv && Number(cfg.conversations_this_month || 0) >= plan.monthly_conversations) {
-      const convId = 'aconv_' + uuidv4().substring(0, 10);
-      await db
-        .prepare(
-          `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, taken_by_owner, created_at)
-           VALUES (?, ?, ?, ?, 'NEEDS_HELP', ?, ?, TRUE, ?)`
-        )
-        .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
-      await db
-        .prepare("INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, 'CUSTOMER', ?, ?)")
-        .run('amsg_' + uuidv4().substring(0, 10), convId, msg.text, ts);
-      await db
-        .prepare("INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'AGENT_LIMIT', ?, ?, ?, ?)")
-        .run(
-          'ntf_' + uuidv4().substring(0, 10),
-          merchant.id,
-          'Límite mensual del Agente alcanzado',
-          `Llegaste a ${plan.monthly_conversations} conversaciones este mes. Atiende a ${msg.customerName} desde Agente › Conversaciones o amplía tu plan.`,
-          convId,
-          ts
-        );
-      processed.push({ conversation_id: convId, status: 'MONTHLY_LIMIT_REACHED' });
-      continue;
-    }
-
-    if (!conv) {
-      const convId = 'aconv_' + uuidv4().substring(0, 10);
-      await db
-        .prepare(
-          `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, created_at)
-           VALUES (?, ?, ?, ?, 'ORDERING', ?, ?, ?)`
-        )
-        .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
-      await db
-        .prepare('UPDATE agent_configs SET conversations_this_month = conversations_this_month + 1, updated_at = ? WHERE merchant_id = ?')
-        .run(ts, merchant.id);
-      conv = (await db.prepare('SELECT * FROM agent_conversations WHERE id = ?').get(convId)) as Record<string, any>;
-    } else {
-      await db
-        .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ? WHERE id = ?')
-        .run(msg.text.slice(0, 160), ts, conv.id);
-    }
-
-    await db
-      .prepare("INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, 'CUSTOMER', ?, ?)")
-      .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text, ts);
-
-    // Si el dueño tomó la conversación en G5, el agente NO responde automáticamente.
-    if (conv.taken_by_owner) {
-      processed.push({ conversation_id: conv.id, status: 'OWNER_HANDLING' });
-      continue;
-    }
-
-    // Buscar coincidencia con Mi catálogo (V5)
-    const products = (await db
-      .prepare('SELECT id, name, price_cents FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
-      .all(merchant.id)) as Array<{ id: string; name: string; price_cents: number }>;
-
-    const lower = msg.text.toLowerCase();
-    const matched = products.find((p) => {
-      const tokens = p.name.toLowerCase().split(/\s+/).filter((t) => t.length >= 3);
-      return tokens.some((t) => lower.includes(t));
-    });
-
-    const buyIntent = /(quiero|dame|llevo|comprar|pedido|yape|plin|pagar|enviar|confirm)/i.test(lower);
-    const greet = cfg.tone === 'PROFESIONAL' ? `Estimado/a ${msg.customerName},` : cfg.tone === 'DIRECTO' ? `Hola ${msg.customerName}:` : `¡Hola ${msg.customerName}!`;
-    const isFormal = merchant.ruc_verified === true;
-    const payHint =
-      isFormal && cfg.accept_kuota_payments
-        ? `puedes pagar con Yape/Plin (${cfg.yape_qr_label || merchant.business_name}) o con tarjeta vía Kuota Payments (con boleta electrónica automática)`
-        : `puedes pagar escaneando nuestro QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'nuestro negocio'})`;
-
-    let replyText: string;
-    let paymentRequestId: string | null = null;
-
-    if (matched && buyIntent) {
-      const reqId = 'apay_' + uuidv4().substring(0, 10);
-      const saleId = 'sale_' + uuidv4().substring(0, 10);
-      paymentRequestId = reqId;
-      await db.tx(async () => {
-        await db
-          .prepare(
-            `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
-             VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
-          )
-          .run(saleId, merchant.id, matched.price_cents, matched.name, msg.customerName, ts);
-        await db
-          .prepare(
-            `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
-          )
-          .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, matched.price_cents, matched.name, saleId, ts);
-        await db
-          .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
-          .run(matched.name, matched.price_cents, conv.id);
-      });
-      replyText = `${greet} Reservamos ${matched.name} por ${formatSoles(matched.price_cents)}. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante.`;
-    } else if (matched) {
-      replyText = `${greet} Tenemos ${matched.name} a ${formatSoles(matched.price_cents)}. Si deseas pedirlo responde "Quiero ${matched.name}" y ${payHint}.`;
-    } else if (products.length > 0) {
-      const top = products.slice(0, 3).map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}`).join('\n');
-      replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}\nCuéntame qué te gustaría pedir.`;
-    } else {
-      replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}. Cuéntame qué producto buscas y te ayudo al instante.`;
-    }
-
-    await db
-      .prepare("INSERT INTO agent_messages (id, conversation_id, sender, body, created_at) VALUES (?, ?, 'AGENT', ?, ?)")
-      .run('amsg_' + uuidv4().substring(0, 10), conv.id, replyText, nowIso());
-    await db
-      .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ? WHERE id = ?')
-      .run(replyText.slice(0, 160), nowIso(), conv.id);
-
-    const delivery = await sendWhatsAppText(customerE164, replyText);
-    processed.push({
-      conversation_id: conv.id,
-      matched_product: matched?.name ?? null,
-      payment_request_id: paymentRequestId,
-      reply: replyText,
-      delivery_provider: delivery.provider
-    });
+    processed.push(await processIncomingWhatsAppMessage(msg));
   }
 
-  res.status(200).json({ received: true, processed_count: processed.length, processed });
+  res.status(200).json({
+    received: true,
+    processed_count: processed.length,
+    statuses_updated: statusUpdates.length,
+    processed
+  });
+});
+
+// Simulador autenticado del webhook Meta (solo cuando KUOTA_SANDBOX=1) para probar el bot desde la app
+agentRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (req, res) => {
+  if (!config.sandboxEnabled) {
+    return fail(res, 404, 'NOT_FOUND', 'Disponible solo en entorno sandbox.');
+  }
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const cfg = await ensureConfig(merchant.id);
+  const phone = cleanPhone(req.body?.customer_phone || '911223344');
+  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 500) : '';
+  if (phone.length !== 9 || !text) {
+    return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y el mensaje de prueba.');
+  }
+  const result = await processIncomingWhatsAppMessage({
+    metaPhoneNumberId: cfg.meta_phone_number_id ?? undefined,
+    businessPhone: cleanPhone(cfg.whatsapp_phone),
+    merchantIdHint: merchant.id,
+    customerPhone: phone,
+    customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente Prueba',
+    text
+  });
+  res.status(201).json({ sandbox: true, result });
 });

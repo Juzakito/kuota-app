@@ -115,18 +115,18 @@ class KuotaBiometricPlugin : Plugin() {
         }
     }
 
-    /** { available, reason, registered, invalidated } — reason = OK | NONE_ENROLLED | NO_HARDWARE | HW_UNAVAILABLE | UNSUPPORTED | UNKNOWN */
+    /** { available, reason, registered, hasSigningKey, invalidated } */
     @PluginMethod
     fun status(call: PluginCall) {
         val code = BiometricManager.from(activity).canAuthenticate(authenticators)
         var registered = false
+        var hasSigningKey = false
         var invalidated = false
         val parts = storedParts()
         if (parts != null) {
             try {
                 val secretKey = key()
                 if (secretKey != null) {
-                    // Probar que la clave sigue válida: si cambiaron las huellas del teléfono, Android la invalidó.
                     Cipher.getInstance(transformation).init(Cipher.DECRYPT_MODE, secretKey, GCMParameterSpec(128, parts.first))
                     registered = true
                 } else {
@@ -139,9 +139,27 @@ class KuotaBiometricPlugin : Plugin() {
                 registered = false
             }
         }
+        // Verificar también la llave asimétrica EC P-256 (arquitectura tipo Yape en Android Keystore / TEE).
+        try {
+            val priv = (keyStore().getEntry(signingAlias, null) as? KeyStore.PrivateKeyEntry)?.privateKey
+            if (priv != null) {
+                Signature.getInstance("SHA256withECDSA").initSign(priv)
+                hasSigningKey = true
+            }
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            try { keyStore().deleteEntry(signingAlias) } catch (_: Exception) {}
+            invalidated = true
+            hasSigningKey = false
+        } catch (_: Exception) {
+            hasSigningKey = false
+        }
         call.resolve(
-            JSObject().put("available", code == BiometricManager.BIOMETRIC_SUCCESS).put("reason", reason(code))
-                .put("registered", registered).put("invalidated", invalidated)
+            JSObject()
+                .put("available", code == BiometricManager.BIOMETRIC_SUCCESS)
+                .put("reason", reason(code))
+                .put("registered", registered || hasSigningKey)
+                .put("hasSigningKey", hasSigningKey)
+                .put("invalidated", invalidated)
         )
     }
 
@@ -321,6 +339,74 @@ class KuotaBiometricPlugin : Plugin() {
             }
             .build()
         KeyPairGenerator.getInstance(KeyProperties.KEY_ALGORITHM_EC, "AndroidKeyStore").apply { initialize(spec) }.generateKeyPair()
+    }
+
+    /**
+     * Arquitectura Yape: genera un par de llaves EC P-256 en el chip seguro (Android Keystore / TEE)
+     * con setUserAuthenticationRequired(true) + setInvalidatedByBiometricEnrollment(true), pide la huella
+     * en el sensor en ese instante para validar el hardware y devuelve únicamente la llave pública SPKI DER base64.
+     * Ningún PIN ni dato biométrico sale del dispositivo ni se guarda en SharedPreferences.
+     */
+    @PluginMethod
+    fun enrollSigningKey(call: PluginCall) {
+        val title = call.getString("title") ?: "Vincular tu huella con Kuota"
+        val subtitle = call.getString("subtitle") ?: "Coloca tu dedo en el sensor para crear tu llave segura"
+        val negative = call.getString("negativeText") ?: "Cancelar"
+        val host = activity as? FragmentActivity ?: return call.reject("Actividad no disponible.", "FAILED")
+
+        host.runOnUiThread {
+            if (host.isFinishing || host.isDestroyed) {
+                return@runOnUiThread call.reject("Actividad no disponible.", "FAILED")
+            }
+            val sig: Signature
+            val spki: String
+            try {
+                createSigningKey()
+                val ks = keyStore()
+                val priv = (ks.getEntry(signingAlias, null) as? KeyStore.PrivateKeyEntry)?.privateKey
+                    ?: return@runOnUiThread call.reject("No se pudo generar la llave privada.", "FAILED")
+                val cert = ks.getCertificate(signingAlias)
+                    ?: return@runOnUiThread call.reject("No se pudo leer la llave pública.", "FAILED")
+                spki = Base64.encodeToString(cert.publicKey.encoded, Base64.NO_WRAP)
+                sig = Signature.getInstance("SHA256withECDSA").apply { initSign(priv) }
+            } catch (e: Exception) {
+                try { keyStore().deleteEntry(signingAlias) } catch (_: Exception) {}
+                return@runOnUiThread call.reject("No pudimos generar la llave criptográfica en el chip seguro.", "FAILED", e)
+            }
+
+            val executor = ContextCompat.getMainExecutor(host)
+            val prompt = BiometricPrompt(host, executor, object : BiometricPrompt.AuthenticationCallback() {
+                override fun onAuthenticationSucceeded(result: BiometricPrompt.AuthenticationResult) {
+                    try {
+                        val signer = result.cryptoObject?.signature ?: throw IllegalStateException("sin objeto de firma")
+                        signer.update("kuota-enroll-proof".toByteArray(Charsets.UTF_8))
+                        signer.sign()
+                        call.resolve(
+                            JSObject()
+                                .put("publicKey", spki)
+                                .put("enrolled", true)
+                                .put("algorithm", "ECDSA_P256_SHA256")
+                        )
+                    } catch (e: Exception) {
+                        try { keyStore().deleteEntry(signingAlias) } catch (_: Exception) {}
+                        call.reject("No pudimos confirmar tu huella en el chip seguro.", "FAILED", e)
+                    }
+                }
+
+                override fun onAuthenticationError(errorCode: Int, errString: CharSequence) {
+                    try { keyStore().deleteEntry(signingAlias) } catch (_: Exception) {}
+                    call.reject(errString.toString(), mapError(errorCode))
+                }
+            })
+            val info = BiometricPrompt.PromptInfo.Builder()
+                .setTitle(title)
+                .setSubtitle(subtitle)
+                .setNegativeButtonText(negative)
+                .setAllowedAuthenticators(authenticators)
+                .setConfirmationRequired(true)
+                .build()
+            prompt.authenticate(info, BiometricPrompt.CryptoObject(sig))
+        }
     }
 
     /**

@@ -1,14 +1,16 @@
 import { applyLoginProfiles, type ProfileKind } from '../../api/profiles';
 import { setBuyerSession, v2Api } from '../../api/v2';
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiRequest, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from '../../api/client';
 import { deviceId } from '../../api/payments';
+import { biometricSigningAvailable, getBiometricLinkedMerchantId, loginWithBiometric } from '../../services/biometricPin';
 import { Capacitor } from '@capacitor/core';
 import {
   ArrowLeft,
   ArrowRight,
   Delete,
+  Fingerprint,
   Lock,
   Phone,
   AlertCircle,
@@ -50,6 +52,39 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   const [attemptsLeft, setAttemptsLeft] = useState<number>(5);
   const [pinLocked, setPinLocked] = useState<boolean>(false);
   const [shake, setShake] = useState(false);
+  const [bioReady, setBioReady] = useState(false);
+
+  useEffect(() => {
+    let alive = true;
+    void biometricSigningAvailable().then((ok) => {
+      if (alive) setBioReady(ok && Boolean(getBiometricLinkedMerchantId()));
+    });
+    return () => { alive = false; };
+  }, []);
+
+  const handleBiometricLogin = async () => {
+    if (loading) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const cleanDigits = phone.replace(/\D/g, '');
+      const res = await loginWithBiometric({
+        phone: cleanDigits.length === 9 ? `+51${cleanDigits}` : undefined,
+        title: 'Ingresar a Kuota con huella',
+        subtitle: 'Tu teléfono firmará el acceso con su chip seguro'
+      });
+      onSuccess(undefined, applyLoginProfiles(res), res.accounts ?? ['COMMERCE']);
+    } catch (err: any) {
+      if (err?.code === 'INVALIDATED' || err?.code === 'NOT_REGISTERED' || err?.code === 'BIOMETRIC_KEY_NOT_FOUND') {
+        setBioReady(false);
+        setError('Las huellas de tu teléfono cambiaron o no están vinculadas. Ingresa con tu PIN y vuelve a activar la biometría en Mi cuenta.');
+      } else if (err?.code !== 'CANCELED') {
+        setError(err?.message || 'No pudimos autenticar tu huella. Ingresa con tu PIN.');
+      }
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handlePhoneNext = () => {
     const digits = phone.replace(/\D/g, '');
@@ -393,15 +428,29 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 </AnimatePresence>
               </div>
 
-              <motion.button
-                whileTap={{ scale: 0.97 }}
-                type="button"
-                onClick={handlePhoneNext}
-                className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <span>Continuar</span>
-                <ArrowRight size={16} />
-              </motion.button>
+              <div className="space-y-2.5">
+                {bioReady && (
+                  <motion.button
+                    whileTap={{ scale: 0.97 }}
+                    type="button"
+                    disabled={loading}
+                    onClick={() => void handleBiometricLogin()}
+                    className="w-full py-3.5 bg-white border-2 border-[#1a3bb0] text-[#00248b] rounded-2xl font-black text-sm shadow-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  >
+                    <Fingerprint size={19} />
+                    <span>{loading ? 'Verificando huella…' : 'Ingresar con huella / Face ID'}</span>
+                  </motion.button>
+                )}
+                <motion.button
+                  whileTap={{ scale: 0.97 }}
+                  type="button"
+                  onClick={handlePhoneNext}
+                  className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <span>Continuar con PIN</span>
+                  <ArrowRight size={16} />
+                </motion.button>
+              </div>
             </motion.div>
           )}
 

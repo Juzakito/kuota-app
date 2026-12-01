@@ -40,6 +40,7 @@ import { supportDisplay, whatsappLink } from '../../config/support';
 import { KuotaBiometric } from '../../plugins/kuotaBiometric';
 import { BiometricSetupSheet } from '../../components/BiometricSetupSheet';
 import { isBiometricEnabled, setBiometricEnabled } from '../../services/appSettings';
+import { forgetBiometric } from '../../services/biometricPin';
 import {
   disableListener,
   enableListener,
@@ -217,13 +218,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     if (!isBiometricEnabled()) return;
     KuotaBiometric.status()
       .then((st) => {
-        if (!st.registered) {
-          setBiometricEnabled(false);
+        if ((!st.hasSigningKey && !st.registered) || st.invalidated) {
+          void forgetBiometric();
           setBiometricOn(false);
           showToast(
             st.invalidated
-              ? 'Cambiaron las huellas del teléfono: registra tu huella de nuevo.'
-              : 'Registra tu huella en Kuota para usar el desbloqueo biométrico.'
+              ? 'Cambiaron las huellas del teléfono: las llaves anteriores se invalidaron. Vuelve a vincular tu huella.'
+              : 'Vincula tu huella en Kuota para ingresar con tu chip seguro.'
           );
         }
       })
@@ -260,10 +261,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
   const toggleBiometric = async () => {
     if (biometricEnabled) {
-      await KuotaBiometric.disable().catch(() => {});
-      setBiometricEnabled(false);
+      await forgetBiometric();
       setBiometricOn(false);
-      showToast('Huella desactivada del teléfono.');
+      showToast('Huella desvinculada del teléfono y llave pública revocada.');
       return;
     }
     setBioSheet(true);
@@ -791,7 +791,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <div>
                 <p className="text-xs font-bold text-[#151c27]">Huella o rostro</p>
                 <p className="text-[10px] text-[#4a5f7e]">
-                  {biometricEnabled ? 'Activada en este teléfono' : 'Toca para registrar'}
+                  {biometricEnabled ? 'Llave EC P-256 activa en tu chip seguro' : 'Vincular con PIN + OTP (Enclave Seguro)'}
                 </p>
               </div>
             </div>

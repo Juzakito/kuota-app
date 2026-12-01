@@ -20,6 +20,34 @@ export function sha256Hex(data: string | Buffer): string {
   return crypto.createHash('sha256').update(data).digest('hex');
 }
 
+/** Cifra secretos en reposo (p. ej. Meta WhatsApp Access Token por comercio) con AES-256-GCM. */
+export function encryptSecret(plaintext: string): string {
+  const key = crypto.createHash('sha256').update(`${secrets.sessionSecret}:kuota-secret-v1`).digest();
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const enc = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `v1:${iv.toString('base64url')}:${tag.toString('base64url')}:${enc.toString('base64url')}`;
+}
+
+/** Descifra un secreto guardado con encryptSecret; devuelve null si es inválido o alterado. */
+export function decryptSecret(stored: string | null | undefined): string | null {
+  if (!stored || !stored.startsWith('v1:')) return null;
+  const parts = stored.split(':');
+  if (parts.length !== 4) return null;
+  try {
+    const key = crypto.createHash('sha256').update(`${secrets.sessionSecret}:kuota-secret-v1`).digest();
+    const iv = Buffer.from(parts[1], 'base64url');
+    const tag = Buffer.from(parts[2], 'base64url');
+    const enc = Buffer.from(parts[3], 'base64url');
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, iv);
+    decipher.setAuthTag(tag);
+    return Buffer.concat([decipher.update(enc), decipher.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
+
 /** Comparación en tiempo constante (no filtra cuántos caracteres coinciden). */
 export function safeEqual(a: string, b: string): boolean {
   const ab = Buffer.from(a);
