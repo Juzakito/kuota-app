@@ -178,6 +178,7 @@ class KuotaNotificationsPlugin : Plugin() {
         val arr = JSArray()
         for (item in pending) {
             val obj = JSObject().apply {
+                put("clientId", item.optString("clientId", ""))
                 put("appPackage", item.optString("appPackage", ""))
                 put("title", item.optString("title", ""))
                 put("text", item.optString("text", ""))
@@ -239,6 +240,56 @@ class KuotaNotificationsPlugin : Plugin() {
     fun clearRecentDetections(call: PluginCall) {
         KuotaNotificationService.clearRecentAudit(context)
         call.resolve(JSObject().put("cleared", true))
+    }
+
+    @PluginMethod
+    fun syncBackgroundAuth(call: PluginCall) {
+        val apiBase = call.getString("apiBase")?.trim().orEmpty()
+        val merchantId = call.getString("merchantId")?.trim().orEmpty()
+        val merchantToken = call.getString("merchantToken")?.trim().orEmpty()
+        val deviceId = call.getString("deviceId")?.trim().orEmpty()
+        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "17" }
+
+        if (apiBase.isBlank() || merchantId.isBlank() || merchantToken.isBlank()) {
+            call.resolve(JSObject().put("synced", false))
+            return
+        }
+        KuotaBackgroundAuth.save(
+            context,
+            BackgroundAuthConfig(
+                apiBase = apiBase,
+                merchantId = merchantId,
+                merchantToken = merchantToken,
+                deviceId = deviceId,
+                appVersionCode = appVersionCode
+            )
+        )
+        KuotaInboxPollWorker.ensureScheduled(context)
+        if (KuotaNotificationService.peekPending(context).isNotEmpty()) {
+            KuotaBackgroundSyncWorker.scheduleImmediate(context)
+        }
+        call.resolve(JSObject().put("synced", true))
+    }
+
+    @PluginMethod
+    fun clearBackgroundAuth(call: PluginCall) {
+        KuotaBackgroundAuth.clear(context)
+        KuotaInboxPollWorker.cancel(context)
+        call.resolve(JSObject().put("cleared", true))
+    }
+
+    @PluginMethod
+    fun getBackgroundSyncStatus(call: PluginCall) {
+        val configured = KuotaBackgroundAuth.load(context) != null
+        val (lastSyncAt, syncedCount) = KuotaBackgroundAuth.getLastSyncStats(context)
+        val pendingCount = KuotaNotificationService.peekPending(context).size
+        call.resolve(
+            JSObject()
+                .put("active", configured)
+                .put("lastSyncAt", lastSyncAt)
+                .put("syncedCount", syncedCount)
+                .put("pendingCount", pendingCount)
+        )
     }
 
     private fun openAppDetailsFallback() {

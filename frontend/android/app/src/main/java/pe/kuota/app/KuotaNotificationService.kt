@@ -208,6 +208,49 @@ class KuotaNotificationService : NotificationListenerService() {
             }
         }
 
+        fun peekPending(ctx: Context): List<JSONObject> {
+            synchronized(pendingLock) {
+                val prefs = ctx.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+                val raw = prefs.getString(PENDING_KEY, null) ?: return emptyList()
+                return try {
+                    val arr = JSONArray(raw)
+                    val out = ArrayList<JSONObject>(arr.length())
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { out.add(it) }
+                    }
+                    out
+                } catch (_: Exception) {
+                    emptyList()
+                }
+            }
+        }
+
+        fun removePendingByIds(ctx: Context, clientIds: Set<String>) {
+            if (clientIds.isEmpty()) return
+            synchronized(pendingLock) {
+                try {
+                    val prefs = ctx.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE)
+                    val raw = prefs.getString(PENDING_KEY, null) ?: return
+                    val arr = JSONArray(raw)
+                    val remaining = JSONArray()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.optJSONObject(i) ?: continue
+                        val cid = obj.optString("clientId", "")
+                        if (cid.isBlank() || cid !in clientIds) {
+                            remaining.put(obj)
+                        }
+                    }
+                    if (remaining.length() == 0) {
+                        prefs.edit().remove(PENDING_KEY).apply()
+                    } else {
+                        prefs.edit().putString(PENDING_KEY, remaining.toString()).apply()
+                    }
+                } catch (_: Exception) {
+                    // Best-effort
+                }
+            }
+        }
+
         fun recordAudit(ctx: Context, item: JSONObject) {
             synchronized(auditLock) {
                 try {
@@ -442,7 +485,9 @@ class KuotaNotificationService : NotificationListenerService() {
         if (result.direction != PaymentDirection.INCOMING || result.amountCents <= 0) return
 
         // Persistir en cola local antes del broadcast para no perder pagos recibidos con la app cerrada/bloqueada.
+        val stableClientId = "ntf_${ts.toString(36)}_${result.amountCents}_${(result.operationRef.ifBlank { result.channel }).take(12)}"
         val pendingItem = JSONObject().apply {
+            put("clientId", stableClientId)
             put("appPackage", pkg)
             put("title", title)
             put("text", text)
@@ -454,6 +499,11 @@ class KuotaNotificationService : NotificationListenerService() {
             put("deviceTimestamp", ts)
         }
         enqueuePending(applicationContext, pendingItem)
+
+        // v3.6 · Sincronización inmediata en segundo plano vía WorkManager (concilia incluso con el celular bloqueado).
+        if (!MainActivity.isForeground) {
+            KuotaBackgroundSyncWorker.scheduleImmediate(applicationContext)
+        }
 
         val broadcast = Intent(ACTION_PAYMENT).apply {
             setPackage(applicationContext.packageName)

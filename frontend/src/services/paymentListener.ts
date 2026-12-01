@@ -4,7 +4,8 @@
 //      con client_id idempotente para no perder cobros sin red ni duplicarlos.
 //   3. Reproduce sonido de validación y dispara banner in-app V6 («Te yapearon S/ 25.00 · Validado»).
 import { Capacitor } from '@capacitor/core';
-import { getMerchantId } from '../api/client';
+import { API_BASE, getMerchantId, getMerchantToken } from '../api/client';
+import { deviceId } from '../api/payments';
 import { v2Api } from '../api/v2';
 import { KuotaNotifications, type CapturedPaymentNotification } from '../plugins/kuotaNotifications';
 import { isListenerPreferred, onSettingsChange, setListenerPreferred } from './appSettings';
@@ -56,13 +57,31 @@ export function playPaymentChime() {
   playAlertSound('payment');
 }
 
-/** Limpia cola local y registros vistos al cerrar sesión para no mezclar comercios en el mismo equipo. */
+/** Sincroniza credenciales cifradas hacia Android WorkManager para conciliar Yape/Plin con la app cerrada. */
+export async function syncNativeBackgroundSession(): Promise<void> {
+  if (!Capacitor.isNativePlatform()) return;
+  const mid = getMerchantId();
+  const tok = getMerchantToken();
+  if (!mid || !tok) return;
+  await KuotaNotifications.syncBackgroundAuth({
+    apiBase: API_BASE,
+    merchantId: mid,
+    merchantToken: tok,
+    deviceId: deviceId(),
+    appVersionCode: '17'
+  }).catch(() => {});
+}
+
+/** Limpia cola local, registros vistos y credenciales WorkManager al cerrar sesión. */
 export function clearListenerState() {
   try {
     localStorage.removeItem(QUEUE_KEY);
     localStorage.removeItem(SEEN_KEY);
   } catch {
     /* sin almacenamiento */
+  }
+  if (Capacitor.isNativePlatform()) {
+    void KuotaNotifications.clearBackgroundAuth().catch(() => {});
   }
   emit();
 }
@@ -168,7 +187,7 @@ function enqueueCapture(data: CapturedPaymentNotification) {
     data.channel ?? (/yape/i.test(data.appPackage ?? '') ? 'YAPE' : /plin|interbank|lukita/i.test(`${data.appPackage} ${data.text}`) ? 'PLIN' : 'BANK');
 
   const ev: QueuedEvent = {
-    client_id: `ntf_${ts.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+    client_id: data.clientId || `ntf_${ts.toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
     app_package: data.appPackage || 'unknown',
     amount_cents: data.amountCents,
     channel,
@@ -198,6 +217,7 @@ export async function refreshListener(): Promise<ListenerStatus> {
     granted = false;
   }
   if (granted && isListenerPreferred()) {
+    await syncNativeBackgroundSession();
     await attach();
     try {
       const drained = await KuotaNotifications.drainPending();

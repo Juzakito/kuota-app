@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { verifyAuditChain } from './security/audit.js';
 import { complaintsDigest } from './services/complaints.js';
+import { runDueDailyCloses } from './services/dailyClose.service.js';
 
 const PORT = Number(process.env.PORT) || 3001;
 
@@ -25,3 +26,9 @@ setInterval(watchAuditChain, 60 * 60_000).unref();
 const watchComplaints = () => void complaintsDigest().catch((e) => console.error('[reclamos]', e instanceof Error ? e.message : e));
 setTimeout(watchComplaints, 60_000).unref();
 setInterval(watchComplaints, 60 * 60_000).unref();
+
+// Cierre de caja diario automático (hora de Lima): revisa cada 10 minutos qué comercios llegaron a su hora.
+const watchDailyClose = () =>
+  void runDueDailyCloses().catch((e) => console.error('[daily-close]', e instanceof Error ? e.message : e));
+setTimeout(watchDailyClose, 90_000).unref();
+setInterval(watchDailyClose, 10 * 60_000).unref();

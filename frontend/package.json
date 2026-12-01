@@ -7,6 +7,7 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
+    "test": "node --test test/frontend.test.ts",
     "preview": "vite preview",
     "build:android": "tsc -b && vite build --mode android && cap sync android",
     "build:ios": "tsc -b && vite build --mode android && cap sync ios",

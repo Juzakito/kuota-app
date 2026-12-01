@@ -8,8 +8,8 @@ android {
         applicationId "pe.kuota.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 16
-        versionName "3.5.2"
+        versionCode 17
+        versionName "3.6.0"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -55,6 +55,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation "androidx.biometric:biometric:1.1.0"
+    implementation "androidx.work:work-runtime:2.9.1"
     implementation "com.google.android.play:integrity:1.4.0"
     implementation project(':capacitor-android')
     testImplementation "junit:junit:$junitVersion"

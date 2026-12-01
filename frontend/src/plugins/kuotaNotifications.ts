@@ -6,6 +6,7 @@ import {
 } from '../services/paymentNotificationClassifier';
 
 export interface CapturedPaymentNotification {
+  clientId?: string;
   appPackage: string;
   title: string;
   text: string;
@@ -59,6 +60,15 @@ export interface KuotaNotificationsPlugin {
   classifySample(options: { title: string; text: string; appPackage?: string }): Promise<PaymentClassification>;
   getRecentDetections(): Promise<{ items: DetectedAuditItem[] }>;
   clearRecentDetections(): Promise<{ cleared: boolean }>;
+  syncBackgroundAuth(options: {
+    apiBase: string;
+    merchantId: string;
+    merchantToken: string;
+    deviceId?: string;
+    appVersionCode?: string;
+  }): Promise<{ synced: boolean }>;
+  clearBackgroundAuth(): Promise<{ cleared: boolean }>;
+  getBackgroundSyncStatus(): Promise<{ active: boolean; lastSyncAt: number; syncedCount: number; pendingCount: number }>;
   openSettings(): Promise<void>;
   openAppNotificationSettings(): Promise<void>;
   openAppInfoSettings(): Promise<void>;
@@ -106,6 +116,9 @@ export const KuotaNotifications = registerPlugin<KuotaNotificationsPlugin>('Kuot
       classifyPaymentNotificationLocal(opts.title, opts.text, opts.appPackage),
     getRecentDetections: async () => ({ items: [] }),
     clearRecentDetections: async () => ({ cleared: true }),
+    syncBackgroundAuth: async () => ({ synced: false }),
+    clearBackgroundAuth: async () => ({ cleared: true }),
+    getBackgroundSyncStatus: async () => ({ active: false, lastSyncAt: 0, syncedCount: 0, pendingCount: 0 }),
     openSettings: async () => {},
     openAppNotificationSettings: async () => {},
     openAppInfoSettings: async () => {},

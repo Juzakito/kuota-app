@@ -8,10 +8,12 @@ import {
   type MySupplierProfile,
   type NetworkSupplier
 } from '../../api/v3';
+import { getMerchantId } from '../../api/client';
 import { isCancelled, promptPin } from '../../api/payments';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { readSwr, writeSwr } from '../../lib/swrCache';
 import {
   ArrowLeft,
   ArrowUpRight,
@@ -53,18 +55,24 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
 }) => {
   const toast = useToast();
   const reduced = useReducedMotion();
+  const swrScope = getMerchantId() || 'anon';
+  const cachedP4 = readSwr<any>('phase4_bundle', swrScope);
   const [tab, setTab] = useState<Phase4Tab>(initialTab);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => !cachedP4);
   const [loadError, setLoadError] = useState(false);
 
-  const [bnpl, setBnpl] = useState<BnplOverview | null>(null);
-  const [cashback, setCashback] = useState<CashbackResponse | null>(null);
-  const [suppliers, setSuppliers] = useState<NetworkSupplier[]>([]);
-  const [mySupplier, setMySupplier] = useState<MySupplierProfile | null>(null);
-  const [creditLine, setCreditLine] = useState<Awaited<ReturnType<typeof v3Api.getCreditLine>> | null>(null);
-  const [creditLevels, setCreditLevels] = useState<Array<{ level: number; name: string; max_line_cents: number; down_payment_pct: number }>>([]);
-  const [creditScore, setCreditScore] = useState<Awaited<ReturnType<typeof v3Api.getCreditScore>> | null>(null);
-  const [activeCredit, setActiveCredit] = useState<Awaited<ReturnType<typeof v3Api.getActiveCreditPurchase>>>(null);
+  const [bnpl, setBnpl] = useState<BnplOverview | null>(() => cachedP4?.bnpl ?? null);
+  const [cashback, setCashback] = useState<CashbackResponse | null>(() => cachedP4?.cashback ?? null);
+  const [suppliers, setSuppliers] = useState<NetworkSupplier[]>(() => cachedP4?.suppliers ?? []);
+  const [mySupplier, setMySupplier] = useState<MySupplierProfile | null>(() => cachedP4?.mySupplier ?? null);
+  const [creditLine, setCreditLine] = useState<Awaited<ReturnType<typeof v3Api.getCreditLine>> | null>(() => cachedP4?.creditLine ?? null);
+  const [creditLevels, setCreditLevels] = useState<Array<{ level: number; name: string; max_line_cents: number; down_payment_pct: number }>>(
+    () => cachedP4?.creditLevels ?? []
+  );
+  const [creditScore, setCreditScore] = useState<Awaited<ReturnType<typeof v3Api.getCreditScore>> | null>(() => cachedP4?.creditScore ?? null);
+  const [activeCredit, setActiveCredit] = useState<Awaited<ReturnType<typeof v3Api.getActiveCreditPurchase>>>(
+    () => cachedP4?.activeCredit ?? null
+  );
 
   useEffect(() => {
     setTab(initialTab);
@@ -126,10 +134,26 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
         setSupDiscountPct(String(ms.supplier.network_discount_pct ?? 5));
         setSupZones(ms.supplier.delivery_zones || 'Lima Metropolitana');
         setSupWa(ms.supplier.whatsapp_orders || '');
+        const parsedLevels = Array.isArray(lv) ? lv : ((lv as any)?.levels || []);
+        const parsedActive = ac && typeof ac === 'object' && 'id' in ac ? ac : ((ac as any)?.purchase ?? null);
         setCreditLine(cl);
-        setCreditLevels(Array.isArray(lv) ? lv : ((lv as any)?.levels || []));
+        setCreditLevels(parsedLevels);
         setCreditScore(sc);
-        setActiveCredit(ac && typeof ac === 'object' && 'id' in ac ? ac : ((ac as any)?.purchase ?? null));
+        setActiveCredit(parsedActive);
+        writeSwr(
+          'phase4_bundle',
+          {
+            bnpl: b,
+            cashback: c,
+            suppliers: list,
+            mySupplier: ms.supplier,
+            creditLine: cl,
+            creditLevels: parsedLevels,
+            creditScore: sc,
+            activeCredit: parsedActive
+          },
+          getMerchantId() || 'anon'
+        );
         setLoadError(false);
       })
       .catch(() => {

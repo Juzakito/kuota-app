@@ -1486,4 +1486,60 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(detail.body.payer_name, 'Juan Carlos Pérez');
     assert.equal(detail.body.operation_ref, 'SEG-482');
   });
+
+  test('v3.6 · Registro de push tokens (FCM), bandeja ?unread=1 para WorkManager y Cierre de Caja Diario automático', async () => {
+    // 1. Registrar token push del dispositivo Android
+    const regPush = await call(
+      'POST',
+      '/merchants/me/devices/push-token',
+      { token: 'fcm_test_token_android_0123456789abcdef', platform: 'android', device_id: 'dev_v3_merchant_a' },
+      merchantA.headers
+    );
+    assert.equal(regPush.status, 201);
+    assert.equal(regPush.body.registered, true);
+
+    const pushStatus = await call('GET', '/merchants/me/devices/push-status', undefined, merchantA.headers);
+    assert.equal(pushStatus.status, 200);
+    assert.equal(pushStatus.body.active_devices, 1);
+
+    // 2. Consultar reporte de Cierre de Caja de hoy (debe reflejar ventas validadas de merchantA)
+    const closeReport = await call('GET', '/merchants/me/daily-close', undefined, merchantA.headers);
+    assert.equal(closeReport.status, 200);
+    assert.ok(closeReport.body.total_cents >= 2500);
+    assert.ok(closeReport.body.count >= 1);
+    assert.ok(closeReport.body.channels.yape.cents >= 2500);
+    assert.ok(String(closeReport.body.whatsapp_text).includes('Cierre de caja'));
+
+    // 3. Guardar horario personalizado del cierre diario (22:00 Lima)
+    const updCfg = await call(
+      'PUT',
+      '/merchants/me/daily-close/settings',
+      { enabled: true, close_hour: 22, send_whatsapp: true },
+      merchantA.headers
+    );
+    assert.equal(updCfg.status, 200);
+    assert.equal(updCfg.body.settings.close_hour, 22);
+
+    // 4. Disparar cierre de caja ahora -> inserta notificación DAILY_CLOSE legible vía ?unread=1
+    const sentClose = await call('POST', '/merchants/me/daily-close/send', {}, merchantA.headers);
+    assert.equal(sentClose.status, 201);
+    assert.equal(sentClose.body.sent, true);
+    assert.ok(sentClose.body.notification_id);
+
+    const unreadInbox = await call('GET', '/merchants/me/notifications/inbox?unread=1&limit=5', undefined, merchantA.headers);
+    assert.equal(unreadInbox.status, 200);
+    assert.ok(unreadInbox.body.unread_count >= 1);
+    assert.ok((unreadInbox.body.items as Json[]).some((n) => n.id === sentClose.body.notification_id && n.kind === 'DAILY_CLOSE'));
+
+    // 5. Desregistrar token push al cerrar sesión
+    const unregPush = await call(
+      'DELETE',
+      '/merchants/me/devices/push-token',
+      { device_id: 'dev_v3_merchant_a' },
+      merchantA.headers
+    );
+    assert.equal(unregPush.status, 200);
+    const pushStatusAfter = await call('GET', '/merchants/me/devices/push-status', undefined, merchantA.headers);
+    assert.equal(pushStatusAfter.body.active_devices, 0);
+  });
 });

@@ -3,15 +3,18 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
-import { api } from '../../api/client';
+import { api, getMerchantId } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
+import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { readSwr, writeSwr } from '../../lib/swrCache';
 import { useDialog } from '../../hooks/useDialog';
 import { exportOrShareTextFile } from '../../plugins/kuotaFiles';
 import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
 import {
+  BarChart3,
   CheckCircle2,
   CreditCard,
   Download,
@@ -86,11 +89,13 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 }) => {
   const toast = useToast();
   const reduced = useReducedMotion();
+  const scope = getMerchantId() || 'anon';
   const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
-  const [summary, setSummary] = useState<any>(null);
+  const [summary, setSummary] = useState<any>(() => readSwr('sales_summary_month', scope));
   const [summaryError, setSummaryError] = useState(false);
-  const [sales, setSales] = useState<any[]>([]);
+  const [sales, setSales] = useState<any[]>(() => readSwr<any[]>('sales_list_month', scope) ?? []);
+  const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -126,9 +131,14 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   }, [search]);
 
   const loadSummary = useCallback(() => {
+    const sc = getMerchantId() || 'anon';
     v2Api
       .getSalesSummaryV2(period)
-      .then((s) => { setSummary(s); setSummaryError(false); })
+      .then((s) => {
+        setSummary(s);
+        writeSwr(`sales_summary_${period}`, s, sc);
+        setSummaryError(false);
+      })
       .catch(() => setSummaryError(true));
   }, [period]);
 
@@ -138,6 +148,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 
   useEffect(() => {
     let alive = true;
+    const isUnfiltered = channelFilter === 'ALL' && statusFilter === 'ALL' && typeFilter === 'ALL' && !debouncedSearch;
+    const sc = getMerchantId() || 'anon';
     v2Api
       .getSalesListV2({
         channel: channelFilter,
@@ -146,7 +158,11 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         period,
         q: debouncedSearch || undefined
       })
-      .then((list) => alive && setSales(list))
+      .then((list) => {
+        if (!alive) return;
+        setSales(list);
+        if (isUnfiltered) writeSwr(`sales_list_${period}`, list, sc);
+      })
       .catch(() => {});
     return () => { alive = false; };
   }, [channelFilter, statusFilter, typeFilter, period, debouncedSearch]);
@@ -399,8 +415,15 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               <AnimatedAmount cents={summary.total_revenue_cents || 0} />
             </div>
 
-            {/* APK-015 Exportar reporte + acceso a K1 Mis cobros POS */}
+            {/* APK-015 Exportar reporte + Cierre de caja diario + K1 Mis cobros POS */}
             <div className="flex flex-wrap gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDailyCloseOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#00248b] text-white text-[10px] font-bold cursor-pointer"
+              >
+                <BarChart3 size={12} /> Cierre de caja
+              </button>
               <button
                 type="button"
                 onClick={() => void handleExportCsv(false)}
@@ -964,6 +987,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           </motion.div>
         )}
       </AnimatePresence>
+
+      <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
     </div>
   );
 };

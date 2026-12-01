@@ -103,12 +103,13 @@ describe('Migraciones', () => {
         '0037_v3_1_meta_whatsapp_yape_biometrics.sql',
         '0038_v3_2_agentic_commerce_actprd.sql',
         '0039_v3_4_openwa_gateway.sql',
-        '0040_v3_5_ai_agent_and_avatars.sql'
+        '0040_v3_5_ai_agent_and_avatars.sql',
+        '0041_v3_6_push_tokens_and_daily_close.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 40);
+    assert.equal(again!.n, 41);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {

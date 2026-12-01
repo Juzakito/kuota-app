@@ -26,8 +26,11 @@ import { renderBoletaHtml } from '../integrations/sunatBilling.js';
 import { chargeRecurringSubscription, verifyBankAccountOwnership } from '../integrations/billingAndBank.js';
 import { nextWorkshop, unreadCount } from './notifications.js';
 import { classifyPaymentNotification } from '../security/paymentNotificationClassifier.js';
+import { dailyCloseAndPushRouter } from './dailyCloseAndPush.routes.js';
+import { dispatchMerchantPush } from '../services/pushNotification.service.js';
 
 export const merchantV2Router = Router();
+merchantV2Router.use(dailyCloseAndPushRouter);
 
 const maskRuc = (v: unknown) => (typeof v === 'string' && v.length > 3 ? '•'.repeat(v.length - 3) + v.slice(-3) : null);
 
@@ -208,18 +211,20 @@ merchantV2Router.post('/sales/ingest', async (req, res) => {
       .run('sev_' + uuidv4().substring(0, 10), merchant.id, saleId);
     await db.prepare('UPDATE credit_scores SET score = LEAST(850, score + 5) WHERE merchant_id = ?').run(merchant.id);
 
-    // Notificación para bandeja P11 y aviso V6.
+    // Notificación para bandeja P11, aviso V6 y push remoto FCM (si está activo).
     const verb = source === 'YAPE' ? 'Te yapearon' : source === 'PLIN' ? 'Te plinearon' : 'Recibiste';
+    const ntfTitle = `${verb} ${formatSoles(amountCents)} · Validado`;
+    const ntfBody = payerName ? `Pagador: ${payerName}${opRef ? ` · Op. ${opRef}` : ''}` : 'Detectado automáticamente por el validador.';
     await db
-      .prepare('INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, \'PAYMENT_VALIDATED\', ?, ?, ?, ?)')
-      .run(
-        'ntf_' + uuidv4().substring(0, 10),
-        merchant.id,
-        `${verb} ${formatSoles(amountCents)} · Validado`,
-        payerName ? `Pagador: ${payerName}${opRef ? ` · Op. ${opRef}` : ''}` : 'Detectado automáticamente por el validador.',
-        saleId,
-        occurredIso
-      );
+      .prepare("INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'PAYMENT_VALIDATED', ?, ?, ?, ?)")
+      .run('ntf_' + uuidv4().substring(0, 10), merchant.id, ntfTitle, ntfBody, saleId, occurredIso);
+    void dispatchMerchantPush(merchant.id, {
+      kind: 'PAYMENT_VALIDATED',
+      title: ntfTitle,
+      body: ntfBody,
+      refId: saleId,
+      openTab: 'ventas'
+    }).catch(() => {});
 
     results.push({
       client_id: clientId,
@@ -1233,12 +1238,18 @@ merchantV2Router.get('/account-profile', async (req, res) => {
   });
 });
 
-// ── 10. P11 · Centro de notificaciones (bandeja con leído/no leído) ───────────────────────────
+// ── 10. P11 · Centro de notificaciones (bandeja con leído/no leído + filtro ?unread=1 para WorkManager) ─
 merchantV2Router.get('/notifications/inbox', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const items = await db
-    .prepare('SELECT * FROM merchant_notifications WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 50')
-    .all(merchant.id);
+  const onlyUnread = req.query?.unread === '1' || req.query?.unread === 'true';
+  const limit = Math.min(50, Math.max(1, Math.floor(Number(req.query?.limit) || 50)));
+  const items = onlyUnread
+    ? await db
+        .prepare('SELECT * FROM merchant_notifications WHERE merchant_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT ?')
+        .all(merchant.id, limit)
+    : await db
+        .prepare('SELECT * FROM merchant_notifications WHERE merchant_id = ? ORDER BY created_at DESC LIMIT ?')
+        .all(merchant.id, limit);
   const unread = (await db
     .prepare('SELECT count(*) AS n FROM merchant_notifications WHERE merchant_id = ? AND read_at IS NULL')
     .get(merchant.id)) as { n: number };

@@ -1,10 +1,14 @@
 // I1 · Inicio del Comercio (Kuota App v2 · sin crédito, centrado en ventas hoy y Mis productos).
 import React, { useCallback, useEffect, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
+import { getMerchantId } from '../../api/client';
 import { v2Api, type V2HomeData } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { Avatar } from '../../components/Avatar';
+import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { LoadState } from '../../components/LoadState';
+import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
+import { readSwr, writeSwr } from '../../lib/swrCache';
 import {
   enableListener,
   listenerStatus,
@@ -16,11 +20,15 @@ import {
 } from '../../services/paymentListener';
 import {
   AlertTriangle,
+  BarChart3,
   Bell,
   Bot,
   Calendar,
+  CheckCircle2,
+  ChevronDown,
   ChevronRight,
   CreditCard,
+  FlaskConical,
   LayoutGrid,
   Lock,
   Radio,
@@ -74,12 +82,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onLogout,
   notificationsSeen
 }) => {
-  const [data, setData] = useState<V2HomeData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const cacheScope = getMerchantId() || 'anon';
+  const [data, setData] = useState<V2HomeData | null>(() => readSwr<V2HomeData>('home_v2', cacheScope));
+  const [loading, setLoading] = useState(() => !readSwr<V2HomeData>('home_v2', cacheScope));
   const [loadError, setLoadError] = useState(false);
   const [loadErrorMsg, setLoadErrorMsg] = useState<string | null>(null);
   const [valStatus, setValStatus] = useState<ListenerStatus>(listenerStatus());
   const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
+  const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
+  const [testerOpen, setTesterOpen] = useState(false);
+  const [expandAllTools, setExpandAllTools] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('kuota.home.expand_tools') === '1';
+    } catch {
+      return false;
+    }
+  });
   const reduced = useReducedMotion();
 
   const cardEnter = (delay = 0) =>
@@ -96,6 +114,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       .getV2Home()
       .then((d) => {
         setData(d);
+        writeSwr('home_v2', d, getMerchantId() || 'anon');
         setLoadError(false);
         setLoadErrorMsg(null);
         onFormalStatusChange?.(d.is_formal);
@@ -151,6 +170,25 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   const unread = notificationsSeen ? 0 : data.unread_notifications || 0;
   const validatorAlert = valStatus === 'NO_PERMISSION' || valStatus === 'OFF';
+  const isDayOneMerchant =
+    data.today_sales.count === 0 &&
+    data.recent_sales.length === 0 &&
+    !data.agent_active &&
+    !data.store_active &&
+    !data.pos_active;
+  const showAdvancedCards = !isDayOneMerchant || expandAllTools;
+
+  const toggleAdvancedTools = () => {
+    setExpandAllTools((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('kuota.home.expand_tools', next ? '1' : '0');
+      } catch {
+        /* sin almacenamiento */
+      }
+      return next;
+    });
+  };
 
   return (
     <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff]">
@@ -350,7 +388,73 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </button>
       </motion.div>
 
+      {/* 4B. Modo Día 1 guiado (2 pasos simples) o Acceso rápido Cierre de Caja */}
+      {isDayOneMerchant ? (
+        <motion.section {...cardEnter(0.1)} className="p-3.5 rounded-2xl bg-white border border-[#d8e2ff] shadow-xs space-y-2.5">
+          <div className="flex items-center justify-between">
+            <p className="text-xs font-black text-[#0b2545]">Tu primer paso hoy</p>
+            <span className="px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-[9px] font-black">
+              {valStatus === 'ACTIVE' ? '1 / 2 listo' : '0 / 2'}
+            </span>
+          </div>
+          <div className="space-y-1.5">
+            <button
+              type="button"
+              onClick={() => void enableListener().then(() => setValStatus(listenerStatus()))}
+              className="w-full p-2.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-xs font-bold text-[#0b2545]">
+                <CheckCircle2 size={16} className={valStatus === 'ACTIVE' ? 'text-emerald-600' : 'text-slate-300'} />
+                1. Activa el Validador Yape y Plin
+              </span>
+              <span className={`text-[10px] font-black ${valStatus === 'ACTIVE' ? 'text-emerald-700' : 'text-[#1a3bb0]'}`}>
+                {valStatus === 'ACTIVE' ? 'Activo' : 'Activar →'}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTesterOpen(true)}
+              className="w-full p-2.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between gap-2 text-left cursor-pointer"
+            >
+              <span className="flex items-center gap-2 text-xs font-bold text-[#0b2545]">
+                <FlaskConical size={15} className="text-[#1a3bb0]" />
+                2. Prueba cómo distingue Recibido vs. Pago
+              </span>
+              <span className="text-[10px] font-black text-[#1a3bb0]">Probar →</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={toggleAdvancedTools}
+            className="w-full pt-1 flex items-center justify-center gap-1 text-[11px] font-bold text-[#4a5f7e] cursor-pointer"
+          >
+            <span>{showAdvancedCards ? 'Ocultar herramientas avanzadas' : 'Ver Tienda, BNPL, Crédito y más'}</span>
+            <ChevronDown size={14} className={`transition-transform ${showAdvancedCards ? 'rotate-180' : ''}`} />
+          </button>
+        </motion.section>
+      ) : (
+        <motion.button
+          type="button"
+          {...cardEnter(0.1)}
+          whileTap={reduced ? undefined : { scale: 0.985 }}
+          onClick={() => setDailyCloseOpen(true)}
+          className="w-full p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs flex items-center justify-between gap-2.5 text-left cursor-pointer transition-colors"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
+              <BarChart3 size={17} />
+            </span>
+            <div className="min-w-0">
+              <p className="text-xs font-black text-[#0b2545]">Cierre de caja de hoy</p>
+              <p className="text-[10px] text-[#4a5f7e] truncate">Desglose por canal, vs. ayer y resumen 9 PM</p>
+            </div>
+          </div>
+          <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+        </motion.button>
+      )}
+
       {/* 5. Tarjeta Mis productos (con los íconos de los 6 productos) */}
+      {showAdvancedCards && (
       <button
         type="button"
         onClick={onOpenProducts}
@@ -386,9 +490,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
         <ChevronRight size={17} className="text-[#4a5f7e] shrink-0" />
       </button>
+      )}
 
       {/* 5B. Accesos directos Fase 3 y Fase 4 (Tienda Agentic · Cashback 2.5% · BNPL 0% · Red) */}
-      {(onOpenStore || onOpenPhase4) && (
+      {showAdvancedCards && (onOpenStore || onOpenPhase4) && (
         <div className="grid grid-cols-2 gap-2">
           {onOpenStore && (
             <button
@@ -515,6 +620,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <p className="text-[10px] text-[#4a5f7e] mt-0.5">
               {data.workshop.channel} · {data.workshop.seats_note}
             </p>
+          </div>
+        </div>
+      )}
+
+      <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
+
+      {testerOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center p-3" onClick={() => setTesterOpen(false)}>
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Probar detector Yape y Plin"
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-white rounded-3xl p-5 shadow-2xl"
+          >
+            <ValidatorTesterContent onClose={() => setTesterOpen(false)} />
           </div>
         </div>
       )}

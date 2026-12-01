@@ -243,6 +243,37 @@ export interface BuyerProfile {
   created_at: string;
 }
 
+export interface DailyCloseSettings {
+  enabled: boolean;
+  close_hour: number;
+  send_whatsapp: boolean;
+  last_sent_date: string | null;
+}
+
+export interface DailyCloseReport {
+  date: string;
+  business_name: string;
+  total_cents: number;
+  count: number;
+  avg_ticket_cents: number;
+  yesterday_cents: number;
+  delta_pct: number | null;
+  pending_48h_cents: number;
+  is_formal: boolean;
+  channels: {
+    yape: { cents: number; count: number };
+    plin: { cents: number; count: number };
+    pos: { cents: number; count: number };
+    agent: { cents: number; count: number };
+    store: { cents: number; count: number };
+    bank: { cents: number; count: number };
+  };
+  top_concept: { label: string; count: number; cents: number } | null;
+  whatsapp_text: string;
+  whatsapp_url: string;
+  settings: DailyCloseSettings;
+}
+
 export const v2Api = {
   getHealth: () => apiRequest<{ status: string; version?: string; sandbox?: boolean }>('/health'),
 
@@ -318,7 +349,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '16',
+          'X-App-Version-Code': '17',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()
@@ -647,5 +678,28 @@ export const v2Api = {
     apiRequest<any>('/auth/pin/recover/otp/complete', {
       method: 'POST',
       body: JSON.stringify(data)
-    })
+    }),
+
+  // v3.6 · Cierre de caja diario automático + Registro de push tokens (FCM)
+  getDailyClose: (date?: string) =>
+    apiRequest<DailyCloseReport>(date ? `/merchants/me/daily-close?date=${encodeURIComponent(date)}` : '/merchants/me/daily-close'),
+  saveDailyCloseSettings: (data: { enabled?: boolean; close_hour?: number; send_whatsapp?: boolean }) =>
+    apiRequest<{ settings: DailyCloseSettings }>('/merchants/me/daily-close/settings', {
+      method: 'PUT',
+      body: JSON.stringify(data)
+    }),
+  sendDailyCloseNow: (date?: string) =>
+    apiRequest<{ sent: boolean; notification_id: string; whatsapp_delivered: boolean; report: DailyCloseReport }>(
+      '/merchants/me/daily-close/send',
+      { method: 'POST', body: JSON.stringify(date ? { date } : {}) }
+    ),
+  registerPushToken: (token: string, platform: 'android' | 'ios' | 'web' = 'android') =>
+    apiRequest<{ registered: boolean; fcm_configured: boolean }>('/merchants/me/devices/push-token', {
+      method: 'POST',
+      body: JSON.stringify({ token, platform })
+    }),
+  getPushStatus: () =>
+    apiRequest<{ fcm_configured: boolean; active_devices: number; devices: Array<{ device_id: string; platform: string; updated_at: string }> }>(
+      '/merchants/me/devices/push-status'
+    )
 };

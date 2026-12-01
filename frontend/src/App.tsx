@@ -35,7 +35,14 @@ import { NotificationsSheet } from './screens/dashboard/NotificationsSheet';
 import { profilesApi, setActiveProfile } from './api/profiles';
 import { isBiometricEnabled, resetSettings, setBiometricEnabled } from './services/appSettings';
 import { vaultClearAll } from './services/secureVault';
-import { clearListenerState, refreshListener, setCaptureHandler, type ValidatedPaymentAlert } from './services/paymentListener';
+import {
+  clearListenerState,
+  refreshListener,
+  setCaptureHandler,
+  syncNativeBackgroundSession,
+  type ValidatedPaymentAlert
+} from './services/paymentListener';
+import { clearAllSwr } from './lib/swrCache';
 import { apiRequest, getMerchantId, setMerchantId, setProviderId } from './api/client';
 import { getBuyerId, setBuyerSession, v2Api } from './api/v2';
 import { forgetSession, isCancelled, logout as logoutPayments, paymentsApi, unlockWithPin } from './api/payments';
@@ -180,6 +187,7 @@ function AppShell() {
     const mid = getMerchantId();
     if (!mid) return;
     identifyUser(mid, 'MERCHANT');
+    void syncNativeBackgroundSession();
     let alive = true;
     profilesApi
       .access()
@@ -218,6 +226,7 @@ function AppShell() {
     setAppMode('commerce');
     resetSettings();
     clearListenerState();
+    clearAllSwr();
     vaultClearAll();
     void KuotaBiometric.disable().catch(() => {});
     try {
