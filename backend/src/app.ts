@@ -14,6 +14,7 @@ import { opsPageRouter } from './routes/opsPage.routes.js';
 import { payPageRouter } from './routes/payPage.routes.js';
 import { cashierPageRouter, cashierPublicApiRouter } from './routes/cashierPage.routes.js';
 import { fiadoExpensesRouter } from './routes/fiadoExpenses.routes.js';
+import { merchantErpRouter } from './routes/merchantErp.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
 import { providerPaymentsRouter } from './routes/providerPayments.routes.js';
@@ -58,20 +59,22 @@ export async function createApp() {
     })
   );
 
-  // Cuerpo crudo para verificar la firma de los webhooks; límite de tamaño.
-  app.use(
-    express.json({
-      limit: '1500kb',
-      verify: (req, _res, buf) => {
-        (req as Request).rawBody = Buffer.from(buf);
-      }
-    })
-  );
+  // Cuerpo crudo para verificar la firma de los webhooks; límite estricto 128kb global (HDR-05)
+  // y 1500kb únicamente en rutas de subida de foto/avatar.
+  const verifyRawBody = (req: Request, _res: Response, buf: Buffer) => {
+    req.rawBody = Buffer.from(buf);
+  };
+  const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
+  const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
+  app.use((req, res, next) => {
+    if (req.path.endsWith('/avatar')) return mediaJson(req, res, next);
+    return strictJson(req, res, next);
+  });
 
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 20);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 21);
   const apkDownloadUrl =
     (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases';
 
@@ -104,6 +107,7 @@ export async function createApp() {
   app.use('/api/v1/merchants/me/payments', paymentSecurityRouter);
   app.use('/api/v1/merchants/me', merchantRouter);
   app.use('/api/v1/merchants/me', fiadoExpensesRouter);
+  app.use('/api/v1/merchants/me', merchantErpRouter);
   app.use('/api/v1/merchants/me', phase4Router);
   app.use('/api/v1/store', storeRouter);
   app.use('/api/v1/ucp', ucpRouter);
@@ -137,7 +141,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '3.9.0',
+      version: '4.0.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,
@@ -174,7 +178,7 @@ export async function createApp() {
     }
     res.status(dbOk ? 200 : 503).json({
       status: dbOk ? 'ok' : 'degraded',
-      version: '3.9.0',
+      version: '4.0.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         openwa_gateway: { status: openwa }

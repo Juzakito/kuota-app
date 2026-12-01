@@ -33,6 +33,7 @@ import {
   requestOrigin,
   sleep
 } from '../services/agentMessaging.service.js';
+import { checkMerchantOpenWaHealth } from '../services/openWaWatchdog.service.js';
 
 export const agentOpenWaRouter = Router();
 const agentMsgLimiter = rateLimit({ name: 'agent-outbound', windowMs: 60_000, max: 30 });
@@ -344,6 +345,17 @@ agentOpenWaRouter.post('/openwa/disconnect', agentMsgLimiter, async (req, res) =
     .run(clearCustom, clearCustom, nowIso(), merchant.id);
 
   res.json({ disconnected: true, status: 'disconnected' });
+});
+
+// Kuota v4.0 · Diagnóstico y recuperación 1-toque de sesión OpenWA
+agentOpenWaRouter.get('/openwa/health', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  res.json(await checkMerchantOpenWaHealth(merchant.id, { attemptRecover: false }));
+});
+
+agentOpenWaRouter.post('/openwa/recover', agentMsgLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  res.json(await checkMerchantOpenWaHealth(merchant.id, { attemptRecover: true }));
 });
 
 agentOpenWaRouter.post('/whatsapp/test', agentMsgLimiter, async (req, res) => {

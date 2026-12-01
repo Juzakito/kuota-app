@@ -12,6 +12,7 @@ import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { LoadState } from '../../components/LoadState';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { HomeSkeleton } from '../../components/ScreenSkeleton';
+import { SalesGoalCard } from '../../components/SalesGoalCard';
 import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
 import { hapticLight } from '../../lib/haptics';
 import { readSwr, writeSwr } from '../../lib/swrCache';
@@ -396,6 +397,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         )}
       </motion.button>
+
+      {/* v4.0 · Meta diaria/mensual con racha y alerta de stock bajo */}
+      <SalesGoalCard onOpenCatalog={() => onNavigateTab('ventas')} />
 
       {/* 4. Accesos rápidos (4) */}
       <motion.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">

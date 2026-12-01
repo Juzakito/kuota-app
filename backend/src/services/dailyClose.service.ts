@@ -6,6 +6,7 @@ import { db } from '../db/database.js';
 import { formatSoles, limaDate, limaHour, nowIso } from '../security/time.js';
 import { createMerchantNotification } from './pushNotification.service.js';
 import { sendMerchantWhatsAppText } from '../routes/agent.routes.js';
+import { getLowStockProducts } from './merchantErp.service.js';
 
 export interface DailyCloseSettings {
   enabled: boolean;
@@ -36,6 +37,8 @@ export interface DailyCloseReport {
     bank: { cents: number; count: number };
   };
   top_concept: { label: string; count: number; cents: number } | null;
+  low_stock_count: number;
+  low_stock_items: Array<{ id: string; name: string; stock: number }>;
   whatsapp_text: string;
   whatsapp_url: string;
   settings: DailyCloseSettings;
@@ -201,6 +204,8 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
   const pending48hCents = isFormal ? Math.round(posGrossToday * 0.99) : 0;
   const businessName = merchant?.business_name || 'Mi Negocio';
   const settings = await getDailyCloseSettings(merchantId);
+  const lowStockRows = await getLowStockProducts(merchantId, 3);
+  const lowStockItems = lowStockRows.map((p) => ({ id: p.id, name: p.name, stock: p.stock }));
 
   const lines: string[] = [
     `📊 *Cierre de caja · ${businessName}* (${date})`,
@@ -229,6 +234,13 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
   if (pending48hCents > 0) {
     lines.push(`🏦 Por abonar en 48 h: ${formatSoles(pending48hCents)}`);
   }
+  if (lowStockItems.length > 0) {
+    const names = lowStockItems
+      .slice(0, 3)
+      .map((p) => `${p.name} (${p.stock})`)
+      .join(', ');
+    lines.push(`⚠️ Stock bajo: ${names}`);
+  }
   lines.push('', 'Enviado por Kuota App');
 
   const whatsappText = lines.join('\n');
@@ -249,6 +261,8 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
     is_formal: isFormal,
     channels,
     top_concept: topConcept,
+    low_stock_count: lowStockItems.length,
+    low_stock_items: lowStockItems,
     whatsapp_text: whatsappText,
     whatsapp_url: whatsappUrl,
     settings

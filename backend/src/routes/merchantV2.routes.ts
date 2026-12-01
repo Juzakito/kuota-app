@@ -352,10 +352,22 @@ merchantV2Router.patch('/products/:id', async (req, res) => {
     Number.isFinite(Number(req.body?.price_cents)) && Number(req.body.price_cents) > 0 && Number(req.body.price_cents) <= 100_000_000
       ? Math.round(Number(req.body.price_cents))
       : existing.price_cents;
+  const barcode =
+    req.body?.barcode !== undefined
+      ? typeof req.body.barcode === 'string' && req.body.barcode.trim().length > 0
+        ? req.body.barcode.trim().slice(0, 48)
+        : null
+      : existing.barcode ?? null;
+  const stock =
+    req.body?.stock !== undefined
+      ? req.body.stock === null || req.body.stock === ''
+        ? null
+        : Math.max(0, Math.min(999_999, Math.floor(Number(req.body.stock) || 0)))
+      : existing.stock ?? null;
   await db
-    .prepare('UPDATE products SET name = ?, price_cents = ?, updated_at = utc_now_text() WHERE id = ? AND merchant_id = ?')
-    .run(name, priceCents, existing.id, merchant.id);
-  res.json({ id: existing.id, name, price_cents: priceCents });
+    .prepare('UPDATE products SET name = ?, price_cents = ?, barcode = ?, stock = ?, updated_at = utc_now_text() WHERE id = ? AND merchant_id = ?')
+    .run(name, priceCents, barcode, stock, existing.id, merchant.id);
+  res.json({ id: existing.id, name, price_cents: priceCents, barcode, stock });
 });
 
 merchantV2Router.delete('/products/:id', async (req, res) => {

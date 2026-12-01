@@ -49,6 +49,19 @@ jobs:
   security:
     name: Security Audit & Automated Pentest
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: ci_pentest_password
+          POSTGRES_DB: kuota_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -63,7 +76,9 @@ jobs:
       - name: Ejecutar pentest automatizado (--safe) contra servidor en modo producción
         run: |
           gen_sec() { node -e "console.log(require('crypto').randomBytes(36).toString('base64url'))"; }
+          npm --prefix backend run build
           PORT=3901 NODE_ENV=production KUOTA_SANDBOX=0 \
+            DATABASE_URL="postgres://postgres:ci_pentest_password@127.0.0.1:5432/kuota_ci" \
             KUOTA_PAY_BASE_URL="https://kuota-ci.local" \
             KUOTA_CORS_ORIGINS="https://kuota-ci.local" \
             KUOTA_360PAY_API_KEY="ci-ephemeral-key" \
@@ -74,11 +89,17 @@ jobs:
             KUOTA_SESSION_SECRET="$(gen_sec)" \
             KUOTA_PIN_PEPPER="$(gen_sec)" \
             KUOTA_ADMIN_TOKEN="$(gen_sec)" \
-            npm --prefix backend run dev > /tmp/kuota-sec.log 2>&1 &
+            node backend/dist/server.js > /tmp/kuota-sec.log 2>&1 &
           SERVER_PID=$!
           trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          READY=0
           for i in $(seq 1 40); do
-            if curl -sf http://127.0.0.1:3901/api/v1/health >/dev/null; then break; fi
+            if curl -sf http://127.0.0.1:3901/api/v1/health >/dev/null; then READY=1; break; fi
             sleep 1
           done
+          if [ "$READY" -ne 1 ]; then
+            echo "Servidor no arrancó en CI:"
+            cat /tmp/kuota-sec.log
+            exit 1
+          fi
           PENTEST_BASE=http://127.0.0.1:3901 node security-tests/pentest.mjs --safe

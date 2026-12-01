@@ -253,7 +253,7 @@ class KuotaNotificationsPlugin : Plugin() {
         val merchantToken = call.getString("merchantToken")?.trim().orEmpty()
         val refreshToken = call.getString("refreshToken")?.trim().orEmpty()
         val deviceId = call.getString("deviceId")?.trim().orEmpty()
-        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "20" }
+        val appVersionCode = call.getString("appVersionCode")?.trim().orEmpty().ifEmpty { "21" }
 
         if (apiBase.isBlank() || merchantId.isBlank() || merchantToken.isBlank()) {
             call.resolve(JSObject().put("synced", false))

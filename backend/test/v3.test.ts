@@ -1558,7 +1558,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '3.9.0');
+    assert.equal(h.body.version, '4.0.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -1733,5 +1733,72 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     await readUntil('event: revoked');
     assert.ok(sseBuf.includes('event: revoked'));
     sseCtrl.abort();
+  });
+
+  test('v4.0 · HDR-05 (413 en JSON >128KB), Metas + Stock bajo, CRM unificado, Contable Mensual (IGV), Barcode Quick-Sale y OpenWA health', async () => {
+    // 1. HDR-05: cuerpo grande rechazado con 413 en endpoints normales
+    const bigRes = await fetch(`${base}/payment-links/quote`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ x: 'a'.repeat(200_000) })
+    });
+    assert.equal(bigRes.status, 413);
+
+    // 2. Producto con código de barras EAN-13 y stock bajo -> búsqueda barcode + Cobro Rápido descuenta stock
+    const createdProd = await call(
+      'POST',
+      '/merchants/me/products',
+      { name: 'Inca Kola 1.5L', price_cents: 650, barcode: '7750182001234', stock: 3 },
+      merchantA.headers
+    );
+    assert.equal(createdProd.status, 201);
+    assert.equal(createdProd.body.barcode, '7750182001234');
+    assert.equal(createdProd.body.stock, 3);
+
+    const byBar = await call('GET', '/merchants/me/products/by-barcode/7750182001234', undefined, merchantA.headers);
+    assert.equal(byBar.status, 200);
+    assert.equal(byBar.body.product.id, createdProd.body.id);
+
+    const quick = await call(
+      'POST',
+      '/merchants/me/products/quick-sale',
+      { items: [{ product_id: createdProd.body.id, qty: 2 }], channel: 'CASH' },
+      merchantA.headers
+    );
+    assert.equal(quick.status, 201);
+    assert.equal(quick.body.total_cents, 1300);
+
+    // Stock bajó de 3 a 1 -> aparece en alertas de stock bajo
+    const goalSaved = await call(
+      'PUT',
+      '/merchants/me/goals',
+      { daily_goal_cents: 5000, monthly_goal_cents: 100000 },
+      merchantA.headers
+    );
+    assert.equal(goalSaved.status, 200);
+    assert.equal(goalSaved.body.daily_goal_cents, 5000);
+    assert.ok(goalSaved.body.today_cents >= 1300);
+    assert.ok((goalSaved.body.low_stock_products as Json[]).some((p) => p.id === createdProd.body.id && p.stock === 1));
+
+    // 3. Directorio CRM unificado (cruza Yape + Fiado + WhatsApp)
+    const crm = await call('GET', '/merchants/me/customers', undefined, merchantA.headers);
+    assert.equal(crm.status, 200);
+    assert.ok(crm.body.total_customers >= 1);
+    assert.ok((crm.body.customers as Json[]).some((c) => c.name === 'Doña Rosa Quispe' || c.name === 'Juan Carlos Pérez'));
+
+    // 4. Reporte Contable Mensual con Ingresos, Gastos, Utilidad Neta, IGV 18% y CSV fórmula-seguro
+    const acc = await call('GET', '/merchants/me/accounting/monthly', undefined, merchantA.headers);
+    assert.equal(acc.status, 200);
+    assert.ok(acc.body.gross_sales_cents >= 1300);
+    assert.ok(acc.body.total_expenses_cents >= 3500);
+    assert.equal(acc.body.net_profit_cents, acc.body.gross_sales_cents - acc.body.total_expenses_cents);
+    assert.equal(acc.body.tax_base_cents + acc.body.estimated_igv_cents, acc.body.gross_sales_cents);
+    assert.ok(String(acc.body.csv).includes('INGRESO'));
+    assert.ok(String(acc.body.csv).includes('EGRESO'));
+
+    // 5. Diagnóstico OpenWA Watchdog
+    const waHealth = await call('GET', '/agent/openwa/health', undefined, merchantA.headers);
+    assert.equal(waHealth.status, 200);
+    assert.equal(typeof waHealth.body.healthy, 'boolean');
   });
 });

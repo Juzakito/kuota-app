@@ -4,6 +4,7 @@ import { closeDatabases } from './db/database.js';
 import { verifyAuditChain } from './security/audit.js';
 import { complaintsDigest } from './services/complaints.js';
 import { runDueDailyCloses } from './services/dailyClose.service.js';
+import { runOpenWaWatchdog } from './services/openWaWatchdog.service.js';
 import { closeAllPaymentStreams } from './services/paymentEventsBus.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -16,7 +17,7 @@ const server = app.listen(PORT, () => {
       level: 'info',
       event: 'server_started',
       port: PORT,
-      version: '3.9.0',
+      version: '4.0.0',
       msg: `Kuota Backend API running on http://localhost:${PORT}/api/v1`
     })
   );
@@ -45,6 +46,12 @@ const watchDailyClose = () =>
 const tCloseInit = setTimeout(watchDailyClose, 90_000).unref();
 const tCloseInt = setInterval(watchDailyClose, 10 * 60_000).unref();
 
+// Watchdog OpenWA (Kuota v4.0): detecta caídas de sesiones WhatsApp y alerta al comercio en vez de fallar en silencio.
+const watchOpenWa = () =>
+  void runOpenWaWatchdog().catch((e) => console.error('[openwa-watchdog]', e instanceof Error ? e.message : e));
+const tWaInit = setTimeout(watchOpenWa, 120_000).unref();
+const tWaInt = setInterval(watchOpenWa, 10 * 60_000).unref();
+
 // Graceful shutdown (Kuota v3.9): drena peticiones en vuelo, cierra streams SSE y pools de Postgres sin cortar 5xx.
 let shuttingDown = false;
 async function gracefulShutdown(signal: string) {
@@ -58,6 +65,8 @@ async function gracefulShutdown(signal: string) {
   clearInterval(tCompInt);
   clearTimeout(tCloseInit);
   clearInterval(tCloseInt);
+  clearTimeout(tWaInit);
+  clearInterval(tWaInt);
   closeAllPaymentStreams();
 
   const forceTimer = setTimeout(() => {

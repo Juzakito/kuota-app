@@ -150,7 +150,7 @@ async function tryRefreshMerchantToken(): Promise<boolean> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 20;
+export const CURRENT_APP_VERSION_CODE = 21;
 
 export interface AppUpdateNotice {
   mandatory: boolean;
@@ -339,7 +339,7 @@ export const api = {
   getPlan: () => apiRequest('/merchants/me/plan'),
   setPlan: (plan: 'BASIC' | 'PRO') => apiRequest('/merchants/me/plan', { method: 'POST', body: JSON.stringify({ plan }) }),
   getProducts: () => apiRequest('/merchants/me/products'),
-  addProduct: (product: { name: string; price_cents: number; is_frequent?: boolean }) =>
+  addProduct: (product: { name: string; price_cents: number; is_frequent?: boolean; barcode?: string | null; stock?: number | null }) =>
     apiRequest('/merchants/me/products', {
       method: 'POST',
       body: JSON.stringify(product)

@@ -346,7 +346,7 @@ export const v2Api = {
     return apiRequest<any[]>(`/merchants/me/sales?${sp.toString()}`);
   },
   getSaleDetail: (id: string) => apiRequest(`/merchants/me/sales/${encodeURIComponent(id)}`),
-  updateProduct: (id: string, data: { name?: string; price_cents?: number }) =>
+  updateProduct: (id: string, data: { name?: string; price_cents?: number; barcode?: string | null; stock?: number | null }) =>
     apiRequest(`/merchants/me/products/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(data) }),
   deleteProduct: (id: string) =>
     apiRequest(`/merchants/me/products/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -766,8 +766,90 @@ export const v2Api = {
       body: JSON.stringify(data)
     }),
   deleteExpense: (id: string) =>
-    apiRequest<{ deleted: boolean }>(`/merchants/me/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    apiRequest<{ deleted: boolean }>(`/merchants/me/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  // v4.0 · Metas de venta + Stock bajo, Directorio CRM, Contabilidad Mensual y Cobro Rápido Barcode
+  getSalesGoals: () => apiRequest<SalesGoalProgress>('/merchants/me/goals'),
+  saveSalesGoals: (data: { daily_goal_cents?: number; monthly_goal_cents?: number }) =>
+    apiRequest<SalesGoalProgress>('/merchants/me/goals', { method: 'PUT', body: JSON.stringify(data) }),
+  getCustomersCrm: (q?: string) =>
+    apiRequest<CustomerCrmResponse>(q ? `/merchants/me/customers?q=${encodeURIComponent(q)}` : '/merchants/me/customers'),
+  getMonthlyAccounting: (month?: string) =>
+    apiRequest<MonthlyAccountingReport>(
+      month ? `/merchants/me/accounting/monthly?month=${encodeURIComponent(month)}` : '/merchants/me/accounting/monthly'
+    ),
+  findProductByBarcode: (code: string) =>
+    apiRequest<{ product: { id: string; name: string; price_cents: number; barcode: string; stock: number | null } }>(
+      `/merchants/me/products/by-barcode/${encodeURIComponent(code)}`
+    ),
+  quickCatalogSale: (data: {
+    items: Array<{ product_id: string; qty: number }>;
+    channel?: 'CASH' | 'YAPE' | 'PLIN' | 'BANK';
+    payer_name?: string;
+  }) =>
+    apiRequest<{ sale_id: string; total_cents: number; concept: string; source: string; items_count: number }>(
+      '/merchants/me/products/quick-sale',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  recoverOpenWaSession: () =>
+    apiRequest<{ configured: boolean; healthy: boolean; status: string; recovered: boolean }>('/agent/openwa/recover', {
+      method: 'POST'
+    })
 };
+
+export interface SalesGoalProgress {
+  date: string;
+  month: string;
+  daily_goal_cents: number;
+  monthly_goal_cents: number;
+  today_cents: number;
+  month_cents: number;
+  daily_pct: number;
+  monthly_pct: number;
+  daily_achieved: boolean;
+  streak_days: number;
+  low_stock_products: Array<{ id: string; name: string; price_cents: number; barcode: string | null; stock: number }>;
+}
+
+export interface CustomerCrmItem {
+  key: string;
+  name: string;
+  phone: string | null;
+  total_spent_cents: number;
+  orders_count: number;
+  pending_fiado_cents: number;
+  last_activity_at: string;
+  favorite_channel: string;
+  tags: string[];
+  whatsapp_url: string;
+}
+
+export interface CustomerCrmResponse {
+  total_customers: number;
+  with_fiado_count: number;
+  vip_count: number;
+  customers: CustomerCrmItem[];
+}
+
+export interface MonthlyAccountingReport {
+  month: string;
+  business_name: string;
+  ruc: string | null;
+  is_formal: boolean;
+  gross_sales_cents: number;
+  sales_count: number;
+  total_expenses_cents: number;
+  expenses_count: number;
+  net_profit_cents: number;
+  tax_base_cents: number;
+  estimated_igv_cents: number;
+  pending_fiado_cents: number;
+  by_channel: Record<string, number>;
+  expenses_by_category: Record<string, number>;
+  filename: string;
+  csv: string;
+  whatsapp_summary: string;
+  whatsapp_url: string;
+}
 
 export interface ReceivableItem {
   id: string;

@@ -340,6 +340,14 @@ merchantRouter.get('/products', async (req, res) => {
 merchantRouter.post('/products', async (req, res) => {
   const merchant = await getMerchantProfile(req);
   const { name, price_cents, is_frequent } = req.body;
+  const barcode =
+    typeof req.body?.barcode === 'string' && req.body.barcode.trim().length > 0
+      ? req.body.barcode.trim().slice(0, 48)
+      : null;
+  const stock =
+    req.body?.stock !== undefined && req.body.stock !== null && req.body.stock !== ''
+      ? Math.max(0, Math.min(999_999, Math.floor(Number(req.body.stock) || 0)))
+      : null;
 
   if (!name || name.trim().length < 2) {
     return res.status(422).json({ error: { code: 'PRODUCT_NAME_REQUIRED', message: 'Escribe el nombre del producto.' } });
@@ -358,11 +366,11 @@ merchantRouter.post('/products', async (req, res) => {
 
   const id = 'prod_' + uuidv4().substring(0, 10);
   await db.prepare(`
-    INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, sort_order)
-    VALUES (?, ?, ?, ?, ?, (SELECT coalesce(max(sort_order), 0) + 1 FROM products WHERE merchant_id = ?))
-  `).run(id, merchant.id, name.trim(), Math.round(price_cents), is_frequent ? 1 : 0, merchant.id);
+    INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, barcode, stock, sort_order)
+    VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(sort_order), 0) + 1 FROM products WHERE merchant_id = ?))
+  `).run(id, merchant.id, name.trim(), Math.round(price_cents), is_frequent ? 1 : 0, barcode, stock, merchant.id);
 
-  res.status(201).json({ id, name, price_cents, is_frequent });
+  res.status(201).json({ id, name: name.trim(), price_cents: Math.round(price_cents), is_frequent, barcode, stock });
 });
 
 // PRD 06 / v2 V1: Ventas de mi negocio (soporta period=today|week|month y desglose por canal/estado)

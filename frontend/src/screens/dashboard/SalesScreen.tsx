@@ -6,7 +6,10 @@ import { Capacitor } from '@capacitor/core';
 import { api, getMerchantId } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
+import { AccountingMonthlySheet } from '../../components/AccountingMonthlySheet';
+import { BarcodeQuickPosSheet } from '../../components/BarcodeQuickPosSheet';
 import { CounterModeSheet } from '../../components/CounterModeSheet';
+import { CustomerCrmSheet } from '../../components/CustomerCrmSheet';
 import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { ExpensesSheet } from '../../components/ExpensesSheet';
 import { FiadoSheet } from '../../components/FiadoSheet';
@@ -27,6 +30,7 @@ import {
   CheckCircle2,
   CreditCard,
   Download,
+  FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Landmark,
@@ -42,7 +46,9 @@ import {
   Share2,
   ShieldCheck,
   ShoppingBag,
+  ShoppingCart,
   Trash2,
+  Users,
   X
 } from 'lucide-react';
 
@@ -112,6 +118,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [counterOpen, setCounterOpen] = useState(false);
   const [fiadoOpen, setFiadoOpen] = useState(false);
   const [expensesOpen, setExpensesOpen] = useState(false);
+  const [crmOpen, setCrmOpen] = useState(false);
+  const [accountingOpen, setAccountingOpen] = useState(false);
+  const [quickPosOpen, setQuickPosOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -133,10 +142,14 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [catalog, setCatalog] = useState<any[]>([]);
   const [newProdName, setNewProdName] = useState('');
   const [newProdPrice, setNewProdPrice] = useState('');
+  const [newProdBarcode, setNewProdBarcode] = useState('');
+  const [newProdStock, setNewProdStock] = useState('');
   const [savingProd, setSavingProd] = useState(false);
   const [editingProdId, setEditingProdId] = useState<string | null>(null);
   const [editProdName, setEditProdName] = useState('');
   const [editProdPrice, setEditProdPrice] = useState('');
+  const [editProdBarcode, setEditProdBarcode] = useState('');
+  const [editProdStock, setEditProdStock] = useState('');
 
   // L1 · Liquidaciones 48h
   const [settlements, setSettlements] = useState<any>(null);
@@ -252,9 +265,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     }
     setSavingProd(true);
     try {
-      await api.addProduct({ name: newProdName.trim(), price_cents: Math.round(price * 100) });
+      await api.addProduct({
+        name: newProdName.trim(),
+        price_cents: Math.round(price * 100),
+        barcode: newProdBarcode.trim() || null,
+        stock: newProdStock.trim() !== '' ? Math.max(0, Math.floor(Number(newProdStock) || 0)) : null
+      });
       setNewProdName('');
       setNewProdPrice('');
+      setNewProdBarcode('');
+      setNewProdStock('');
       const refreshed = await api.getProducts();
       setCatalog(Array.isArray(refreshed) ? refreshed : refreshed?.products ?? []);
       toast.success('Producto agregado a Mi catálogo.');
@@ -276,10 +296,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     }
   };
 
-  const startEditProduct = (p: { id: string; name: string; price_cents: number }) => {
+  const startEditProduct = (p: { id: string; name: string; price_cents: number; barcode?: string | null; stock?: number | null }) => {
     setEditingProdId(p.id);
     setEditProdName(p.name);
     setEditProdPrice((Number(p.price_cents || 0) / 100).toFixed(2));
+    setEditProdBarcode(p.barcode || '');
+    setEditProdStock(p.stock !== null && p.stock !== undefined ? String(p.stock) : '');
   };
 
   const handleSaveEditProduct = async (id: string) => {
@@ -292,10 +314,22 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     try {
       const updated: any = await v2Api.updateProduct(id, {
         name: editProdName.trim(),
-        price_cents: Math.round(price * 100)
+        price_cents: Math.round(price * 100),
+        barcode: editProdBarcode.trim() || null,
+        stock: editProdStock.trim() !== '' ? Math.max(0, Math.floor(Number(editProdStock) || 0)) : null
       });
       setCatalog((prev) =>
-        prev.map((p) => (p.id === id ? { ...p, name: updated.name ?? editProdName.trim(), price_cents: updated.price_cents ?? Math.round(price * 100) } : p))
+        prev.map((p) =>
+          p.id === id
+            ? {
+                ...p,
+                name: updated.name ?? editProdName.trim(),
+                price_cents: updated.price_cents ?? Math.round(price * 100),
+                barcode: updated.barcode ?? (editProdBarcode.trim() || null),
+                stock: updated.stock !== undefined ? updated.stock : p.stock
+              }
+            : p
+        )
       );
       setEditingProdId(null);
       toast.success('Producto actualizado.');
@@ -533,6 +567,27 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold cursor-pointer"
               >
                 <Receipt size={12} /> Gastos
+              </button>
+              <button
+                type="button"
+                onClick={() => setQuickPosOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold cursor-pointer"
+              >
+                <ShoppingCart size={12} /> Venta rápida
+              </button>
+              <button
+                type="button"
+                onClick={() => setCrmOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-900 border border-sky-200 text-[10px] font-bold cursor-pointer"
+              >
+                <Users size={12} /> Clientes
+              </button>
+              <button
+                type="button"
+                onClick={() => setAccountingOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-50 text-violet-900 border border-violet-200 text-[10px] font-bold cursor-pointer"
+              >
+                <FileSpreadsheet size={12} /> Contable
               </button>
               <button
                 type="button"
@@ -802,6 +857,23 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                 className="px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-bold outline-none focus:border-[#1a3bb0]"
               />
             </div>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                type="text"
+                value={newProdBarcode}
+                onChange={(e) => setNewProdBarcode(e.target.value)}
+                placeholder="Código barras (opc.)"
+                className="col-span-2 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-mono outline-none focus:border-[#1a3bb0]"
+              />
+              <input
+                type="number"
+                min="0"
+                value={newProdStock}
+                onChange={(e) => setNewProdStock(e.target.value)}
+                placeholder="Stock"
+                className="px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-bold outline-none focus:border-[#1a3bb0]"
+              />
+            </div>
             <button
               type="submit"
               disabled={savingProd}
@@ -841,6 +913,23 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                         className="px-2.5 py-1.5 rounded-xl bg-white border border-[#1a3bb0] text-xs font-black outline-none"
                       />
                     </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        value={editProdBarcode}
+                        onChange={(e) => setEditProdBarcode(e.target.value)}
+                        placeholder="Código barras"
+                        className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono outline-none"
+                      />
+                      <input
+                        type="number"
+                        min="0"
+                        value={editProdStock}
+                        onChange={(e) => setEditProdStock(e.target.value)}
+                        placeholder="Stock"
+                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-bold outline-none"
+                      />
+                    </div>
                     <div className="flex justify-end gap-1.5">
                       <button
                         type="button"
@@ -861,7 +950,23 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   </div>
                 ) : (
                   <div key={p.id} className="grid grid-cols-12 items-center px-3.5 py-2.5 border-b last:border-b-0 border-[#f0f4ff] text-xs">
-                    <span className="col-span-6 font-bold text-[#0b2545] truncate">{p.name}</span>
+                    <div className="col-span-6 min-w-0 pr-1">
+                      <p className="font-bold text-[#0b2545] truncate">{p.name}</p>
+                      {(p.stock !== null && p.stock !== undefined) || p.barcode ? (
+                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
+                          {p.stock !== null && p.stock !== undefined && (
+                            <span
+                              className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-full ${
+                                Number(p.stock) <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                              }`}
+                            >
+                              Stock: {p.stock}
+                            </span>
+                          )}
+                          {p.barcode && <span className="text-[9.5px] font-mono text-[#4a5f7e]">{p.barcode}</span>}
+                        </div>
+                      ) : null}
+                    </div>
                     <span className="col-span-4 text-right font-black text-[#1a3bb0] tabular-nums">{soles(p.price_cents)}</span>
                     <div className="col-span-2 flex justify-end items-center gap-2">
                       <button
@@ -1127,6 +1232,19 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       <CounterModeSheet open={counterOpen} onClose={() => setCounterOpen(false)} />
       <FiadoSheet open={fiadoOpen} onClose={() => setFiadoOpen(false)} onDataChanged={loadSummary} />
       <ExpensesSheet open={expensesOpen} onClose={() => setExpensesOpen(false)} />
+      <CustomerCrmSheet open={crmOpen} onClose={() => setCrmOpen(false)} />
+      <AccountingMonthlySheet open={accountingOpen} onClose={() => setAccountingOpen(false)} />
+      <BarcodeQuickPosSheet
+        open={quickPosOpen}
+        onClose={() => setQuickPosOpen(false)}
+        onSaleCompleted={() => {
+          loadSummary();
+          api
+            .getProducts()
+            .then((list) => setCatalog(Array.isArray(list) ? list : list?.products ?? []))
+            .catch(() => {});
+        }}
+      />
     </PullToRefresh>
   );
 };

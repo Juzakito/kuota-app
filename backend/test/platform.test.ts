@@ -106,12 +106,13 @@ describe('Migraciones', () => {
         '0040_v3_5_ai_agent_and_avatars.sql',
         '0041_v3_6_push_tokens_and_daily_close.sql',
         '0042_v3_8_cashier_live_and_indexes.sql',
-        '0043_v3_9_fiado_and_expenses.sql'
+        '0043_v3_9_fiado_and_expenses.sql',
+        '0044_v4_0_goals_and_barcodes.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 43);
+    assert.equal(again!.n, 44);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {
