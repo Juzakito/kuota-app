@@ -45,3 +45,40 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+
+  security:
+    name: Security Audit & Automated Pentest
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Instalar dependencias y auditar vulnerabilidades (high/critical)
+        run: |
+          npm --prefix backend ci
+          npm --prefix frontend ci
+          npm --prefix backend audit --omit=dev --audit-level=high
+          npm --prefix frontend audit --omit=dev --audit-level=high
+      - name: Ejecutar pentest automatizado (--safe) contra servidor en modo producción
+        run: |
+          gen_sec() { node -e "console.log(require('crypto').randomBytes(36).toString('base64url'))"; }
+          PORT=3901 NODE_ENV=production KUOTA_SANDBOX=0 \
+            KUOTA_PAY_BASE_URL="https://kuota-ci.local" \
+            KUOTA_CORS_ORIGINS="https://kuota-ci.local" \
+            KUOTA_360PAY_API_KEY="ci-ephemeral-key" \
+            DIDIT_WEBHOOK_SECRET="$(gen_sec)" \
+            KUOTA_PLAY_INTEGRITY_KEY="$(gen_sec)" \
+            KUOTA_LINK_SIGNING_KEY="$(gen_sec)" \
+            KUOTA_WEBHOOK_SECRET="$(gen_sec)" \
+            KUOTA_SESSION_SECRET="$(gen_sec)" \
+            KUOTA_PIN_PEPPER="$(gen_sec)" \
+            KUOTA_ADMIN_TOKEN="$(gen_sec)" \
+            npm --prefix backend run dev > /tmp/kuota-sec.log 2>&1 &
+          SERVER_PID=$!
+          trap "kill $SERVER_PID 2>/dev/null || true" EXIT
+          for i in $(seq 1 40); do
+            if curl -sf http://127.0.0.1:3901/api/v1/health >/dev/null; then break; fi
+            sleep 1
+          done
+          PENTEST_BASE=http://127.0.0.1:3901 node security-tests/pentest.mjs --safe

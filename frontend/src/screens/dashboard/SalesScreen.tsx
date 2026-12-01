@@ -8,6 +8,8 @@ import { v2Api } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { CounterModeSheet } from '../../components/CounterModeSheet';
 import { DailyCloseSheet } from '../../components/DailyCloseSheet';
+import { ExpensesSheet } from '../../components/ExpensesSheet';
+import { FiadoSheet } from '../../components/FiadoSheet';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { SalesInsightsCard } from '../../components/SalesInsightsCard';
 import { SalesSkeleton } from '../../components/ScreenSkeleton';
@@ -21,6 +23,7 @@ import { hapticLight, hapticSuccess } from '../../lib/haptics';
 import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
 import {
   BarChart3,
+  BookOpenCheck,
   CheckCircle2,
   CreditCard,
   Download,
@@ -33,6 +36,7 @@ import {
   Pencil,
   Plus,
   Printer,
+  Receipt,
   Search,
   Send,
   Share2,
@@ -106,6 +110,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [sales, setSales] = useState<any[]>(() => readSwr<any[]>('sales_list_month', scope) ?? []);
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
+  const [fiadoOpen, setFiadoOpen] = useState(false);
+  const [expensesOpen, setExpensesOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -513,6 +519,20 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#00248b] text-white text-[10px] font-bold cursor-pointer"
               >
                 <BarChart3 size={12} /> Cierre de caja
+              </button>
+              <button
+                type="button"
+                onClick={() => setFiadoOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
+              >
+                <BookOpenCheck size={12} /> Fiado
+              </button>
+              <button
+                type="button"
+                onClick={() => setExpensesOpen(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold cursor-pointer"
+              >
+                <Receipt size={12} /> Gastos
               </button>
               <button
                 type="button"
@@ -1099,8 +1119,14 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         )}
       </AnimatePresence>
 
-      <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
+      <DailyCloseSheet
+        open={dailyCloseOpen}
+        onClose={() => setDailyCloseOpen(false)}
+        onOpenExpenses={() => setExpensesOpen(true)}
+      />
       <CounterModeSheet open={counterOpen} onClose={() => setCounterOpen(false)} />
+      <FiadoSheet open={fiadoOpen} onClose={() => setFiadoOpen(false)} onDataChanged={loadSummary} />
+      <ExpensesSheet open={expensesOpen} onClose={() => setExpensesOpen(false)} />
     </PullToRefresh>
   );
 };

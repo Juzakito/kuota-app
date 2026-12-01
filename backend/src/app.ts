@@ -13,6 +13,7 @@ import { internalRouter } from './routes/internal.routes.js';
 import { opsPageRouter } from './routes/opsPage.routes.js';
 import { payPageRouter } from './routes/payPage.routes.js';
 import { cashierPageRouter, cashierPublicApiRouter } from './routes/cashierPage.routes.js';
+import { fiadoExpensesRouter } from './routes/fiadoExpenses.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
 import { providerPaymentsRouter } from './routes/providerPayments.routes.js';
@@ -25,6 +26,7 @@ import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
 import { rateLimit } from './security/guards.js';
 import { httpCompression } from './security/compression.js';
+import { requestTracing } from './security/observability.js';
 
 export async function createApp() {
   assertProductionEnv(); // P0-9: falla antes de aceptar tráfico si faltan vars críticas
@@ -35,6 +37,7 @@ export async function createApp() {
   // En Railway siempre hay un proxy delante: sin esto todas las peticiones comparten la IP del proxy
   // (los límites por IP se agotan para todos los usuarios a la vez y la bitácora registra IPs falsas).
   if (process.env.KUOTA_TRUST_PROXY === '1' || (process.env.RAILWAY_ENVIRONMENT && process.env.KUOTA_TRUST_PROXY !== '0')) app.set('trust proxy', 1);
+  app.use(requestTracing());
   app.use(httpCompression());
 
   app.use((_req, res, next) => {
@@ -51,7 +54,7 @@ export async function createApp() {
     cors({
       // Sin Origin (app nativa, servidor a servidor, webhooks): permitido; con Origin: lista explícita.
       origin: (origin, cb) => cb(null, !origin || isAllowedOrigin(origin)),
-      exposedHeaders: ['Idempotent-Replayed', 'Retry-After']
+      exposedHeaders: ['Idempotent-Replayed', 'Retry-After', 'X-Request-Id']
     })
   );
 
@@ -68,16 +71,22 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 20);
+  const apkDownloadUrl =
+    (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases';
+
   app.use('/api/v1', (req: Request, res: Response, next: NextFunction) => {
     const minCode = Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 0);
-    if (minCode > 0 && req.path !== '/health') {
+    if (minCode > 0 && req.path !== '/health' && req.path !== '/health/deep') {
       const clientCode = Number(req.headers['x-app-version-code']);
       if (Number.isFinite(clientCode) && clientCode > 0 && clientCode < minCode) {
         return res.status(426).json({
           error: {
             code: 'APP_UPDATE_REQUIRED',
             message: 'Actualiza la app de Kuota a la última versión para continuar operando con seguridad.',
-            min_version_code: minCode
+            min_version_code: minCode,
+            latest_version_code: latestAppVersionCode,
+            download_url: apkDownloadUrl
           }
         });
       }
@@ -94,6 +103,7 @@ export async function createApp() {
   app.use('/api/v1/auth', authRouter);
   app.use('/api/v1/merchants/me/payments', paymentSecurityRouter);
   app.use('/api/v1/merchants/me', merchantRouter);
+  app.use('/api/v1/merchants/me', fiadoExpensesRouter);
   app.use('/api/v1/merchants/me', phase4Router);
   app.use('/api/v1/store', storeRouter);
   app.use('/api/v1/ucp', ucpRouter);
@@ -127,8 +137,10 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '3.8.0',
+      version: '3.9.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
+      latest_app_version_code: latestAppVersionCode,
+      download_url: apkDownloadUrl,
       db: dbOk ? 'ok' : 'down',
       db_latency_ms: dbLatencyMs,
       currency: 'PEN',
@@ -162,7 +174,7 @@ export async function createApp() {
     }
     res.status(dbOk ? 200 : 503).json({
       status: dbOk ? 'ok' : 'degraded',
-      version: '3.8.0',
+      version: '3.9.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         openwa_gateway: { status: openwa }

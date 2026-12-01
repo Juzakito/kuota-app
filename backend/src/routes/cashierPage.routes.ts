@@ -5,6 +5,11 @@ import { Router } from 'express';
 import { fail } from '../security/http.js';
 import { rateLimit } from '../security/guards.js';
 import { getCashierLiveFeed, resolveCashierToken } from '../services/cashierLink.service.js';
+import {
+  onStreamShutdown,
+  subscribeCashierRevoked,
+  subscribeMerchantPayments
+} from '../services/paymentEventsBus.js';
 
 export const cashierPublicApiRouter = Router();
 export const cashierPageRouter = Router();
@@ -28,6 +33,59 @@ cashierPublicApiRouter.get(
     }
     res.setHeader('Cache-Control', 'no-store');
     res.json(feed);
+  }
+);
+
+// Kuota v3.9 · Stream SSE en tiempo real (< 100 ms, sin polling intensivo a Postgres)
+cashierPublicApiRouter.get(
+  '/:token/stream',
+  rateLimit({ name: 'cashier-stream', windowMs: 60_000, max: 30 }),
+  async (req, res) => {
+    const ctx = await resolveCashierToken(String(req.params.token || ''));
+    if (!ctx) {
+      return fail(res, 404, 'CASHIER_LINK_REVOKED', 'Este enlace de Caja en Vivo fue revocado o ya no es válido.');
+    }
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    writeEvent('connected', { merchant_name: ctx.merchant_name, label: ctx.label, ts: new Date().toISOString() });
+
+    const unsubPay = subscribeMerchantPayments(ctx.merchant_id, (item) => {
+      writeEvent('payment', item);
+    });
+    const unsubRevoke = subscribeCashierRevoked(ctx.merchant_id, () => {
+      writeEvent('revoked', { reason: 'CASHIER_LINK_REVOKED' });
+      cleanup();
+    });
+    const unsubShut = onStreamShutdown(() => cleanup());
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 25_000);
+    heartbeat.unref?.();
+
+    let closed = false;
+    function cleanup() {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubPay();
+      unsubRevoke();
+      unsubShut();
+      if (!res.writableEnded) res.end();
+    }
+
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
   }
 );
 
@@ -136,10 +194,12 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 <script>
 (function(){
   var FEED_URL = '/api/v1/public/cashier/${encodedToken}/feed';
+  var STREAM_URL = '/api/v1/public/cashier/${encodedToken}/stream';
   var items = [];
   var seenIds = {};
   var initialized = false;
   var voiceOn = true;
+  var sseConnected = false;
 
   var qEl = document.getElementById('q');
   var listEl = document.getElementById('list');
@@ -258,8 +318,41 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
       });
   }
 
+  function connectStream(){
+    if (!('EventSource' in window)) return;
+    try {
+      var es = new EventSource(STREAM_URL);
+      es.addEventListener('connected', function(){
+        sseConnected = true;
+        statusEl.textContent = 'En vivo (SSE)';
+      });
+      es.addEventListener('payment', function(ev){
+        try {
+          var it = JSON.parse(ev.data);
+          if (!it || !it.id || seenIds[it.id]) return;
+          seenIds[it.id] = true;
+          it._fresh = true;
+          items = [it].concat(items).slice(0, 30);
+          speakPayment(it);
+          render();
+        } catch(_e){}
+      });
+      es.addEventListener('revoked', function(){
+        sseConnected = false;
+        statusEl.textContent = 'Enlace revocado';
+        listEl.innerHTML = '<div class="empty">Este enlace fue desactivado por el propietario.</div>';
+        es.close();
+      });
+      es.onerror = function(){
+        sseConnected = false;
+        statusEl.textContent = 'Reconectando…';
+      };
+    } catch(_e){}
+  }
+
   poll();
-  setInterval(poll, 3500);
+  connectStream();
+  setInterval(function(){ if (!sseConnected) poll(); }, 18000);
 })();
 </script>
 </body>

@@ -150,13 +150,24 @@ async function tryRefreshMerchantToken(): Promise<boolean> {
   return refreshing;
 }
 
+export const CURRENT_APP_VERSION_CODE = 20;
+
+export interface AppUpdateNotice {
+  mandatory: boolean;
+  message: string;
+  min_version_code?: number;
+  latest_version_code?: number;
+  latest_version_name?: string;
+  download_url: string;
+}
+
 export async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}, _retried = false): Promise<T> {
   const url = `${API_BASE}${endpoint}`;
   const merchantId = getMerchantId();
   const providerId = getProviderId();
   const headers = {
     'Content-Type': 'application/json',
-    'X-App-Version-Code': '19',
+    'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),
@@ -178,6 +189,19 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     const res = await Promise.race([fetch(url, { ...options, headers, signal: options.signal ?? controller.signal }), timeout]);
     const data = res.status === 204 ? null : await res.json().catch(() => null);
     if (!res.ok) {
+      if (res.status === 426 || data?.error?.code === 'APP_UPDATE_REQUIRED') {
+        window.dispatchEvent(
+          new CustomEvent<AppUpdateNotice>('kuota:app-update-required', {
+            detail: {
+              mandatory: true,
+              message: data?.error?.message || 'Actualiza la app de Kuota para continuar operando con seguridad.',
+              min_version_code: Number(data?.error?.min_version_code || 0) || undefined,
+              latest_version_code: Number(data?.error?.latest_version_code || 0) || undefined,
+              download_url: String(data?.error?.download_url || 'https://github.com/Kuota-inc/kuota-app/releases')
+            }
+          })
+        );
+      }
       throw new ApiError(res.status, data?.error?.code ?? `HTTP_${res.status}`, data?.error?.message || httpMessage(res.status), data);
     }
     return data as T;

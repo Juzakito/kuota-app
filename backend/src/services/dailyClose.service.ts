@@ -18,6 +18,9 @@ export interface DailyCloseReport {
   date: string;
   business_name: string;
   total_cents: number;
+  expenses_cents: number;
+  expenses_count: number;
+  net_profit_cents: number;
   count: number;
   avg_ticket_cents: number;
   yesterday_cents: number;
@@ -122,6 +125,14 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
     )
     .get(merchantId, prevStartIso, startIso)) as { total: number } | undefined;
 
+  const expAgg = (await db
+    .prepare(
+      `SELECT coalesce(sum(amount_cents), 0) AS total, count(*) AS cnt
+       FROM merchant_expenses
+       WHERE merchant_id = ? AND occurred_at >= ? AND occurred_at < ?`
+    )
+    .get(merchantId, startIso, endIso)) as { total: number; cnt: number } | undefined;
+
   const channels = {
     yape: { cents: 0, count: 0 },
     plin: { cents: 0, count: 0 },
@@ -180,6 +191,9 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
   }
 
   const count = todayRows.length;
+  const expensesCents = Math.max(0, Number(expAgg?.total || 0));
+  const expensesCount = Math.max(0, Number(expAgg?.cnt || 0));
+  const netProfitCents = totalCents - expensesCents;
   const avgTicketCents = count > 0 ? Math.round(totalCents / count) : 0;
   const yesterdayCents = Number(prevAgg?.total || 0);
   const deltaPct = yesterdayCents > 0 ? Math.round(((totalCents - yesterdayCents) / yesterdayCents) * 100) : null;
@@ -192,6 +206,10 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
     `📊 *Cierre de caja · ${businessName}* (${date})`,
     `Total validado: *${formatSoles(totalCents)}* (${count} ${count === 1 ? 'venta' : 'ventas'})`
   ];
+  if (expensesCents > 0) {
+    lines.push(`💸 Gastos del día: -${formatSoles(expensesCents)} (${expensesCount})`);
+    lines.push(`✅ *Utilidad neta: ${formatSoles(netProfitCents)}*`);
+  }
   if (deltaPct !== null) {
     lines.push(`Vs. ayer: ${deltaPct >= 0 ? `+${deltaPct}%` : `${deltaPct}%`} (${formatSoles(yesterdayCents)})`);
   }
@@ -220,6 +238,9 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
     date,
     business_name: businessName,
     total_cents: totalCents,
+    expenses_cents: expensesCents,
+    expenses_count: expensesCount,
+    net_profit_cents: netProfitCents,
     count,
     avg_ticket_cents: avgTicketCents,
     yesterday_cents: yesterdayCents,

@@ -28,6 +28,8 @@ import { nextWorkshop, unreadCount } from './notifications.js';
 import { classifyPaymentNotification } from '../security/paymentNotificationClassifier.js';
 import { dailyCloseAndPushRouter } from './dailyCloseAndPush.routes.js';
 import { dispatchMerchantPush } from '../services/pushNotification.service.js';
+import { extractSecurityDigits } from '../services/cashierLink.service.js';
+import { emitMerchantPayment } from '../services/paymentEventsBus.js';
 
 export const merchantV2Router = Router();
 merchantV2Router.use(dailyCloseAndPushRouter);
@@ -185,6 +187,18 @@ merchantV2Router.post('/sales/ingest', async (req, res) => {
       }
       throw e;
     }
+
+    // v3.9 · Push inmediato (< 100 ms) por SSE hacia Caja en Vivo (/caja/:token)
+    emitMerchantPayment(merchant.id, {
+      id: saleId,
+      amount_cents: amountCents,
+      source,
+      payer_name: payerName,
+      concept,
+      operation_ref: opRef,
+      security_code: extractSecurityDigits(opRef),
+      occurred_at: occurredIso
+    });
 
     if (reconciledAgent) {
       await db.prepare('UPDATE agent_payment_requests SET sale_id = ? WHERE id = ?').run(saleId, reconciledAgent.id);

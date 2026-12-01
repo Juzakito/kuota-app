@@ -5,6 +5,7 @@
 import { db } from '../db/database.js';
 import { decryptSecret, encryptSecret, randomId, randomToken, sha256Hex } from '../security/crypto.js';
 import { limaDate, nowIso } from '../security/time.js';
+import { emitCashierRevoked } from './paymentEventsBus.js';
 
 export interface CashierLinkInfo {
   id: string;
@@ -100,6 +101,7 @@ export async function createOrRotateCashierLink(merchantId: string, labelInput?:
       )
       .run(id, merchantId, label, tokenHash, tokenEnc, now);
   });
+  emitCashierRevoked(merchantId);
 
   return {
     id,
@@ -117,6 +119,7 @@ export async function revokeCashierLinks(merchantId: string): Promise<{ revoked:
   await db
     .prepare('UPDATE cashier_access_tokens SET active = FALSE, revoked_at = ? WHERE merchant_id = ? AND active = TRUE')
     .run(now, merchantId);
+  emitCashierRevoked(merchantId);
   return { revoked: true };
 }
 

@@ -1558,7 +1558,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '3.8.0');
+    assert.equal(h.body.version, '3.9.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -1618,5 +1618,120 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const payHtml = await payRes.text();
     assert.ok(payHtml.includes('property="og:title"'));
     assert.ok(payHtml.includes('/pay/codigo-inexistente/og.svg'));
+  });
+
+  test('v3.9 · X-Request-Id, Cuaderno de Fiado + recordatorio WA, Gastos + Utilidad Neta en Cierre de Caja y SSE en vivo', async () => {
+    const originBase = base.replace(/\/api\/v1$/, '');
+
+    // 1. Trazabilidad X-Request-Id en todas las respuestas
+    const hRes = await fetch(`${base}/health`, { headers: { 'X-Request-Id': 'req_v39_trace_001' } });
+    assert.equal(hRes.status, 200);
+    assert.equal(hRes.headers.get('x-request-id'), 'req_v39_trace_001');
+    const hJson = (await hRes.json()) as Json;
+    assert.ok(hJson.latest_app_version_code >= 20);
+    assert.ok(String(hJson.download_url).startsWith('http'));
+
+    // 2. Cuaderno de Fiado: anotar, recordar por WhatsApp, abono parcial y cancelación total conciliada en Ventas
+    const fiado = await call(
+      'POST',
+      '/merchants/me/receivables',
+      {
+        customer_name: 'Doña Rosa Quispe',
+        customer_phone: '987654321',
+        concept: 'Saco de arroz 50kg',
+        total_cents: 12_000,
+        due_date: '2026-12-10'
+      },
+      merchantA.headers
+    );
+    assert.equal(fiado.status, 201);
+    const recId = fiado.body.receivable.id;
+
+    const listOpen = await call('GET', '/merchants/me/receivables?status=open', undefined, merchantA.headers);
+    assert.equal(listOpen.status, 200);
+    assert.ok(listOpen.body.summary.total_pending_cents >= 12_000);
+
+    const remind = await call('POST', `/merchants/me/receivables/${recId}/remind`, {}, merchantA.headers);
+    assert.equal(remind.status, 200);
+    assert.ok(String(remind.body.whatsapp_url).includes('wa.me/51987654321'));
+    assert.ok(String(remind.body.whatsapp_text).includes('Doña Rosa Quispe'));
+
+    // Abono parcial de S/ 50.00 -> pasa a PARTIAL y suma S/ 50.00 a ventas
+    const payPart = await call(
+      'POST',
+      `/merchants/me/receivables/${recId}/payments`,
+      { amount_cents: 5_000, channel: 'YAPE' },
+      merchantA.headers
+    );
+    assert.equal(payPart.status, 201);
+    assert.equal(payPart.body.status, 'PARTIAL');
+    assert.equal(payPart.body.remaining_cents, 7_000);
+    assert.ok(payPart.body.sale_id);
+
+    // 3. Gastos diarios + impacto en Utilidad Neta del Cierre de Caja
+    const exp = await call(
+      'POST',
+      '/merchants/me/expenses',
+      { category: 'PROVEEDOR', description: 'Pago distribuidor gaseosas', amount_cents: 3_500, channel: 'CASH' },
+      merchantA.headers
+    );
+    assert.equal(exp.status, 201);
+
+    const expList = await call('GET', '/merchants/me/expenses?period=today', undefined, merchantA.headers);
+    assert.equal(expList.status, 200);
+    assert.ok(expList.body.total_cents >= 3_500);
+
+    const closeWithNet = await call('GET', '/merchants/me/daily-close', undefined, merchantA.headers);
+    assert.equal(closeWithNet.status, 200);
+    assert.ok(closeWithNet.body.expenses_cents >= 3_500);
+    assert.equal(closeWithNet.body.net_profit_cents, closeWithNet.body.total_cents - closeWithNet.body.expenses_cents);
+    assert.ok(String(closeWithNet.body.whatsapp_text).includes('Utilidad neta'));
+
+    // 4. Stream SSE en tiempo real (/api/v1/public/cashier/:token/stream) recibe evento < 100 ms al pagar fiado y cierra al revocar
+    const liveLink = await call('POST', '/merchants/me/cashier-link', { label: 'Caja SSE' }, merchantA.headers);
+    assert.equal(liveLink.status, 201);
+    const liveToken = String(liveLink.body.link.token);
+
+    const sseCtrl = new AbortController();
+    const sseRes = await fetch(`${originBase}/api/v1/public/cashier/${encodeURIComponent(liveToken)}/stream`, {
+      signal: sseCtrl.signal
+    });
+    assert.equal(sseRes.status, 200);
+    assert.ok((sseRes.headers.get('content-type') || '').includes('text/event-stream'));
+
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let sseBuf = '';
+    const readUntil = async (needle: string) => {
+      for (let i = 0; i < 12; i++) {
+        if (sseBuf.includes(needle)) return;
+        const { value, done } = await reader.read();
+        if (value) sseBuf += decoder.decode(value, { stream: true });
+        if (done) break;
+      }
+    };
+
+    await readUntil('event: connected');
+    assert.ok(sseBuf.includes('event: connected'));
+
+    // Liquidar el resto del fiado (S/ 70.00) -> debe disparar evento SSE `event: payment` al instante
+    const payRest = await call(
+      'POST',
+      `/merchants/me/receivables/${recId}/payments`,
+      { amount_cents: 7_000, channel: 'PLIN' },
+      merchantA.headers
+    );
+    assert.equal(payRest.status, 201);
+    assert.equal(payRest.body.status, 'PAID');
+
+    await readUntil('event: payment');
+    assert.ok(sseBuf.includes('event: payment'));
+    assert.ok(sseBuf.includes('Doña Rosa Quispe'));
+
+    // Revocar enlace -> el stream recibe `event: revoked` y se cierra limpio
+    await call('DELETE', '/merchants/me/cashier-link', undefined, merchantA.headers);
+    await readUntil('event: revoked');
+    assert.ok(sseBuf.includes('event: revoked'));
+    sseCtrl.abort();
   });
 });

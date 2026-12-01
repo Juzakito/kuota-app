@@ -254,6 +254,9 @@ export interface DailyCloseReport {
   date: string;
   business_name: string;
   total_cents: number;
+  expenses_cents?: number;
+  expenses_count?: number;
+  net_profit_cents?: number;
   count: number;
   avg_ticket_cents: number;
   yesterday_cents: number;
@@ -721,8 +724,88 @@ export const v2Api = {
       body: JSON.stringify(label ? { label } : {})
     }),
   revokeCashierLink: () =>
-    apiRequest<{ revoked: boolean }>('/merchants/me/cashier-link', { method: 'DELETE' })
+    apiRequest<{ revoked: boolean }>('/merchants/me/cashier-link', { method: 'DELETE' }),
+  // v3.9 · Cuaderno de Fiado (cuentas por cobrar) y Gastos diarios
+  getReceivables: (status: 'open' | 'paid' | 'all' = 'open') =>
+    apiRequest<ReceivablesResponse>(`/merchants/me/receivables?status=${status}`),
+  createReceivable: (data: {
+    customer_name: string;
+    customer_phone?: string;
+    concept?: string;
+    total_cents: number;
+    due_date?: string;
+  }) =>
+    apiRequest<{ receivable: ReceivableItem }>('/merchants/me/receivables', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  payReceivable: (id: string, data: { amount_cents?: number; channel?: 'YAPE' | 'PLIN' | 'CASH' | 'BANK'; note?: string }) =>
+    apiRequest<{ payment_id: string; sale_id: string; applied_cents: number; remaining_cents: number; status: string }>(
+      `/merchants/me/receivables/${encodeURIComponent(id)}/payments`,
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  remindReceivable: (id: string) =>
+    apiRequest<{ delivered: boolean; reminded_at: string; whatsapp_text: string; whatsapp_url: string }>(
+      `/merchants/me/receivables/${encodeURIComponent(id)}/remind`,
+      { method: 'POST' }
+    ),
+  cancelReceivable: (id: string) =>
+    apiRequest<{ cancelled: boolean }>(`/merchants/me/receivables/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  getExpenses: (period: 'today' | 'week' | 'month' = 'today', date?: string) =>
+    apiRequest<ExpensesResponse>(
+      `/merchants/me/expenses?period=${period}${date ? `&date=${encodeURIComponent(date)}` : ''}`
+    ),
+  createExpense: (data: {
+    category: 'MERCADERIA' | 'PROVEEDOR' | 'SERVICIOS' | 'PERSONAL' | 'ALQUILER' | 'OTROS';
+    description: string;
+    amount_cents: number;
+    channel?: 'CASH' | 'YAPE' | 'PLIN' | 'BANK';
+  }) =>
+    apiRequest<{ expense: ExpenseItem }>('/merchants/me/expenses', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  deleteExpense: (id: string) =>
+    apiRequest<{ deleted: boolean }>(`/merchants/me/expenses/${encodeURIComponent(id)}`, { method: 'DELETE' })
 };
+
+export interface ReceivableItem {
+  id: string;
+  customer_name: string;
+  customer_phone: string | null;
+  concept: string;
+  total_cents: number;
+  paid_cents: number;
+  remaining_cents: number;
+  status: string;
+  due_date: string | null;
+  is_overdue: boolean;
+  last_reminded_at: string | null;
+  created_at: string;
+}
+
+export interface ReceivablesResponse {
+  summary: { open_count: number; total_pending_cents: number; overdue_count: number };
+  items: ReceivableItem[];
+}
+
+export interface ExpenseItem {
+  id: string;
+  category: string;
+  description: string;
+  amount_cents: number;
+  channel: string;
+  occurred_at: string;
+}
+
+export interface ExpensesResponse {
+  period: string;
+  date: string;
+  total_cents: number;
+  count: number;
+  by_category: Record<string, number>;
+  items: ExpenseItem[];
+}
 
 export interface CashierLinkPayload {
   id: string;

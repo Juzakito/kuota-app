@@ -122,7 +122,7 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
       .then((r) => setCashierLink(r?.link || null))
       .catch(() => {});
     const unsub = onListenerChange(loadRecent);
-    const poll = window.setInterval(loadRecent, 5000);
+    const poll = window.setInterval(loadRecent, 15000);
     return () => {
       unsub();
       clearInterval(poll);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { BellRing, Clock, MessageCircle, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { BellRing, Clock, MessageCircle, Plus, Receipt, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { v2Api, type DailyCloseReport } from '../api/v2';
 import { AnimatedAmount } from './AnimatedAmount';
 import { useToast } from './toast-context';
@@ -9,6 +9,7 @@ import { useDialog } from '../hooks/useDialog';
 interface DailyCloseSheetProps {
   open: boolean;
   onClose: () => void;
+  onOpenExpenses?: () => void;
 }
 
 const soles = (cents: number) =>
@@ -16,7 +17,7 @@ const soles = (cents: number) =>
 
 const HOUR_OPTIONS = [18, 19, 20, 21, 22, 23];
 
-export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose }) => {
+export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose, onOpenExpenses }) => {
   const toast = useToast();
   const reduced = useReducedMotion();
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -153,6 +154,43 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose 
                     <span>{report.count} {report.count === 1 ? 'venta' : 'ventas'}</span>
                     <span>Ticket prom.: {soles(report.avg_ticket_cents)}</span>
                   </div>
+                </div>
+
+                {/* v3.9 · Utilidad neta real del día (Ingresos - Gastos) */}
+                <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="w-8 h-8 rounded-xl bg-rose-50 text-rose-600 flex items-center justify-center shrink-0">
+                      <Receipt size={15} />
+                    </span>
+                    <div className="min-w-0">
+                      <p className="text-[10.5px] font-bold text-[#4a5f7e]">
+                        Gastos hoy ({report.expenses_count ?? 0}):{' '}
+                        <span className="text-rose-700 font-black">-{soles(report.expenses_cents ?? 0)}</span>
+                      </p>
+                      <p className="text-xs font-black text-[#0b2545]">
+                        Utilidad neta:{' '}
+                        <span
+                          className={
+                            (report.net_profit_cents ?? report.total_cents) >= 0 ? 'text-emerald-700' : 'text-rose-700'
+                          }
+                        >
+                          {soles(report.net_profit_cents ?? report.total_cents)}
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  {onOpenExpenses && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenExpenses();
+                      }}
+                      className="px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                    >
+                      <Plus size={12} /> Gasto
+                    </button>
+                  )}
                 </div>
 
                 {/* Desglose por canal */}

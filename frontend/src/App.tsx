@@ -16,6 +16,7 @@ import {
   X
 } from 'lucide-react';
 import { KuotaBiometric } from './plugins/kuotaBiometric';
+import { AppUpdateOverlay } from './components/AppUpdateOverlay';
 import { KuotaNotifications, type NotificationTapPayload } from './plugins/kuotaNotifications';
 import { loginWithBiometric } from './services/biometricPin';
 import { verifyDeviceBeforeCharge } from './plugins/kuotaIntegrity';
@@ -944,6 +945,9 @@ function AppShell() {
               Sin conexión a internet · Tus pagos validados se guardan localmente y se sincronizan al volver.
             </div>
           )}
+
+          {/* v3.9 · Manejo global de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión */}
+          <AppUpdateOverlay />
 
           {/* V6 · Banner in-app clickable de pago validado → abre directo V2 */}
           <AnimatePresence>
