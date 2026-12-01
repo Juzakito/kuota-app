@@ -284,7 +284,19 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               </div>
             )}
             {selected.action === 'ACTIVATE' && (
-              <button type="button" onClick={() => openPlansM3(selected)} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer">
+              <button
+                type="button"
+                onClick={() => {
+                  if (selected.code === 'AGENTIC_STORE' || selected.code === 'BNPL_DAILY' || selected.code === 'LEVEL_CREDIT') {
+                    const c = selected.code;
+                    setSelected(null);
+                    onConfigureProduct(c);
+                  } else {
+                    openPlansM3(selected);
+                  }
+                }}
+                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer"
+              >
                 Activar {selected.name}
               </button>
             )}

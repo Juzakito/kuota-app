@@ -17,6 +17,7 @@ import { getLinkById, getLinkByToken, linkSignatureValid, refreshStatus, tokenFr
 import { formatSoles, nowIso } from './time.js';
 import { solesToCents } from '../integrations/pay360.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
+import { creditCashbackForPosSale } from '../services/cashback.service.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 
 export const signWebhookBody = (rawBody: string, timestamp: string) =>
@@ -420,10 +421,13 @@ async function processEvent(
   );
   await db.prepare('UPDATE credit_scores SET score = LEAST(850, score + ?) WHERE merchant_id = ?').run(points, link.merchant_id);
 
+  // Fase 4 · Cashback automático 2.5% (3.5% mercado vs 1% Kuota Payments)
+  const cashbackCents = await creditCashbackForPosSale(db, link.merchant_id, saleId, link.amount_cents, paidAt);
+
   await attempt('SUCCESS', null);
-  await paymentEvent(link.id, 'PAID', { payment_id: paymentId, gateway_ref: gatewayRef, method: p.method, event_id: eventId, boleta_number: boletaNumber });
-  await audit({ actorType: 'GATEWAY', actorId: '360pay', action: 'PAYMENT_CAPTURED', target: link.id, result: 'OK', ip, details: { payment_id: paymentId, amount_minor: amount, event_id: eventId, boleta_number: boletaNumber } });
-  await alertMerchant(link.merchant_id, 'PAYMENT_RECEIVED', `Recibiste ${formatSoles(link.amount_cents)}`, `${link.concept ?? 'Cobro Kuota'} · abono neto ${formatSoles(link.net_cents)}${boletaNumber ? ` · Boleta ${boletaNumber}` : ''}.`, link.id);
+  await paymentEvent(link.id, 'PAID', { payment_id: paymentId, gateway_ref: gatewayRef, method: p.method, event_id: eventId, boleta_number: boletaNumber, cashback_cents: cashbackCents });
+  await audit({ actorType: 'GATEWAY', actorId: '360pay', action: 'PAYMENT_CAPTURED', target: link.id, result: 'OK', ip, details: { payment_id: paymentId, amount_minor: amount, event_id: eventId, boleta_number: boletaNumber, cashback_cents: cashbackCents } });
+  await alertMerchant(link.merchant_id, 'PAYMENT_RECEIVED', `Recibiste ${formatSoles(link.amount_cents)}`, `${link.concept ?? 'Cobro Kuota'} · abono neto ${formatSoles(link.net_cents)}${boletaNumber ? ` · Boleta ${boletaNumber}` : ''}${cashbackCents > 0 ? ` · +${formatSoles(cashbackCents)} cashback` : ''}.`, link.id);
 
   return record('PROCESSED', null, link, {
     payment_id: paymentId,
@@ -433,6 +437,7 @@ async function processEvent(
     boleta_number: boletaNumber,
     net_credited_cents: link.net_cents,
     fee_charged_cents: link.fee_cents,
+    cashback_cents: cashbackCents,
     points_awarded: points
   });
 }

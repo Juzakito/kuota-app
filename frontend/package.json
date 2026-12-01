@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "preview": "vite preview",
     "build:android": "tsc -b && vite build --mode android && cap sync android",
+    "build:ios": "tsc -b && vite build --mode android && cap sync ios",
     "apk": "npm run build:android && cd android && .\\gradlew.bat assembleDebug",
     "apk:release": "npm run build:android && cd android && .\\gradlew.bat assembleRelease",
     "bundle:release": "npm run build:android && cd android && .\\gradlew.bat bundleRelease"
@@ -32,6 +33,7 @@
   "devDependencies": {
     "@capacitor/android": "^8.6.0",
     "@capacitor/cli": "^8.6.0",
+    "@capacitor/ios": "^8.6.0",
     "@tailwindcss/postcss": "^4.3.4",
     "@types/canvas-confetti": "^1.9.0",
     "@types/node": "^24.19.2",

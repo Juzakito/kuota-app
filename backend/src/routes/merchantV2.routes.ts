@@ -586,7 +586,12 @@ merchantV2Router.get('/v2/home', async (req, res) => {
 
   const posActive = isFormal && (merchant.payments_active === true || activeSubs.some((s) => s.product_code === 'KUOTA_POS'));
   const agentActive = Boolean(agentCfg?.active || activeSubs.some((s) => s.product_code === 'SALES_AGENT'));
-  const activeProductsCount = 1 + (posActive ? 1 : 0) + (agentActive ? 1 : 0);
+  const storeRow = (await db.prepare('SELECT active, slug FROM merchant_stores WHERE merchant_id = ?').get(merchant.id)) as { active: boolean; slug: string } | undefined;
+  const cashbackRow = (await db.prepare('SELECT balance_cents FROM merchant_cashback_wallets WHERE merchant_id = ?').get(merchant.id)) as { balance_cents: number } | undefined;
+  const supplierRow = (await db.prepare('SELECT active FROM network_suppliers WHERE merchant_id = ?').get(merchant.id)) as { active: boolean } | undefined;
+  const storeActive = Boolean(isFormal && storeRow?.active);
+  // Productos activos: Validador + (POS si activo) + (Agente si activo) + (Tienda si activa) + BNPL diario + Crédito por niveles
+  const activeProductsCount = 3 + (posActive ? 1 : 0) + (agentActive ? 1 : 0) + (storeActive ? 1 : 0);
 
   res.json({
     greeting_prefix: greeting,
@@ -599,6 +604,10 @@ merchantV2Router.get('/v2/home', async (req, res) => {
     ruc_review_status: merchant.ruc_review_status ?? null,
     pos_active: posActive,
     agent_active: agentActive,
+    store_active: storeActive,
+    store_slug: storeActive ? storeRow?.slug ?? null : null,
+    cashback_balance_cents: Number(cashbackRow?.balance_cents || 0),
+    is_network_supplier: Boolean(supplierRow?.active),
     today_sales: {
       total_cents: todayTotal,
       count: todayCount,
@@ -611,8 +620,8 @@ merchantV2Router.get('/v2/home', async (req, res) => {
     },
     products_summary: {
       active_count: activeProductsCount,
-      available_count: 3 - activeProductsCount,
-      upcoming_count: 3
+      available_count: Math.max(0, 6 - activeProductsCount),
+      upcoming_count: 0
     },
     recent_sales: allSales.slice(0, 5),
     workshop: nextWorkshop(),
@@ -630,11 +639,13 @@ merchantV2Router.get('/v2/products', async (req, res) => {
     .prepare("SELECT * FROM merchant_subscriptions WHERE merchant_id = ? AND status = 'ACTIVE'")
     .all(merchant.id)) as Array<Record<string, any>>;
   const agentCfg = (await db.prepare('SELECT active FROM agent_configs WHERE merchant_id = ?').get(merchant.id)) as { active: boolean } | undefined;
+  const storeRow = (await db.prepare('SELECT active, slug FROM merchant_stores WHERE merchant_id = ?').get(merchant.id)) as { active: boolean; slug: string } | undefined;
 
   const posSub = subs.find((s) => s.product_code === 'KUOTA_POS');
   const agentSub = subs.find((s) => s.product_code === 'SALES_AGENT');
   const posActive = isFormal && (merchant.payments_active === true || !!posSub);
   const agentActive = Boolean(agentCfg?.active || agentSub);
+  const storeActive = Boolean(isFormal && storeRow?.active);
 
   const products = [
     {
@@ -700,52 +711,52 @@ merchantV2Router.get('/v2/products', async (req, res) => {
       name: 'Tienda Agentic Commerce',
       tagline: 'Tienda online en un clic con Kuota Payments; vende a clientes y agentes de IA.',
       phase: 3,
-      status: 'UPCOMING',
-      chip: 'Próximamente',
-      action: 'NOTIFY',
+      status: !isFormal ? 'REQUIRES_RUC' : storeActive ? 'ACTIVE' : 'AVAILABLE',
+      chip: !isFormal ? 'Requiere RUC' : storeActive ? 'Activa' : 'Disponible',
+      action: !isFormal ? 'FORMALIZE' : storeActive ? 'CONFIGURE' : 'ACTIVATE',
       audience: 'Solo comercios formales (RUC)',
-      pricing_summary: 'Incluida en plan Agente + Tienda al lanzar Fase 3',
-      requirements: 'Comercio formal con catálogo activo',
+      pricing_summary: 'Incluida · 1 % + IGV por cobro Kuota Payments',
+      requirements: 'Comercio formal con catálogo activo (V5)',
       bullets: [
-        'Genera tu tienda web automáticamente desde Mi catálogo (V5).',
-        'Envíala como catálogo interactivo por WhatsApp con cobro integrado.',
-        'Preparada para recibir compras directas de agentes de IA.'
+        'Genera tu tienda web automáticamente en 1 clic desde Mi catálogo (V5).',
+        'Envíala por WhatsApp con cobro integrado y boleta electrónica automática.',
+        'Publica agent-manifest.json para recibir compras directas de agentes de IA.'
       ],
       interest_saved: interestSet.has('AGENTIC_STORE')
     },
     {
       code: 'BNPL_DAILY',
-      name: 'BNPL diario',
-      tagline: 'Pago diferido del mismo día a costo 0 para reponer mercadería.',
+      name: 'BNPL diario 0% + Cashback 2.5%',
+      tagline: 'Compra mercadería hoy y paga al 0% en tus días de gracia (1 → 2 → 3 → 7 días).',
       phase: 4,
-      status: 'UPCOMING',
-      chip: 'Próximamente',
-      action: 'NOTIFY',
+      status: 'ACTIVE',
+      chip: 'Activo',
+      action: 'CONFIGURE',
       audience: 'Comercios informales y formales (montos mayores con RUC)',
-      pricing_summary: 'Costo 0 si pagas el mismo día',
-      requirements: 'Historial de ventas validadas en Kuota (pre-scoring)',
+      pricing_summary: '0% dentro de tus días de gracia · 5% bimensual si se extiende',
+      requirements: 'Historial de ventas validadas en Kuota',
       bullets: [
-        'Pago diferido del mismo día a costo 0.',
-        'Si no se paga ese día, pasa a préstamo con los mismos criterios y costo del crédito.',
-        'Con buen comportamiento de pago, el periodo de gracia se alarga.'
+        'Arranca con 1 día a 0% y crece hasta 7 días a 0% con pagos puntuales.',
+        'Aplica tu Cashback 2.5% en la Red de Proveedores con descuento extra.',
+        'También puedes activar tu comercio como proveedor mayorista de la red.'
       ],
       interest_saved: interestSet.has('BNPL_DAILY')
     },
     {
       code: 'LEVEL_CREDIT',
       name: 'Crédito por niveles',
-      tagline: 'Línea rotativa que crece por nivel según tus ventas validadas.',
+      tagline: 'Línea rotativa en 6 niveles con tasa transparente (TEA/TCEA regulada BCRP).',
       phase: 4,
-      status: 'UPCOMING',
-      chip: 'Próximamente',
-      action: 'NOTIFY',
+      status: 'ACTIVE',
+      chip: 'Activo',
+      action: 'CONFIGURE',
       audience: 'Comercios informales y formales (montos mayores con RUC)',
-      pricing_summary: 'Tasa transparente según tu nivel',
-      requirements: 'Ventas validadas registradas en Kuota y pre-scoring',
+      pricing_summary: 'Hasta S/ 5,000 en cuotas con proveedores de la red Kuota',
+      requirements: 'Ventas validadas registradas en Kuota y score crediticio',
       bullets: [
-        'Tus ventas validadas de hoy construyen tu historial de pre-scoring.',
-        'Línea que crece nivel a nivel al mantener pagos puntuales.',
-        'Compra mercadería en cuotas sin trámites bancarios.'
+        'Simula tus cuotas y TEA/TCEA real antes de confirmar con tu PIN.',
+        'Sube de nivel pagando puntual y desbloquea mayores líneas y menor inicial.',
+        'Compra mercadería a proveedores afiliados o a comercios de la red Kuota.'
       ],
       interest_saved: interestSet.has('LEVEL_CREDIT')
     }

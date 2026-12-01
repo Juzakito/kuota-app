@@ -156,7 +156,7 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   const providerId = getProviderId();
   const headers = {
     'Content-Type': 'application/json',
-    'X-App-Version-Code': '7',
+    'X-App-Version-Code': '8',
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),
@@ -185,8 +185,8 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     // Solo fallas inesperadas (red o servidor); los 4xx son flujos que maneja la interfaz
     // (PIN, límites, confirmaciones). Sin el cuerpo: puede traer datos del comercio.
     // El token de identidad venció o fue revocado: volver al inicio de sesión.
-    if (err instanceof ApiError && endpoint !== '/providers/logout' && err.code === 'MERCHANT_AUTH_REQUIRED') {
-      if (!_retried) {
+    if (err instanceof ApiError && endpoint !== '/providers/logout' && (err.code === 'MERCHANT_AUTH_REQUIRED' || err.code === 'MERCHANT_NOT_FOUND')) {
+      if (!_retried && err.code === 'MERCHANT_AUTH_REQUIRED') {
         // Intentar renovar el identity token con el refresh token antes de forzar logout (un solo reintento).
         const refreshed = await tryRefreshMerchantToken();
         if (refreshed) {

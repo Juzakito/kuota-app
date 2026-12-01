@@ -513,9 +513,9 @@ describe('Kuota App v2 — Comercio unificado, Agente, Boletas y Comprador', () 
     assert.equal(reg.status, 201);
     buyerId = reg.body.buyer_id;
     buyerHeaders = { 'X-Buyer-Id': buyerId, 'X-Buyer-Token': reg.body.buyer_token };
-    assert.equal(reg.body.buyer.status, 'WAITLIST');
-    assert.equal(reg.body.buyer.cards.balance.locked, true);
-    assert.equal(reg.body.buyer.cards.shopping_agent.locked, true);
+    assert.equal(reg.body.buyer.status, 'ACTIVE');
+    assert.equal(reg.body.buyer.cards.balance.locked, false);
+    assert.equal(reg.body.buyer.cards.shopping_agent.locked, false);
 
     // Editar preferencias U7
     const upd = await call(

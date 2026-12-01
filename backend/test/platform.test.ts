@@ -98,12 +98,13 @@ describe('Migraciones', () => {
         '0032_v2_commerce_agent_buyer.sql',
         '0033_v2_1_pos_pro_ops.sql',
         '0034_v2_2_integrations_ops.sql',
-        '0035_v2_3_security_hardening.sql'
+        '0035_v2_3_security_hardening.sql',
+        '0036_v3_agentic_bnpl_cashback_network.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 35);
+    assert.equal(again!.n, 36);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {

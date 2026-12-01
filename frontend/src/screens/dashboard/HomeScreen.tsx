@@ -33,6 +33,8 @@ interface HomeScreenProps {
   onOpenProducts: () => void;
   onOpenFormalize: () => void;
   onOpenCharge: () => void;
+  onOpenStore?: () => void;
+  onOpenPhase4?: (tab: 'bnpl' | 'credit' | 'cashback' | 'network') => void;
   onOpenProfile?: () => void;
   onOpenNotifications?: () => void;
   onFormalStatusChange?: (formal: boolean) => void;
@@ -60,6 +62,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenProducts,
   onOpenFormalize,
   onOpenCharge,
+  onOpenStore,
+  onOpenPhase4,
   onOpenProfile,
   onOpenNotifications,
   onFormalStatusChange,
@@ -319,7 +323,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div>
             <p className="text-xs font-black text-[#0b2545]">Mis productos</p>
             <p className="text-[11px] text-[#4a5f7e]">
-              {data.products_summary.active_count} activos · {data.products_summary.upcoming_count} próximamente
+              {data.products_summary.active_count} activos · {data.products_summary.available_count} disponibles
             </p>
           </div>
           <div className="flex items-center gap-1.5">
@@ -332,19 +336,61 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <span title="Agente WhatsApp" className={`w-7 h-7 rounded-lg border flex items-center justify-center ${data.agent_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#eff3ff] text-[#1a3bb0] border-[#d3dcf2]'}`}>
               <Bot size={14} />
             </span>
-            <span title="Tienda Agentic Commerce (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+            <span title="Tienda Agentic Commerce" className={`w-7 h-7 rounded-lg border flex items-center justify-center ${data.store_active ? 'bg-emerald-50 text-emerald-700 border-emerald-200' : 'bg-[#eff3ff] text-[#1a3bb0] border-[#d3dcf2]'}`}>
               <Store size={14} />
             </span>
-            <span title="BNPL diario (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+            <span title="BNPL diario 0% + Cashback 2.5%" className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
               <Sparkles size={14} />
             </span>
-            <span title="Crédito por niveles (Próximamente)" className="w-7 h-7 rounded-lg bg-slate-100 text-slate-400 border border-slate-200 flex items-center justify-center">
+            <span title="Crédito por niveles + Red de proveedores" className="w-7 h-7 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center justify-center">
               <Wallet size={14} />
             </span>
           </div>
         </div>
         <ChevronRight size={17} className="text-[#4a5f7e] shrink-0" />
       </button>
+
+      {/* 5B. Accesos directos Fase 3 y Fase 4 (Tienda Agentic · Cashback 2.5% · BNPL 0% · Red) */}
+      {(onOpenStore || onOpenPhase4) && (
+        <div className="grid grid-cols-2 gap-2">
+          {onOpenStore && (
+            <button
+              type="button"
+              onClick={onOpenStore}
+              className="p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs text-left space-y-1 cursor-pointer transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-xl bg-indigo-50 text-indigo-700 flex items-center justify-center">
+                  <Store size={16} />
+                </span>
+                <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${data.store_active ? 'bg-emerald-100 text-emerald-800' : 'bg-[#eff3ff] text-[#00248b]'}`}>
+                  {data.store_active ? 'Activa' : data.is_formal ? '1 clic' : 'Con RUC'}
+                </span>
+              </div>
+              <p className="text-xs font-black text-[#0b2545]">Tienda Agentic</p>
+              <p className="text-[10px] text-[#4a5f7e] leading-snug">Vende online y a agentes de IA</p>
+            </button>
+          )}
+          {onOpenPhase4 && (
+            <button
+              type="button"
+              onClick={() => onOpenPhase4((data.cashback_balance_cents || 0) > 0 ? 'cashback' : 'bnpl')}
+              className="p-3 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs text-left space-y-1 cursor-pointer transition"
+            >
+              <div className="flex items-center justify-between">
+                <span className="w-8 h-8 rounded-xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                  <Sparkles size={16} />
+                </span>
+                <span className="px-2 py-0.5 rounded-full text-[9px] font-black bg-emerald-100 text-emerald-800">
+                  {(data.cashback_balance_cents || 0) > 0 ? soles(data.cashback_balance_cents || 0) : '0% BNPL'}
+                </span>
+              </div>
+              <p className="text-xs font-black text-[#0b2545]">BNPL · Cashback · Red</p>
+              <p className="text-[10px] text-[#4a5f7e] leading-snug">2.5% cashback, crédito y proveedores</p>
+            </button>
+          )}
+        </div>
+      )}
 
       {/* 7. Banner Formalízate (solo informales) */}
       {!data.is_formal && (

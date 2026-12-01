@@ -208,10 +208,14 @@ creditRouter.post('/purchases', async (req, res) => {
   if (!Number.isInteger(installments) || installments < 1 || installments > MAX_INSTALLMENTS) {
     return res.status(422).json({ error: { code: 'INSTALLMENTS_INVALID', message: 'El número de cuotas no es válido.' } });
   }
-  // El proveedor debe existir y no estar rechazado (o ser uno de los afiliados fijos de la lista de recomendados).
+  // El proveedor debe existir y no estar rechazado (afiliado fijo, provider_profiles o comercio en Red de Proveedores Fase 4).
   if (!(provider_id in AFFILIATED_PROVIDERS)) {
     const prov = (await db.prepare('SELECT kyc_status FROM provider_profiles WHERE id = ?').get(provider_id)) as { kyc_status: string | null } | undefined;
-    if (!prov || prov.kyc_status === 'REJECTED') {
+    const netSupp = (await db
+      .prepare('SELECT merchant_id FROM network_suppliers WHERE merchant_id = ? AND active = TRUE AND accepts_credit = TRUE')
+      .get(provider_id)) as { merchant_id: string } | undefined;
+    const allowedProvider = (prov && prov.kyc_status !== 'REJECTED') || (netSupp && netSupp.merchant_id !== merchant.id);
+    if (!allowedProvider) {
       return res.status(422).json({ error: { code: 'PROVIDER_INVALID', message: 'Proveedor no disponible.' } });
     }
   }

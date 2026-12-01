@@ -51,6 +51,8 @@ const MyProductsScreen = lazy(() =>
   import('./screens/v2/MyProductsScreen').then((m) => ({ default: m.MyProductsScreen }))
 );
 const AgentScreen = lazy(() => import('./screens/v2/AgentScreen').then((m) => ({ default: m.AgentScreen })));
+const AgenticStoreScreen = lazy(() => import('./screens/v3/AgenticStoreScreen').then((m) => ({ default: m.AgenticStoreScreen })));
+const Phase4HubScreen = lazy(() => import('./screens/v3/Phase4HubScreen').then((m) => ({ default: m.Phase4HubScreen })));
 const SalesScreen = lazy(() => import('./screens/dashboard/SalesScreen').then((m) => ({ default: m.SalesScreen })));
 const CobrosFlow = lazy(() => import('./screens/dashboard/CobrosFlow').then((m) => ({ default: m.CobrosFlow })));
 const ProfileScreen = lazy(() => import('./screens/dashboard/ProfileScreen').then((m) => ({ default: m.ProfileScreen })));
@@ -118,6 +120,7 @@ function AppShell() {
   const [posInitialView, setPosInitialView] = useState<'K1' | 'K2'>('K2');
   const [productsInitialDetailCode, setProductsInitialDetailCode] = useState<'KUOTA_POS' | 'SALES_AGENT' | null>(null);
   const [productsInitialCode, setProductsInitialCode] = useState<'KUOTA_POS' | 'SALES_AGENT' | null>(null);
+  const [phase4Tab, setPhase4Tab] = useState<'bnpl' | 'credit' | 'cashback' | 'network'>('bnpl');
   const [isFormal, setIsFormal] = useState<boolean>(false);
   const [accountChooserOpen, setAccountChooserOpen] = useState<boolean>(false);
   const [validatedBanner, setValidatedBanner] = useState<ValidatedPaymentAlert | null>(null);
@@ -394,7 +397,7 @@ function AppShell() {
         document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
       } else if (locked) {
         NativeApp.exitApp();
-      } else if (currentScreen === 'formalization' || currentScreen === 'my_products') {
+      } else if (currentScreen === 'formalization' || currentScreen === 'my_products' || currentScreen === 'agentic_store' || currentScreen === 'phase4_hub') {
         goTo('dashboard');
       } else if (currentScreen === 'login' || currentScreen === 'onboarding_commerce' || currentScreen === 'onboarding_buyer') {
         goTo('welcome');
@@ -589,10 +592,40 @@ function AppShell() {
               } else if (code === 'SALES_AGENT') {
                 goTo('dashboard');
                 setActiveTab('agente');
+              } else if (code === 'AGENTIC_STORE') {
+                goTo('agentic_store');
+              } else if (code === 'BNPL_DAILY') {
+                setPhase4Tab('bnpl');
+                goTo('phase4_hub');
+              } else if (code === 'LEVEL_CREDIT') {
+                setPhase4Tab('credit');
+                goTo('phase4_hub');
               } else {
                 goTo('dashboard');
                 setActiveTab('perfil');
               }
+            }}
+          />
+        );
+
+      case 'agentic_store':
+        return (
+          <AgenticStoreScreen
+            onBack={() => goTo('dashboard')}
+            onOpenFormalize={() => goTo('formalization')}
+            onOpenCatalog={openCatalogInSales}
+          />
+        );
+
+      case 'phase4_hub':
+        return (
+          <Phase4HubScreen
+            key={phase4Tab}
+            initialTab={phase4Tab}
+            onBack={() => goTo('dashboard')}
+            onOpenProfile={() => {
+              goTo('dashboard');
+              setActiveTab('perfil');
             }}
           />
         );
@@ -671,6 +704,11 @@ function AppShell() {
             }}
             onOpenFormalize={() => goTo('formalization')}
             onOpenCharge={() => void handleCenterCharge()}
+            onOpenStore={() => goTo('agentic_store')}
+            onOpenPhase4={(t) => {
+              setPhase4Tab(t);
+              goTo('phase4_hub');
+            }}
             onOpenProfile={() => {
               goTo('dashboard');
               setActiveTab('perfil');
@@ -943,6 +981,12 @@ function AppShell() {
               </button>
               <button type="button" onClick={() => { setAppMode('commerce'); goTo('formalization'); }} className={`p-2 rounded-xl text-left cursor-pointer ${currentScreen === 'formalization' ? 'bg-[#1a3bb0] font-bold' : 'bg-slate-700/60 hover:bg-slate-700'}`}>
                 F1–F6 · Formalizarme (RUC)
+              </button>
+              <button type="button" onClick={() => { setAppMode('commerce'); goTo('agentic_store'); }} className={`p-2 rounded-xl text-left cursor-pointer ${currentScreen === 'agentic_store' ? 'bg-[#1a3bb0] font-bold' : 'bg-slate-700/60 hover:bg-slate-700'}`}>
+                F3 · Tienda Agentic
+              </button>
+              <button type="button" onClick={() => { setAppMode('commerce'); setPhase4Tab('bnpl'); goTo('phase4_hub'); }} className={`p-2 rounded-xl text-left cursor-pointer ${currentScreen === 'phase4_hub' ? 'bg-[#1a3bb0] font-bold' : 'bg-slate-700/60 hover:bg-slate-700'}`}>
+                F4 · BNPL · Cashback · Red
               </button>
               <button type="button" onClick={() => { setAppMode('commerce'); goTo('dashboard'); setActiveTab('perfil'); }} className={`p-2 rounded-xl text-left cursor-pointer col-span-2 ${currentScreen === 'dashboard' && activeTab === 'perfil' ? 'bg-[#1a3bb0] font-bold' : 'bg-slate-700/60 hover:bg-slate-700'}`}>
                 P1–P10 · Cuenta del comercio

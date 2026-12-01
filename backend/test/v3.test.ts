@@ -1,0 +1,444 @@
+// Suite de pruebas Kuota App v3 (Fases 3 y 4):
+//   - Fase 3: Tienda Agentic Commerce (RUC gate, 1-clic, /tienda/:slug, agent-manifest.json, pedidos + boleta + fulfill)
+//   - Fase 3: Comprador U6 activo (Saldo prepagado circuito cerrado sin retiro + Agente de compras cotización/confirmación/auto-compra)
+//   - Fase 4: Cashback 2.5% (fórmula exacta S/ 500 -> 12.50, S/ 1000 -> 25.00, S/ 5000 -> 125.00, abono automático POS, retiro con PIN)
+//   - Fase 4: Red de proveedores unificada (comercio se vuelve proveedor + directorio)
+//   - Fase 4: BNPL diario 0% (escala 1 -> 2 días de gracia, uso de cashback + descuento red, conversión a crédito 5% bimensual)
+//   - Fase 4: Crédito por niveles comprando a un comercio de la Red de Proveedores
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kuota-v3-'));
+process.env.KUOTA_DEV_SECRETS_FILE = path.join(tmp, 'secrets.json');
+process.env.NODE_ENV = 'test';
+
+const { useTestDatabase } = await import('./helpers.js');
+const dropTestDatabase = await useTestDatabase();
+const { createApp } = await import('../src/app.js');
+const { closeDatabases } = await import('../src/db/database.js');
+const { computeCashbackCents } = await import('../src/services/cashback.service.js');
+
+let base = '';
+let origin = '';
+let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>;
+
+before(async () => {
+  const app = await createApp();
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, () => resolve());
+  });
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  base = `${origin}/api/v1`;
+});
+
+after(async () => {
+  server?.close();
+  await closeDatabases();
+  await dropTestDatabase();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+type Json = Record<string, any>;
+async function call(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const text = await res.text();
+  return { status: res.status, body: (text ? JSON.parse(text) : {}) as Json };
+}
+
+function validRuc10ForDni(dni: string): string {
+  const base10 = `10${dni}`;
+  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const sum = weights.reduce((acc, w, i) => acc + Number(base10[i]) * w, 0);
+  const rem = 11 - (sum % 11);
+  const checkDigit = rem === 10 ? 0 : rem === 11 ? 1 : rem;
+  return `${base10}${checkDigit}`;
+}
+
+async function createMerchant(opts: { dni: string; phone: string; fullName: string; businessName: string; deviceId: string; pin: string }) {
+  const s = await call('POST', '/onboarding/sessions', {
+    role: 'MERCHANT',
+    device_id: opts.deviceId,
+    accepted_terms_version: '2026.2',
+    accepted_privacy_version: '2026.2'
+  });
+  assert.equal(s.status, 201);
+  const sid = s.body.session_id;
+  await call('POST', `/onboarding/sessions/${sid}/merchant-identity`, {
+    doc_type: 'DNI',
+    dni: opts.dni,
+    full_name: opts.fullName,
+    phone: opts.phone
+  });
+  await call('PUT', `/onboarding/sessions/${sid}/merchant-activity`, {
+    category: 'TEXTILES',
+    seniority_range: '1Y_3Y',
+    business_name: opts.businessName
+  });
+  const done = await call('POST', `/onboarding/sessions/${sid}/complete`, {}, { 'X-Device-Id': opts.deviceId });
+  assert.equal(done.status, 201);
+  const pinRes = await call('POST', `/onboarding/sessions/${sid}/security-pin`, { pin: opts.pin }, { 'X-Device-Id': opts.deviceId });
+  assert.equal(pinRes.status, 200);
+  return {
+    id: done.body.merchant_id as string,
+    headers: {
+      'X-Merchant-Id': done.body.merchant_id as string,
+      'X-Merchant-Token': pinRes.body.identity_token as string,
+      'X-Device-Id': opts.deviceId
+    }
+  };
+}
+
+describe('Kuota App v3 — Fases 3 y 4 completas', () => {
+  const PIN = '739164';
+  let merchantA: { id: string; headers: Record<string, string> };
+  let merchantB: { id: string; headers: Record<string, string> };
+  let bearerA: Record<string, string> = {};
+  let storeSlug = '';
+  let prodCasacaId = '';
+  let buyerHeaders: Record<string, string> = {};
+
+  test('Cashback 2.5% · fórmula exacta del Documento de Producto (S/ 500, S/ 1,000 y S/ 5,000)', () => {
+    assert.equal(computeCashbackCents(50_000), 1250); // S/ 12.50
+    assert.equal(computeCashbackCents(100_000), 2500); // S/ 25.00
+    assert.equal(computeCashbackCents(500_000), 12500); // S/ 125.00
+    assert.equal(computeCashbackCents(10_000), 0); // mínimo S/ 4.50 > 3.5% de S/ 100
+  });
+
+  test('Fase 3 · Tienda Agentic Commerce: RUC gate, activación 1-clic, HTML /tienda/:slug, agent-manifest.json y pedido web con boleta', async () => {
+    merchantA = await createMerchant({
+      dni: '47891234',
+      phone: '987111222',
+      fullName: 'ANA QUISPE RAMOS',
+      businessName: 'Modas Ana Oficial',
+      deviceId: 'dev_v3_merchant_a',
+      pin: PIN
+    });
+
+    // Informal no puede activar la Tienda Agentic
+    const blockedStore = await call('PUT', '/store/me', { active: true }, merchantA.headers);
+    assert.equal(blockedStore.status, 403);
+    assert.equal(blockedStore.body.error?.code, 'RUC_REQUIRED');
+
+    // Formalizar con RUC 10 + CCI
+    const form = await call(
+      'POST',
+      '/merchants/me/formalize',
+      {
+        ruc: validRuc10ForDni('47891234'),
+        fiscal_address: 'Jr. Gamarra 810, La Victoria',
+        bank: 'BCP',
+        account_type: 'Ahorros Soles',
+        cci: '00219100123456789012',
+        pin: PIN
+      },
+      merchantA.headers
+    );
+    assert.equal(form.status, 200);
+
+    // Agregar 2 productos en Mi catálogo (V5)
+    const p1 = await call('POST', '/merchants/me/products', { name: 'Casaca Denim Premium', price_cents: 12_000 }, merchantA.headers);
+    assert.equal(p1.status, 201);
+    prodCasacaId = p1.body.id;
+
+    const p2 = await call('POST', '/merchants/me/products', { name: 'Polo Algodon Pima', price_cents: 4_500 }, merchantA.headers);
+    assert.equal(p2.status, 201);
+
+    // Activar tienda en 1 clic
+    const activated = await call(
+      'PUT',
+      '/store/me',
+      {
+        slug: 'modas-ana-oficial',
+        title: 'Modas Ana Oficial',
+        tagline: 'Ropa peruana con boleta automática',
+        whatsapp_phone: '987111222',
+        active: true,
+        accept_ai_agents: true
+      },
+      merchantA.headers
+    );
+    assert.equal(activated.status, 200);
+    assert.equal(activated.body.store.active, true);
+    storeSlug = activated.body.store.slug;
+    assert.equal(storeSlug, 'modas-ana-oficial');
+
+    // Verificar manifiesto estructurado para agentes IA (kuota-acp/1.0)
+    const manifest = await call('GET', `/store/public/${storeSlug}/agent-manifest.json`);
+    assert.equal(manifest.status, 200);
+    assert.equal(manifest.body.protocol, 'kuota-acp/1.0');
+    assert.equal(manifest.body.catalog.length, 2);
+    assert.equal(manifest.body.checkout.auto_electronic_boleta, true);
+
+    // Verificar página pública HTML /tienda/:slug
+    const page = await fetch(`${origin}/tienda/${storeSlug}`);
+    assert.equal(page.status, 200);
+    const html = await page.text();
+    assert.ok(html.includes('Modas Ana Oficial'));
+    assert.ok(html.includes('agent-manifest.json'));
+
+    // Crear pedido público web con Kuota Payments (sandbox -> PAID + boleta + venta conciliada)
+    const webOrder = await call('POST', `/store/public/${storeSlug}/orders`, {
+      buyer_name: 'Carlos Web',
+      buyer_phone: '911223344',
+      payment_method: 'KUOTA_PAYMENTS',
+      channel: 'WEB_STORE',
+      items: [{ product_id: prodCasacaId, qty: 1 }]
+    });
+    assert.equal(webOrder.status, 201);
+    assert.equal(webOrder.body.status, 'PAID');
+    assert.equal(webOrder.body.total_cents, 12_000);
+    assert.ok(webOrder.body.boleta_number);
+    assert.ok(webOrder.body.sale_id);
+
+    // Comercio lista pedidos y marca entregado
+    const ordersList = await call('GET', '/store/me/orders', undefined, merchantA.headers);
+    assert.equal(ordersList.status, 200);
+    assert.equal(ordersList.body.items.length, 1);
+
+    const ful = await call('POST', `/store/me/orders/${webOrder.body.id}/fulfill`, {}, merchantA.headers);
+    assert.equal(ful.status, 200);
+    assert.equal(ful.body.status, 'FULFILLED');
+  });
+
+  test('Fase 3 · Comprador U6: recarga de saldo prepagado + Agente de compras (cotizar, confirmar y auto-compra)', async () => {
+    const reg = await call('POST', '/buyer/register', {
+      phone: '966554433',
+      full_name: 'Lucia Compradora',
+      email: 'lucia@example.com',
+      pin: PIN,
+      preferences: {
+        categories: ['Ropa y moda'],
+        brands_or_tastes: 'Algodon pima y denim',
+        restrictions: 'Presupuesto maximo S/ 150',
+        frequency: 'SEMANAL'
+      }
+    });
+    assert.equal(reg.status, 201);
+    assert.equal(reg.body.buyer.status, 'ACTIVE');
+    assert.equal(reg.body.buyer.cards.balance.locked, false);
+    assert.equal(reg.body.buyer.cards.shopping_agent.locked, false);
+    assert.equal(reg.body.buyer.wallet.withdrawable, false);
+    buyerHeaders = { 'X-Buyer-Id': reg.body.buyer_id, 'X-Buyer-Token': reg.body.buyer_token };
+
+    // Recargar S/ 200.00 al saldo cerrado
+    const topup = await call('POST', '/buyer/wallet/topup', { amount_cents: 20_000, method: 'CARD' }, buyerHeaders);
+    assert.equal(topup.status, 201);
+    assert.equal(topup.body.balance_cents, 20_000);
+
+    // Configurar límites del agente: tope S/ 150, auto-compra hasta S/ 50
+    const cfg = await call(
+      'PUT',
+      '/buyer/agent/settings',
+      { active: true, max_per_order_cents: 15_000, require_confirmation_over_cents: 5_000 },
+      buyerHeaders
+    );
+    assert.equal(cfg.status, 200);
+    assert.equal(cfg.body.max_per_order_cents, 15_000);
+
+    // Pedir Casaca Denim (S/ 120 > umbral S/ 50) -> debe pedir confirmación
+    const req1 = await call('POST', '/buyer/agent/request', { prompt: 'Busco una casaca denim premium', auto_buy: true }, buyerHeaders);
+    assert.equal(req1.status, 201);
+    assert.equal(req1.body.auto_executed, false);
+    assert.equal(req1.body.order.status, 'AWAITING_CONFIRMATION');
+    assert.equal(req1.body.order.matched_store_slug, storeSlug);
+    assert.equal(req1.body.order.matched_price_cents, 12_000);
+
+    // Confirmar y pagar con saldo Kuota -> debita S/ 120, crea pedido + venta + boleta
+    const conf = await call('POST', `/buyer/agent/orders/${req1.body.order.id}/confirm`, {}, buyerHeaders);
+    assert.equal(conf.status, 200);
+    assert.equal(conf.body.order.status, 'PAID');
+    assert.equal(conf.body.wallet_balance_cents, 8_000);
+    assert.ok(conf.body.boleta_number);
+
+    // Pedir Polo Pima (S/ 45 <= umbral S/ 50) con auto_buy -> ejecuta automáticamente
+    const req2 = await call('POST', '/buyer/agent/request', { prompt: 'Quiero un polo algodon pima', auto_buy: true }, buyerHeaders);
+    assert.equal(req2.status, 201);
+    assert.equal(req2.body.auto_executed, true);
+    assert.equal(req2.body.order.status, 'PAID');
+    assert.equal(req2.body.wallet_balance_cents, 3_500);
+
+    // Verificar movimientos del saldo del comprador
+    const txns = await call('GET', '/buyer/wallet/txns', undefined, buyerHeaders);
+    assert.equal(txns.status, 200);
+    assert.equal(txns.body.wallet.balance_cents, 3_500);
+    assert.equal(txns.body.items.length, 3); // 1 topup + 2 purchases
+  });
+
+  test('Fase 4 · Cashback 2.5% automático por cobro POS (S/ 1,000 -> S/ 25.00) y retiro a cuenta bancaria con PIN', async () => {
+    // Activar POS PRO + abrir sesión PIN (permite cobro de S/ 1,000 con confirmación step-up)
+    await call('POST', '/merchants/me/v2/subscriptions', { product_code: 'KUOTA_POS', plan_code: 'PRO', billing_cycle: 'MONTHLY' }, merchantA.headers);
+    const sess = await call('POST', '/auth/sessions', { pin: PIN, phone: '+51987111222', device_id: 'dev_v3_merchant_a' }, merchantA.headers);
+    assert.equal(sess.status, 201);
+    merchantA.headers['X-Merchant-Token'] = sess.body.identity_token;
+    bearerA = { ...merchantA.headers, Authorization: `Bearer ${sess.body.access_token}` };
+
+    const linkPayload = { amount_cents: 100_000, concept: 'Lote ropa mayorista' };
+    let link = await call(
+      'POST',
+      '/payment-links',
+      linkPayload,
+      { ...bearerA, 'Idempotency-Key': 'idem-v3-cashback-1000-0001' }
+    );
+    if (link.status === 403 && link.body.error?.code === 'STEP_UP_REQUIRED') {
+      const su = await call('POST', '/auth/step-up', { pin: PIN, action: link.body.error.step_up.action, params: link.body.error.step_up.params }, bearerA);
+      assert.equal(su.status, 201);
+      link = await call(
+        'POST',
+        '/payment-links',
+        linkPayload,
+        { ...bearerA, 'Idempotency-Key': 'idem-v3-cashback-1000-0002', 'X-Step-Up-Token': su.body.step_up_token }
+      );
+    }
+    assert.equal(link.status, 201);
+    const issued = await call('POST', `/payment-links/${link.body.id}/issue`, {}, bearerA);
+    assert.equal(issued.status, 200);
+    const paid = await call('POST', '/sandbox/360pay/pay', { code: issued.body.code, method: 'CARD' });
+    assert.equal(paid.status, 200);
+    assert.equal(paid.body.webhook.cashback_cents, 2_500); // Exactamente S/ 25.00
+
+    const cbk = await call('GET', '/merchants/me/cashback', undefined, merchantA.headers);
+    assert.equal(cbk.status, 200);
+    assert.ok(cbk.body.wallet.balance_cents >= 2_500);
+    const balBefore = cbk.body.wallet.balance_cents;
+
+    // Retiro con PIN incorrecto -> 401
+    const badPin = await call('POST', '/merchants/me/cashback/withdraw', { amount_cents: 1000, pin: '111111' }, merchantA.headers);
+    assert.equal(badPin.status, 401);
+
+    // Retiro válido de S/ 10.00 a la cuenta bancaria registrada
+    const wd = await call('POST', '/merchants/me/cashback/withdraw', { amount_cents: 1000, pin: PIN }, merchantA.headers);
+    assert.equal(wd.status, 201);
+    assert.equal(wd.body.balance_after_cents, balBefore - 1000);
+    assert.equal(wd.body.status, 'SCHEDULED');
+  });
+
+  test('Fase 4 · Red de proveedores unificada, BNPL diario 0% (escala 1 -> 2 días + descuento cashback + conversión 5%) y Crédito', async () => {
+    // Segundo comercio se vuelve proveedor de la red desde la misma interfaz
+    merchantB = await createMerchant({
+      dni: '49222333',
+      phone: '955443322',
+      fullName: 'PEDRO TEXTIL MAYORISTA',
+      businessName: 'Textiles Pedro SAC',
+      deviceId: 'dev_v3_merchant_b',
+      pin: PIN
+    });
+
+    const optIn = await call(
+      'PUT',
+      '/merchants/me/network/my-supplier',
+      {
+        active: true,
+        wholesale_category: 'Textiles y Telas',
+        min_order_cents: 5_000,
+        network_discount_pct: 6,
+        delivery_zones: 'Gamarra y Lima'
+      },
+      merchantB.headers
+    );
+    assert.equal(optIn.status, 200);
+    assert.equal(optIn.body.supplier.active, true);
+
+    // Merchant A ve a Merchant B en el directorio de la Red de Proveedores
+    const dir = await call('GET', '/merchants/me/network/suppliers', undefined, merchantA.headers);
+    assert.equal(dir.status, 200);
+    const foundB = dir.body.suppliers.find((s: Json) => s.id === merchantB.id);
+    assert.ok(foundB);
+    assert.equal(foundB.network_discount_pct, 6);
+
+    // Merchant A compra a Merchant B con BNPL 0% aplicando S/ 10.00 de cashback (+6% descuento red)
+    const bnpl1 = await call(
+      'POST',
+      '/merchants/me/bnpl/orders',
+      {
+        supplier_id: merchantB.id,
+        principal_cents: 20_000,
+        description: 'Rollo tela pima',
+        apply_cashback_cents: 1_000,
+        pin: PIN
+      },
+      merchantA.headers
+    );
+    assert.equal(bnpl1.status, 201);
+    assert.equal(bnpl1.body.order.grace_days, 1);
+    assert.equal(bnpl1.body.order.cashback_applied_cents, 1_000);
+    assert.equal(bnpl1.body.order.discount_cents, 1_200); // 6% de S/ 200
+    assert.equal(bnpl1.body.order.financed_cents, 17_800);
+    assert.equal(bnpl1.body.order.interest_cents, 0);
+
+    // Pagar 3 órdenes BNPL dentro de gracia -> sube automáticamente de 1 día a 2 días a 0%
+    const pay1 = await call('POST', `/merchants/me/bnpl/orders/${bnpl1.body.order.id}/pay`, {}, merchantA.headers);
+    assert.equal(pay1.status, 200);
+    assert.equal(pay1.body.paid_in_grace, true);
+    assert.equal(pay1.body.interest_cents, 0);
+    assert.equal(pay1.body.new_grace_days, 1);
+
+    for (let i = 2; i <= 3; i++) {
+      const ord = await call(
+        'POST',
+        '/merchants/me/bnpl/orders',
+        { supplier_id: 'prov_donlucho', principal_cents: 10_000, description: `Reposicion #${i}`, pin: PIN },
+        merchantA.headers
+      );
+      assert.equal(ord.status, 201);
+      const p = await call('POST', `/merchants/me/bnpl/orders/${ord.body.order.id}/pay`, {}, merchantA.headers);
+      assert.equal(p.status, 200);
+      if (i === 3) {
+        assert.equal(p.body.on_time_count, 3);
+        assert.equal(p.body.new_grace_days, 2); // Escaló a 2 días a 0%!
+      }
+    }
+
+    // Crear orden BNPL #4 (ahora con 2 días de gracia) y convertirla a crédito 5% bimensual
+    const bnpl4 = await call(
+      'POST',
+      '/merchants/me/bnpl/orders',
+      { supplier_id: merchantB.id, principal_cents: 10_000, description: 'Lote botones', pin: PIN },
+      merchantA.headers
+    );
+    assert.equal(bnpl4.status, 201);
+    assert.equal(bnpl4.body.order.grace_days, 2);
+
+    const conv = await call('POST', `/merchants/me/bnpl/orders/${bnpl4.body.order.id}/convert`, {}, merchantA.headers);
+    assert.equal(conv.status, 200);
+    assert.equal(conv.body.order.status, 'CONVERTED_CREDIT');
+    assert.equal(conv.body.order.interest_rate_bps, 500);
+    assert.equal(conv.body.order.interest_cents, 500); // 5% de S/ 100
+    assert.equal(conv.body.order.total_due_cents, 10_500);
+
+    // Crédito por niveles comprando a Merchant B (comercio en network_suppliers; 3 cuotas quincenales bajo tope BCRP)
+    const cred = await call(
+      'POST',
+      '/credit/purchases',
+      {
+        provider_id: merchantB.id,
+        total_cents: 40_000,
+        installments: 3,
+        pin: PIN,
+        idempotency_key: 'idem-v3-credit-network-001'
+      },
+      merchantA.headers
+    );
+    assert.equal(cred.status, 201);
+    assert.ok(cred.body.purchase_id);
+
+    // Resumen unificado Fase 4 + v2/products actualizado
+    const summary = await call('GET', '/merchants/me/phase4/summary', undefined, merchantA.headers);
+    assert.equal(summary.status, 200);
+    assert.equal(summary.body.bnpl.grace_days, 2);
+    assert.equal(summary.body.store.active, true);
+
+    const prods = await call('GET', '/merchants/me/v2/products', undefined, merchantA.headers);
+    assert.equal(prods.status, 200);
+    assert.equal(prods.body.products.find((p: Json) => p.code === 'AGENTIC_STORE').status, 'ACTIVE');
+    assert.equal(prods.body.products.find((p: Json) => p.code === 'BNPL_DAILY').status, 'ACTIVE');
+    assert.equal(prods.body.products.find((p: Json) => p.code === 'LEVEL_CREDIT').status, 'ACTIVE');
+  });
+});

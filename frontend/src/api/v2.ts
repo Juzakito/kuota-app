@@ -56,6 +56,10 @@ export interface V2HomeData {
   ruc_review_status: string | null;
   pos_active: boolean;
   agent_active: boolean;
+  store_active?: boolean;
+  store_slug?: string | null;
+  cashback_balance_cents?: number;
+  is_network_supplier?: boolean;
   today_sales: {
     total_cents: number;
     count: number;
@@ -153,9 +157,22 @@ export interface BuyerProfile {
     restrictions: string;
     frequency: string;
   };
+  wallet?: {
+    balance_cents: number;
+    total_recharged_cents: number;
+    total_spent_cents: number;
+    model: string;
+    withdrawable: boolean;
+  };
+  agent_settings?: {
+    active: boolean;
+    max_per_order_cents: number;
+    require_confirmation_over_cents: number;
+    allowed_categories: string[];
+  };
   cards: {
-    balance: { locked: boolean; label: string; model: string };
-    shopping_agent: { locked: boolean; label: string };
+    balance: { locked: boolean; active?: boolean; balance_cents?: number; label: string; model: string };
+    shopping_agent: { locked: boolean; active?: boolean; label: string };
     preferences: { locked: boolean; active: boolean };
   };
   created_at: string;
@@ -234,7 +251,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '7',
+          'X-App-Version-Code': '8',
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()

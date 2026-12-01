@@ -3,7 +3,7 @@ import { Capacitor } from '@capacitor/core';
 import { KuotaNotifications } from '../../plugins/kuotaNotifications';
 import { api } from '../../api/client';
 import { AnimatedNumber } from '../../components/AnimatedNumber';
-import { Info } from 'lucide-react';
+import { BellRing, Calendar, Info } from 'lucide-react';
 import { useToast } from '../../components/toast-context';
 import { DialogPanel } from '../../components/DialogPanel';
 import { LoadState } from '../../components/LoadState';
@@ -129,7 +129,7 @@ export const CreditLineScreen: React.FC<CreditLineScreenProps> = ({ onViewInstal
           onClick={onOpenCalendar}
           className="w-full p-3 rounded-2xl bg-white border-2 border-[#1a3bb0]/25 text-[#00248b] font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
         >
-          <span className="material-symbols-outlined text-xl">calendar_month</span>
+          <Calendar size={18} aria-hidden="true" />
           Calendario de pagos y cobros
         </button>
       )}
@@ -183,7 +183,7 @@ export const CreditLineScreen: React.FC<CreditLineScreenProps> = ({ onViewInstal
       {/* Bloque 3: Banner listener de pagos */}
       {Capacitor.isNativePlatform() && listenerGranted === false && (
         <div className="p-3.5 bg-amber-50 border border-amber-200 rounded-2xl flex items-start gap-3">
-          <span className="material-symbols-outlined text-amber-700 text-xl mt-0.5 shrink-0">notifications_active</span>
+          <BellRing size={18} className="text-amber-700 mt-0.5 shrink-0" aria-hidden="true" />
           <div className="flex-1 min-w-0 space-y-2">
             <div className="text-xs font-bold text-amber-900">Detecta pagos Yape/Plin automáticamente</div>
             <p className="text-[10px] text-amber-800 leading-snug">

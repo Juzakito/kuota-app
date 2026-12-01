@@ -1,20 +1,21 @@
-// Usuario final · "Quiero comprar" (lista de espera · U1–U8).
-// Permite registrarse completo (celular + OTP + datos + preferencias + WhatsApp + PIN),
-// consultar la pantalla de inicio en espera (saldo y agente con candado) y editar preferencias.
+// Usuario final · "Quiero comprar" (U1–U8 · Fase 3 activa: Saldo Prepagado + Agente de Compras).
+// Modelo legal del saldo: crédito prepagado de circuito cerrado (sin retiro a efectivo, solo compras en comercios Kuota).
 import { Router, type Request, type Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'node:crypto';
 import { db } from '../db/database.js';
 import { config } from '../security/config.js';
-import { hashPin, pinProblem, randomToken, sha256Hex, verifyPin } from '../security/crypto.js';
+import { hashPin, pinProblem, randomId, randomToken, sha256Hex, verifyPin } from '../security/crypto.js';
 import { audit } from '../security/audit.js';
 import { rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
-import { addHours, addMinutes, nowIso } from '../security/time.js';
+import { addHours, addMinutes, formatSoles, nowIso } from '../security/time.js';
+import { createStoreOrderAndReconcile } from './store.routes.js';
 
 export const buyerRouter = Router();
 
-const buyerLimiter = rateLimit({ name: 'buyer-auth', windowMs: 60_000, max: 15 });
+const buyerLimiter = rateLimit({ name: 'buyer-auth', windowMs: 60_000, max: 20 });
+const walletLimiter = rateLimit({ name: 'buyer-wallet', windowMs: 60_000, max: 30 });
 
 const normalizePhone9 = (v: unknown) => {
   const d = String(v ?? '').replace(/\D/g, '');
@@ -57,7 +58,6 @@ async function requireBuyer(req: Request, res: Response): Promise<BuyerRow | nul
     fail(res, 401, 'BUYER_AUTH_REQUIRED', 'Tu sesión de comprador venció. Vuelve a ingresar con tu PIN.');
     return null;
   }
-  // H8 / #25: Verificar que el dispositivo actual del comprador no haya sido revocado.
   const devId = headerString(req, 'x-device-id');
   if (devId) {
     const dev = (await db
@@ -71,30 +71,89 @@ async function requireBuyer(req: Request, res: Response): Promise<BuyerRow | nul
   return row;
 }
 
-function buyerView(b: BuyerRow) {
-  let preferences: Record<string, unknown> = {};
+async function ensureBuyerWalletAndSettings(buyerId: string) {
+  const ts = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO buyer_wallets (buyer_id, balance_cents, total_recharged_cents, total_spent_cents, updated_at)
+       VALUES (?, 0, 0, 0, ?) ON CONFLICT (buyer_id) DO NOTHING`
+    )
+    .run(buyerId, ts);
+  await db
+    .prepare(
+      `INSERT INTO buyer_agent_settings (buyer_id, active, max_per_order_cents, require_confirmation_over_cents, allowed_categories_json, updated_at)
+       VALUES (?, TRUE, 20000, 5000, '[]', ?) ON CONFLICT (buyer_id) DO NOTHING`
+    )
+    .run(buyerId, ts);
+
+  const wallet = (await db.prepare('SELECT * FROM buyer_wallets WHERE buyer_id = ?').get(buyerId)) as {
+    balance_cents: number;
+    total_recharged_cents: number;
+    total_spent_cents: number;
+  };
+  const settings = (await db.prepare('SELECT * FROM buyer_agent_settings WHERE buyer_id = ?').get(buyerId)) as {
+    active: boolean;
+    max_per_order_cents: number;
+    require_confirmation_over_cents: number;
+    allowed_categories_json: string;
+  };
+  let allowedCategories: string[] = [];
+  try {
+    allowedCategories = JSON.parse(settings?.allowed_categories_json || '[]');
+  } catch {
+    allowedCategories = [];
+  }
+  return {
+    wallet: {
+      balance_cents: Number(wallet?.balance_cents || 0),
+      total_recharged_cents: Number(wallet?.total_recharged_cents || 0),
+      total_spent_cents: Number(wallet?.total_spent_cents || 0),
+      model: 'PREPAID_STORE_CREDIT_NO_WITHDRAWAL',
+      withdrawable: false
+    },
+    agent_settings: {
+      active: settings ? Boolean(settings.active) : true,
+      max_per_order_cents: Number(settings?.max_per_order_cents || 20000),
+      require_confirmation_over_cents: Number(settings?.require_confirmation_over_cents ?? 5000),
+      allowed_categories: allowedCategories
+    }
+  };
+}
+
+async function buyerView(b: BuyerRow) {
+  let preferences: Record<string, any> = {};
   try {
     preferences = JSON.parse(b.preferences_json || '{}');
   } catch {
     preferences = {};
   }
+  const { wallet, agent_settings } = await ensureBuyerWalletAndSettings(b.id);
+  const effectiveStatus = b.status === 'WAITLIST' ? 'ACTIVE' : b.status;
+
   return {
     id: b.id,
     phone: b.phone,
     full_name: b.full_name,
     email: b.email,
     whatsapp_authorized: Boolean(b.whatsapp_authorized),
-    status: b.status,
+    status: effectiveStatus,
     preferences,
+    wallet,
+    agent_settings,
     cards: {
       balance: {
-        locked: true,
-        label: 'Próximamente: compra saldo con tu tarjeta o billetera',
+        locked: false,
+        active: true,
+        balance_cents: wallet.balance_cents,
+        label: 'Saldo prepagado Kuota · solo para compras en tiendas Kuota (sin retiro)',
         model: 'PREPAID_STORE_CREDIT_NO_WITHDRAWAL'
       },
       shopping_agent: {
-        locked: true,
-        label: 'Próximamente: tu agente comprará por ti según tus preferencias'
+        locked: false,
+        active: agent_settings.active,
+        label: agent_settings.active
+          ? `Agente activo · tope ${formatSoles(agent_settings.max_per_order_cents)} por pedido`
+          : 'Agente en pausa · actívalo para comprar por ti'
       },
       preferences: {
         locked: false,
@@ -105,7 +164,7 @@ function buyerView(b: BuyerRow) {
   };
 }
 
-// U1–U5 · Registro completo del comprador en lista de espera
+// U1–U5 · Registro completo del comprador (ahora entra con Fase 3 activa)
 buyerRouter.post('/register', buyerLimiter, async (req, res) => {
   const b = (req.body ?? {}) as Record<string, any>;
   const p9 = normalizePhone9(b.phone);
@@ -126,7 +185,7 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
 
   const existing = (await db.prepare('SELECT id FROM buyer_profiles WHERE phone = ?').get(phone)) as { id: string } | undefined;
   if (existing) {
-    return fail(res, 409, 'BUYER_ALREADY_REGISTERED', 'Este celular ya está registrado en la lista de espera. Inicia sesión con tu PIN.');
+    return fail(res, 409, 'BUYER_ALREADY_REGISTERED', 'Este celular ya está registrado como comprador. Inicia sesión con tu PIN.');
   }
 
   const prefs = {
@@ -141,7 +200,6 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
   const expiresAt = addHours(new Date(), 90 * 24).toISOString();
   const ts = nowIso();
 
-  // Si el número ya existe como Comercio, no duplicamos users; vinculamos a buyer_profiles sin conflicto.
   const existingUser = (await db.prepare('SELECT id FROM users WHERE phone = ?').get(phone)) as { id: string } | undefined;
   let userId: string | null = null;
   if (!existingUser) {
@@ -157,7 +215,7 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
   await db
     .prepare(
       `INSERT INTO buyer_profiles (id, user_id, phone, full_name, email, whatsapp_authorized, preferences_json, status, pin_hash, access_token_hash, token_expires_at, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'WAITLIST', ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'ACTIVE', ?, ?, ?, ?, ?)`
     )
     .run(
       buyerId,
@@ -190,11 +248,11 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
   res.status(201).json({
     buyer_id: buyerId,
     buyer_token: token,
-    buyer: buyerView(created)
+    buyer: await buyerView(created)
   });
 });
 
-// Login directo de comprador (también invocado desde A2/A3)
+// Login directo de comprador
 buyerRouter.post('/login', buyerLimiter, async (req, res) => {
   const p9 = normalizePhone9(req.body?.phone);
   const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
@@ -250,15 +308,431 @@ buyerRouter.post('/login', buyerLimiter, async (req, res) => {
     role: 'BUYER',
     buyer_id: buyer.id,
     buyer_token: token,
-    buyer: buyerView(buyer)
+    buyer: await buyerView(buyer)
   });
 });
 
-// U6 · Inicio del comprador (en lista de espera)
+// U6 · Inicio del comprador (Saldo + Agente activos)
 buyerRouter.get('/me', async (req, res) => {
   const buyer = await requireBuyer(req, res);
   if (!buyer) return;
-  res.json(buyerView(buyer));
+  res.json(await buyerView(buyer));
+});
+
+// ── FASE 3 · Saldo Prepagado Kuota (Circuito cerrado, sin retiro) ─────────────
+
+buyerRouter.post('/wallet/topup', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  if (!config.sandboxEnabled) {
+    return fail(res, 503, 'TOPUP_GATEWAY_NOT_CONFIGURED', 'La recarga con pasarela real aún no está habilitada en este entorno.');
+  }
+
+  const amountCents = Math.round(Number(req.body?.amount_cents));
+  if (!Number.isFinite(amountCents) || amountCents < 1000 || amountCents > 200_000) {
+    return fail(res, 422, 'AMOUNT_INVALID', 'Recarga un monto entre S/ 10.00 y S/ 2,000.00.');
+  }
+  const method = ['CARD', 'YAPE', 'PLIN'].includes(req.body?.method) ? String(req.body.method) : 'CARD';
+  const ts = nowIso();
+  const txnId = randomId('bwt', 8);
+
+  const wallet = await db.tx(async () => {
+    await ensureBuyerWalletAndSettings(buyer.id);
+    const updated = (await db
+      .prepare(
+        `UPDATE buyer_wallets
+         SET balance_cents = balance_cents + ?, total_recharged_cents = total_recharged_cents + ?, updated_at = ?
+         WHERE buyer_id = ?
+         RETURNING balance_cents, total_recharged_cents, total_spent_cents`
+      )
+      .get(amountCents, amountCents, ts, buyer.id)) as { balance_cents: number; total_recharged_cents: number; total_spent_cents: number };
+
+    await db
+      .prepare(
+        `INSERT INTO buyer_wallet_txns (id, buyer_id, kind, amount_cents, balance_after_cents, reference_id, description, mode, created_at)
+         VALUES (?, ?, 'TOPUP', ?, ?, ?, ?, 'SIMULATED_SANDBOX', ?)`
+      )
+      .run(
+        txnId,
+        buyer.id,
+        amountCents,
+        Number(updated.balance_cents),
+        `TOPUP-${method}`,
+        `Recarga de saldo Kuota con ${method === 'CARD' ? 'tarjeta' : method}`,
+        ts
+      );
+
+    return updated;
+  });
+
+  res.status(201).json({
+    txn_id: txnId,
+    amount_cents: amountCents,
+    method,
+    balance_cents: Number(wallet.balance_cents),
+    total_recharged_cents: Number(wallet.total_recharged_cents),
+    model: 'PREPAID_STORE_CREDIT_NO_WITHDRAWAL',
+    sandbox: true
+  });
+});
+
+buyerRouter.get('/wallet/txns', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const { wallet } = await ensureBuyerWalletAndSettings(buyer.id);
+  const txns = await db
+    .prepare('SELECT * FROM buyer_wallet_txns WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(buyer.id);
+  res.json({ wallet, items: txns });
+});
+
+// ── FASE 3 · Agente de Compras del Usuario Final ──────────────────────────────
+
+buyerRouter.put('/agent/settings', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const current = (await ensureBuyerWalletAndSettings(buyer.id)).agent_settings;
+  const b = (req.body ?? {}) as Record<string, any>;
+
+  const active = typeof b.active === 'boolean' ? b.active : current.active;
+  const maxPerOrder = Number.isFinite(Number(b.max_per_order_cents))
+    ? Math.max(1000, Math.min(500_000, Math.round(Number(b.max_per_order_cents))))
+    : current.max_per_order_cents;
+  const confirmOver = Number.isFinite(Number(b.require_confirmation_over_cents))
+    ? Math.max(0, Math.min(maxPerOrder, Math.round(Number(b.require_confirmation_over_cents))))
+    : Math.min(current.require_confirmation_over_cents, maxPerOrder);
+  const allowedCategories = Array.isArray(b.allowed_categories)
+    ? b.allowed_categories.map((c: unknown) => String(c).trim().slice(0, 40)).filter(Boolean).slice(0, 12)
+    : current.allowed_categories;
+
+  await db
+    .prepare(
+      `UPDATE buyer_agent_settings
+       SET active = ?, max_per_order_cents = ?, require_confirmation_over_cents = ?, allowed_categories_json = ?, updated_at = ?
+       WHERE buyer_id = ?`
+    )
+    .run(active, maxPerOrder, confirmOver, JSON.stringify(allowedCategories), nowIso(), buyer.id);
+
+  res.json({
+    active,
+    max_per_order_cents: maxPerOrder,
+    require_confirmation_over_cents: confirmOver,
+    allowed_categories: allowedCategories
+  });
+});
+
+buyerRouter.get('/agent/orders', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const items = await db
+    .prepare('SELECT * FROM buyer_agent_orders WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 50')
+    .all(buyer.id);
+  res.json({ items });
+});
+
+buyerRouter.post('/agent/request', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+
+  const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 280) : '';
+  if (prompt.length < 3) {
+    return fail(res, 422, 'PROMPT_REQUIRED', 'Cuéntale a tu agente qué producto o categoría buscas (mín. 3 caracteres).');
+  }
+  const autoBuy = req.body?.auto_buy === true;
+
+  const { wallet, agent_settings: settings } = await ensureBuyerWalletAndSettings(buyer.id);
+  if (!settings.active) {
+    return fail(res, 409, 'AGENT_PAUSED', 'Tu agente de compras está pausado. Actívalo en su configuración para continuar.');
+  }
+
+  let prefs: Record<string, any> = {};
+  try { prefs = JSON.parse(buyer.preferences_json || '{}'); } catch { prefs = {}; }
+
+  // Buscar productos en tiendas Agentic Commerce activas que aceptan agentes IA
+  interface AgentCandidate {
+    product_id: string;
+    product_name: string;
+    price_cents: number;
+    is_frequent: number;
+    merchant_id: string;
+    store_slug: string;
+    store_title: string;
+    tagline: string | null;
+    business_name: string | null;
+    category: string | null;
+  }
+  const candidates = (await db
+    .prepare(
+      `SELECT p.id AS product_id, p.name AS product_name, p.price_cents, p.is_frequent,
+              ms.merchant_id, ms.slug AS store_slug, ms.title AS store_title, ms.tagline,
+              mp.business_name, mp.category
+       FROM products p
+       JOIN merchant_stores ms ON ms.merchant_id = p.merchant_id
+       JOIN merchant_profiles mp ON mp.id = p.merchant_id
+       WHERE ms.active = TRUE AND ms.accept_ai_agents = TRUE AND p.deleted_at IS NULL
+       ORDER BY p.is_frequent DESC, p.price_cents ASC
+       LIMIT 150`
+    )
+    .all()) as AgentCandidate[];
+
+  if (!candidates.length) {
+    return fail(res, 404, 'NO_AGENTIC_STORES', 'Aún no hay tiendas Agentic Commerce con catálogo disponible para tu búsqueda.');
+  }
+
+  const tokens = prompt
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter((t: string) => t.length >= 2);
+  const prefTokens = `${(prefs.categories || []).join(' ')} ${prefs.brands_or_tastes || ''}`
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .split(/[^a-z0-9]+/)
+    .filter((t: string) => t.length >= 3);
+
+  const scored = candidates.map((c) => {
+    const hay = `${c.product_name} ${c.store_title} ${c.tagline || ''} ${c.category || ''}`
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '');
+    let score = 0;
+    for (const tok of tokens) {
+      if (hay.includes(tok)) score += 10;
+    }
+    for (const pt of prefTokens) {
+      if (hay.includes(pt)) score += 2;
+    }
+    if (c.is_frequent) score += 1;
+    const withinBudget = Number(c.price_cents) <= settings.max_per_order_cents;
+    return { ...c, price_cents: Number(c.price_cents), score, withinBudget };
+  });
+
+  const withinBudgetMatches = scored.filter((s) => s.withinBudget).sort((a, b) => b.score - a.score || a.price_cents - b.price_cents);
+  const best = withinBudgetMatches[0];
+
+  if (!best) {
+    return fail(
+      res,
+      422,
+      'OVER_BUDGET',
+      `Todos los productos disponibles superan tu límite por pedido de ${formatSoles(settings.max_per_order_cents)}. Ajusta tu tope en la configuración del agente.`
+    );
+  }
+
+  const orderId = 'bao_' + uuidv4().substring(0, 10);
+  const ts = nowIso();
+  const hasBalance = wallet.balance_cents >= best.price_cents;
+  const canAutoExecute =
+    autoBuy && hasBalance && best.price_cents <= settings.require_confirmation_over_cents;
+
+  const reasoning = [
+    `Encontré "${best.product_name}" en ${best.store_title} por ${formatSoles(best.price_cents)}.`,
+    `Respeta tu tope de ${formatSoles(settings.max_per_order_cents)} por pedido`,
+    prefs.restrictions ? `y tus restricciones (${String(prefs.restrictions).slice(0, 60)}).` : 'y tus preferencias guardadas.',
+    hasBalance
+      ? canAutoExecute
+        ? 'Como el monto está dentro de tu umbral de compra automática, completé el pago con tu saldo Kuota.'
+        : 'Tienes saldo suficiente; confirma en 1 toque para completar la compra.'
+      : `Tu saldo actual es ${formatSoles(wallet.balance_cents)}; recarga al menos ${formatSoles(best.price_cents - wallet.balance_cents)} para confirmar.`
+  ].join(' ');
+
+  if (canAutoExecute) {
+    const result = await db.tx(async () => {
+      const deb = (await db
+        .prepare(
+          `UPDATE buyer_wallets
+           SET balance_cents = balance_cents - ?, total_spent_cents = total_spent_cents + ?, updated_at = ?
+           WHERE buyer_id = ? AND balance_cents >= ?
+           RETURNING balance_cents`
+        )
+        .get(best.price_cents, best.price_cents, ts, buyer.id, best.price_cents)) as { balance_cents: number } | undefined;
+
+      if (!deb) return null;
+
+      const storeOrder = await createStoreOrderAndReconcile({
+        storeSlug: best.store_slug,
+        merchantId: best.merchant_id,
+        buyerId: buyer.id,
+        buyerName: buyer.full_name,
+        buyerPhone: buyer.phone,
+        channel: 'BUYER_AGENT',
+        paymentMethod: 'KUOTA_BALANCE',
+        items: [{ product_id: best.product_id, name: best.product_name, price_cents: best.price_cents, qty: 1 }],
+        autoMarkPaid: true
+      });
+
+      await db
+        .prepare(
+          `INSERT INTO buyer_wallet_txns (id, buyer_id, kind, amount_cents, balance_after_cents, reference_id, description, mode, created_at)
+           VALUES (?, ?, 'PURCHASE', ?, ?, ?, ?, 'KUOTA_BALANCE', ?)`
+        )
+        .run(
+          randomId('bwt', 8),
+          buyer.id,
+          best.price_cents,
+          Number(deb.balance_cents),
+          storeOrder.id,
+          `Compra automática Agente · ${best.product_name} (${best.store_title})`,
+          ts
+        );
+
+      await db
+        .prepare(
+          `INSERT INTO buyer_agent_orders
+           (id, buyer_id, prompt, matched_merchant_id, matched_merchant_name, matched_store_slug, matched_product_id, matched_product_name, matched_price_cents, status, store_order_id, agent_reasoning, created_at, resolved_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'PAID', ?, ?, ?, ?)`
+        )
+        .run(
+          orderId,
+          buyer.id,
+          prompt,
+          best.merchant_id,
+          best.store_title,
+          best.store_slug,
+          best.product_id,
+          best.product_name,
+          best.price_cents,
+          storeOrder.id,
+          reasoning,
+          ts,
+          ts
+        );
+
+      return { storeOrder, balanceAfter: Number(deb.balance_cents) };
+    });
+
+    if (result) {
+      const saved = await db.prepare('SELECT * FROM buyer_agent_orders WHERE id = ?').get(orderId);
+      return res.status(201).json({
+        order: saved,
+        auto_executed: true,
+        store_order: result.storeOrder,
+        wallet_balance_cents: result.balanceAfter
+      });
+    }
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO buyer_agent_orders
+       (id, buyer_id, prompt, matched_merchant_id, matched_merchant_name, matched_store_slug, matched_product_id, matched_product_name, matched_price_cents, status, agent_reasoning, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'AWAITING_CONFIRMATION', ?, ?)`
+    )
+    .run(
+      orderId,
+      buyer.id,
+      prompt,
+      best.merchant_id,
+      best.store_title,
+      best.store_slug,
+      best.product_id,
+      best.product_name,
+      best.price_cents,
+      reasoning,
+      ts
+    );
+
+  const saved = await db.prepare('SELECT * FROM buyer_agent_orders WHERE id = ?').get(orderId);
+  res.status(201).json({
+    order: saved,
+    auto_executed: false,
+    has_enough_balance: hasBalance,
+    wallet_balance_cents: wallet.balance_cents
+  });
+});
+
+buyerRouter.post('/agent/orders/:id/confirm', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+
+  const order = (await db
+    .prepare('SELECT * FROM buyer_agent_orders WHERE id = ? AND buyer_id = ?')
+    .get(req.params.id, buyer.id)) as Record<string, any> | undefined;
+  if (!order) return fail(res, 404, 'AGENT_ORDER_NOT_FOUND', 'Cotización no encontrada.');
+  if (order.status !== 'AWAITING_CONFIRMATION') {
+    return fail(res, 409, 'ORDER_NOT_PENDING', 'Este pedido ya fue procesado o cancelado.');
+  }
+
+  const priceCents = Number(order.matched_price_cents || 0);
+  const ts = nowIso();
+
+  const out = await db.tx(async () => {
+    await ensureBuyerWalletAndSettings(buyer.id);
+    const deb = (await db
+      .prepare(
+        `UPDATE buyer_wallets
+         SET balance_cents = balance_cents - ?, total_spent_cents = total_spent_cents + ?, updated_at = ?
+         WHERE buyer_id = ? AND balance_cents >= ?
+         RETURNING balance_cents`
+      )
+      .get(priceCents, priceCents, ts, buyer.id, priceCents)) as { balance_cents: number } | undefined;
+
+    if (!deb) return { insufficient: true as const };
+
+    const storeOrder = await createStoreOrderAndReconcile({
+      storeSlug: String(order.matched_store_slug),
+      merchantId: String(order.matched_merchant_id),
+      buyerId: buyer.id,
+      buyerName: buyer.full_name,
+      buyerPhone: buyer.phone,
+      channel: 'BUYER_AGENT',
+      paymentMethod: 'KUOTA_BALANCE',
+      items: [
+        {
+          product_id: String(order.matched_product_id),
+          name: String(order.matched_product_name),
+          price_cents: priceCents,
+          qty: 1
+        }
+      ],
+      autoMarkPaid: true
+    });
+
+    await db
+      .prepare(
+        `INSERT INTO buyer_wallet_txns (id, buyer_id, kind, amount_cents, balance_after_cents, reference_id, description, mode, created_at)
+         VALUES (?, ?, 'PURCHASE', ?, ?, ?, ?, 'KUOTA_BALANCE', ?)`
+      )
+      .run(
+        randomId('bwt', 8),
+        buyer.id,
+        priceCents,
+        Number(deb.balance_cents),
+        storeOrder.id,
+        `Compra confirmada · ${order.matched_product_name} (${order.matched_merchant_name})`,
+        ts
+      );
+
+    await db
+      .prepare("UPDATE buyer_agent_orders SET status = 'PAID', store_order_id = ?, resolved_at = ? WHERE id = ?")
+      .run(storeOrder.id, ts, order.id);
+
+    return { insufficient: false as const, storeOrder, balanceAfter: Number(deb.balance_cents) };
+  });
+
+  if (out.insufficient) {
+    return fail(res, 409, 'INSUFFICIENT_BALANCE', `Saldo insuficiente para pagar ${formatSoles(priceCents)}. Recarga tu saldo Kuota primero.`);
+  }
+
+  const updated = await db.prepare('SELECT * FROM buyer_agent_orders WHERE id = ?').get(order.id);
+  res.json({
+    order: updated,
+    store_order: out.storeOrder,
+    boleta_number: out.storeOrder.boleta_number,
+    wallet_balance_cents: out.balanceAfter
+  });
+});
+
+buyerRouter.post('/agent/orders/:id/cancel', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const upd = await db
+    .prepare("UPDATE buyer_agent_orders SET status = 'CANCELLED', resolved_at = ? WHERE id = ? AND buyer_id = ? AND status = 'AWAITING_CONFIRMATION'")
+    .run(nowIso(), req.params.id, buyer.id);
+  if (upd.changes === 0) return fail(res, 404, 'AGENT_ORDER_NOT_FOUND', 'Pedido no encontrado o ya resuelto.');
+  res.json({ id: req.params.id, status: 'CANCELLED' });
 });
 
 // U7 · Mis preferencias (editables)
@@ -276,7 +750,7 @@ buyerRouter.put('/preferences', async (req, res) => {
     .prepare('UPDATE buyer_profiles SET preferences_json = ?, updated_at = ? WHERE id = ?')
     .run(JSON.stringify(prefs), nowIso(), buyer.id);
   const updated = (await db.prepare('SELECT * FROM buyer_profiles WHERE id = ?').get(buyer.id)) as BuyerRow;
-  res.json(buyerView(updated));
+  res.json(await buyerView(updated));
 });
 
 // U8 · Actualizar datos básicos y WhatsApp
@@ -291,10 +765,10 @@ buyerRouter.put('/profile', async (req, res) => {
     .prepare('UPDATE buyer_profiles SET full_name = ?, email = ?, whatsapp_authorized = ?, updated_at = ? WHERE id = ?')
     .run(fullName, email, whatsappAuth, nowIso(), buyer.id);
   const updated = (await db.prepare('SELECT * FROM buyer_profiles WHERE id = ?').get(buyer.id)) as BuyerRow;
-  res.json(buyerView(updated));
+  res.json(await buyerView(updated));
 });
 
-// U8 · Cambiar PIN del comprador (H8: con bloqueo de intentos, validación teléfono y rotación de token)
+// U8 · Cambiar PIN del comprador
 buyerRouter.post('/pin/change', buyerLimiter, async (req, res) => {
   const buyer = await requireBuyer(req, res);
   if (!buyer) return;
