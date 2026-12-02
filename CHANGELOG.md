@@ -2,6 +2,34 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.1.0 (versionCode 22) — 2026-12-01
+- **UX de Ventas simplificada y catálogo modular:** los 10 chips de `SalesScreen` pasan a 2 botones principales (`Mostrador` y `Venta rápida`) + 4 accesos compactos (`Cierre`, `Fiado`, `Gastos`, `Más…` con hoja inferior para CRM, Contable, CSV, WhatsApp y Cobros POS) y extracción de **Mi catálogo** a `SalesCatalogPanel.tsx`.
+- **Bloqueo automático configurable (estilo Yape/BCP):** selector `Nunca / 1 min / 3 min / 5 min` en *Cuenta › Seguridad* con pantalla dedicada (`AppLockOverlay`) conectada a la llave biométrica EC P-256 en hardware + PIN y `FLAG_SECURE`, operando en Android y web/PWA.
+- **Modo Oscuro OLED (`Claro · Oscuro · Automático`):** selector en *Cuenta › Apariencia* aplicado antes del primer pintado (`main.tsx`) con sincronización automática del `StatusBar` Android.
+- **Diagnóstico Pase a Dinero Real (`Go-Live Readiness`) + E2E Web Smoke:** nuevo endpoint `GET /api/v1/internal/golive-readiness` (12 controles sin exponer secretos) con pestaña dedicada en `/ops`, más suite `backend/test/e2e.test.ts` integrada a `Kuota CI`.
+- **Release oficial en GitHub (`v4.1.0`):** APK firmado adjunto con SHA-256 marcado como `Latest`.
+
+## v4.0.0 (versionCode 21) — 2026-12-01
+- **CI Security en PostgreSQL real + cierre de `HDR-05`:** el job `security` levanta `postgres:16-alpine` y ejecuta `pentest.mjs --safe` (25/25); límite JSON global endurecido a `128kb` y `1500kb` solo en `/avatar`.
+- **Watchdog OpenWA:** monitoreo proactivo de sesiones WhatsApp (`/agent/openwa/health` y `/recover`) con alerta en bandeja ante desconexión.
+- **Metas de venta, racha y alertas de stock bajo (`<= 3`):** tarjeta de progreso diario/mensual en Inicio con alertas de reposición.
+- **CRM de clientes unificado (`/merchants/me/customers`)** y **Reporte Contable Mensual (`/merchants/me/accounting/monthly`)** con desglose de base imponible, IGV 18%, utilidad neta y exportación CSV segura contra fórmulas.
+- **Escáner de código de barras EAN-13 + Venta Rápida de Catálogo** (`/products/by-barcode/:code` y `/products/quick-sale`) con descuento automático de stock.
+
+## v3.9.0 (versionCode 20) — 2026-12-01
+- **Cuaderno de Fiado + recordatorio WhatsApp** con abonos parciales conciliados directo en Ventas.
+- **Gastos diarios + Utilidad Neta** integrados en el Cierre de Caja y su resumen WhatsApp.
+- **Caja en Vivo en tiempo real (SSE `< 100 ms`):** `EventSource` con cierre instantáneo al revocar el enlace.
+- **Observabilidad y resiliencia:** `X-Request-Id`, logs JSON estructurados, `SIGTERM`/`SIGINT` graceful shutdown y overlay global HTTP `426 APP_UPDATE_REQUIRED`.
+
+## v3.8.0 (versionCode 19) — 2026-11-30
+- **Postgres & Rendimiento:** `pg_stat_statements`, eliminación de índice duplicado, compresión `gzip`, `/api/v1/health/deep` y respaldo nocturno automático `pg_dump` en GitHub Actions.
+- **Mostrador y Android nativo:** Caja en Vivo (`/caja/:token`) con bloqueo PIN kiosko, `BootReceiver`, guía de optimización de batería y widget nativo de escritorio.
+- **Comprobantes y OpenGraph:** tarjeta PNG lista para WhatsApp, ticket térmico 58 mm y tarjetas dinámicas OG SVG en `/t/:slug` y `/pay/:code`.
+
+## v3.7.0 & v3.6.0 (versionCode 17–18) — 2026-11-29
+- **Yape Parlante (TTS nativo)**, tendencias de ventas 7 días con clientes frecuentes automáticos, Cierre de Caja diario programable (hora Lima), notificaciones emergentes con canal nativo y limpieza integral de seguridad/auditoría APK (15/15).
+
 ## 2026-11-12
 - Licencia explícita (todos los derechos reservados), y en GitHub: secret scanning con push protection, actualizaciones de seguridad de Dependabot, reporte privado de vulnerabilidades y etiquetas del repositorio.
 - APK de pruebas versionado en `releases/` con su SHA-256; documentación completa (arquitectura, despliegue, seguridad, contribuir); CI, plantillas y Dependabot; material de diseño ordenado en `docs/diseno/`; menos avisos de lint.

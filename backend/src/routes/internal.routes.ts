@@ -3,7 +3,7 @@
 // revocación masiva de sesiones e interruptores de funciones.
 import { Router, type Request } from 'express';
 import { paymentsDb as db, db as coreDb } from '../db/client.js';
-import { secrets } from '../security/config.js';
+import { config, secrets } from '../security/config.js';
 import { anchorAuditChain, audit, recentAudit, verifyAuditChain } from '../security/audit.js';
 import { revokeSessions } from '../security/auth.js';
 import { alertMerchant, paymentEvent } from '../security/events.js';
@@ -462,4 +462,149 @@ internalRouter.get('/ops/health', async (req, res) => {
 
   const httpStatus = req.query.strict === '1' && status === 'DEGRADED' ? 503 : 200;
   res.status(httpStatus).json(payload);
+});
+
+// ── v4.1 · Diagnóstico integral de Pase a Dinero Real (Go-Live Readiness) ───────────────────────
+// Nunca expone valores de secretos: solo estado booleano y recomendación accionable.
+internalRouter.get('/golive-readiness', async (_req, res) => {
+  let dbPingOk = false;
+  try {
+    await coreDb.get('SELECT 1 AS ok');
+    dbPingOk = true;
+  } catch {
+    dbPingOk = false;
+  }
+
+  let auditValid = false;
+  let auditChecked = 0;
+  try {
+    const ver = await verifyAuditChain();
+    auditValid = Boolean(ver.ok);
+    auditChecked = Number(ver.count || 0);
+  } catch {
+    auditValid = false;
+  }
+
+  const gatewayUrl = process.env.KUOTA_360PAY_BASE_URL || 'https://sandbox.api.360pay.pe/v1';
+  const gatewayLive = Boolean(process.env.KUOTA_360PAY_API_KEY) && !/sandbox|localhost|127\.0\.0\.1/i.test(gatewayUrl);
+  const httpsOrigin = config.payBaseUrl.startsWith('https://') && !/localhost|127\.0\.0\.1/i.test(config.payBaseUrl);
+  const corsRaw = process.env.KUOTA_CORS_ORIGINS || '';
+  const corsStrict = corsRaw.trim().length > 0 && !corsRaw.includes('*');
+  const coreSecretsEnv = [
+    'KUOTA_LINK_SIGNING_KEY',
+    'KUOTA_WEBHOOK_SECRET',
+    'KUOTA_SESSION_SECRET',
+    'KUOTA_PIN_PEPPER',
+    'KUOTA_ADMIN_TOKEN'
+  ];
+  const secretsInEnv = coreSecretsEnv.filter((k) => (process.env[k] || '').length >= 32).length;
+  const diditReady = Boolean(process.env.DIDIT_API_KEY && process.env.DIDIT_WEBHOOK_SECRET && process.env.DIDIT_WORKFLOW_ID);
+  const playIntegrityReady = Boolean(process.env.KUOTA_PLAY_INTEGRITY_KEY);
+  const sunatOseReady = Boolean(process.env.KUOTA_SUNAT_TOKEN || process.env.NUBEFACT_TOKEN || process.env.KUOTA_OSE_TOKEN);
+  const openwaReady = Boolean(process.env.OPENWA_GATEWAY_URL);
+  const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
+
+  const checks = [
+    {
+      id: 'sandbox_disabled',
+      label: 'Simulador Sandbox desactivado',
+      ok: !config.sandboxEnabled,
+      required: true,
+      detail: config.sandboxEnabled ? 'Configura KUOTA_SANDBOX=0 antes de cobrar dinero real.' : 'KUOTA_SANDBOX desactivado.'
+    },
+    {
+      id: 'gateway_360pay_live',
+      label: 'Pasarela 360 Pay en producción',
+      ok: gatewayLive,
+      required: true,
+      detail: gatewayLive ? 'API key y endpoint de producción configurados.' : 'Define KUOTA_360PAY_API_KEY y KUOTA_360PAY_BASE_URL de producción.'
+    },
+    {
+      id: 'postgres_live',
+      label: 'PostgreSQL productivo conectado',
+      ok: Boolean(process.env.DATABASE_URL) && dbPingOk,
+      required: true,
+      detail: Boolean(process.env.DATABASE_URL) && dbPingOk ? 'Conexión a DATABASE_URL verificada (SELECT 1).' : 'Configura DATABASE_URL apuntando a PostgreSQL administrado.'
+    },
+    {
+      id: 'secrets_hardened',
+      label: '5 secretos criptográficos (>=32 chars) en entorno',
+      ok: secretsInEnv === coreSecretsEnv.length,
+      required: true,
+      detail: `${secretsInEnv}/${coreSecretsEnv.length} secretos presentes en variables de entorno.`
+    },
+    {
+      id: 'https_public_origin',
+      label: 'URL pública HTTPS de cobros y tienda',
+      ok: httpsOrigin,
+      required: true,
+      detail: httpsOrigin ? `Origen público HTTPS activo (${new URL(config.payBaseUrl).origin}).` : 'Define KUOTA_PAY_BASE_URL con dominio HTTPS productivo.'
+    },
+    {
+      id: 'cors_strict_prod',
+      label: 'CORS explícito sin comodines (*)',
+      ok: corsStrict,
+      required: true,
+      detail: corsStrict ? 'KUOTA_CORS_ORIGINS restringido a orígenes explícitos.' : 'Define KUOTA_CORS_ORIGINS con orígenes HTTPS exactos.'
+    },
+    {
+      id: 'didit_kyc_live',
+      label: 'KYC Biométrico Didit (API + Webhook + Workflow)',
+      ok: diditReady,
+      required: true,
+      detail: diditReady ? 'Credenciales Didit KYC completas.' : 'Configura DIDIT_API_KEY, DIDIT_WEBHOOK_SECRET y DIDIT_WORKFLOW_ID.'
+    },
+    {
+      id: 'play_integrity',
+      label: 'Google Play Integrity (integridad del APK)',
+      ok: playIntegrityReady,
+      required: true,
+      detail: playIntegrityReady ? 'Llave de verificación Play Integrity activa.' : 'Configura KUOTA_PLAY_INTEGRITY_KEY para validar APK oficial.'
+    },
+    {
+      id: 'audit_hmac_valid',
+      label: 'Integridad de bitácora HMAC-SHA256',
+      ok: auditValid,
+      required: true,
+      detail: auditValid ? `Cadena íntegra (${auditChecked} eventos verificados).` : 'La cadena HMAC reportó inconsistencia; revisa /audit/verify.'
+    },
+    {
+      id: 'sunat_ose_live',
+      label: 'Emisor OSE/SUNAT para boletas reales',
+      ok: sunatOseReady,
+      required: false,
+      detail: sunatOseReady ? 'Token OSE/SUNAT configurado.' : 'Opcional en beta: configura NUBEFACT_TOKEN o KUOTA_OSE_TOKEN para emitir boletas reales.'
+    },
+    {
+      id: 'openwa_gateway',
+      label: 'Gateway WhatsApp (OpenWA) conectado',
+      ok: openwaReady,
+      required: false,
+      detail: openwaReady ? 'OPENWA_GATEWAY_URL configurado para el Agente IA.' : 'Configura OPENWA_GATEWAY_URL para ventas por WhatsApp.'
+    },
+    {
+      id: 'ops_alerts_webhook',
+      label: 'Alertas automáticas Ops (Slack / Discord / Webhook)',
+      ok: opsAlertReady,
+      required: false,
+      detail: opsAlertReady ? 'Webhook de alertas críticas activo.' : 'Opcional: agrega KUOTA_OPS_ALERT_WEBHOOK_URL para recibir alertas DEGRADED.'
+    }
+  ];
+
+  const requiredChecks = checks.filter((c) => c.required);
+  const requiredPassed = requiredChecks.filter((c) => c.ok).length;
+  const passed = checks.filter((c) => c.ok).length;
+  const readyForLive = requiredPassed === requiredChecks.length;
+
+  res.json({
+    ready_for_live: readyForLive,
+    mode: config.sandboxEnabled ? 'SANDBOX_BETA' : readyForLive ? 'PRODUCTION_LIVE' : 'PRODUCTION_PARTIAL',
+    score_pct: Math.round((passed / checks.length) * 100),
+    passed,
+    total: checks.length,
+    required_passed: requiredPassed,
+    required_total: requiredChecks.length,
+    checks,
+    checked_at: nowIso()
+  });
 });

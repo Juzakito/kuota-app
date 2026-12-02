@@ -3,12 +3,11 @@
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as NativeApp } from '@capacitor/app';
-import { StatusBar, Style } from '@capacitor/status-bar';
+import { StatusBar } from '@capacitor/status-bar';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Bell,
   CheckCircle2,
-  KeyRound,
   RotateCcw,
   ShoppingBag,
   Sparkles,
@@ -16,6 +15,7 @@ import {
   X
 } from 'lucide-react';
 import { KuotaBiometric } from './plugins/kuotaBiometric';
+import { AppLockOverlay } from './components/AppLockOverlay';
 import { AppUpdateOverlay } from './components/AppUpdateOverlay';
 import { KuotaNotifications, type NotificationTapPayload } from './plugins/kuotaNotifications';
 import { loginWithBiometric } from './services/biometricPin';
@@ -34,7 +34,13 @@ import { PhoneSimulator } from './components/PhoneSimulator';
 import { HomeScreen } from './screens/dashboard/HomeScreen';
 import { NotificationsSheet } from './screens/dashboard/NotificationsSheet';
 import { profilesApi, setActiveProfile } from './api/profiles';
-import { isBiometricEnabled, resetSettings, setBiometricEnabled } from './services/appSettings';
+import {
+  applyThemePreference,
+  getAutoLockMinutes,
+  isBiometricEnabled,
+  resetSettings,
+  setBiometricEnabled
+} from './services/appSettings';
 import { vaultClearAll } from './services/secureVault';
 import {
   clearListenerState,
@@ -145,7 +151,7 @@ function AppShell() {
   const [isOffline, setIsOffline] = useState<boolean>(() => typeof navigator !== 'undefined' && !navigator.onLine);
 
   const [locked, setLocked] = useState<boolean>(
-    () => Capacitor.isNativePlatform() && !!getMerchantId() && readFlag(ONBOARDED_KEY)
+    () => Capacitor.isNativePlatform() && getAutoLockMinutes() > 0 && !!getMerchantId() && readFlag(ONBOARDED_KEY)
   );
   const unlocking = useRef(false);
   const backgroundedAt = useRef<number | null>(null);
@@ -398,21 +404,35 @@ function AppShell() {
   }, [locked]);
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    const sub = NativeApp.addListener('appStateChange', ({ isActive }) => {
-      if (!isActive) {
+    const markHidden = () => {
+      if (getAutoLockMinutes() > 0 && getMerchantId()) {
         backgroundedAt.current = Date.now();
-        return;
       }
+    };
+    const checkResume = () => {
+      const mins = getAutoLockMinutes();
       const away = backgroundedAt.current ? Date.now() - backgroundedAt.current : 0;
       backgroundedAt.current = null;
-      if (away >= 60_000 && getMerchantId() && readFlag(ONBOARDED_KEY)) {
+      const canLock = !!getMerchantId() && (!Capacitor.isNativePlatform() || readFlag(ONBOARDED_KEY));
+      if (mins > 0 && away >= mins * 60_000 && canLock) {
         forgetSession();
         setLocked(true);
       }
-    });
+    };
+    const onVis = () => {
+      if (document.visibilityState === 'hidden') markHidden();
+      else checkResume();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    const sub = Capacitor.isNativePlatform()
+      ? NativeApp.addListener('appStateChange', ({ isActive }) => {
+          if (!isActive) markHidden();
+          else checkResume();
+        })
+      : null;
     return () => {
-      sub.then((h) => h.remove());
+      document.removeEventListener('visibilitychange', onVis);
+      sub?.then((h) => h.remove());
     };
   }, []);
 
@@ -454,9 +474,8 @@ function AppShell() {
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    StatusBar.setOverlaysWebView({ overlay: false });
-    StatusBar.setStyle({ style: Style.Light });
-    StatusBar.setBackgroundColor({ color: '#f9f9ff' });
+    void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    applyThemePreference();
   }, []);
 
   // V6 · Validador Yape y Plin: banner in-app clickable + sincronización al volver a la app
@@ -1118,41 +1137,14 @@ function AppShell() {
             </div>
           )}
 
-          {/* Pantalla de bloqueo */}
-          {locked && (
-            <div className="fixed inset-0 z-[60] bg-gradient-to-b from-[#00248b] to-[#1a3bb0] flex flex-col items-center justify-center text-white px-8 text-center">
-              <div className="w-20 h-20 rounded-3xl bg-white/15 border border-white/25 flex items-center justify-center mb-6">
-                <KeyRound size={36} />
-              </div>
-              <h1 className="text-2xl font-black tracking-tight">Kuota está bloqueada</h1>
-              <p className="text-sm text-white/80 mt-2 max-w-xs">
-                Ingresa tu PIN para continuar. Así protegemos tu cuenta si pierdes el celular.
-              </p>
-              <button
-                type="button"
-                onClick={() => void promptUnlock()}
-                className="mt-8 w-full max-w-xs py-3.5 rounded-2xl bg-white text-[#00248b] font-black text-sm shadow-lg cursor-pointer"
-              >
-                {isBiometricEnabled() ? 'Desbloquear con huella o rostro' : 'Desbloquear con PIN'}
-              </button>
-              {isBiometricEnabled() && (
-                <button
-                  type="button"
-                  onClick={() => void promptUnlock(true)}
-                  className="mt-3 text-xs font-bold text-white/90 underline cursor-pointer"
-                >
-                  Usar PIN
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleLogout}
-                className="mt-4 text-xs font-bold text-white/80 underline cursor-pointer"
-              >
-                Cerrar sesión
-              </button>
-            </div>
-          )}
+          {/* Pantalla de bloqueo automático (v4.1 · configurable 0 / 1 / 3 / 5 min) */}
+          <AppLockOverlay
+            open={locked}
+            biometricEnabled={isBiometricEnabled()}
+            onUnlock={() => void promptUnlock()}
+            onUnlockPin={() => void promptUnlock(true)}
+            onLogout={handleLogout}
+          />
 
           {!locked && currentScreen === 'dashboard' && HELP_TABS.has(activeTab) && (
             <HelpFab screenName={HELP_TABS.get(activeTab)!} />

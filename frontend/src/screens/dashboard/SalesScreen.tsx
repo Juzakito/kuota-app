@@ -14,6 +14,7 @@ import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { ExpensesSheet } from '../../components/ExpensesSheet';
 import { FiadoSheet } from '../../components/FiadoSheet';
 import { PullToRefresh } from '../../components/PullToRefresh';
+import { SalesCatalogPanel } from '../../components/SalesCatalogPanel';
 import { SalesInsightsCard } from '../../components/SalesInsightsCard';
 import { SalesSkeleton } from '../../components/ScreenSkeleton';
 import { useToast } from '../../components/toast-context';
@@ -28,6 +29,7 @@ import {
   BarChart3,
   BookOpenCheck,
   CheckCircle2,
+  ChevronRight,
   CreditCard,
   Download,
   FileSpreadsheet,
@@ -36,9 +38,7 @@ import {
   Landmark,
   Lock,
   MessageCircle,
-  Package,
-  Pencil,
-  Plus,
+  MoreHorizontal,
   Printer,
   Receipt,
   Search,
@@ -47,7 +47,6 @@ import {
   ShieldCheck,
   ShoppingBag,
   ShoppingCart,
-  Trash2,
   Users,
   X
 } from 'lucide-react';
@@ -121,6 +120,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [crmOpen, setCrmOpen] = useState(false);
   const [accountingOpen, setAccountingOpen] = useState(false);
   const [quickPosOpen, setQuickPosOpen] = useState(false);
+  const [moreToolsOpen, setMoreToolsOpen] = useState(false);
   const [channelFilter, setChannelFilter] = useState('ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
@@ -132,24 +132,16 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const [boletaPreview, setBoletaPreview] = useState<{ number: string; html: string } | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const boletaPreviewRef = useRef<HTMLDivElement>(null);
+  const moreToolsRef = useRef<HTMLDivElement>(null);
   useDialog(detailRef, () => setDetail(null), { enabled: !!detail && !boletaPreview });
   useDialog(boletaPreviewRef, () => setBoletaPreview(null), { enabled: !!boletaPreview });
+  useDialog(moreToolsRef, () => setMoreToolsOpen(false), { enabled: moreToolsOpen });
 
   // V7 · Boletas automáticas (Kuota Payments)
   const [boletas, setBoletas] = useState<{ ruc_required: boolean; series?: string; items: any[] } | null>(null);
 
-  // V5 · Mi catálogo (agregar, edición rápida inline y eliminar)
+  // V5 · Mi catálogo (modularizado en SalesCatalogPanel)
   const [catalog, setCatalog] = useState<any[]>([]);
-  const [newProdName, setNewProdName] = useState('');
-  const [newProdPrice, setNewProdPrice] = useState('');
-  const [newProdBarcode, setNewProdBarcode] = useState('');
-  const [newProdStock, setNewProdStock] = useState('');
-  const [savingProd, setSavingProd] = useState(false);
-  const [editingProdId, setEditingProdId] = useState<string | null>(null);
-  const [editProdName, setEditProdName] = useState('');
-  const [editProdPrice, setEditProdPrice] = useState('');
-  const [editProdBarcode, setEditProdBarcode] = useState('');
-  const [editProdStock, setEditProdStock] = useState('');
 
   // L1 · Liquidaciones 48h
   const [settlements, setSettlements] = useState<any>(null);
@@ -253,90 +245,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       setDetail(d);
     } catch {
       toast.error('No pudimos cargar el detalle de esta venta.');
-    }
-  };
-
-  const handleAddCatalogProduct = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const price = parseFloat(newProdPrice);
-    if (newProdName.trim().length < 2 || !Number.isFinite(price) || price <= 0) {
-      toast.error('Escribe nombre y precio válido.');
-      return;
-    }
-    setSavingProd(true);
-    try {
-      await api.addProduct({
-        name: newProdName.trim(),
-        price_cents: Math.round(price * 100),
-        barcode: newProdBarcode.trim() || null,
-        stock: newProdStock.trim() !== '' ? Math.max(0, Math.floor(Number(newProdStock) || 0)) : null
-      });
-      setNewProdName('');
-      setNewProdPrice('');
-      setNewProdBarcode('');
-      setNewProdStock('');
-      const refreshed = await api.getProducts();
-      setCatalog(Array.isArray(refreshed) ? refreshed : refreshed?.products ?? []);
-      toast.success('Producto agregado a Mi catálogo.');
-    } catch (err: any) {
-      toast.error(err?.message || 'No pudimos guardar el producto.');
-    } finally {
-      setSavingProd(false);
-    }
-  };
-
-  const handleDeleteProduct = async (id: string) => {
-    try {
-      await v2Api.deleteProduct(id);
-      setCatalog((prev) => prev.filter((p) => p.id !== id));
-      if (editingProdId === id) setEditingProdId(null);
-      toast.info('Producto quitado del catálogo.');
-    } catch {
-      toast.error('No pudimos eliminar el producto.');
-    }
-  };
-
-  const startEditProduct = (p: { id: string; name: string; price_cents: number; barcode?: string | null; stock?: number | null }) => {
-    setEditingProdId(p.id);
-    setEditProdName(p.name);
-    setEditProdPrice((Number(p.price_cents || 0) / 100).toFixed(2));
-    setEditProdBarcode(p.barcode || '');
-    setEditProdStock(p.stock !== null && p.stock !== undefined ? String(p.stock) : '');
-  };
-
-  const handleSaveEditProduct = async (id: string) => {
-    const price = parseFloat(editProdPrice);
-    if (editProdName.trim().length < 2 || !Number.isFinite(price) || price <= 0) {
-      toast.error('Escribe nombre y precio válido.');
-      return;
-    }
-    setSavingProd(true);
-    try {
-      const updated: any = await v2Api.updateProduct(id, {
-        name: editProdName.trim(),
-        price_cents: Math.round(price * 100),
-        barcode: editProdBarcode.trim() || null,
-        stock: editProdStock.trim() !== '' ? Math.max(0, Math.floor(Number(editProdStock) || 0)) : null
-      });
-      setCatalog((prev) =>
-        prev.map((p) =>
-          p.id === id
-            ? {
-                ...p,
-                name: updated.name ?? editProdName.trim(),
-                price_cents: updated.price_cents ?? Math.round(price * 100),
-                barcode: updated.barcode ?? (editProdBarcode.trim() || null),
-                stock: updated.stock !== undefined ? updated.stock : p.stock
-              }
-            : p
-        )
-      );
-      setEditingProdId(null);
-      toast.success('Producto actualizado.');
-    } catch (err: any) {
-      toast.error(err?.message || 'No pudimos actualizar el producto.');
-    } finally {
-      setSavingProd(false);
     }
   };
 
@@ -538,80 +446,58 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               <AnimatedAmount cents={summary.total_revenue_cents || 0} />
             </div>
 
-            {/* APK-015 Exportar reporte + Cierre de caja diario + Modo Mostrador + K1 Mis cobros POS */}
-            <div className="flex flex-wrap gap-1.5">
-              <button
-                type="button"
-                onClick={() => setCounterOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-600 text-white text-[10px] font-bold cursor-pointer"
-              >
-                <ShieldCheck size={12} /> Mostrador
-              </button>
-              <button
-                type="button"
-                onClick={() => setDailyCloseOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#00248b] text-white text-[10px] font-bold cursor-pointer"
-              >
-                <BarChart3 size={12} /> Cierre de caja
-              </button>
-              <button
-                type="button"
-                onClick={() => setFiadoOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold cursor-pointer"
-              >
-                <BookOpenCheck size={12} /> Fiado
-              </button>
-              <button
-                type="button"
-                onClick={() => setExpensesOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-rose-50 text-rose-800 border border-rose-200 text-[10px] font-bold cursor-pointer"
-              >
-                <Receipt size={12} /> Gastos
-              </button>
-              <button
-                type="button"
-                onClick={() => setQuickPosOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-teal-50 text-teal-800 border border-teal-200 text-[10px] font-bold cursor-pointer"
-              >
-                <ShoppingCart size={12} /> Venta rápida
-              </button>
-              <button
-                type="button"
-                onClick={() => setCrmOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-sky-50 text-sky-900 border border-sky-200 text-[10px] font-bold cursor-pointer"
-              >
-                <Users size={12} /> Clientes
-              </button>
-              <button
-                type="button"
-                onClick={() => setAccountingOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-violet-50 text-violet-900 border border-violet-200 text-[10px] font-bold cursor-pointer"
-              >
-                <FileSpreadsheet size={12} /> Contable
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleExportCsv(false)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[10px] font-bold cursor-pointer"
-              >
-                <Download size={12} /> Exportar CSV
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleExportCsv(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-[10px] font-bold cursor-pointer"
-              >
-                <MessageCircle size={12} /> Compartir WhatsApp
-              </button>
-              {onOpenPosList && (
+            {/* v4.1 · Acciones principales claras (2 botones) + 4 accesos compactos + hoja Más */}
+            <div className="space-y-2">
+              <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"
-                  onClick={onOpenPosList}
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-slate-100 text-[#0b2545] text-[10px] font-bold cursor-pointer"
+                  onClick={() => setCounterOpen(true)}
+                  className="py-2.5 px-3 rounded-2xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
                 >
-                  <CreditCard size={12} /> Cobros POS
+                  <ShieldCheck size={15} /> Mostrador
                 </button>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setQuickPosOpen(true)}
+                  className="py-2.5 px-3 rounded-2xl bg-[#00248b] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
+                >
+                  <ShoppingCart size={15} /> Venta rápida
+                </button>
+              </div>
+              <div className="grid grid-cols-4 gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDailyCloseOpen(true)}
+                  className="py-2 px-1 rounded-xl bg-[#eff3ff] text-[#00248b] flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
+                >
+                  <BarChart3 size={14} />
+                  <span>Cierre</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFiadoOpen(true)}
+                  className="py-2 px-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-100 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
+                >
+                  <BookOpenCheck size={14} />
+                  <span>Fiado</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setExpensesOpen(true)}
+                  className="py-2 px-1 rounded-xl bg-rose-50 text-rose-800 border border-rose-100 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
+                >
+                  <Receipt size={14} />
+                  <span>Gastos</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMoreToolsOpen(true)}
+                  className="py-2 px-1 rounded-xl bg-slate-100 text-[#0b2545] flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
+                >
+                  <MoreHorizontal size={14} />
+                  <span>Más…</span>
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e8f8] text-[11px]">
@@ -830,169 +716,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         </div>
       )}
 
-      {/* ── V5 · Mi catálogo (2 columnas: producto y precio; alimenta al agente) ─────────── */}
-      {subTab === 'catalogo' && (
-        <div className="space-y-3">
-          <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center gap-2">
-            <Package size={16} className="text-[#1a3bb0] shrink-0" />
-            <span>Alimenta a tu Agente WhatsApp y a tu futura Tienda ({catalog.length}/50 ítems).</span>
-          </div>
-
-          <form onSubmit={handleAddCatalogProduct} className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] space-y-2.5">
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={newProdName}
-                onChange={(e) => setNewProdName(e.target.value)}
-                placeholder="Producto (ej. Polo Pima)"
-                className="col-span-2 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-semibold outline-none focus:border-[#1a3bb0]"
-              />
-              <input
-                type="number"
-                step="0.01"
-                min="0.50"
-                value={newProdPrice}
-                onChange={(e) => setNewProdPrice(e.target.value)}
-                placeholder="S/ 0.00"
-                className="px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-bold outline-none focus:border-[#1a3bb0]"
-              />
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              <input
-                type="text"
-                value={newProdBarcode}
-                onChange={(e) => setNewProdBarcode(e.target.value)}
-                placeholder="Código barras (opc.)"
-                className="col-span-2 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-mono outline-none focus:border-[#1a3bb0]"
-              />
-              <input
-                type="number"
-                min="0"
-                value={newProdStock}
-                onChange={(e) => setNewProdStock(e.target.value)}
-                placeholder="Stock"
-                className="px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-bold outline-none focus:border-[#1a3bb0]"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={savingProd}
-              className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
-            >
-              <Plus size={14} /> Agregar a Mi catálogo
-            </button>
-          </form>
-
-          <div className="bg-white rounded-2xl border border-[#e1e8f8] overflow-hidden">
-            <div className="grid grid-cols-12 px-3.5 py-2 bg-[#f7f9ff] border-b border-[#e1e8f8] text-[10px] font-black uppercase text-[#4a5f7e]">
-              <span className="col-span-6">Producto</span>
-              <span className="col-span-4 text-right">Precio</span>
-              <span className="col-span-2 text-right">Editar</span>
-            </div>
-            {catalog.length === 0 ? (
-              <p className="p-5 text-center text-xs text-[#4a5f7e]">Aún no tienes productos en tu catálogo.</p>
-            ) : (
-              catalog.map((p) =>
-                editingProdId === p.id ? (
-                  <div key={p.id} className="p-2.5 border-b last:border-b-0 border-[#f0f4ff] bg-[#f7f9ff] space-y-2">
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={editProdName}
-                        onChange={(e) => setEditProdName(e.target.value)}
-                        aria-label="Nombre del producto"
-                        className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#1a3bb0] text-xs font-bold outline-none"
-                      />
-                      <input
-                        type="number"
-                        step="0.01"
-                        min="0.50"
-                        value={editProdPrice}
-                        onChange={(e) => setEditProdPrice(e.target.value)}
-                        aria-label="Precio en soles"
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#1a3bb0] text-xs font-black outline-none"
-                      />
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      <input
-                        type="text"
-                        value={editProdBarcode}
-                        onChange={(e) => setEditProdBarcode(e.target.value)}
-                        placeholder="Código barras"
-                        className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono outline-none"
-                      />
-                      <input
-                        type="number"
-                        min="0"
-                        value={editProdStock}
-                        onChange={(e) => setEditProdStock(e.target.value)}
-                        placeholder="Stock"
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-bold outline-none"
-                      />
-                    </div>
-                    <div className="flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => setEditingProdId(null)}
-                        className="px-3 py-1 rounded-lg bg-white border border-[#d3dcf2] text-[11px] font-bold text-[#4a5f7e] cursor-pointer"
-                      >
-                        Cancelar
-                      </button>
-                      <button
-                        type="button"
-                        disabled={savingProd}
-                        onClick={() => void handleSaveEditProduct(p.id)}
-                        className="px-3 py-1 rounded-lg bg-[#1a3bb0] text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
-                      >
-                        Guardar
-                      </button>
-                    </div>
-                  </div>
-                ) : (
-                  <div key={p.id} className="grid grid-cols-12 items-center px-3.5 py-2.5 border-b last:border-b-0 border-[#f0f4ff] text-xs">
-                    <div className="col-span-6 min-w-0 pr-1">
-                      <p className="font-bold text-[#0b2545] truncate">{p.name}</p>
-                      {(p.stock !== null && p.stock !== undefined) || p.barcode ? (
-                        <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                          {p.stock !== null && p.stock !== undefined && (
-                            <span
-                              className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-full ${
-                                Number(p.stock) <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                              }`}
-                            >
-                              Stock: {p.stock}
-                            </span>
-                          )}
-                          {p.barcode && <span className="text-[9.5px] font-mono text-[#4a5f7e]">{p.barcode}</span>}
-                        </div>
-                      ) : null}
-                    </div>
-                    <span className="col-span-4 text-right font-black text-[#1a3bb0] tabular-nums">{soles(p.price_cents)}</span>
-                    <div className="col-span-2 flex justify-end items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => startEditProduct(p)}
-                        aria-label={`Editar ${p.name}`}
-                        className="text-[#1a3bb0] hover:text-[#00248b] cursor-pointer"
-                      >
-                        <Pencil size={13} />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void handleDeleteProduct(p.id)}
-                        aria-label={`Eliminar ${p.name}`}
-                        className="text-slate-400 hover:text-red-600 cursor-pointer"
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    </div>
-                  </div>
-                )
-              )
-            )}
-          </div>
-        </div>
-      )}
+      {/* ── V5 · Mi catálogo modular ────────────────────────────────────────────────────── */}
+      {subTab === 'catalogo' && <SalesCatalogPanel catalog={catalog} onCatalogChange={setCatalog} />}
 
       {/* ── L1 · Liquidaciones 48 h ──────────────────────────────────────────────────────── */}
       {subTab === 'liquidaciones' && (
@@ -1219,6 +944,140 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               >
                 <Share2 size={15} /> {Capacitor.isNativePlatform() ? 'Compartir / Guardar comprobante' : 'Descargar comprobante'}
               </button>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* v4.1 · Hoja Más herramientas de ventas */}
+      <AnimatePresence>
+        {moreToolsOpen && (
+          <motion.div
+            initial={reduced ? false : { opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={reduced ? undefined : { opacity: 0 }}
+            transition={{ duration: 0.16 }}
+            className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
+            onClick={() => setMoreToolsOpen(false)}
+          >
+            <motion.div
+              ref={moreToolsRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Más herramientas de ventas"
+              initial={reduced ? false : { y: '100%' }}
+              animate={{ y: 0 }}
+              exit={reduced ? undefined : { y: '100%' }}
+              transition={{ type: 'spring', stiffness: 400, damping: 34 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-2.5"
+            >
+              <div className="flex items-center justify-between pb-1">
+                <div>
+                  <h3 className="text-base font-black text-[#0b2545]">Herramientas de ventas</h3>
+                  <p className="text-[11px] text-[#4a5f7e]">CRM, contabilidad mensual y reportes.</p>
+                </div>
+                <button
+                  type="button"
+                  aria-label="Cerrar herramientas"
+                  onClick={() => setMoreToolsOpen(false)}
+                  className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer"
+                >
+                  <X size={16} />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreToolsOpen(false);
+                  setCrmOpen(true);
+                }}
+                className="w-full p-3 rounded-2xl bg-sky-50 border border-sky-100 flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-sky-100 text-sky-900 flex items-center justify-center"><Users size={16} /></span>
+                  <span>
+                    <span className="block text-xs font-black text-[#0b2545]">Clientes CRM</span>
+                    <span className="block text-[10px] text-[#4a5f7e]">Historial de compras, pedidos y saldo fiado</span>
+                  </span>
+                </span>
+                <ChevronRight size={15} className="text-[#4a5f7e]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreToolsOpen(false);
+                  setAccountingOpen(true);
+                }}
+                className="w-full p-3 rounded-2xl bg-violet-50 border border-violet-100 flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-violet-100 text-violet-900 flex items-center justify-center"><FileSpreadsheet size={16} /></span>
+                  <span>
+                    <span className="block text-xs font-black text-[#0b2545]">Reporte contable mensual</span>
+                    <span className="block text-[10px] text-[#4a5f7e]">Ventas, gastos, IGV 18% y utilidad neta</span>
+                  </span>
+                </span>
+                <ChevronRight size={15} className="text-[#4a5f7e]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreToolsOpen(false);
+                  void handleExportCsv(false);
+                }}
+                className="w-full p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center"><Download size={16} /></span>
+                  <span>
+                    <span className="block text-xs font-black text-[#0b2545]">Exportar reporte CSV</span>
+                    <span className="block text-[10px] text-[#4a5f7e]">Descarga o comparte tu Excel del periodo</span>
+                  </span>
+                </span>
+                <ChevronRight size={15} className="text-[#4a5f7e]" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreToolsOpen(false);
+                  void handleExportCsv(true);
+                }}
+                className="w-full p-3 rounded-2xl bg-emerald-50 border border-emerald-100 flex items-center justify-between text-left cursor-pointer"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-emerald-100 text-emerald-800 flex items-center justify-center"><MessageCircle size={16} /></span>
+                  <span>
+                    <span className="block text-xs font-black text-[#0b2545]">Compartir por WhatsApp</span>
+                    <span className="block text-[10px] text-[#4a5f7e]">Envía el resumen de ventas a tu socio o contador</span>
+                  </span>
+                </span>
+                <ChevronRight size={15} className="text-[#4a5f7e]" />
+              </button>
+
+              {onOpenPosList && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreToolsOpen(false);
+                    onOpenPosList();
+                  }}
+                  className="w-full p-3 rounded-2xl bg-slate-100 flex items-center justify-between text-left cursor-pointer"
+                >
+                  <span className="flex items-center gap-2.5">
+                    <span className="w-8 h-8 rounded-xl bg-white text-[#0b2545] flex items-center justify-center"><CreditCard size={16} /></span>
+                    <span>
+                      <span className="block text-xs font-black text-[#0b2545]">Mis cobros Kuota POS</span>
+                      <span className="block text-[10px] text-[#4a5f7e]">Links de pago, QR y estados de tarjeta</span>
+                    </span>
+                  </span>
+                  <ChevronRight size={15} className="text-[#4a5f7e]" />
+                </button>
+              )}
             </motion.div>
           </motion.div>
         )}

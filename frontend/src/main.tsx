@@ -11,7 +11,16 @@ import '@fontsource/inter/latin-700.css'
 import './index.css'
 import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Root } from './Root.tsx'
+import { applyThemePreference, getThemePreference } from './services/appSettings'
 import { initVault } from './services/secureVault'
+
+// v4.1 · Aplicar tema (Claro / Oscuro OLED / Automático) antes del primer pintado para evitar destello blanco.
+applyThemePreference()
+if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
+    if (getThemePreference() === 'system') applyThemePreference('system')
+  })
+}
 
 // Los tokens se leen de la bóveda cifrada antes de pintar la app (si falla, se pide iniciar sesión).
 void initVault()

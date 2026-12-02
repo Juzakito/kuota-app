@@ -1,0 +1,276 @@
+// Kuota v4.1 · Suite E2E Web Smoke (rutas públicas HTML, OG SVG, SSE en vivo, Backoffice /ops y Go-Live Readiness).
+// Ejecuta sobre servidor HTTP real (localhost puerto efímero) + PGlite para detectar regresiones antes de publicar.
+import { after, before, describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'kuota-e2e-'));
+process.env.KUOTA_DEV_SECRETS_FILE = path.join(tmp, 'secrets.json');
+process.env.NODE_ENV = 'test';
+
+const { useTestDatabase } = await import('./helpers.js');
+const dropTestDatabase = await useTestDatabase();
+const { createApp } = await import('../src/app.js');
+const { closeDatabases } = await import('../src/db/database.js');
+const { secrets } = await import('../src/security/config.js');
+
+let origin = '';
+let base = '';
+let server: ReturnType<Awaited<ReturnType<typeof createApp>>['listen']>;
+
+before(async () => {
+  const app = await createApp();
+  await new Promise<void>((resolve) => {
+    server = app.listen(0, () => resolve());
+  });
+  origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  base = `${origin}/api/v1`;
+});
+
+after(async () => {
+  server?.close();
+  await closeDatabases();
+  await dropTestDatabase();
+  fs.rmSync(tmp, { recursive: true, force: true });
+});
+
+type Json = Record<string, any>;
+async function apiCall(method: string, url: string, body?: unknown, headers: Record<string, string> = {}) {
+  const res = await fetch(`${base}${url}`, {
+    method,
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body)
+  });
+  const text = await res.text();
+  return { status: res.status, headers: res.headers, body: (text ? JSON.parse(text) : {}) as Json };
+}
+
+function validRuc10(dni: string): string {
+  const base10 = `10${dni}`;
+  const weights = [5, 4, 3, 2, 7, 6, 5, 4, 3, 2];
+  const sum = weights.reduce((acc, w, i) => acc + Number(base10[i]) * w, 0);
+  const rem = 11 - (sum % 11);
+  const check = rem === 10 ? 0 : rem === 11 ? 1 : rem;
+  return `${base10}${check}`;
+}
+
+describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja, Ops /ops & Go-Live)', () => {
+  const PIN = '842916';
+  const DNI = '44123987';
+  const DEVICE = 'dev_e2e_smoke_01';
+  let merchantHeaders: Record<string, string> = {};
+  let slug = 'bodega-e2e-lima';
+  let prodId = '';
+
+  test('1. Preparar comercio formal con catálogo y tienda activa', async () => {
+    const s = await apiCall('POST', '/onboarding/sessions', {
+      role: 'MERCHANT',
+      device_id: DEVICE,
+      accepted_terms_version: '2026.2',
+      accepted_privacy_version: '2026.2'
+    });
+    assert.equal(s.status, 201);
+    const sid = s.body.session_id;
+
+    await apiCall('POST', `/onboarding/sessions/${sid}/merchant-identity`, {
+      doc_type: 'DNI',
+      dni: DNI,
+      full_name: 'PEDRO SALAZAR E2E',
+      phone: '988001122'
+    });
+    await apiCall('PUT', `/onboarding/sessions/${sid}/merchant-activity`, {
+      category: 'FOOD',
+      seniority_range: '1Y_3Y',
+      business_name: 'Bodega E2E Lima'
+    });
+    const done = await apiCall('POST', `/onboarding/sessions/${sid}/complete`, {}, { 'X-Device-Id': DEVICE });
+    assert.equal(done.status, 201);
+
+    const pinRes = await apiCall('POST', `/onboarding/sessions/${sid}/security-pin`, { pin: PIN }, { 'X-Device-Id': DEVICE });
+    assert.equal(pinRes.status, 200);
+
+    merchantHeaders = {
+      'X-Merchant-Id': done.body.merchant_id,
+      'X-Merchant-Token': pinRes.body.identity_token,
+      'X-Device-Id': DEVICE
+    };
+
+    const form = await apiCall(
+      'POST',
+      '/merchants/me/formalize',
+      {
+        ruc: validRuc10(DNI),
+        fiscal_address: 'Av. Petit Thouars 1234, Lince',
+        bank: 'BCP',
+        account_type: 'Ahorros Soles',
+        cci: '00219100998877665544',
+        pin: PIN
+      },
+      merchantHeaders
+    );
+    assert.equal(form.status, 200);
+
+    const prod = await apiCall(
+      'POST',
+      '/merchants/me/products',
+      { name: 'Café Peruano 250g', price_cents: 2_800, barcode: '7750001112223', stock: 10 },
+      merchantHeaders
+    );
+    assert.equal(prod.status, 201);
+    prodId = prod.body.id;
+
+    const store = await apiCall(
+      'PUT',
+      '/store/me',
+      {
+        slug,
+        title: 'Bodega E2E Lima',
+        tagline: 'Entregas el mismo día',
+        whatsapp_phone: '988001122',
+        active: true,
+        accept_ai_agents: true
+      },
+      merchantHeaders
+    );
+    assert.equal(store.status, 200);
+    slug = store.body.store.slug;
+  });
+
+  test('2. Tienda pública /t/:slug, OpenGraph SVG, agent-manifest.json y checkout web completo', async () => {
+    const htmlRes = await fetch(`${origin}/t/${slug}`, { headers: { 'Accept-Encoding': 'gzip' } });
+    assert.equal(htmlRes.status, 200);
+    assert.ok(htmlRes.headers.get('x-request-id'));
+    assert.equal(htmlRes.headers.get('x-content-type-options'), 'nosniff');
+    const html = await htmlRes.text();
+    assert.ok(html.includes('Bodega E2E Lima'));
+    assert.ok(html.includes('property="og:title"'));
+    assert.ok(html.includes(`/t/${slug}/og.svg`));
+
+    const ogRes = await fetch(`${origin}/t/${slug}/og.svg`);
+    assert.equal(ogRes.status, 200);
+    assert.ok((ogRes.headers.get('content-type') || '').includes('image/svg+xml'));
+    const ogSvg = await ogRes.text();
+    assert.ok(ogSvg.includes('Bodega E2E Lima'));
+
+    const manifest = await apiCall('GET', `/store/public/${slug}/agent-manifest.json`);
+    assert.equal(manifest.status, 200);
+    assert.equal(manifest.body.protocol, 'kuota-acp/1.0');
+    assert.equal(manifest.body.catalog.length, 1);
+
+    const order = await apiCall('POST', `/store/public/${slug}/orders`, {
+      buyer_name: 'María Prueba',
+      buyer_phone: '944556677',
+      payment_method: 'KUOTA_PAYMENTS',
+      channel: 'WEB_STORE',
+      items: [{ product_id: prodId, qty: 2 }]
+    });
+    assert.equal(order.status, 201);
+    assert.equal(order.body.status, 'PAID');
+    assert.equal(order.body.total_cents, 5_600);
+    assert.ok(order.body.boleta_number);
+  });
+
+  test('3. Página de pago /pay/:code, OG SVG y endpoints well-known (security.txt & ucp)', async () => {
+    const payRes = await fetch(`${origin}/pay/e2e-demo-link`);
+    assert.equal(payRes.status, 200);
+    const payHtml = await payRes.text();
+    assert.ok(payHtml.includes('property="og:title"'));
+    assert.ok(payHtml.includes('/pay/e2e-demo-link/og.svg'));
+
+    const paySvgRes = await fetch(`${origin}/pay/e2e-demo-link/og.svg`);
+    assert.equal(paySvgRes.status, 200);
+    assert.ok((paySvgRes.headers.get('content-type') || '').includes('image/svg+xml'));
+
+    const secTxt = await fetch(`${origin}/.well-known/security.txt`);
+    assert.equal(secTxt.status, 200);
+    assert.ok((await secTxt.text()).includes('mailto:seguridad@kuota.pe'));
+
+    const ucp = await fetch(`${origin}/.well-known/ucp`);
+    assert.equal(ucp.status, 200);
+    const ucpJson = (await ucp.json()) as Json;
+    assert.equal(ucpJson.protocol, 'ucp/2026-01');
+    assert.equal(ucpJson.custody, false);
+  });
+
+  test('4. Caja en Vivo /caja/:token: HTML seguro, feed sin totales, stream SSE en vivo y revocación inmediata', async () => {
+    const created = await apiCall('POST', '/merchants/me/cashier-link', { label: 'Caja E2E Turno 1' }, merchantHeaders);
+    assert.equal(created.status, 201);
+    const token = String(created.body.link.token);
+
+    const htmlRes = await fetch(`${origin}/caja/${encodeURIComponent(token)}`);
+    assert.equal(htmlRes.status, 200);
+    const html = await htmlRes.text();
+    assert.ok(html.includes('Caja E2E Turno 1'));
+    assert.ok(html.includes('EventSource'));
+
+    const feed = await apiCall('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
+    assert.equal(feed.status, 200);
+    assert.equal(feed.body.total_cents, undefined);
+
+    const sseCtrl = new AbortController();
+    const sseRes = await fetch(`${origin}/api/v1/public/cashier/${encodeURIComponent(token)}/stream`, {
+      signal: sseCtrl.signal
+    });
+    assert.equal(sseRes.status, 200);
+    assert.ok((sseRes.headers.get('content-type') || '').includes('text/event-stream'));
+
+    const reader = sseRes.body!.getReader();
+    const decoder = new TextDecoder();
+    let buf = '';
+    const readUntil = async (needle: string) => {
+      for (let i = 0; i < 12; i++) {
+        if (buf.includes(needle)) return;
+        const { value, done } = await reader.read();
+        if (value) buf += decoder.decode(value, { stream: true });
+        if (done) break;
+      }
+    };
+
+    await readUntil('event: connected');
+    assert.ok(buf.includes('event: connected'));
+
+    // Revocar y verificar cierre instantáneo
+    const rev = await apiCall('DELETE', '/merchants/me/cashier-link', undefined, merchantHeaders);
+    assert.equal(rev.status, 200);
+    await readUntil('event: revoked');
+    assert.ok(buf.includes('event: revoked'));
+    sseCtrl.abort();
+
+    const deadFeed = await apiCall('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
+    assert.equal(deadFeed.status, 404);
+    assert.equal(deadFeed.body.error.code, 'CASHIER_LINK_REVOKED');
+  });
+
+  test('5. Backoffice /ops y diagnóstico Go-Live Readiness (/api/v1/internal/golive-readiness)', async () => {
+    const opsRes = await fetch(`${origin}/ops`);
+    assert.equal(opsRes.status, 200);
+    assert.equal(opsRes.headers.get('x-robots-tag'), 'noindex, nofollow');
+    assert.equal(opsRes.headers.get('x-frame-options'), 'DENY');
+    const opsHtml = await opsRes.text();
+    assert.ok(opsHtml.includes('Kuota Ops'));
+    assert.ok(opsHtml.includes('Go-Live (Dinero Real)'));
+    assert.ok(opsHtml.includes('/golive-readiness'));
+
+    // Sin token admin debe rechazar con 401
+    const unauth = await apiCall('GET', '/internal/golive-readiness');
+    assert.equal(unauth.status, 401);
+
+    // Con token admin retorna checklist completo sin exponer valores de secretos
+    const ready = await apiCall('GET', '/internal/golive-readiness', undefined, {
+      Authorization: `Bearer ${secrets.adminToken}`,
+      'X-Admin-Actor': 'e2e.auditor'
+    });
+    assert.equal(ready.status, 200);
+    assert.equal(typeof ready.body.ready_for_live, 'boolean');
+    assert.equal(typeof ready.body.score_pct, 'number');
+    assert.ok(Array.isArray(ready.body.checks) && ready.body.checks.length >= 10);
+    const serialized = JSON.stringify(ready.body);
+    assert.ok(!serialized.includes(secrets.adminToken), 'Nunca debe exponer secretos en golive-readiness');
+    assert.ok(!serialized.includes(secrets.pinPepper), 'Nunca debe exponer pimienta en golive-readiness');
+    const auditCheck = (ready.body.checks as Json[]).find((c) => c.id === 'audit_hmac_valid');
+    assert.ok(auditCheck && auditCheck.ok === true);
+  });
+});

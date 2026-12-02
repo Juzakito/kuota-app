@@ -74,9 +74,9 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 21);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 22);
   const apkDownloadUrl =
-    (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases';
+    (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases/latest';
 
   app.use('/api/v1', (req: Request, res: Response, next: NextFunction) => {
     const minCode = Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 0);
@@ -141,7 +141,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '4.0.0',
+      version: '4.1.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,
@@ -178,7 +178,7 @@ export async function createApp() {
     }
     res.status(dbOk ? 200 : 503).json({
       status: dbOk ? 'ok' : 'degraded',
-      version: '4.0.0',
+      version: '4.1.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         openwa_gateway: { status: openwa }

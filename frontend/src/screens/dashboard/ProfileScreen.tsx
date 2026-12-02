@@ -12,6 +12,7 @@ import {
   BookOpen,
   Camera,
   ChevronRight,
+  Clock,
   ExternalLink,
   FileText,
   Fingerprint,
@@ -22,6 +23,8 @@ import {
   LayoutGrid,
   Lock,
   LogOut,
+  Monitor,
+  Moon,
   Package,
   Radio,
   Receipt,
@@ -29,6 +32,7 @@ import {
   Shield,
   Smartphone,
   Store,
+  Sun,
   Trash2,
   Users,
   X
@@ -51,7 +55,16 @@ import {
   setNotificationSoundEnabled
 } from '../../services/notificationAlerts';
 import { BiometricSetupSheet } from '../../components/BiometricSetupSheet';
-import { isBiometricEnabled, setBiometricEnabled } from '../../services/appSettings';
+import {
+  getAutoLockMinutes,
+  getThemePreference,
+  isBiometricEnabled,
+  setAutoLockMinutes,
+  setBiometricEnabled,
+  setThemePreference,
+  type AutoLockMinutes,
+  type ThemePreference
+} from '../../services/appSettings';
 import { forgetBiometric } from '../../services/biometricPin';
 import {
   disableListener,
@@ -159,9 +172,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   const isListenerActive = listenerState === 'ACTIVE';
   const [bgSyncStatus, setBgSyncStatus] = useState<{ active: boolean; syncedCount: number } | null>(null);
 
-  // P8 · Huella biométrica
+  // P8 · Huella biométrica + v4.1 bloqueo automático y tema OLED
   const [biometricEnabled, setBiometricOn] = useState<boolean>(isBiometricEnabled());
   const [bioSheet, setBioSheet] = useState(false);
+  const [autoLockMin, setAutoLockMin] = useState<AutoLockMinutes>(() => getAutoLockMinutes());
+  const [themePref, setThemePref] = useState<ThemePreference>(() => getThemePreference());
 
   // P10 · Canales de notificaciones + sonido, emergentes y Yape Parlante (voz)
   const [pushEnabled, setPushEnabled] = useState(true);
@@ -852,6 +867,45 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             </div>
             <ChevronRight size={16} className="text-[#4a5f7e]" />
           </button>
+
+          {/* v4.1 · Apariencia Claro / Oscuro OLED / Automático */}
+          <div className="p-3 rounded-2xl bg-[#eff3ff] space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                {themePref === 'dark' ? <Moon size={16} /> : themePref === 'system' ? <Monitor size={16} /> : <Sun size={16} />}
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Apariencia</p>
+                <p className="text-[10px] text-[#4a5f7e]">Modo oscuro OLED para ahorrar batería en mostrador</p>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'light', label: 'Claro' },
+                  { id: 'dark', label: 'Oscuro' },
+                  { id: 'system', label: 'Automático' }
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => {
+                    setThemePreference(opt.id);
+                    setThemePref(opt.id);
+                    showToast(`Tema cambiado a ${opt.label}.`);
+                  }}
+                  className={`py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
+                    themePref === opt.id
+                      ? 'bg-[#1a3bb0] text-white shadow-xs'
+                      : 'bg-white text-[#4a5f7e] border border-[#d3dcf2]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </section>
 
         {/* Grupo 4 · SEGURIDAD (P8–P9) */}
@@ -897,6 +951,52 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <div className={`w-4 h-4 rounded-full bg-white shadow transition-transform ${biometricEnabled ? 'translate-x-5' : 'translate-x-0'}`} />
             </div>
           </button>
+
+          {/* v4.1 · Bloqueo automático por inactividad */}
+          <div className="p-3 rounded-2xl bg-[#eff3ff] space-y-2">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <Clock size={16} />
+              </div>
+              <div>
+                <p className="text-xs font-bold text-[#151c27]">Bloqueo automático</p>
+                <p className="text-[10px] text-[#4a5f7e]">
+                  Pide huella o PIN al volver de segundo plano
+                </p>
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {(
+                [
+                  { min: 0, label: 'Nunca' },
+                  { min: 1, label: '1 min' },
+                  { min: 3, label: '3 min' },
+                  { min: 5, label: '5 min' }
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.min}
+                  type="button"
+                  onClick={() => {
+                    setAutoLockMinutes(opt.min);
+                    setAutoLockMin(opt.min);
+                    showToast(
+                      opt.min === 0
+                        ? 'Bloqueo automático desactivado.'
+                        : `Kuota se bloqueará tras ${opt.min} min en segundo plano.`
+                    );
+                  }}
+                  className={`py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer ${
+                    autoLockMin === opt.min
+                      ? 'bg-[#1a3bb0] text-white shadow-xs'
+                      : 'bg-white text-[#4a5f7e] border border-[#d3dcf2]'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
 
           <button
             type="button"

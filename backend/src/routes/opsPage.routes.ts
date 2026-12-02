@@ -101,6 +101,7 @@ const OPS_HTML = `<!doctype html>
 
       <div class="tabs" id="tabs">
         <button type="button" data-tab="ruc" class="active">RUC 20 pendientes</button>
+        <button type="button" data-tab="golive">Go-Live (Dinero Real)</button>
         <button type="button" data-tab="disputes">Disputas POS</button>
         <button type="button" data-tab="payouts">Liquidaciones (payouts)</button>
         <button type="button" data-tab="complaints">Libro de Reclamaciones</button>
@@ -108,6 +109,7 @@ const OPS_HTML = `<!doctype html>
       </div>
 
       <div id="panel-ruc" class="card"></div>
+      <div id="panel-golive" class="card hidden"></div>
       <div id="panel-disputes" class="card hidden"></div>
       <div id="panel-payouts" class="card hidden"></div>
       <div id="panel-complaints" class="card hidden"></div>
@@ -203,6 +205,26 @@ const OPS_HTML = `<!doctype html>
           '</tbody></table>';
       }
 
+      async function loadGoLive() {
+        const g = await api('/golive-readiness');
+        const rows = g.checks || [];
+        const badgeCls = g.ready_for_live ? 'b-ok' : 'b-warn';
+        const badgeTxt = g.ready_for_live ? 'LISTO PARA DINERO REAL' : (g.mode || 'PENDIENTE') + ' (' + g.required_passed + '/' + g.required_total + ' obligatorios)';
+        $('panel-golive').innerHTML =
+          '<div class="row" style="justify-content:space-between;margin-bottom:12px;">' +
+            '<div><h3 style="margin:0;">Pase a Dinero Real (Go-Live Readiness)</h3><div class="muted">Puntaje total: ' + esc(g.score_pct) + '% (' + esc(g.passed) + '/' + esc(g.total) + ' controles) · Sin exponer secretos</div></div>' +
+            '<span class="badge ' + badgeCls + '">' + esc(badgeTxt) + '</span>' +
+          '</div>' +
+          '<table><thead><tr><th>Control</th><th>Prioridad</th><th>Estado</th><th>Detalle / Acción</th></tr></thead><tbody>' +
+          rows.map((c) =>
+            '<tr><td><strong>' + esc(c.label) + '</strong><div class="muted mono">' + esc(c.id) + '</div></td>' +
+            '<td><span class="badge ' + (c.required ? 'b-warn' : 'b-ok') + '">' + (c.required ? 'Obligatorio' : 'Recomendado') + '</span></td>' +
+            '<td><span class="badge ' + (c.ok ? 'b-ok' : (c.required ? 'b-bad' : 'b-warn')) + '">' + (c.ok ? 'OK' : 'Pendiente') + '</span></td>' +
+            '<td>' + esc(c.detail) + '</td></tr>'
+          ).join('') +
+          '</tbody></table>';
+      }
+
       async function loadDisputes() {
         const r = await api('/disputes');
         const rows = r.data || [];
@@ -268,6 +290,7 @@ const OPS_HTML = `<!doctype html>
         try {
           await loadHealth();
           if (currentTab === 'ruc') await loadRuc();
+          else if (currentTab === 'golive') await loadGoLive();
           else if (currentTab === 'disputes') await loadDisputes();
           else if (currentTab === 'payouts') await loadPayouts();
           else if (currentTab === 'complaints') await loadComplaints();
@@ -309,7 +332,7 @@ const OPS_HTML = `<!doctype html>
       $('btn-audit').addEventListener('click', async () => {
         try {
           const r = await api('/audit/verify');
-          notify(r.valid ? 'Bitácora HMAC íntegra (' + r.checked + ' registros)' : 'ALERTA: cadena HMAC rota');
+          notify((r.ok ?? r.valid) ? 'Bitácora HMAC íntegra (' + (r.count ?? r.checked ?? 0) + ' registros)' : 'ALERTA: cadena HMAC rota');
         } catch (e) { notify(e.message); }
       });
 
@@ -318,7 +341,7 @@ const OPS_HTML = `<!doctype html>
         if (!btn) return;
         currentTab = btn.dataset.tab;
         Array.from($('tabs').querySelectorAll('button')).forEach((b) => b.classList.toggle('active', b === btn));
-        ['ruc', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
+        ['ruc', 'golive', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
           $('panel-' + t).classList.toggle('hidden', t !== currentTab);
         });
         refreshAll();
