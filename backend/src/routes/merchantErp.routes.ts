@@ -1,10 +1,13 @@
-// Rutas Kuota v4.0 · Metas de venta, Stock bajo, Directorio CRM, Reporte Contable Mensual y Cobro Rápido Barcode.
+// Rutas Kuota v4.0–v4.2 · Metas, Stock bajo, CRM, Contable Mensual, Cobro Barcode, Import CSV y Portabilidad ARCO.
 import { Router } from 'express';
-import { fail } from '../security/http.js';
+import { audit } from '../security/audit.js';
+import { clientIp, fail } from '../security/http.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import {
   buildCustomerDirectory,
+  buildMerchantArcoExport,
   buildMonthlyAccountingReport,
+  bulkImportCatalogProducts,
   executeQuickCatalogSale,
   findProductByBarcode,
   getSalesGoalProgress,
@@ -55,4 +58,25 @@ merchantErpRouter.post('/products/quick-sale', async (req, res) => {
     payer_name: req.body?.payer_name
   });
   res.status(201).json(out);
+});
+
+merchantErpRouter.post('/products/bulk-import', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const out = await bulkImportCatalogProducts(merchant.id, req.body?.items);
+  res.status(201).json(out);
+});
+
+merchantErpRouter.get('/arco-export', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const payload = await buildMerchantArcoExport(merchant.id);
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: merchant.id,
+    action: 'ARCO_DATA_EXPORT',
+    target: merchant.id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: payload.summary
+  });
+  res.json(payload);
 });

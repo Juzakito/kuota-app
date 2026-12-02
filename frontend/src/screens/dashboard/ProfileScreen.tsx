@@ -13,6 +13,7 @@ import {
   Camera,
   ChevronRight,
   Clock,
+  Download,
   ExternalLink,
   FileText,
   Fingerprint,
@@ -49,11 +50,16 @@ import { KuotaNotifications } from '../../plugins/kuotaNotifications';
 import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
 import {
   isHeadsUpEnabled,
-  isNotificationSoundEnabled,
-  sendTestEmergingNotification,
-  setHeadsUpEnabled,
-  setNotificationSoundEnabled
+  isNotificationSoundEnabled
 } from '../../services/notificationAlerts';
+import { exportOrShareTextFile } from '../../plugins/kuotaFiles';
+import {
+  ProfileFormalidadModal,
+  ProfileInvoicesModal,
+  ProfileSettlementModal,
+  ProfileSubscriptionsModal
+} from '../../components/ProfileBillingModals';
+import { ProfileNotificationsModal } from '../../components/ProfileNotificationsModal';
 import { BiometricSetupSheet } from '../../components/BiometricSetupSheet';
 import {
   getAutoLockMinutes,
@@ -123,10 +129,6 @@ const normalizeCategoryCode = (raw?: string | null) => {
 
 const formatPePhone = (p?: string | null) => (!p ? '' : p.startsWith('+') ? p : `+51 ${p}`);
 
-const BANKS = ['BCP', 'Interbank', 'BBVA', 'Scotiabank', 'BanBif', 'Banco de la Nación'];
-
-const soles = (cents: number) => `S/ ${(cents / 100).toFixed(2)}`;
-
 export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onBack,
   onLogout,
@@ -193,8 +195,9 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
     product_news: true
   });
 
-  // Eliminación de cuenta ARCO (APK-062)
+  // Eliminación / Portabilidad de cuenta ARCO (APK-062 + v4.2 Ley 29733)
   const [deleteReason, setDeleteReason] = useState('');
+  const [exportingArco, setExportingArco] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const showToast = useCallback((msg: string, tone: 'success' | 'error' | 'info' = 'info') => {
@@ -476,6 +479,44 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
       setActiveModal(null);
     } catch (e: any) {
       showToast(e?.message || 'No pudimos guardar tus notificaciones.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleExportArcoData = async () => {
+    setExportingArco(true);
+    try {
+      const data = await v2Api.exportArcoData();
+      const filename = typeof data?.filename === 'string' ? data.filename : 'kuota-datos-ley29733.json';
+      await exportOrShareTextFile({
+        filename,
+        content: JSON.stringify(data, null, 2),
+        mimeType: 'application/json',
+        title: 'Exportar mis datos Kuota (Ley 29733)'
+      });
+      showToast(
+        Capacitor.isNativePlatform()
+          ? 'Copia de tus datos lista para guardar o compartir.'
+          : 'Copia de tus datos (Ley 29733) descargada.',
+        'success'
+      );
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos preparar la exportación de tus datos.', 'error');
+    } finally {
+      setExportingArco(false);
+    }
+  };
+
+  const handleCancelSubscription = async (subId: string) => {
+    setBusy(true);
+    try {
+      await v2Api.cancelSubscription(subId);
+      const next = await v2Api.getSubscriptions();
+      setSubscriptions(next.data ?? []);
+      showToast('Suscripción cancelada.', 'info');
+    } catch (e: any) {
+      showToast(e?.message || 'No pudimos cancelar la suscripción.', 'error');
     } finally {
       setBusy(false);
     }
@@ -1122,6 +1163,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <button
             type="button"
+            disabled={exportingArco}
+            onClick={() => void handleExportArcoData()}
+            className="w-full py-2.5 rounded-2xl bg-[#eff3ff] text-[#00248b] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-60"
+          >
+            <Download size={13} /> {exportingArco ? 'Preparando copia…' : 'Descargar mis datos (Ley 29733)'}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveModal('modal-delete')}
             className="w-full py-2 text-[11px] font-bold text-red-600 flex items-center justify-center gap-1 cursor-pointer"
           >
@@ -1190,354 +1240,70 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                 </div>
               )}
 
-              {/* P3 · Formalidad y facturación (boletas automáticas de Kuota Payments) */}
+              {/* P3–P6 · Facturación, Suscripciones, Facturas y Cuenta de abono (modulares v4.2) */}
               {activeModal === 'modal-formalidad' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Formalidad y facturación</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 text-xs space-y-1">
-                    <p className="text-[10px] font-black uppercase text-emerald-700">Comercio formal</p>
-                    <p className="font-black text-sm text-[#0b2545]">{profile?.razon_social || businessName || 'Mi negocio'}</p>
-                    <p className="font-bold text-emerald-900">RUC verificado: {profile?.ruc}</p>
-                    <p className="text-emerald-800">Estado SUNAT: Activo y Habido</p>
-                  </div>
-                  <p className="text-xs text-[#4a5f7e] leading-relaxed">
-                    Kuota Payments genera automáticamente una boleta electrónica por cada cobro confirmado. Configura tu serie y correo de copia:
-                  </p>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-bold text-[#4a5f7e]">Serie de boleta (ej. B001)</span>
-                    <input
-                      value={billingSeries}
-                      onChange={(e) => setBillingSeries(e.target.value.toUpperCase().slice(0, 4))}
-                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-mono font-bold"
-                    />
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-bold text-[#4a5f7e]">Correo para copias contables</span>
-                    <input
-                      type="email"
-                      value={billingEmail}
-                      onChange={(e) => setBillingEmail(e.target.value)}
-                      placeholder="contabilidad@minegocio.pe"
-                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold"
-                    />
-                  </label>
-                  <label className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-bold cursor-pointer">
-                    <span>Emitir boleta automática en Kuota Payments</span>
-                    <input
-                      type="checkbox"
-                      checked={billingEnabled}
-                      onChange={(e) => setBillingEnabled(e.target.checked)}
-                      className="w-4 h-4 accent-[#1a3bb0]"
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void saveBilling()}
-                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    {busy ? 'Guardando…' : 'Guardar facturación'}
-                  </button>
-                </div>
+                <ProfileFormalidadModal
+                  profile={profile}
+                  businessName={businessName}
+                  billingSeries={billingSeries}
+                  billingEmail={billingEmail}
+                  billingEnabled={billingEnabled}
+                  busy={busy}
+                  onSeriesChange={setBillingSeries}
+                  onEmailChange={setBillingEmail}
+                  onEnabledChange={setBillingEnabled}
+                  onSave={() => void saveBilling()}
+                  onClose={closeModal}
+                />
               )}
-
-              {/* P4 · Suscripciones */}
               {activeModal === 'modal-subs' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Mis suscripciones</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  {subscriptions.length === 0 ? (
-                    <p className="text-xs text-[#4a5f7e] py-4 text-center">
-                      Aún no tienes suscripciones pagas activas. Tu Validador Yape y Plin es gratis.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {subscriptions.map((s) => (
-                        <div key={s.id} className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-2">
-                          <div>
-                            <p className="text-xs font-black text-[#0b2545]">
-                              {s.product_code === 'KUOTA_POS' ? 'Kuota POS' : 'Agente WhatsApp'} · {s.plan_code}
-                            </p>
-                            <p className="text-[10px] text-[#4a5f7e]">
-                              {soles(s.price_cents)} · {s.billing_cycle === 'ANNUAL' ? 'Anual' : 'Mensual'} · {s.status === 'ACTIVE' ? 'Activa' : 'Cancelada'}
-                            </p>
-                            {s.status === 'ACTIVE' && s.next_billing_at && (
-                              <p className="text-[10px] font-bold text-[#1a3bb0] mt-0.5">
-                                Próximo cobro:{' '}
-                                {new Date(s.next_billing_at).toLocaleDateString('es-PE', {
-                                  day: '2-digit',
-                                  month: 'short',
-                                  year: 'numeric'
-                                })}
-                              </p>
-                            )}
-                          </div>
-                          {s.status === 'ACTIVE' && (
-                            <button
-                              type="button"
-                              disabled={busy}
-                              onClick={async () => {
-                                setBusy(true);
-                                try {
-                                  await v2Api.cancelSubscription(s.id);
-                                  const next = await v2Api.getSubscriptions();
-                                  setSubscriptions(next.data ?? []);
-                                  showToast('Suscripción cancelada.', 'info');
-                                } catch (e: any) {
-                                  showToast(e?.message || 'No pudimos cancelar la suscripción.', 'error');
-                                } finally {
-                                  setBusy(false);
-                                }
-                              }}
-                              className="px-2.5 py-1 rounded-full bg-red-100 text-red-700 text-[10px] font-bold cursor-pointer disabled:opacity-50"
-                            >
-                              Cancelar
-                            </button>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                  {onOpenProducts && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        closeModal();
-                        onOpenProducts();
-                      }}
-                      className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer"
-                    >
-                      Explorar Mis productos
-                    </button>
-                  )}
-                </div>
+                <ProfileSubscriptionsModal
+                  subscriptions={subscriptions}
+                  busy={busy}
+                  onCancelSubscription={(id) => void handleCancelSubscription(id)}
+                  onOpenProducts={onOpenProducts}
+                  onClose={closeModal}
+                />
               )}
-
-              {/* P5 · Facturas de Kuota */}
               {activeModal === 'modal-invoices' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Facturas de Kuota</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  {kuotaInvoices.length === 0 ? (
-                    <p className="text-xs text-[#4a5f7e] py-4 text-center">
-                      Aún no tienes facturas emitidas por suscripciones o comisiones de Kuota.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {kuotaInvoices.map((inv) => (
-                        <div key={inv.id} className="p-3 rounded-2xl bg-[#eff3ff] flex items-center justify-between gap-2">
-                          <div className="min-w-0">
-                            <p className="text-xs font-bold text-[#0b2545] truncate">{inv.description || inv.concept}</p>
-                            <p className="text-[10px] text-[#4a5f7e]">{inv.number ? `${inv.number} · ` : ''}{inv.issued_at?.slice(0, 10)} · {inv.status}</p>
-                          </div>
-                          <span className="text-xs font-black text-[#1a3bb0] shrink-0">{soles(inv.amount_cents)}</span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
+                <ProfileInvoicesModal invoices={kuotaInvoices} onClose={closeModal} />
               )}
-
-              {/* P6 · Cuenta de abono */}
               {activeModal === 'modal-settlement' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Cuenta de abono (CCI)</h4>
-                    <button type="button" aria-label="Cerrar" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center cursor-pointer">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  {profile?.pending_settlement && (
-                    <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-xs">
-                      <p className="font-black text-amber-900">Cambio en espera de seguridad (24 h)</p>
-                      <p className="text-[11px] text-amber-800">
-                        Nueva cuenta: <strong>{profile.pending_settlement.bank}</strong> ({profile.pending_settlement.account_masked}).
-                        Rige desde {new Date(profile.pending_settlement.effective_at).toLocaleString('es-PE')}.
-                      </p>
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void cancelPendingSettlementChange()}
-                        className="w-full py-2 rounded-xl bg-white border border-amber-300 text-amber-900 font-bold text-[11px] cursor-pointer disabled:opacity-60"
-                      >
-                        Cancelar cambio pendiente
-                      </button>
-                    </div>
-                  )}
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-bold text-[#4a5f7e]">Banco</span>
-                    <select value={bank} onChange={(e) => setBank(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold bg-white">
-                      {BANKS.map((b) => <option key={b} value={b}>{b}</option>)}
-                    </select>
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-bold text-[#4a5f7e]">Tipo de cuenta</span>
-                    <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-semibold bg-white">
-                      <option value="Ahorros Soles">Ahorros Soles</option>
-                      <option value="Corriente Soles">Corriente Soles</option>
-                    </select>
-                  </label>
-                  <label className="block space-y-1">
-                    <span className="text-[11px] font-bold text-[#4a5f7e]">Nuevo CCI (20 dígitos)</span>
-                    <input
-                      type="tel"
-                      inputMode="numeric"
-                      maxLength={20}
-                      value={cci}
-                      onChange={(e) => setCci(e.target.value.replace(/\D/g, '').slice(0, 20))}
-                      placeholder="00219100000000000000"
-                      className="w-full h-11 px-3 rounded-xl border border-[#c5cfe8] text-xs font-mono font-bold"
-                    />
-                  </label>
-                  <div className="p-3 rounded-2xl bg-[#eff3ff] text-[11px] text-[#0b2545] flex items-center gap-2">
-                    <Shield size={15} className="text-[#1a3bb0] shrink-0" />
-                    <span>Por seguridad, al guardar te pediremos tu <strong>PIN de 6 dígitos</strong> (o huella) y el cambio regirá en 24 h.</span>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void saveSettlement()}
-                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    {busy ? 'Actualizando…' : 'Confirmar con mi PIN y guardar'}
-                  </button>
-                </div>
+                <ProfileSettlementModal
+                  profile={profile}
+                  bank={bank}
+                  accountType={accountType}
+                  cci={cci}
+                  busy={busy}
+                  onBankChange={setBank}
+                  onAccountTypeChange={setAccountType}
+                  onCciChange={setCci}
+                  onCancelPending={() => void cancelPendingSettlementChange()}
+                  onSave={() => void saveSettlement()}
+                  onClose={closeModal}
+                />
               )}
 
-              {/* P10 · Canales de notificaciones */}
+              {/* P10 · Canales de notificaciones y Yape Parlante (modular v4.2) */}
               {activeModal === 'modal-notif-prefs' && (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <h4 className="text-base font-black text-[#0b2545]">Notificaciones</h4>
-                    <button type="button" onClick={closeModal} className="w-7 h-7 rounded-full bg-[#eff3ff] flex items-center justify-center">
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <label className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-black cursor-pointer">
-                    <span>Notificaciones push activadas</span>
-                    <input type="checkbox" checked={pushEnabled} onChange={(e) => setPushEnabled(e.target.checked)} className="w-4 h-4 accent-[#1a3bb0]" />
-                  </label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] text-[11px] font-bold cursor-pointer">
-                      <span>Emergentes</span>
-                      <input
-                        type="checkbox"
-                        checked={headsUpOn}
-                        onChange={(e) => {
-                          setHeadsUpOn(e.target.checked);
-                          setHeadsUpEnabled(e.target.checked);
-                        }}
-                        className="w-4 h-4 accent-[#1a3bb0]"
-                      />
-                    </label>
-                    <label className="flex items-center justify-between p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] text-[11px] font-bold cursor-pointer">
-                      <span>Con sonido</span>
-                      <input
-                        type="checkbox"
-                        checked={soundOn}
-                        onChange={(e) => {
-                          setSoundOn(e.target.checked);
-                          setNotificationSoundEnabled(e.target.checked);
-                        }}
-                        className="w-4 h-4 accent-[#1a3bb0]"
-                      />
-                    </label>
-                  </div>
-                  <div className="p-2.5 rounded-2xl bg-emerald-50/70 border border-emerald-200 flex items-center justify-between gap-2">
-                    <label className="flex items-center gap-2 text-[11px] font-bold text-emerald-950 cursor-pointer flex-1 min-w-0">
-                      <input
-                        type="checkbox"
-                        checked={voiceOn}
-                        onChange={(e) => {
-                          const next = e.target.checked;
-                          setVoiceOn(next);
-                          void KuotaNotifications.setVoiceAnnouncement({ enabled: next });
-                        }}
-                        className="w-4 h-4 accent-emerald-600 shrink-0"
-                      />
-                      <span className="truncate">Yape Parlante (anunciar monto y código por voz)</span>
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        void KuotaNotifications.speakTestPayment({
-                          channel: 'YAPE',
-                          amountCents: 2500,
-                          payerName: 'Juan Pérez',
-                          securityCode: '482'
-                        })
-                      }
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black shrink-0 cursor-pointer"
-                    >
-                      Probar voz
-                    </button>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        const r = await sendTestEmergingNotification();
-                        setAndroidPostGranted(r.granted);
-                        if (!r.granted && Capacitor.isNativePlatform()) {
-                          showToast('Activa las notificaciones de Kuota en Ajustes de Android.', 'info');
-                        }
-                      }}
-                      className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black cursor-pointer"
-                    >
-                      Probar alerta y sonido
-                    </button>
-                    {Capacitor.isNativePlatform() && (
-                      <button
-                        type="button"
-                        onClick={() => void KuotaNotifications.openAppNotificationSettings()}
-                        className="px-3 py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer"
-                      >
-                        {androidPostGranted ? 'Ajustes Android' : 'Activar permiso'}
-                      </button>
-                    )}
-                  </div>
-                  <div className={`space-y-2 ${pushEnabled ? '' : 'opacity-50'}`}>
-                    {[
-                      { k: 'validated_payments', label: 'Pagos validados Yape y Plin' },
-                      { k: 'pos', label: 'Cobros Kuota Payments / POS' },
-                      { k: 'agent', label: 'Actividad del Agente WhatsApp' },
-                      { k: 'settlements', label: 'Liquidaciones y abonos 48 h' },
-                      { k: 'product_news', label: 'Lanzamiento de nuevos productos' }
-                    ].map((row) => (
-                      <label key={row.k} className="flex items-center justify-between p-2.5 rounded-xl bg-slate-50 text-xs font-semibold cursor-pointer">
-                        <span>{row.label}</span>
-                        <input
-                          type="checkbox"
-                          disabled={!pushEnabled}
-                          checked={(channels as any)[row.k]}
-                          onChange={(e) => setChannels((prev) => ({ ...prev, [row.k]: e.target.checked }))}
-                          className="w-4 h-4 accent-[#1a3bb0]"
-                        />
-                      </label>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void saveNotifChannels()}
-                    className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
-                  >
-                    {busy ? 'Guardando…' : 'Guardar preferencias'}
-                  </button>
-                </div>
+                <ProfileNotificationsModal
+                  pushEnabled={pushEnabled}
+                  headsUpOn={headsUpOn}
+                  soundOn={soundOn}
+                  voiceOn={voiceOn}
+                  androidPostGranted={androidPostGranted}
+                  channels={channels}
+                  busy={busy}
+                  onPushChange={setPushEnabled}
+                  onHeadsUpChange={setHeadsUpOn}
+                  onSoundChange={setSoundOn}
+                  onVoiceChange={setVoiceOn}
+                  onAndroidPostGranted={setAndroidPostGranted}
+                  onChannelToggle={(k, v) => setChannels((prev) => ({ ...prev, [k]: v }))}
+                  onSave={() => void saveNotifChannels()}
+                  onClose={closeModal}
+                  showToast={showToast}
+                />
               )}
 
               {/* Alerta desactivar validador */}

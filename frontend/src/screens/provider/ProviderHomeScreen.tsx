@@ -105,6 +105,7 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
   const [photoSheet, setPhotoSheet] = useState(false);
   const [bioPin, setBioPin] = useState(false);
   const [settling, setSettling] = useState(false);
+  const [mountNowMs] = useState<number>(() => Date.now());
   useEffect(() => {
     void biometricPinAvailable().then(setBioPin);
   }, []);
@@ -162,7 +163,7 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
 
   useEffect(() => {
     apiRequest<ProviderProfile>('/providers/me').then(setProfile).catch((e: any) => setError(e?.message || 'No pudimos cargar tu perfil.'));
-    void loadProviderData(true);
+    const initTimer = window.setTimeout(() => void loadProviderData(true), 0);
     const onSession = () => void loadProviderData(true);
     const onVisible = () => {
       if (document.visibilityState === 'visible') void loadProviderData(true);
@@ -170,6 +171,7 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
     window.addEventListener('kuota:payments-session', onSession);
     document.addEventListener('visibilitychange', onVisible);
     return () => {
+      clearTimeout(initTimer);
       window.removeEventListener('kuota:payments-session', onSession);
       document.removeEventListener('visibilitychange', onVisible);
     };
@@ -195,7 +197,8 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
 
   // Se recarga la fuente única de verdad al cambiar entre Inicio, Ventas y Conciliación.
   useEffect(() => {
-    void loadProviderData(true);
+    const t = window.setTimeout(() => void loadProviderData(true), 0);
+    return () => clearTimeout(t);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tab, concView]);
 
@@ -370,7 +373,7 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
     const dayKey = (iso: string) => new Date(iso).toLocaleDateString('en-CA');
     const nd = period === 'week' ? 7 : 30;
     const bars = Array.from({ length: nd }, (_, i) => {
-      const t = new Date(Date.now() - (nd - 1 - i) * 864e5);
+      const t = new Date(mountNowMs - (nd - 1 - i) * 864e5);
       return { key: t.toLocaleDateString('en-CA'), label: String(t.getDate()), pay: 0, ak: 0 };
     });
     for (const l of paid) { const b = bars.find((x) => x.key === dayKey(l.paid_at ?? l.created_at)); if (b) b.pay += l.amount_cents; }
@@ -412,7 +415,7 @@ export const ProviderHomeScreen: React.FC<{ onLogout: () => void; onSell: () => 
       sold,
       overdueCount
     };
-  }, [links, orders, period]);
+  }, [links, orders, period, mountNowMs]);
 
   const shownCustomers = d.customers.filter((c) => c.who.toLowerCase().includes(q.trim().toLowerCase()));
   const selC = d.customers.find((c) => c.who === sel) ?? null;

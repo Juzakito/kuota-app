@@ -790,6 +790,12 @@ export const v2Api = {
       '/merchants/me/products/quick-sale',
       { method: 'POST', body: JSON.stringify(data) }
     ),
+  bulkImportProducts: (items: Array<{ name: string; price_cents: number; barcode?: string | null; stock?: number | null }>) =>
+    apiRequest<{ created: number; updated: number; skipped: number; total_catalog: number; products: any[] }>(
+      '/merchants/me/products/bulk-import',
+      { method: 'POST', body: JSON.stringify({ items }) }
+    ),
+  exportArcoData: () => apiRequest<Record<string, any>>('/merchants/me/arco-export'),
   recoverOpenWaSession: () =>
     apiRequest<{ configured: boolean; healthy: boolean; status: string; recovered: boolean }>('/agent/openwa/recover', {
       method: 'POST'

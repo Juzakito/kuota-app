@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.2.0 (versionCode 23) — 2026-12-01
+- **Arranque frío más rápido y Docker más liviano:** carga diferida de `posthog-js` (`-348 kB` / `-118 kB` gzip que ya no se parsean al arrancar el APK sin `VITE_POSTHOG_KEY`) y `@electric-sql/pglite` movido a `devDependencies` (`-18 MB` en la imagen de producción de Railway).
+- **Mi catálogo con escáner de código de barras + Importación masiva CSV:** botón de cámara `BarcodeDetector` directo al crear/editar productos y carga por lotes (`POST /api/v1/merchants/me/products/bulk-import`) compatible con CSV estándar y Excel Perú (`;` y prefijo `S/`), con plantilla descargable de 1 clic.
+- **Portabilidad de datos Ley 29733 (Derechos ARCO):** nuevo endpoint auditado `GET /api/v1/merchants/me/arco-export` (sin tokens ni secretos) y botón **"Descargar mis datos (Ley 29733)"** en *Mi cuenta › Ayuda y legal*.
+- **Modularización de `ProfileScreen.tsx` + 3x pruebas unitarias frontend:** extracción de modales de facturación/suscripciones (`ProfileBillingModals.tsx`) y notificaciones/Yape Parlante (`ProfileNotificationsModal.tsx`), y ampliación de `frontend/test/frontend.test.ts` de 3 a **9 pruebas** (clasificador, SWR, ticket 58 mm, parser CSV, auto-lock y tema OLED).
+- **Higiene de repositorio y dependencias:** actualización a `play:integrity 1.6.0`, `google-services 4.6.0`, `oxlint 1.93.0` y `actions/setup-python@v7`, más cierre de PRs duplicados/obsoletos en GitHub.
+
 ## v4.1.0 (versionCode 22) — 2026-12-01
 - **UX de Ventas simplificada y catálogo modular:** los 10 chips de `SalesScreen` pasan a 2 botones principales (`Mostrador` y `Venta rápida`) + 4 accesos compactos (`Cierre`, `Fiado`, `Gastos`, `Más…` con hoja inferior para CRM, Contable, CSV, WhatsApp y Cobros POS) y extracción de **Mi catálogo** a `SalesCatalogPanel.tsx`.
 - **Bloqueo automático configurable (estilo Yape/BCP):** selector `Nunca / 1 min / 3 min / 5 min` en *Cuenta › Seguridad* con pantalla dedicada (`AppLockOverlay`) conectada a la llave biométrica EC P-256 en hardware + PIN y `FLAG_SECURE`, operando en Android y web/PWA.

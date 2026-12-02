@@ -590,3 +590,182 @@ export async function executeQuickCatalogSale(
     occurred_at: now
   };
 }
+
+// ── 5. Importación masiva CSV de catálogo (v4.2) ──────────────────────────────────────────
+
+export interface BulkCatalogItemInput {
+  name: string;
+  price_cents: number;
+  barcode?: string | null;
+  stock?: number | null;
+}
+
+export async function bulkImportCatalogProducts(merchantId: string, rawItems: unknown) {
+  const list = Array.isArray(rawItems) ? rawItems.slice(0, 50) : [];
+  if (list.length === 0) {
+    throw Object.assign(new Error('Envía al menos un producto válido para importar.'), {
+      status: 422,
+      code: 'ITEMS_REQUIRED'
+    });
+  }
+
+  let created = 0;
+  let updated = 0;
+  let skipped = 0;
+
+  await db.tx(async () => {
+    const existing = (await db
+      .prepare('SELECT id, name, barcode FROM products WHERE merchant_id = ? AND deleted_at IS NULL')
+      .all(merchantId)) as Array<{ id: string; name: string; barcode: string | null }>;
+
+    const byBarcode = new Map<string, string>();
+    const byName = new Map<string, string>();
+    for (const e of existing) {
+      if (e.barcode) byBarcode.set(e.barcode.trim().toLowerCase(), e.id);
+      byName.set(e.name.trim().toLowerCase(), e.id);
+    }
+    let activeCount = existing.length;
+
+    for (const raw of list) {
+      const it = (raw ?? {}) as Record<string, unknown>;
+      const name = String(it.name ?? '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, 80);
+      const priceCents = Math.round(Number(it.price_cents ?? 0));
+      const rawBar = typeof it.barcode === 'string' ? it.barcode.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32) : '';
+      const barcode = rawBar.length >= 3 ? rawBar : null;
+      const stock =
+        it.stock !== null && it.stock !== undefined && String(it.stock).trim() !== '' && Number.isFinite(Number(it.stock))
+          ? Math.max(0, Math.min(999999, Math.floor(Number(it.stock))))
+          : null;
+
+      if (name.length < 2 || !Number.isFinite(priceCents) || priceCents < 50 || priceCents > 50_000_000) {
+        skipped += 1;
+        continue;
+      }
+
+      const matchId =
+        (barcode ? byBarcode.get(barcode.toLowerCase()) : undefined) ?? byName.get(name.toLowerCase());
+
+      if (matchId) {
+        await db
+          .prepare(
+            `UPDATE products
+             SET name = ?, price_cents = ?, barcode = COALESCE(?, barcode), stock = COALESCE(?, stock), updated_at = utc_now_text()
+             WHERE id = ? AND merchant_id = ?`
+          )
+          .run(name, priceCents, barcode, stock, matchId, merchantId);
+        byName.set(name.toLowerCase(), matchId);
+        if (barcode) byBarcode.set(barcode.toLowerCase(), matchId);
+        updated += 1;
+      } else if (activeCount < 50) {
+        const id = randomId('prod');
+        await db
+          .prepare(
+            `INSERT INTO products (id, merchant_id, name, price_cents, currency, barcode, stock)
+             VALUES (?, ?, ?, ?, 'PEN', ?, ?)`
+          )
+          .run(id, merchantId, name, priceCents, barcode, stock);
+        byName.set(name.toLowerCase(), id);
+        if (barcode) byBarcode.set(barcode.toLowerCase(), id);
+        activeCount += 1;
+        created += 1;
+      } else {
+        skipped += 1;
+      }
+    }
+  });
+
+  const products = (await db
+    .prepare(
+      `SELECT id, name, price_cents, currency, barcode, stock, is_frequent, sort_order
+       FROM products
+       WHERE merchant_id = ? AND deleted_at IS NULL
+       ORDER BY sort_order ASC, created_at DESC`
+    )
+    .all(merchantId)) as Array<Record<string, any>>;
+
+  return {
+    created,
+    updated,
+    skipped,
+    total_catalog: products.length,
+    products
+  };
+}
+
+// ── 6. Exportación de datos ARCO · Ley 29733 (Acceso y Portabilidad · v4.2) ───────────────
+
+export async function buildMerchantArcoExport(merchantId: string) {
+  const profile = (await db
+    .prepare(
+      `SELECT id, business_name, ruc, ruc_verified, category, seniority_range,
+              zone, address, district, city, dni, full_name, phone, kyc_status,
+              billing_series, billing_email, billing_enabled,
+              settlement_bank, settlement_account_type, settlement_account_masked,
+              validator_enabled, updated_at
+       FROM merchant_profiles WHERE id = ?`
+    )
+    .get(merchantId)) as Record<string, any> | undefined;
+
+  const products = await db
+    .prepare(
+      `SELECT id, name, price_cents, currency, barcode, stock, created_at, updated_at
+       FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY created_at DESC`
+    )
+    .all(merchantId);
+
+  const sales = await db
+    .prepare(
+      `SELECT id, source, amount_cents, concept, payer_name, operation_ref,
+              channel_type, status, boleta_number, occurred_at
+       FROM sales WHERE merchant_id = ? ORDER BY occurred_at DESC LIMIT 1000`
+    )
+    .all(merchantId);
+
+  const receivables = await db
+    .prepare(
+      `SELECT id, customer_name, customer_phone, concept, total_cents, paid_cents, status, due_date, created_at
+       FROM merchant_receivables WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 500`
+    )
+    .all(merchantId);
+
+  const expenses = await db
+    .prepare(
+      `SELECT id, category, description, amount_cents, channel, occurred_at
+       FROM merchant_expenses WHERE merchant_id = ? ORDER BY occurred_at DESC LIMIT 500`
+    )
+    .all(merchantId);
+
+  const receipts = await db
+    .prepare(
+      `SELECT id, receipt_type, series, correlative, number, customer_name, concept, amount_cents, provider_status, issued_at
+       FROM electronic_receipts WHERE merchant_id = ? ORDER BY issued_at DESC LIMIT 500`
+    )
+    .all(merchantId)
+    .catch(() => []);
+
+  const goals = await db
+    .prepare('SELECT daily_goal_cents, monthly_goal_cents, updated_at FROM merchant_sales_goals WHERE merchant_id = ?')
+    .get(merchantId)
+    .catch(() => null);
+
+  const today = limaDate();
+  return {
+    legal_basis: 'Ley N° 29733 — Ley de Protección de Datos Personales del Perú (Derechos ARCO: Acceso y Portabilidad)',
+    exported_at: nowIso(),
+    filename: `kuota-datos-ley29733-${today}.json`,
+    summary: {
+      products_count: products.length,
+      sales_count: sales.length,
+      receivables_count: receivables.length,
+      expenses_count: expenses.length,
+      receipts_count: receipts.length
+    },
+    merchant_profile: profile ?? null,
+    sales_goals: goals ?? null,
+    catalog_products: products,
+    sales,
+    receivables,
+    expenses,
+    electronic_receipts: receipts
+  };
+}

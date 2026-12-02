@@ -133,12 +133,15 @@ export const ProviderFiscalScreen: React.FC<ProviderFiscalScreenProps> = ({ sess
 
   // Precarga del RUC y representante de demo: solo al montar.
   useEffect(() => {
-    if (ruc.length === 11) {
-      handleLookup(ruc);
-    }
-    if (dni.length === 8) {
-      handleDniLookup(dni);
-    }
+    const timer = window.setTimeout(() => {
+      if (ruc.length === 11) {
+        void handleLookup(ruc);
+      }
+      if (dni.length === 8) {
+        void handleDniLookup(dni);
+      }
+    }, 0);
+    return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- intencional: una sola vez al montar
   }, []);
 

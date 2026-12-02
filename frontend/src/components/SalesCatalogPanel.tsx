@@ -1,7 +1,10 @@
-import React, { useState } from 'react';
-import { Package, Pencil, Plus, Trash2 } from 'lucide-react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { Camera, Download, FileSpreadsheet, Package, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../api/client';
 import { v2Api } from '../api/v2';
+import { CATALOG_CSV_TEMPLATE, parseCatalogCsv } from '../lib/catalogCsv';
+import { hapticLight, hapticSuccess } from '../lib/haptics';
+import { exportOrShareTextFile } from '../plugins/kuotaFiles';
 import { useToast } from './toast-context';
 
 export interface CatalogItem {
@@ -21,8 +24,10 @@ const soles = (cents: number) =>
   `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
- * V5 + v4.0 · Mi catálogo modular (extraído de SalesScreen.tsx en v4.1):
- * CRUD de productos con código de barras EAN-13 y alertas visuales de stock bajo (<= 3).
+ * V5 + v4.2 · Mi catálogo modular:
+ *  - CRUD de productos con código de barras EAN-13 y alertas de stock bajo (<= 3).
+ *  - Escáner de código de barras con cámara directo en alta y edición.
+ *  - Importación masiva desde archivo CSV / Excel (hasta 50 productos en 1 toque).
  */
 export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, onCatalogChange }) => {
   const toast = useToast();
@@ -37,6 +42,69 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
   const [editProdPrice, setEditProdPrice] = useState('');
   const [editProdBarcode, setEditProdBarcode] = useState('');
   const [editProdStock, setEditProdStock] = useState('');
+
+  // v4.2 · Escáner de cámara para llenar código de barras en alta o edición
+  const [scanTarget, setScanTarget] = useState<'new' | 'edit' | null>(null);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+
+  // v4.2 · Importación masiva CSV / Excel
+  const [csvOpen, setCsvOpen] = useState(false);
+  const [csvText, setCsvText] = useState('');
+  const [importingCsv, setImportingCsv] = useState(false);
+
+  const stopScanner = useCallback(() => {
+    setScanTarget(null);
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => stopScanner(), [stopScanner]);
+
+  const startScanner = async (target: 'new' | 'edit') => {
+    const DetectorCtor = (window as any).BarcodeDetector;
+    if (!DetectorCtor || !navigator.mediaDevices?.getUserMedia) {
+      toast.info('Escáner de cámara disponible en Android Chrome/WebView. Puedes escribir el código manualmente.');
+      return;
+    }
+    stopScanner();
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+      streamRef.current = stream;
+      setScanTarget(target);
+      window.setTimeout(async () => {
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        const detector = new DetectorCtor({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code'] });
+        const tick = async () => {
+          if (!streamRef.current || !videoRef.current) return;
+          try {
+            const codes = await detector.detect(videoRef.current);
+            if (codes?.length > 0 && codes[0]?.rawValue) {
+              const code = String(codes[0].rawValue).replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+              hapticSuccess();
+              if (target === 'new') setNewProdBarcode(code);
+              else setEditProdBarcode(code);
+              toast.success(`Código escaneado: ${code}`);
+              stopScanner();
+              return;
+            }
+          } catch {
+            /* continuar lectura */
+          }
+          if (streamRef.current) window.setTimeout(() => void tick(), 320);
+        };
+        void tick();
+      }, 120);
+    } catch {
+      toast.error('No pudimos abrir la cámara. Verifica el permiso de cámara.');
+      stopScanner();
+    }
+  };
 
   const handleAdd = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -122,12 +190,139 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
     }
   };
 
+  const parsedCsv = csvText.trim() ? parseCatalogCsv(csvText) : { items: [], errors: [] };
+
+  const handleDownloadCsvTemplate = async () => {
+    try {
+      await exportOrShareTextFile({
+        filename: 'plantilla-catalogo-kuota.csv',
+        content: CATALOG_CSV_TEMPLATE,
+        mimeType: 'text/csv',
+        title: 'Plantilla CSV de catálogo Kuota'
+      });
+      toast.success('Plantilla CSV descargada.');
+    } catch {
+      toast.error('No pudimos exportar la plantilla CSV.');
+    }
+  };
+
+  const handleCsvFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      setCsvText(String(reader.result || ''));
+      hapticLight();
+    };
+    reader.readAsText(file, 'UTF-8');
+    e.target.value = '';
+  };
+
+  const handleRunCsvImport = async () => {
+    if (parsedCsv.items.length === 0) {
+      toast.error('No hay filas válidas para importar.');
+      return;
+    }
+    setImportingCsv(true);
+    try {
+      const res = await v2Api.bulkImportProducts(parsedCsv.items);
+      onCatalogChange(Array.isArray(res.products) ? res.products : catalog);
+      hapticSuccess();
+      toast.success(
+        `Importación lista: ${res.created} creados, ${res.updated} actualizados${res.skipped ? `, ${res.skipped} omitidos` : ''}.`
+      );
+      setCsvText('');
+      setCsvOpen(false);
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos importar el CSV.');
+    } finally {
+      setImportingCsv(false);
+    }
+  };
+
   return (
     <div className="space-y-3">
-      <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center gap-2">
-        <Package size={16} className="text-[#1a3bb0] shrink-0" />
-        <span>Alimenta a tu Agente WhatsApp, Tienda y Venta rápida ({catalog.length}/50 ítems).</span>
+      <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Package size={16} className="text-[#1a3bb0] shrink-0" />
+          <span className="truncate">Alimenta Agente, Tienda y POS ({catalog.length}/50 ítems).</span>
+        </div>
+        <button
+          type="button"
+          onClick={() => setCsvOpen((v) => !v)}
+          className="px-2.5 py-1 rounded-xl bg-white border border-[#c5cfe8] text-[#00248b] text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+        >
+          <FileSpreadsheet size={12} /> {csvOpen ? 'Ocultar CSV' : 'Importar CSV'}
+        </button>
       </div>
+
+      {/* v4.2 · Visor de cámara para escaneo rápido de código de barras */}
+      {scanTarget && (
+        <div className="p-3 rounded-2xl bg-[#091124] text-white space-y-2 border border-[#1a3bb0]">
+          <div className="flex items-center justify-between text-xs font-bold">
+            <span>Apunta al código de barras ({scanTarget === 'new' ? 'nuevo producto' : 'editando'})</span>
+            <button
+              type="button"
+              onClick={stopScanner}
+              aria-label="Cerrar cámara"
+              className="w-7 h-7 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
+            >
+              <X size={14} />
+            </button>
+          </div>
+          <video ref={videoRef} playsInline muted className="w-full h-40 object-cover rounded-xl bg-black" />
+        </div>
+      )}
+
+      {/* v4.2 · Importación masiva desde CSV / Excel */}
+      {csvOpen && (
+        <div className="p-3.5 bg-white rounded-2xl border border-[#c5cfe8] space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-black text-[#0b2545]">Importación masiva CSV / Excel</p>
+              <p className="text-[10px] text-[#4a5f7e]">Columnas: nombre, precio, stock (opc.), código_barras (opc.)</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleDownloadCsvTemplate()}
+              className="px-2.5 py-1 rounded-xl bg-[#eff3ff] text-[#00248b] text-[10px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer"
+            >
+              <Download size={11} /> Plantilla
+            </button>
+          </div>
+
+          <label className="w-full py-2 px-3 rounded-xl border border-dashed border-[#1a3bb0] bg-[#f7f9ff] text-[#1a3bb0] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer">
+            <Upload size={13} /> Elegir archivo .CSV del celular
+            <input type="file" accept=".csv,.txt,text/csv" onChange={handleCsvFileSelected} className="hidden" />
+          </label>
+
+          <textarea
+            rows={4}
+            value={csvText}
+            onChange={(e) => setCsvText(e.target.value)}
+            placeholder={'Pega filas aquí, ej:\nInca Kola 1.5L, 6.50, 20, 7750182001234\nGalleta Soda, 1.50, 50'}
+            className="w-full p-2.5 rounded-xl border border-[#c5cfe8] text-[11px] font-mono outline-none focus:border-[#1a3bb0]"
+          />
+
+          {csvText.trim() && (
+            <div className="text-[11px] flex items-center justify-between gap-2">
+              <span className="font-bold text-emerald-700">{parsedCsv.items.length} productos listos</span>
+              {parsedCsv.errors.length > 0 && (
+                <span className="font-bold text-amber-700">{parsedCsv.errors.length} fila(s) con error</span>
+              )}
+            </div>
+          )}
+
+          <button
+            type="button"
+            disabled={importingCsv || parsedCsv.items.length === 0}
+            onClick={() => void handleRunCsvImport()}
+            className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
+          >
+            {importingCsv ? 'Importando…' : `Importar ${parsedCsv.items.length} producto(s)`}
+          </button>
+        </div>
+      )}
 
       <form onSubmit={handleAdd} className="p-3.5 bg-white rounded-2xl border border-[#e1e8f8] space-y-2.5">
         <div className="grid grid-cols-3 gap-2">
@@ -149,13 +344,24 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
           />
         </div>
         <div className="grid grid-cols-3 gap-2">
-          <input
-            type="text"
-            value={newProdBarcode}
-            onChange={(e) => setNewProdBarcode(e.target.value)}
-            placeholder="Código barras (opc.)"
-            className="col-span-2 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-mono outline-none focus:border-[#1a3bb0]"
-          />
+          <div className="col-span-2 flex gap-1.5">
+            <input
+              type="text"
+              value={newProdBarcode}
+              onChange={(e) => setNewProdBarcode(e.target.value)}
+              placeholder="Código barras (opc.)"
+              className="flex-1 min-w-0 px-3 py-2 rounded-xl border border-[#c5cfe8] text-xs font-mono outline-none focus:border-[#1a3bb0]"
+            />
+            <button
+              type="button"
+              onClick={() => void startScanner('new')}
+              aria-label="Escanear código de barras"
+              title="Escanear con cámara"
+              className="px-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] border border-[#c5cfe8] flex items-center justify-center shrink-0 cursor-pointer"
+            >
+              <Camera size={15} />
+            </button>
+          </div>
           <input
             type="number"
             min="0"
@@ -205,13 +411,23 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
                   />
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <input
-                    type="text"
-                    value={editProdBarcode}
-                    onChange={(e) => setEditProdBarcode(e.target.value)}
-                    placeholder="Código barras"
-                    className="col-span-2 px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono outline-none"
-                  />
+                  <div className="col-span-2 flex gap-1.5">
+                    <input
+                      type="text"
+                      value={editProdBarcode}
+                      onChange={(e) => setEditProdBarcode(e.target.value)}
+                      placeholder="Código barras"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void startScanner('edit')}
+                      aria-label="Escanear código de barras para editar"
+                      className="px-2 rounded-xl bg-white border border-[#c5cfe8] text-[#00248b] flex items-center justify-center shrink-0 cursor-pointer"
+                    >
+                      <Camera size={14} />
+                    </button>
+                  </div>
                   <input
                     type="number"
                     min="0"

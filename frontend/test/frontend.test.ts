@@ -1,6 +1,9 @@
 // Suite de pruebas unitarias del Frontend Kuota (Node 24 native TS test runner):
 //   1. Paridad exacta del clasificador Yape/Plin/Bancos (INCOMING vs OUTGOING vs IGNORED).
 //   2. Caché offline-first SWR (lectura 0 ms, aislamiento por comercio, expiración TTL y limpieza al salir).
+//   3. Ticket térmico 58mm (escapado HTML anti-XSS y formato soles).
+//   4. Parser CSV de catálogo (comas, punto y coma Excel Perú, prefijo S/, comillas, validación y tope 50).
+//   5. Preferencias de dispositivo (bloqueo automático 0/1/3/5 min, modo oscuro OLED y reset).
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -9,9 +12,39 @@ import {
 } from '../src/services/paymentNotificationClassifier.ts';
 import { clearAllSwr, invalidateSwr, readSwr, writeSwr } from '../src/lib/swrCache.ts';
 import { buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
+import { CATALOG_CSV_TEMPLATE, parseCatalogCsv } from '../src/lib/catalogCsv.ts';
+import {
+  getAutoLockMinutes,
+  getThemePreference,
+  isBiometricEnabled,
+  isListenerPreferred,
+  onSettingsChange,
+  resetSettings,
+  resolveEffectiveTheme,
+  setAutoLockMinutes,
+  setBiometricEnabled,
+  setListenerPreferred,
+  setThemePreference
+} from '../src/services/appSettings.ts';
 
-describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
-  test('Clasifica correctamente ingresos reales vs yapeos de pago salientes vs promociones', () => {
+function installMockLocalStorage() {
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+      setItem: (k: string, v: string) => { store.set(k, String(v)); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+      key: (i: number) => Array.from(store.keys())[i] ?? null,
+      get length() { return store.size; }
+    }
+  });
+  return store;
+}
+
+describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferencias', () => {
+  test('1. Clasifica correctamente ingresos reales vs yapeos salientes vs promociones', () => {
     const incoming = classifyPaymentNotificationLocal(
       'Confirmación de Pago',
       'Yape! Juan Carlos Pérez te envió un pago por S/ 25.00. El cód. de seguridad es: 482',
@@ -60,7 +93,8 @@ describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
     }
   });
 
-  test('Caché offline-first SWR aísla datos entre comercios y se limpia al cerrar sesión', () => {
+  test('2. Caché offline-first SWR aísla datos entre comercios y se limpia al cerrar sesión', () => {
+    installMockLocalStorage();
     clearAllSwr();
     writeSwr('home_v2', { business_name: 'Bodega Sol', total: 12000 }, 'mer_A');
     writeSwr('home_v2', { business_name: 'Textil Luna', total: 45000 }, 'mer_B');
@@ -68,17 +102,15 @@ describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
     assert.deepEqual(readSwr('home_v2', 'mer_A'), { business_name: 'Bodega Sol', total: 12000 });
     assert.deepEqual(readSwr('home_v2', 'mer_B'), { business_name: 'Textil Luna', total: 45000 });
 
-    // Invalidación selectiva solo afecta al comercio indicado
     invalidateSwr('home_', 'mer_A');
     assert.equal(readSwr('home_v2', 'mer_A'), null);
     assert.deepEqual(readSwr('home_v2', 'mer_B'), { business_name: 'Textil Luna', total: 45000 });
 
-    // Limpieza total en logout
     clearAllSwr();
     assert.equal(readSwr('home_v2', 'mer_B'), null);
   });
 
-  test('Genera ticket térmico 58mm seguro (escapado HTML) y formatea soles', () => {
+  test('3. Genera ticket térmico 58mm seguro (escapado HTML anti-XSS) y formatea soles', () => {
     assert.equal(formatReceiptSoles(4550), 'S/ 45.50');
     const html = buildThermalTicket58mmHtml({
       businessName: 'Bodega <Sol> & Luna',
@@ -96,5 +128,92 @@ describe('Kuota Frontend · Clasificador Yape/Plin y caché SWR', () => {
     assert.ok(html.includes('SEG-482'));
     assert.ok(!html.includes('<script>alert(1)</script>'));
     assert.ok(html.includes('&lt;script&gt;'));
+  });
+
+  test('4. Parser CSV de catálogo soporta plantilla estándar y comillas', () => {
+    const res = parseCatalogCsv(CATALOG_CSV_TEMPLATE);
+    assert.equal(res.errors.length, 0);
+    assert.equal(res.items.length, 3);
+    assert.deepEqual(res.items[0], {
+      name: 'Inca Kola 1.5L',
+      price_cents: 650,
+      stock: 24,
+      barcode: '7750182001234'
+    });
+    assert.equal(res.items[2].barcode, null);
+  });
+
+  test('5. Parser CSV de catálogo soporta Excel Perú (punto y coma, prefijo S/ y coma decimal)', () => {
+    const excelPeru = [
+      '\uFEFFProducto;Precio;Stock;Codigo',
+      '"Arroz, Extra 5kg";S/ 21,50;12;7750123456789',
+      'Azúcar Rubia 1kg;S/ 4.20;;',
+      'A;10.00;5;',
+      'Gaseosa Mala;0.10;5;',
+      'Agua Cielo;2.00;-3;'
+    ].join('\r\n');
+    const res = parseCatalogCsv(excelPeru);
+    assert.equal(res.items.length, 2);
+    assert.equal(res.errors.length, 3);
+    assert.equal(res.items[0].name, 'Arroz, Extra 5kg');
+    assert.equal(res.items[0].price_cents, 2150);
+    assert.equal(res.items[0].stock, 12);
+    assert.equal(res.items[1].price_cents, 420);
+    assert.equal(res.items[1].stock, null);
+  });
+
+  test('6. Parser CSV aplica tope máximo de 50 productos por lote', () => {
+    const lines = ['nombre,precio'];
+    for (let i = 1; i <= 65; i++) lines.push(`Producto ${i}, ${i}.50`);
+    const res = parseCatalogCsv(lines.join('\n'));
+    assert.equal(res.items.length, 50);
+    assert.equal(res.errors.length, 0);
+  });
+
+  test('7. Bloqueo automático guarda y lee 0, 1, 3 y 5 min correctamente', () => {
+    installMockLocalStorage();
+    assert.equal(getAutoLockMinutes(), 0);
+    setAutoLockMinutes(3);
+    assert.equal(getAutoLockMinutes(), 3);
+    setAutoLockMinutes(5);
+    assert.equal(getAutoLockMinutes(), 5);
+    setAutoLockMinutes(1);
+    assert.equal(getAutoLockMinutes(), 1);
+    setAutoLockMinutes(0);
+    assert.equal(getAutoLockMinutes(), 0);
+  });
+
+  test('8. Tema visual OLED persiste Claro / Oscuro / Automático y resuelve tema efectivo', () => {
+    installMockLocalStorage();
+    assert.equal(getThemePreference(), 'light');
+    assert.equal(resolveEffectiveTheme('light'), 'light');
+    assert.equal(resolveEffectiveTheme('dark'), 'dark');
+
+    setThemePreference('dark');
+    assert.equal(getThemePreference(), 'dark');
+    setThemePreference('system');
+    assert.equal(getThemePreference(), 'system');
+  });
+
+  test('9. Preferencias notifican suscriptores y resetSettings limpia seguridad preservando tema', () => {
+    installMockLocalStorage();
+    let ticks = 0;
+    const unsub = onSettingsChange(() => { ticks += 1; });
+
+    setBiometricEnabled(true);
+    setListenerPreferred(false);
+    setAutoLockMinutes(5);
+    setThemePreference('dark');
+
+    assert.equal(isBiometricEnabled(), true);
+    assert.equal(isListenerPreferred(), false);
+    assert.ok(ticks >= 4);
+
+    resetSettings();
+    assert.equal(isBiometricEnabled(), false);
+    assert.equal(isListenerPreferred(), true);
+    assert.equal(getAutoLockMinutes(), 0);
+    assert.equal(getThemePreference(), 'dark'); // El tema visual elegido por el usuario no se borra al cerrar sesión
+    unsub();
   });
 });

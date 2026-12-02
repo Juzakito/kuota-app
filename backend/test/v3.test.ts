@@ -1558,7 +1558,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '4.1.0');
+    assert.equal(h.body.version, '4.2.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -1800,5 +1800,40 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const waHealth = await call('GET', '/agent/openwa/health', undefined, merchantA.headers);
     assert.equal(waHealth.status, 200);
     assert.equal(typeof waHealth.body.healthy, 'boolean');
+  });
+
+  test('v4.2 · Importación masiva CSV de catálogo (create + upsert) y Portabilidad ARCO Ley 29733', async () => {
+    // 1. Bulk import: actualiza Inca Kola existente por barcode, crea 2 nuevos y omite 1 inválido
+    const bulk = await call(
+      'POST',
+      '/merchants/me/products/bulk-import',
+      {
+        items: [
+          { name: 'Inca Kola 1.5L Promo', price_cents: 600, barcode: '7750182001234', stock: 12 },
+          { name: 'Arroz Costeño 1kg', price_cents: 480, barcode: '7750670000112', stock: 30 },
+          { name: 'Aceite Primor 1L', price_cents: 950, stock: 15 },
+          { name: 'X', price_cents: 10 } // inválido: nombre corto y precio < 50 cents
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(bulk.status, 201);
+    assert.equal(bulk.body.created, 2);
+    assert.equal(bulk.body.updated, 1);
+    assert.equal(bulk.body.skipped, 1);
+    assert.ok(bulk.body.total_catalog >= 4);
+
+    // 2. Exportación ARCO Ley 29733: incluye datos propios, sin secretos ni hashes internos
+    const arco = await call('GET', '/merchants/me/arco-export', undefined, merchantA.headers);
+    assert.equal(arco.status, 200);
+    assert.ok(String(arco.body.legal_basis).includes('29733'));
+    assert.ok(String(arco.body.filename).endsWith('.json'));
+    assert.equal(arco.body.merchant_profile.id, merchantA.id);
+    assert.equal(arco.body.merchant_profile.pin_hash, undefined);
+    assert.equal(arco.body.merchant_profile.settlement_cci, undefined);
+    assert.ok(arco.body.summary.products_count >= 4);
+    assert.ok(arco.body.summary.sales_count >= 1);
+    assert.ok(arco.body.summary.receivables_count >= 1);
+    assert.ok(arco.body.summary.expenses_count >= 1);
   });
 });
