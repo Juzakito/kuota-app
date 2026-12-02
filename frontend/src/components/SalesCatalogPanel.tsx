@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Download, FileSpreadsheet, Package, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
+import { Camera, Download, FileSpreadsheet, Minus, Package, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../api/client';
 import { v2Api } from '../api/v2';
 import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../lib/catalogCsv';
@@ -56,6 +56,7 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
   // v4.3 · Búsqueda instantánea, filtro de stock bajo (<= 3) y exportación CSV
   const [searchQuery, setSearchQuery] = useState('');
   const [onlyLowStock, setOnlyLowStock] = useState(false);
+  const [adjustingStockId, setAdjustingStockId] = useState<string | null>(null);
 
   const stopScanner = useCallback(() => {
     setScanTarget(null);
@@ -191,6 +192,29 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
       toast.error(err?.message || 'No pudimos actualizar el producto.');
     } finally {
       setSavingProd(false);
+    }
+  };
+
+  const handleQuickStockDelta = async (p: CatalogItem, delta: number) => {
+    if (adjustingStockId === p.id || p.stock === null || p.stock === undefined) return;
+    const prevStock = Number(p.stock);
+    const nextStock = Math.max(0, prevStock + delta);
+    if (nextStock === prevStock) return;
+    hapticLight();
+    setAdjustingStockId(p.id);
+    onCatalogChange((prev) => prev.map((x) => (x.id === p.id ? { ...x, stock: nextStock } : x)));
+    try {
+      await v2Api.updateProduct(p.id, {
+        name: p.name,
+        price_cents: p.price_cents,
+        barcode: p.barcode ?? null,
+        stock: nextStock
+      });
+    } catch {
+      onCatalogChange((prev) => prev.map((x) => (x.id === p.id ? { ...x, stock: prevStock } : x)));
+      toast.error('No pudimos actualizar el stock.');
+    } finally {
+      setAdjustingStockId(null);
     }
   };
 
@@ -525,13 +549,33 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
                   {(p.stock !== null && p.stock !== undefined) || p.barcode ? (
                     <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
                       {p.stock !== null && p.stock !== undefined && (
-                        <span
-                          className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-full ${
-                            Number(p.stock) <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
-                          }`}
-                        >
-                          Stock: {p.stock}
-                        </span>
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={adjustingStockId === p.id || Number(p.stock) <= 0}
+                            onClick={() => void handleQuickStockDelta(p, -1)}
+                            aria-label={`Restar 1 al stock de ${p.name}`}
+                            className="w-5 h-5 rounded-full bg-slate-100 border border-[#d3dcf2] text-[#0b2545] flex items-center justify-center cursor-pointer disabled:opacity-40"
+                          >
+                            <Minus size={10} />
+                          </button>
+                          <span
+                            className={`text-[9.5px] font-black px-1.5 py-0.5 rounded-full tabular-nums ${
+                              Number(p.stock) <= 3 ? 'bg-amber-100 text-amber-800' : 'bg-slate-100 text-slate-600'
+                            }`}
+                          >
+                            Stock: {p.stock}
+                          </span>
+                          <button
+                            type="button"
+                            disabled={adjustingStockId === p.id}
+                            onClick={() => void handleQuickStockDelta(p, 1)}
+                            aria-label={`Sumar 1 al stock de ${p.name}`}
+                            className="w-5 h-5 rounded-full bg-[#eff3ff] border border-[#c5cfe8] text-[#00248b] flex items-center justify-center cursor-pointer disabled:opacity-40"
+                          >
+                            <Plus size={10} />
+                          </button>
+                        </div>
                       )}
                       {p.barcode && <span className="text-[9.5px] font-mono text-[#4a5f7e]">{p.barcode}</span>}
                     </div>

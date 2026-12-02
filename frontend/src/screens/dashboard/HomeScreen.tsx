@@ -14,10 +14,12 @@ import { PullToRefresh } from '../../components/PullToRefresh';
 import { HomeSkeleton } from '../../components/ScreenSkeleton';
 import { SalesGoalCard } from '../../components/SalesGoalCard';
 import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
+import { useToast } from '../../components/toast-context';
 import { hapticLight } from '../../lib/haptics';
 import { readSwr, writeSwr } from '../../lib/swrCache';
 import {
   enableListener,
+  flushOfflineQueue,
   listenerStatus,
   onListenerChange,
   openBatteryGuideSettings,
@@ -40,6 +42,7 @@ import {
   Lock,
   Radio,
   Receipt,
+  RefreshCw,
   ShieldCheck,
   Sparkles,
   Store,
@@ -102,6 +105,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [testerOpen, setTesterOpen] = useState(false);
   const [batteryRisk, setBatteryRisk] = useState<{ ignoring: boolean; manufacturer: string } | null>(null);
   const [batteryDismissed, setBatteryDismissed] = useState(false);
+  const [syncingOffline, setSyncingOffline] = useState(false);
+  const toast = useToast();
   const [expandAllTools, setExpandAllTools] = useState<boolean>(() => {
     try {
       return localStorage.getItem('kuota.home.expand_tools') === '1';
@@ -110,6 +115,28 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     }
   });
   const reduced = useReducedMotion();
+
+  const handleSyncOfflineNow = async () => {
+    if (syncingOffline) return;
+    hapticLight();
+    setSyncingOffline(true);
+    const before = pendingOfflineCount();
+    try {
+      await flushOfflineQueue();
+      const after = pendingOfflineCount();
+      setOfflineQueued(after);
+      loadData();
+      if (after === 0 && before > 0) {
+        toast.success(`Se sincronizaron ${before} pago${before === 1 ? '' : 's'} pendiente${before === 1 ? '' : 's'}.`);
+      } else if (after < before) {
+        toast.info(`Sincronizados ${before - after}; quedan ${after} pendiente${after === 1 ? '' : 's'}.`);
+      } else {
+        toast.info('Sin conexión por ahora. Reintentaremos automáticamente al volver la red.');
+      }
+    } finally {
+      setSyncingOffline(false);
+    }
+  };
 
   const cardEnter = (delay = 0) =>
     reduced
@@ -310,8 +337,24 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       )}
 
       {offlineQueued > 0 && (
-        <div className="px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-bold text-amber-900">
-          Subida pendiente: {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} en cola offline esperando conexión.
+        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2.5">
+          <div className="min-w-0">
+            <p className="text-[11px] font-black text-amber-950">
+              {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} en cola offline
+            </p>
+            <p className="text-[10px] text-amber-800 leading-snug">
+              Esperando conexión para sincronizar con tu historial.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={syncingOffline}
+            onClick={() => void handleSyncOfflineNow()}
+            className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw size={12} className={syncingOffline ? 'animate-spin' : ''} />
+            {syncingOffline ? 'Sincronizando…' : 'Sincronizar ahora'}
+          </button>
         </div>
       )}
 

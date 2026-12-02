@@ -90,6 +90,35 @@ cashierPublicApiRouter.get(
 );
 
 cashierPageRouter.get(
+  '/:token/manifest.webmanifest',
+  rateLimit({ name: 'cashier-manifest', windowMs: 60_000, max: 60 }),
+  async (req, res) => {
+    const token = String(req.params.token || '').trim();
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    const ctx = await resolveCashierToken(token);
+    if (!ctx) {
+      return fail(res, 404, 'CASHIER_LINK_REVOKED', 'Este enlace de Caja en Vivo fue revocado o ya no es válido.');
+    }
+    const encodedToken = encodeURIComponent(token);
+    res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+    res.json({
+      name: `${ctx.merchant_name} · ${ctx.label} (Kuota)`,
+      short_name: String(ctx.label || 'Caja Kuota').slice(0, 20),
+      description: 'Caja en Vivo antifraude Yape y Plin · Solo pagos, sin saldos',
+      start_url: `/caja/${encodedToken}`,
+      scope: `/caja/${encodedToken}`,
+      display: 'standalone',
+      orientation: 'portrait',
+      background_color: '#f4f7ff',
+      theme_color: '#065f46',
+      lang: 'es-PE',
+      icons: [{ src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
+    });
+  }
+);
+
+cashierPageRouter.get(
   '/:token',
   rateLimit({ name: 'cashier-page', windowMs: 60_000, max: 60 }),
   async (req, res) => {
@@ -101,7 +130,7 @@ cashierPageRouter.get(
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+      "default-src 'none'; manifest-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
     );
 
     if (!ctx) {
@@ -124,6 +153,13 @@ h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="theme-color" content="#065f46">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Caja Kuota">
+<link rel="manifest" href="/caja/${encodedToken}/manifest.webmanifest">
+<link rel="icon" type="image/svg+xml" href="/kuota-icon.svg">
+<link rel="apple-touch-icon" href="/kuota-icon.svg">
 <title>${esc(title)} · Caja en Vivo Kuota</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}

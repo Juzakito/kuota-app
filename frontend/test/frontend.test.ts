@@ -13,6 +13,7 @@ import {
 import { clearAllSwr, invalidateSwr, readSwr, writeSwr } from '../src/lib/swrCache.ts';
 import { buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
 import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../src/lib/catalogCsv.ts';
+import { calculateCashChange, cashBillSuggestions } from '../src/lib/cashChange.ts';
 import {
   getAutoLockMinutes,
   getThemePreference,
@@ -230,5 +231,16 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.equal(parsed.items[0].price_cents, 1250);
     assert.equal(parsed.items[0].stock, 4);
     assert.equal(parsed.items[1].stock, null);
+  });
+
+  test('11. Calculadora de vuelto POS calcula exacto, vuelto, faltante y billetes sugeridos', () => {
+    assert.deepEqual(calculateCashChange(1350, 0), { status: 'EMPTY', changeCents: 0, missingCents: 0 });
+    assert.deepEqual(calculateCashChange(0, 2000), { status: 'EMPTY', changeCents: 0, missingCents: 0 });
+    assert.deepEqual(calculateCashChange(1350, 1350), { status: 'EXACT', changeCents: 0, missingCents: 0 });
+    assert.deepEqual(calculateCashChange(1350, 2000), { status: 'CHANGE', changeCents: 650, missingCents: 0 });
+    assert.deepEqual(calculateCashChange(2500, 2000), { status: 'SHORT', changeCents: 0, missingCents: 500 });
+    assert.deepEqual(calculateCashChange(-100, Number.NaN), { status: 'EMPTY', changeCents: 0, missingCents: 0 });
+    assert.deepEqual(cashBillSuggestions(5000), [1000, 2000, 5000, 10000]);
+    assert.deepEqual(cashBillSuggestions(15000), [1000, 2000, 5000, 10000, 20000]);
   });
 });

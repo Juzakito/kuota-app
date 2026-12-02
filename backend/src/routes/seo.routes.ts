@@ -5,6 +5,24 @@ import { requestOrigin } from './store.routes.js';
 
 export const seoRouter = Router();
 
+const KUOTA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="kuotaBg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#00248b"/>
+      <stop offset="100%" stop-color="#1a3bb0"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="116" fill="url(#kuotaBg)"/>
+  <circle cx="386" cy="126" r="34" fill="#10b981"/>
+  <path d="M156 132h62v110l104-110h78L278 258l128 122h-79L218 272v108h-62V132z" fill="#ffffff"/>
+</svg>`;
+
+seoRouter.get('/kuota-icon.svg', (_req, res) => {
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(KUOTA_ICON_SVG);
+});
+
 function xmlEscape(v: string): string {
   return v
     .replace(/&/g, '&amp;')

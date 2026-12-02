@@ -1,8 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Barcode, Camera, CheckCircle2, Minus, Plus, ShoppingCart, X } from 'lucide-react';
+import { Barcode, Camera, CheckCircle2, Minus, Plus, Search, ShoppingCart, X } from 'lucide-react';
 import { api } from '../api/client';
 import { v2Api } from '../api/v2';
+import { calculateCashChange, cashBillSuggestions } from '../lib/cashChange';
 import { useToast } from './toast-context';
 import { useDialog } from '../hooks/useDialog';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
@@ -25,7 +26,7 @@ const soles = (cents: number) =>
   `S/ ${(cents / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
 /**
- * Kuota v4.0 · Escáner de código de barras (EAN-13/UPC vía BarcodeDetector) + Cobro Rápido desde Catálogo.
+ * Kuota v4.0–v4.4 · Escáner de código de barras (EAN-13/UPC vía BarcodeDetector) + Cobro Rápido con Vuelto.
  */
 export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open, onClose, onSaleCompleted }) => {
   const toast = useToast();
@@ -37,6 +38,8 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
   const [products, setProducts] = useState<CatalogProduct[]>([]);
   const [cart, setCart] = useState<Record<string, number>>({});
   const [barcodeInput, setBarcodeInput] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [cashReceived, setCashReceived] = useState('');
   const [channel, setChannel] = useState<'CASH' | 'YAPE' | 'PLIN' | 'BANK'>('CASH');
   const [scanning, setScanning] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -51,6 +54,8 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
 
   const handleClose = useCallback(() => {
     stopCamera();
+    setSearchQuery('');
+    setCashReceived('');
     onClose();
   }, [stopCamera, onClose]);
 
@@ -152,6 +157,15 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
     .filter(Boolean) as Array<CatalogProduct & { qty: number }>;
 
   const totalCents = cartEntries.reduce((acc, it) => acc + it.price_cents * it.qty, 0);
+  const qNorm = searchQuery.trim().toLowerCase();
+  const filteredProducts = qNorm
+    ? products.filter(
+        (p) => p.name.toLowerCase().includes(qNorm) || String(p.barcode || '').toLowerCase().includes(qNorm)
+      )
+    : products;
+  const parsedCash = Number.parseFloat(cashReceived.replace(',', '.'));
+  const receivedCents = cashReceived.trim() && Number.isFinite(parsedCash) && parsedCash > 0 ? Math.round(parsedCash * 100) : 0;
+  const cashChange = calculateCashChange(totalCents, receivedCents);
 
   const handleCheckout = async () => {
     if (cartEntries.length === 0) return;
@@ -163,7 +177,13 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
       });
       setCart({});
       hapticSuccess();
-      toast.success(`Venta registrada (${soles(totalCents)}) y stock actualizado.`);
+      if (channel === 'CASH' && cashChange.status === 'CHANGE') {
+        toast.success(`Venta registrada (${soles(totalCents)}) · Vuelto: ${soles(cashChange.changeCents)}.`);
+      } else {
+        toast.success(`Venta registrada (${soles(totalCents)}) y stock actualizado.`);
+      }
+      setCashReceived('');
+      setSearchQuery('');
       onSaleCompleted?.();
       handleClose();
     } catch (err: any) {
@@ -251,14 +271,32 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
               </div>
             )}
 
-            {/* Productos del catálogo */}
+            {/* Buscador rápido + Productos del catálogo */}
+            {products.length > 0 && (
+              <div className="relative">
+                <Search size={13} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4a5f7e]" />
+                <input
+                  type="search"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar producto por nombre o código…"
+                  aria-label="Buscar producto en venta rápida"
+                  className="w-full h-9 pl-8 pr-3 rounded-xl bg-white border border-[#d3dcf2] text-xs font-semibold outline-none focus:border-[#1a3bb0]"
+                />
+              </div>
+            )}
+
             <div className="space-y-1.5 max-h-44 overflow-y-auto">
               {products.length === 0 ? (
                 <div className="p-4 rounded-2xl bg-white border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
                   Agrega productos en Ventas → Catálogo para usar Venta rápida.
                 </div>
+              ) : filteredProducts.length === 0 ? (
+                <div className="p-4 rounded-2xl bg-white border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">
+                  Ningún producto coincide con tu búsqueda.
+                </div>
               ) : (
-                products.map((p) => {
+                filteredProducts.map((p) => {
                   const qty = cart[p.id] || 0;
                   return (
                     <div
@@ -325,6 +363,68 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
                     </button>
                   ))}
                 </div>
+                {channel === 'CASH' && (
+                  <div className="p-2.5 rounded-xl bg-[#f7f9ff] border border-[#dce4f7] space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-black text-[#4a5f7e]">Vuelto de efectivo</span>
+                      {cashReceived.trim() !== '' && (
+                        <button
+                          type="button"
+                          onClick={() => setCashReceived('')}
+                          className="text-[10px] font-bold text-[#1a3bb0] cursor-pointer"
+                        >
+                          Limpiar
+                        </button>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setCashReceived((totalCents / 100).toFixed(2))}
+                        className="px-2 py-1 rounded-lg bg-white border border-[#c5cfe8] text-[10.5px] font-black text-[#0b2545] cursor-pointer"
+                      >
+                        Exacto
+                      </button>
+                      {cashBillSuggestions(totalCents).map((billCents) => (
+                        <button
+                          key={billCents}
+                          type="button"
+                          onClick={() => setCashReceived((billCents / 100).toFixed(2))}
+                          className="px-2 py-1 rounded-lg bg-white border border-[#c5cfe8] text-[10.5px] font-black text-[#00248b] cursor-pointer"
+                        >
+                          S/ {billCents / 100}
+                        </button>
+                      ))}
+                    </div>
+                    <input
+                      type="number"
+                      step="0.10"
+                      min="0"
+                      value={cashReceived}
+                      onChange={(e) => setCashReceived(e.target.value)}
+                      placeholder="Monto recibido (S/)"
+                      aria-label="Monto recibido en efectivo"
+                      className="w-full h-9 px-3 rounded-xl bg-white border border-[#c5cfe8] text-xs font-black tabular-nums outline-none focus:border-[#1a3bb0]"
+                    />
+                    {cashChange.status === 'CHANGE' && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black flex items-center justify-between">
+                        <span>Vuelto a entregar:</span>
+                        <span className="tabular-nums">{soles(cashChange.changeCents)}</span>
+                      </div>
+                    )}
+                    {cashChange.status === 'EXACT' && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-emerald-100 text-emerald-900 text-xs font-black">
+                        Pago exacto · Sin vuelto
+                      </div>
+                    )}
+                    {cashChange.status === 'SHORT' && (
+                      <div className="px-2.5 py-1.5 rounded-lg bg-amber-100 text-amber-900 text-xs font-black flex items-center justify-between">
+                        <span>Falta:</span>
+                        <span className="tabular-nums">{soles(cashChange.missingCents)}</span>
+                      </div>
+                    )}
+                  </div>
+                )}
                 <button
                   type="button"
                   disabled={busy}

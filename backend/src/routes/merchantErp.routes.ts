@@ -1,6 +1,7 @@
 // Rutas Kuota v4.0–v4.2 · Metas, Stock bajo, CRM, Contable Mensual, Cobro Barcode, Import CSV y Portabilidad ARCO.
 import { Router } from 'express';
 import { audit } from '../security/audit.js';
+import { rateLimit } from '../security/guards.js';
 import { clientIp, fail } from '../security/http.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import {
@@ -61,38 +62,50 @@ merchantErpRouter.post('/products/quick-sale', async (req, res) => {
   res.status(201).json(out);
 });
 
-merchantErpRouter.post('/products/bulk-import', async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const out = await bulkImportCatalogProducts(merchant.id, req.body?.items);
-  res.status(201).json(out);
-});
+merchantErpRouter.post(
+  '/products/bulk-import',
+  rateLimit({ name: 'erp-bulk-import', windowMs: 10 * 60_000, max: 20 }),
+  async (req, res) => {
+    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const out = await bulkImportCatalogProducts(merchant.id, req.body?.items);
+    res.status(201).json(out);
+  }
+);
 
-merchantErpRouter.get('/arco-export', async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const payload = await buildMerchantArcoExport(merchant.id);
-  await audit({
-    actorType: 'MERCHANT',
-    actorId: merchant.id,
-    action: 'ARCO_DATA_EXPORT',
-    target: merchant.id,
-    result: 'OK',
-    ip: clientIp(req),
-    details: payload.summary
-  });
-  res.json(payload);
-});
+merchantErpRouter.get(
+  '/arco-export',
+  rateLimit({ name: 'erp-arco-export', windowMs: 10 * 60_000, max: 10 }),
+  async (req, res) => {
+    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const payload = await buildMerchantArcoExport(merchant.id);
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'ARCO_DATA_EXPORT',
+      target: merchant.id,
+      result: 'OK',
+      ip: clientIp(req),
+      details: payload.summary
+    });
+    res.json(payload);
+  }
+);
 
-merchantErpRouter.post('/sales/:id/void', async (req, res) => {
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const out = await voidMerchantSale(merchant.id, String(req.params.id || ''), req.body?.reason);
-  await audit({
-    actorType: 'MERCHANT',
-    actorId: merchant.id,
-    action: 'SALE_VOIDED',
-    target: out.id,
-    result: 'OK',
-    ip: clientIp(req),
-    details: { amount_cents: out.amount_cents, reason: out.reason }
-  });
-  res.json(out);
-});
+merchantErpRouter.post(
+  '/sales/:id/void',
+  rateLimit({ name: 'erp-sale-void', windowMs: 10 * 60_000, max: 30 }),
+  async (req, res) => {
+    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const out = await voidMerchantSale(merchant.id, String(req.params.id || ''), req.body?.reason);
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'SALE_VOIDED',
+      target: out.id,
+      result: 'OK',
+      ip: clientIp(req),
+      details: { amount_cents: out.amount_cents, reason: out.reason }
+    });
+    res.json(out);
+  }
+);

@@ -71,7 +71,7 @@ export async function syncNativeBackgroundSession(): Promise<void> {
     merchantToken: tok,
     refreshToken: getRefreshToken() || '',
     deviceId: deviceId(),
-    appVersionCode: '24'
+    appVersionCode: '25'
   }).catch(() => {});
 }
 

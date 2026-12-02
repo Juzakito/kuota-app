@@ -44,6 +44,30 @@ storePageRouter.get('/:slug/og.svg', async (req, res) => {
   );
 });
 
+storePageRouter.get('/:slug/manifest.webmanifest', async (req, res) => {
+  const slug = String(req.params.slug || '').toLowerCase().trim();
+  const store = await getLiveStoreBySlug(slug);
+  if (!store) {
+    return res.status(404).json({ error: { code: 'STORE_NOT_FOUND', message: 'Tienda no encontrada.' } });
+  }
+  const accent = /^#[0-9a-fA-F]{6}$/.test(String(store.theme_color || '')) ? String(store.theme_color) : '#1a3bb0';
+  const encodedSlug = encodeURIComponent(store.slug);
+  res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=300');
+  res.json({
+    name: `${store.title} · Tienda Kuota`,
+    short_name: String(store.title || 'Tienda Kuota').slice(0, 20),
+    description: String(store.tagline || store.description || 'Pide online y paga con Yape, Plin o tarjeta').slice(0, 140),
+    start_url: `/t/${encodedSlug}`,
+    scope: `/t/${encodedSlug}`,
+    display: 'standalone',
+    background_color: '#f5f7ff',
+    theme_color: accent,
+    lang: 'es-PE',
+    icons: [{ src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
+  });
+});
+
 storePageRouter.get('/:slug', async (req, res) => {
   const slug = String(req.params.slug || '').toLowerCase().trim();
   const store = await getLiveStoreBySlug(slug);
@@ -52,7 +76,7 @@ storePageRouter.get('/:slug', async (req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; img-src 'self' https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+    "default-src 'none'; manifest-src 'self'; img-src 'self' https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
   );
 
   if (!store) {
@@ -117,6 +141,12 @@ storePageRouter.get('/:slug', async (req, res) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="theme-color" content="${accent}" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-title" content="${esc(String(store.title || 'Tienda').slice(0, 20))}" />
+  <link rel="manifest" href="/t/${encodeURIComponent(store.slug)}/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <link rel="apple-touch-icon" href="/kuota-icon.svg" />
   <meta name="description" content="${esc(ogDesc)}" />
   <link rel="canonical" href="${esc(pageUrl)}" />
   <meta property="og:type" content="website" />

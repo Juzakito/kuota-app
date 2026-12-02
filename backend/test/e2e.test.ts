@@ -151,6 +151,19 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     assert.ok(html.includes('application/ld+json'));
     assert.ok(html.includes('"@type":"Store"'));
     assert.ok(html.includes('"PEN"'));
+    assert.ok(html.includes(`/t/${slug}/manifest.webmanifest`));
+    assert.ok(html.includes('/kuota-icon.svg'));
+
+    const iconRes = await fetch(`${origin}/kuota-icon.svg`);
+    assert.equal(iconRes.status, 200);
+    assert.ok((iconRes.headers.get('content-type') || '').includes('image/svg+xml'));
+
+    const pwaStoreManifestRes = await fetch(`${origin}/t/${slug}/manifest.webmanifest`);
+    assert.equal(pwaStoreManifestRes.status, 200);
+    assert.ok((pwaStoreManifestRes.headers.get('content-type') || '').includes('application/manifest+json'));
+    const pwaStoreManifest = (await pwaStoreManifestRes.json()) as Json;
+    assert.equal(pwaStoreManifest.display, 'standalone');
+    assert.equal(pwaStoreManifest.start_url, `/t/${slug}`);
 
     const robotsRes = await fetch(`${origin}/robots.txt`);
     assert.equal(robotsRes.status, 200);
@@ -221,6 +234,15 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     const html = await htmlRes.text();
     assert.ok(html.includes('Caja E2E Turno 1'));
     assert.ok(html.includes('EventSource'));
+    assert.ok(html.includes(`/caja/${encodeURIComponent(token)}/manifest.webmanifest`));
+
+    const cajaManifestRes = await fetch(`${origin}/caja/${encodeURIComponent(token)}/manifest.webmanifest`);
+    assert.equal(cajaManifestRes.status, 200);
+    assert.ok((cajaManifestRes.headers.get('content-type') || '').includes('application/manifest+json'));
+    assert.ok((cajaManifestRes.headers.get('cache-control') || '').includes('no-store'));
+    const cajaManifest = (await cajaManifestRes.json()) as Json;
+    assert.equal(cajaManifest.display, 'standalone');
+    assert.equal(cajaManifest.start_url, `/caja/${encodeURIComponent(token)}`);
 
     const feed = await apiCall('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
     assert.equal(feed.status, 200);
@@ -258,6 +280,9 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     const deadFeed = await apiCall('GET', `/public/cashier/${encodeURIComponent(token)}/feed`);
     assert.equal(deadFeed.status, 404);
     assert.equal(deadFeed.body.error.code, 'CASHIER_LINK_REVOKED');
+
+    const deadManifest = await fetch(`${origin}/caja/${encodeURIComponent(token)}/manifest.webmanifest`);
+    assert.equal(deadManifest.status, 404);
   });
 
   test('5. Backoffice /ops y diagnóstico Go-Live Readiness (/api/v1/internal/golive-readiness)', async () => {

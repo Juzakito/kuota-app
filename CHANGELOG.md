@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.4.0 (versionCode 25) — 2026-12-01
+- **Calculadora de vuelto y buscador en Venta rápida (`BarcodeQuickPosSheet`):** al cobrar en efectivo muestra billetes peruanos rápidos (`Exacto`, `S/ 10`, `S/ 20`, `S/ 50`, `S/ 100` y `S/ 200` si aplica), monto recibido manual y cálculo en vivo de vuelto o faltante sin bloquear el cobro en 1 toque, más buscador instantáneo por nombre o código de barras.
+- **Ajuste rápido de stock (`-` / `+`) en *Mi catálogo* (`SalesCatalogPanel`):** botones compactos en cada fila con actualización optimista, vibración háptica y rollback automático si falla la red.
+- **PWA instalable en pantalla completa para *Caja en Vivo* (`/caja/:token`) y *Tienda* (`/t/:slug`):** nuevos manifiestos web (`/caja/:token/manifest.webmanifest`, `/t/:slug/manifest.webmanifest`), ícono vector `/kuota-icon.svg`, metadatos `apple-mobile-web-app-capable` y CSP actualizada (`manifest-src 'self'`).
+- **Reducción adicional del APK y limpieza de componentes huérfanos:** activación de `shrinkResources true` + `resourceConfigurations += ["es", "en"]` (con `res/raw/keep.xml` para sonidos y widget nativo) y eliminación de 4 componentes sin uso (`PlanPanel`, `ProfileChooser`, `ProfileSwitcher`, `VenderSheet`).
+- **Endurecimiento ERP + Pentest CI `30/30` + Cola offline accionable:** rate-limiting dedicado en `/arco-export`, `/products/bulk-import` y `/sales/:id/void`, 5 controles nuevos en `security-tests/pentest.mjs` (`AUTH-09..11`, `CAJA-01`, `SEO-01`), y botón **"Sincronizar ahora"** en el banner de cola offline en `HomeScreen`.
+
 ## v4.3.0 (versionCode 24) — 2026-12-01
 - **Anulación auditada de ventas equivocadas (`VOIDED` inmutable):** nuevo endpoint `POST /api/v1/merchants/me/sales/:id/void` con motivo obligatorio y bitácora HMAC (sin borrar filas ni permitir anular cobros con tarjeta POS), descuento inmediato de totales/exportación/Cierre de Caja y botón **"Anular venta equivocada"** + filtro `Anulada` en `SalesScreen`.
 - **SEO real para Tiendas Kuota:** nuevos `/robots.txt` (permite `/t/`, `/tienda/`, `/.well-known/ucp` y bloquea `/api/`, `/ops`, `/caja/`, `/pay/`), `/sitemap.xml` dinámico con todas las tiendas activas y datos estructurados Schema.org `application/ld+json` (`Store` + `OfferCatalog` en `PEN`) en `/t/:slug`.
