@@ -26,6 +26,7 @@ import { buildThermalTicket58mmHtml, renderReceiptPngDataUrl } from '../../lib/r
 import { hapticLight, hapticSuccess } from '../../lib/haptics';
 import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
 import {
+  Ban,
   BarChart3,
   BookOpenCheck,
   CheckCircle2,
@@ -129,6 +130,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 
   // V2 · Detalle de venta y vista previa de boleta (compatible con Android WebView)
   const [detail, setDetail] = useState<any | null>(null);
+  const [voidOpen, setVoidOpen] = useState(false);
+  const [voidReason, setVoidReason] = useState('');
+  const [voidBusy, setVoidBusy] = useState(false);
   const [boletaPreview, setBoletaPreview] = useState<{ number: string; html: string } | null>(null);
   const detailRef = useRef<HTMLDivElement>(null);
   const boletaPreviewRef = useRef<HTMLDivElement>(null);
@@ -240,11 +244,37 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   };
 
   const openDetail = async (id: string) => {
+    setVoidOpen(false);
+    setVoidReason('');
     try {
       const d = await v2Api.getSaleDetail(id);
       setDetail(d);
     } catch {
       toast.error('No pudimos cargar el detalle de esta venta.');
+    }
+  };
+
+  const handleVoidSale = async () => {
+    if (!detail) return;
+    const reason = voidReason.trim();
+    if (reason.length < 3) {
+      toast.error('Escribe el motivo de anulación (mínimo 3 caracteres).');
+      return;
+    }
+    setVoidBusy(true);
+    try {
+      const res = await v2Api.voidSale(detail.id, reason);
+      setDetail((prev: any) => (prev ? { ...prev, status: res.status, concept: res.concept } : prev));
+      setSales((prev) => prev.map((s) => (s.id === detail.id ? { ...s, status: res.status, concept: res.concept } : s)));
+      loadSummary();
+      setVoidOpen(false);
+      setVoidReason('');
+      hapticSuccess();
+      toast.success('Venta anulada y registrada en la bitácora.');
+    } catch (err: any) {
+      toast.error(err?.message || 'No pudimos anular esta venta.');
+    } finally {
+      setVoidBusy(false);
     }
   };
 
@@ -579,7 +609,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               {[
                 { id: 'ALL', label: 'Todos los estados' },
                 { id: 'VALIDATED', label: 'Validada' },
-                { id: 'PENDING', label: 'Pendiente' }
+                { id: 'PENDING', label: 'Pendiente' },
+                { id: 'VOIDED', label: 'Anulada' }
               ].map((s) => (
                 <button
                   key={s.id}
@@ -619,16 +650,17 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             ) : (
               sales.map((sale) => {
                 const pending = sale.status === 'PENDING';
+                const voided = sale.status === 'VOIDED' || sale.status === 'CANCELLED';
                 return (
                   <button
                     key={sale.id}
                     type="button"
                     onClick={() => void openDetail(sale.id)}
-                    className="w-full p-3 bg-white rounded-2xl border border-[#e1e8f8] hover:border-[#b6ccfd] flex items-center justify-between gap-2 text-left cursor-pointer transition"
+                    className={`w-full p-3 bg-white rounded-2xl border border-[#e1e8f8] hover:border-[#b6ccfd] flex items-center justify-between gap-2 text-left cursor-pointer transition ${voided ? 'opacity-75' : ''}`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
-                        <ShoppingBag size={16} />
+                      <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${voided ? 'bg-rose-50 text-rose-700' : 'bg-[#eff3ff] text-[#1a3bb0]'}`}>
+                        {voided ? <Ban size={16} /> : <ShoppingBag size={16} />}
                       </div>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-[#0b2545] truncate">{sale.concept || 'Venta'}</p>
@@ -639,9 +671,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                       </div>
                     </div>
                     <div className="text-right shrink-0">
-                      <p className="text-xs font-black text-[#0b2545] tabular-nums">{soles(sale.amount_cents)}</p>
-                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${pending ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
-                        {pending ? 'Pendiente' : 'Validada'}
+                      <p className={`text-xs font-black text-[#0b2545] tabular-nums ${voided ? 'line-through opacity-60' : ''}`}>{soles(sale.amount_cents)}</p>
+                      <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full ${voided ? 'bg-rose-100 text-rose-800' : pending ? 'bg-amber-100 text-amber-800' : 'bg-emerald-50 text-emerald-700'}`}>
+                        {voided ? 'Anulada' : pending ? 'Pendiente' : 'Validada'}
                       </span>
                     </div>
                   </button>
@@ -828,10 +860,18 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                 </button>
               </div>
               <div className="text-center py-2">
-                <p className="text-3xl font-black text-[#00248b] tabular-nums">{soles(detail.amount_cents)}</p>
-                <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
-                  <CheckCircle2 size={12} /> {detail.status === 'PENDING' ? 'Pendiente' : 'Validada'}
-                </span>
+                <p className={`text-3xl font-black text-[#00248b] tabular-nums ${detail.status === 'VOIDED' || detail.status === 'CANCELLED' ? 'line-through opacity-60' : ''}`}>
+                  {soles(detail.amount_cents)}
+                </p>
+                {detail.status === 'VOIDED' || detail.status === 'CANCELLED' ? (
+                  <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[11px] font-bold">
+                    <Ban size={12} /> Anulada
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 mt-1 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 text-[11px] font-bold">
+                    <CheckCircle2 size={12} /> {detail.status === 'PENDING' ? 'Pendiente' : 'Validada'}
+                  </span>
+                )}
               </div>
               <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-1.5 text-xs">
                 <div className="flex justify-between gap-2"><span className="text-[#4a5f7e]">Canal</span><strong className="text-[#0b2545]">{saleChannelLabel(detail.source)}</strong></div>
@@ -889,6 +929,54 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   </div>
                 </div>
               )}
+
+              {detail.status !== 'VOIDED' &&
+                detail.status !== 'CANCELLED' &&
+                detail.source !== 'PAYMENT_LINK' &&
+                detail.source !== 'AGENT_POS' && (
+                  <div className="pt-1 border-t border-[#e1e8f8]">
+                    {!voidOpen ? (
+                      <button
+                        type="button"
+                        onClick={() => setVoidOpen(true)}
+                        className="w-full py-2 text-[11px] font-bold text-rose-700 hover:text-rose-800 inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Ban size={13} /> Anular venta equivocada
+                      </button>
+                    ) : (
+                      <div className="p-3 rounded-2xl bg-rose-50 border border-rose-200 space-y-2">
+                        <p className="text-[11px] font-black text-rose-900">Anulación auditada (se descuenta de totales y cierre)</p>
+                        <input
+                          type="text"
+                          value={voidReason}
+                          onChange={(e) => setVoidReason(e.target.value)}
+                          placeholder="Ej. Monto digitado por error"
+                          className="w-full px-3 py-2 rounded-xl border border-rose-200 bg-white text-xs font-semibold outline-none"
+                        />
+                        <div className="flex gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setVoidOpen(false);
+                              setVoidReason('');
+                            }}
+                            className="flex-1 py-2 rounded-xl bg-white border border-rose-200 text-[11px] font-bold text-[#4a5f7e] cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                          <button
+                            type="button"
+                            disabled={voidBusy}
+                            onClick={() => void handleVoidSale()}
+                            className="flex-1 py-2 rounded-xl bg-rose-600 text-white text-[11px] font-black cursor-pointer disabled:opacity-60"
+                          >
+                            {voidBusy ? 'Anulando…' : 'Confirmar anulación'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                )}
             </motion.div>
           </motion.div>
         )}

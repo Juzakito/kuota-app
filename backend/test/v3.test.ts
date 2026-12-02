@@ -1258,7 +1258,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
         ai_enabled: true,
         business_instructions: 'Hacemos envíos a todo Lima en 24h y damos garantía de 7 días.',
         business_hours_enabled: true,
-        business_hours: { tz: 'America/Lima', days: [1, 2, 3, 4, 5, 6], start: '08:00', end: '20:00' },
+        business_hours: { tz: 'America/Lima', days: [0, 1, 2, 3, 4, 5, 6], start: '00:00', end: '23:59' },
         after_hours_mode: 'AWAY_MESSAGE',
         after_hours_message: 'Estamos cerrados por hoy, compra en nuestra tienda 24/7.',
         contact_filter_mode: 'COMMERCIAL_ONLY',
@@ -1558,7 +1558,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '4.2.0');
+    assert.equal(h.body.version, '4.3.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -1835,5 +1835,46 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(arco.body.summary.sales_count >= 1);
     assert.ok(arco.body.summary.receivables_count >= 1);
     assert.ok(arco.body.summary.expenses_count >= 1);
+  });
+
+  test('v4.3 · Anulación auditada de venta (VOIDED) excluida de totales + rechazo doble anulación', async () => {
+    const beforeSum = await call('GET', '/merchants/me/sales/summary?period=month', undefined, merchantA.headers);
+    assert.equal(beforeSum.status, 200);
+    const beforeTotal = Number(beforeSum.body.total_revenue_cents || 0);
+
+    const qs = await call(
+      'POST',
+      '/merchants/me/products/quick-sale',
+      { items: [{ product_id: prodCasacaId, qty: 1 }], channel: 'CASH', payer_name: 'Cliente Error' },
+      merchantA.headers
+    );
+    assert.equal(qs.status, 201);
+    const saleId = String(qs.body.sale_id);
+    const amt = Number(qs.body.total_cents);
+
+    const midSum = await call('GET', '/merchants/me/sales/summary?period=month', undefined, merchantA.headers);
+    assert.equal(Number(midSum.body.total_revenue_cents), beforeTotal + amt);
+
+    const voided = await call(
+      'POST',
+      `/merchants/me/sales/${encodeURIComponent(saleId)}/void`,
+      { reason: 'Monto digitado por error' },
+      merchantA.headers
+    );
+    assert.equal(voided.status, 200);
+    assert.equal(voided.body.status, 'VOIDED');
+    assert.ok(String(voided.body.concept).startsWith('[ANULADA: Monto digitado por error]'));
+
+    const doubleVoid = await call(
+      'POST',
+      `/merchants/me/sales/${encodeURIComponent(saleId)}/void`,
+      { reason: 'Otro intento' },
+      merchantA.headers
+    );
+    assert.equal(doubleVoid.status, 409);
+    assert.equal(doubleVoid.body.error.code, 'SALE_ALREADY_VOIDED');
+
+    const afterSum = await call('GET', '/merchants/me/sales/summary?period=month', undefined, merchantA.headers);
+    assert.equal(Number(afterSum.body.total_revenue_cents), beforeTotal);
   });
 });

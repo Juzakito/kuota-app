@@ -608,3 +608,79 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
     checked_at: nowIso()
   });
 });
+
+// ── v4.3 · Observabilidad SQL PostgreSQL (tamaño, conexiones, top tablas y pg_stat_statements) ─
+internalRouter.get('/ops/db-stats', async (_req, res) => {
+  let dbSizeBytes = 0;
+  let dbSizePretty = 'N/D';
+  try {
+    const sz = (await coreDb
+      .prepare('SELECT pg_database_size(current_database())::bigint AS bytes, pg_size_pretty(pg_database_size(current_database())) AS pretty')
+      .get()) as { bytes: number; pretty: string } | undefined;
+    dbSizeBytes = Number(sz?.bytes || 0);
+    dbSizePretty = sz?.pretty || 'N/D';
+  } catch {
+    /* fallback seguro para PGlite / roles restringidos */
+  }
+
+  let connections = { total: 1, active: 1 };
+  try {
+    const conn = (await coreDb
+      .prepare(
+        "SELECT count(*)::int AS total, count(*) FILTER (WHERE state = 'active')::int AS active FROM pg_stat_activity WHERE datname = current_database()"
+      )
+      .get()) as { total: number; active: number } | undefined;
+    if (conn) connections = { total: Number(conn.total || 0), active: Number(conn.active || 0) };
+  } catch {
+    /* fallback seguro */
+  }
+
+  let topTables: Array<{ table_name: string; rows_est: number; total_bytes: number; size_pretty: string }> = [];
+  try {
+    topTables = (await coreDb
+      .prepare(
+        `SELECT relname AS table_name,
+                n_live_tup::bigint AS rows_est,
+                pg_total_relation_size(relid)::bigint AS total_bytes,
+                pg_size_pretty(pg_total_relation_size(relid)) AS size_pretty
+         FROM pg_stat_user_tables
+         ORDER BY pg_total_relation_size(relid) DESC
+         LIMIT 12`
+      )
+      .all()) as Array<{ table_name: string; rows_est: number; total_bytes: number; size_pretty: string }>;
+  } catch {
+    topTables = [];
+  }
+
+  let pgStatStatementsEnabled = false;
+  let slowQueries: Array<{ query_sample: string; calls: number; mean_ms: number; total_ms: number; rows: number }> = [];
+  try {
+    slowQueries = (await coreDb
+      .prepare(
+        `SELECT left(query, 180) AS query_sample,
+                calls::bigint AS calls,
+                round(mean_exec_time::numeric, 2)::float8 AS mean_ms,
+                round(total_exec_time::numeric, 1)::float8 AS total_ms,
+                rows::bigint AS rows
+         FROM pg_stat_statements
+         WHERE query NOT ILIKE '%pg_stat_statements%'
+         ORDER BY mean_exec_time DESC
+         LIMIT 10`
+      )
+      .all()) as Array<{ query_sample: string; calls: number; mean_ms: number; total_ms: number; rows: number }>;
+    pgStatStatementsEnabled = true;
+  } catch {
+    pgStatStatementsEnabled = false;
+    slowQueries = [];
+  }
+
+  res.json({
+    checked_at: nowIso(),
+    pg_stat_statements_enabled: pgStatStatementsEnabled,
+    db_size_pretty: dbSizePretty,
+    db_size_bytes: dbSizeBytes,
+    connections,
+    top_tables: topTables,
+    slow_queries: slowQueries
+  });
+});

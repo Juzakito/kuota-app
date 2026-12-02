@@ -148,6 +148,22 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     assert.ok(html.includes('Bodega E2E Lima'));
     assert.ok(html.includes('property="og:title"'));
     assert.ok(html.includes(`/t/${slug}/og.svg`));
+    assert.ok(html.includes('application/ld+json'));
+    assert.ok(html.includes('"@type":"Store"'));
+    assert.ok(html.includes('"PEN"'));
+
+    const robotsRes = await fetch(`${origin}/robots.txt`);
+    assert.equal(robotsRes.status, 200);
+    const robotsTxt = await robotsRes.text();
+    assert.ok(robotsTxt.includes('Disallow: /ops'));
+    assert.ok(robotsTxt.includes('Sitemap:'));
+
+    const sitemapRes = await fetch(`${origin}/sitemap.xml`);
+    assert.equal(sitemapRes.status, 200);
+    assert.ok((sitemapRes.headers.get('content-type') || '').includes('application/xml'));
+    const sitemapXml = await sitemapRes.text();
+    assert.ok(sitemapXml.includes('<urlset'));
+    assert.ok(sitemapXml.includes(`/t/${slug}`));
 
     const ogRes = await fetch(`${origin}/t/${slug}/og.svg`);
     assert.equal(ogRes.status, 200);
@@ -272,5 +288,18 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     assert.ok(!serialized.includes(secrets.pinPepper), 'Nunca debe exponer pimienta en golive-readiness');
     const auditCheck = (ready.body.checks as Json[]).find((c) => c.id === 'audit_hmac_valid');
     assert.ok(auditCheck && auditCheck.ok === true);
+
+    // Observabilidad SQL (/ops/db-stats): bloquea sin token y responde métricas con token admin
+    const dbUnauth = await apiCall('GET', '/internal/ops/db-stats');
+    assert.equal(dbUnauth.status, 401);
+
+    const dbStats = await apiCall('GET', '/internal/ops/db-stats', undefined, {
+      Authorization: `Bearer ${secrets.adminToken}`,
+      'X-Admin-Actor': 'e2e.auditor'
+    });
+    assert.equal(dbStats.status, 200);
+    assert.equal(typeof dbStats.body.pg_stat_statements_enabled, 'boolean');
+    assert.ok(dbStats.body.connections && typeof dbStats.body.connections.total === 'number');
+    assert.ok(Array.isArray(dbStats.body.top_tables));
   });
 });

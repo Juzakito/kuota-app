@@ -112,7 +112,7 @@ object KuotaVoiceSpeaker {
                 synchronized(lock) {
                     val eng = created ?: tts
                     if (status == TextToSpeech.SUCCESS && eng != null) {
-                        val locales = listOf(Locale("es", "PE"), Locale("es", "419"), Locale("es", "ES"), Locale("es"))
+                        val locales = listOf("es-PE", "es-419", "es-ES", "es").map { Locale.forLanguageTag(it) }
                         for (loc in locales) {
                             val res = eng.setLanguage(loc)
                             if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {

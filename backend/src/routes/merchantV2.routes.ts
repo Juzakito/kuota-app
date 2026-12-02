@@ -269,7 +269,7 @@ merchantV2Router.get('/sales/export', async (req, res) => {
     .prepare(
       `SELECT id, occurred_at, source, channel_type, amount_cents, payer_name, concept, operation_ref, status, boleta_number
        FROM sales
-       WHERE merchant_id = ? AND occurred_at >= ? AND coalesce(status, 'VALIDATED') NOT IN ('CANCELLED', 'PENDING')
+       WHERE merchant_id = ? AND occurred_at >= ? AND coalesce(status, 'VALIDATED') NOT IN ('CANCELLED', 'PENDING', 'VOIDED')
        ORDER BY occurred_at DESC LIMIT 500`
     )
     .all(merchant.id, cutoffIso)) as Array<Record<string, any>>;
@@ -600,7 +600,7 @@ merchantV2Router.get('/v2/home', async (req, res) => {
     .prepare(
       `SELECT id, source, amount_cents, concept, payer_name, channel_type, status, boleta_number, verified, occurred_at
        FROM sales
-       WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') <> 'CANCELLED'
+       WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') NOT IN ('CANCELLED', 'VOIDED')
        ORDER BY occurred_at DESC LIMIT 100`
     )
     .all(merchant.id)) as Array<Record<string, any>>;

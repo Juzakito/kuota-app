@@ -17,6 +17,7 @@ import { fiadoExpensesRouter } from './routes/fiadoExpenses.routes.js';
 import { merchantErpRouter } from './routes/merchantErp.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
+import { seoRouter } from './routes/seo.routes.js';
 import { providerPaymentsRouter } from './routes/providerPayments.routes.js';
 import { agentRouter } from './routes/agent.routes.js';
 import { buyerRouter } from './routes/buyer.routes.js';
@@ -74,7 +75,7 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 23);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 24);
   const apkDownloadUrl =
     (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases/latest';
 
@@ -141,7 +142,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '4.2.0',
+      version: '4.3.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,
@@ -178,7 +179,7 @@ export async function createApp() {
     }
     res.status(dbOk ? 200 : 503).json({
       status: dbOk ? 'ok' : 'degraded',
-      version: '4.2.0',
+      version: '4.3.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         openwa_gateway: { status: openwa }
@@ -215,6 +216,8 @@ export async function createApp() {
   app.use('/ops', opsPageRouter);
   // Privacidad, Términos y Libro de Reclamaciones (páginas públicas + POST /api/v1/complaints)
   app.use(legalRouter);
+  // SEO público para tiendas verificadas (/robots.txt y /sitemap.xml dinámico)
+  app.use(seoRouter);
 
   // Manejador central de errores (formato PRD 00). En producción no se filtran detalles internos.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars

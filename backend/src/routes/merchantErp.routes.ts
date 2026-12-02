@@ -11,7 +11,8 @@ import {
   executeQuickCatalogSale,
   findProductByBarcode,
   getSalesGoalProgress,
-  saveSalesGoal
+  saveSalesGoal,
+  voidMerchantSale
 } from '../services/merchantErp.service.js';
 
 export const merchantErpRouter = Router();
@@ -79,4 +80,19 @@ merchantErpRouter.get('/arco-export', async (req, res) => {
     details: payload.summary
   });
   res.json(payload);
+});
+
+merchantErpRouter.post('/sales/:id/void', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const out = await voidMerchantSale(merchant.id, String(req.params.id || ''), req.body?.reason);
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: merchant.id,
+    action: 'SALE_VOIDED',
+    target: out.id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: { amount_cents: out.amount_cents, reason: out.reason }
+  });
+  res.json(out);
 });

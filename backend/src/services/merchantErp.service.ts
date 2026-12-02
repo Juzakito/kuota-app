@@ -769,3 +769,52 @@ export async function buildMerchantArcoExport(merchantId: string) {
     electronic_receipts: receipts
   };
 }
+
+// ── 7. Anulación auditada de venta (VOIDED inmutable · v4.3) ──────────────────────────────
+
+export async function voidMerchantSale(merchantId: string, saleId: string, rawReason: unknown) {
+  const reason = String(rawReason ?? '')
+    .replace(/[\r\n\t]+/g, ' ')
+    .trim()
+    .slice(0, 120);
+  if (reason.length < 3) {
+    throw Object.assign(new Error('Escribe un motivo de anulación (mínimo 3 caracteres).'), {
+      status: 422,
+      code: 'VOID_REASON_REQUIRED'
+    });
+  }
+
+  const sale = (await db
+    .prepare('SELECT id, source, amount_cents, concept, status, boleta_number FROM sales WHERE id = ? AND merchant_id = ?')
+    .get(saleId, merchantId)) as Record<string, any> | undefined;
+
+  if (!sale) {
+    throw Object.assign(new Error('Venta no encontrada.'), { status: 404, code: 'SALE_NOT_FOUND' });
+  }
+  if (sale.status === 'VOIDED' || sale.status === 'CANCELLED') {
+    throw Object.assign(new Error('Esta venta ya fue anulada previamente.'), { status: 409, code: 'SALE_ALREADY_VOIDED' });
+  }
+  if (sale.source === 'PAYMENT_LINK' || sale.source === 'AGENT_POS') {
+    throw Object.assign(
+      new Error('Los cobros con tarjeta / Kuota POS deben gestionarse por devolución o disputa, no por anulación manual.'),
+      { status: 409, code: 'POS_VOID_NOT_ALLOWED' }
+    );
+  }
+
+  const baseConcept = String(sale.concept || 'Venta').replace(/^\[ANULADA:[^\]]*\]\s*/i, '');
+  const nextConcept = `[ANULADA: ${reason}] ${baseConcept}`.slice(0, 160);
+  const voidedAt = nowIso();
+
+  await db
+    .prepare("UPDATE sales SET status = 'VOIDED', verified = 0, concept = ? WHERE id = ? AND merchant_id = ?")
+    .run(nextConcept, saleId, merchantId);
+
+  return {
+    id: sale.id,
+    status: 'VOIDED',
+    amount_cents: Number(sale.amount_cents || 0),
+    concept: nextConcept,
+    reason,
+    voided_at: voidedAt
+  };
+}

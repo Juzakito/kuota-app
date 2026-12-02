@@ -12,7 +12,7 @@ import {
 } from '../src/services/paymentNotificationClassifier.ts';
 import { clearAllSwr, invalidateSwr, readSwr, writeSwr } from '../src/lib/swrCache.ts';
 import { buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
-import { CATALOG_CSV_TEMPLATE, parseCatalogCsv } from '../src/lib/catalogCsv.ts';
+import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../src/lib/catalogCsv.ts';
 import {
   getAutoLockMinutes,
   getThemePreference,
@@ -215,5 +215,20 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.equal(getAutoLockMinutes(), 0);
     assert.equal(getThemePreference(), 'dark'); // El tema visual elegido por el usuario no se borra al cerrar sesión
     unsub();
+  });
+
+  test('10. serializeCatalogCsv genera CSV fórmula-seguro y hace round-trip con parseCatalogCsv', () => {
+    const csv = serializeCatalogCsv([
+      { name: '=CMD|calc', price_cents: 1250, stock: 4, barcode: '7750182001234' },
+      { name: 'Café Molido 250g', price_cents: 2490, stock: null, barcode: '+evil' }
+    ]);
+    assert.ok(csv.includes("\"'=CMD|calc\""));
+    assert.ok(csv.includes("\"'+evil\""));
+    const parsed = parseCatalogCsv(csv);
+    assert.equal(parsed.errors.length, 0);
+    assert.equal(parsed.items.length, 2);
+    assert.equal(parsed.items[0].price_cents, 1250);
+    assert.equal(parsed.items[0].stock, 4);
+    assert.equal(parsed.items[1].stock, null);
   });
 });

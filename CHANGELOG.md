@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.3.0 (versionCode 24) — 2026-12-01
+- **Anulación auditada de ventas equivocadas (`VOIDED` inmutable):** nuevo endpoint `POST /api/v1/merchants/me/sales/:id/void` con motivo obligatorio y bitácora HMAC (sin borrar filas ni permitir anular cobros con tarjeta POS), descuento inmediato de totales/exportación/Cierre de Caja y botón **"Anular venta equivocada"** + filtro `Anulada` en `SalesScreen`.
+- **SEO real para Tiendas Kuota:** nuevos `/robots.txt` (permite `/t/`, `/tienda/`, `/.well-known/ucp` y bloquea `/api/`, `/ops`, `/caja/`, `/pay/`), `/sitemap.xml` dinámico con todas las tiendas activas y datos estructurados Schema.org `application/ld+json` (`Store` + `OfferCatalog` en `PEN`) en `/t/:slug`.
+- **Pulido OLED Dark Mode + Buscador y exportación CSV en *Mi catálogo*:** cobertura completa en `html[data-theme='dark']` para badges y paneles pastel (`emerald`, `amber`, `indigo`, `rose`, `sky`, `violet`, `teal`), más buscador instantáneo, filtro **Stock bajo (`<= 3`)** y botón **Exportar CSV** fórmula-seguro en `SalesCatalogPanel`.
+- **Observabilidad SQL en `/ops` + Kotlin 0 warnings:** nuevo `GET /api/v1/internal/ops/db-stats` (top consultas lentas vía `pg_stat_statements`, peso por tabla y conexiones) con pestaña **Base de datos** en `/ops`, y migración a `Locale.forLanguageTag` en Android.
+- **Poda de deuda legacy v1 y dependencias:** eliminadas 18 pantallas v1 sin referencias (`-5,898` líneas muertas), actualizadas `lucide-react 1.72.0`, `nodemailer 10.4.0`, `@tailwindcss/postcss 4.3.5`, `@vitejs/plugin-react 6.3.0`, `@types/qrcode 1.5.6`, y ampliadas las pruebas (Backend 43 + Frontend 10).
+
 ## v4.2.0 (versionCode 23) — 2026-12-01
 - **Arranque frío más rápido y Docker más liviano:** carga diferida de `posthog-js` (`-348 kB` / `-118 kB` gzip que ya no se parsean al arrancar el APK sin `VITE_POSTHOG_KEY`) y `@electric-sql/pglite` movido a `devDependencies` (`-18 MB` en la imagen de producción de Railway).
 - **Mi catálogo con escáner de código de barras + Importación masiva CSV:** botón de cámara `BarcodeDetector` directo al crear/editar productos y carga por lotes (`POST /api/v1/merchants/me/products/bulk-import`) compatible con CSV estándar y Excel Perú (`;` y prefijo `S/`), con plantilla descargable de 1 clic.

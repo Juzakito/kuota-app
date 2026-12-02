@@ -82,6 +82,35 @@ storePageRouter.get('/:slug', async (req, res) => {
   const productsJson = JSON.stringify(products).replace(/</g, '\\u003c');
   const deliveryJson = JSON.stringify(store.delivery_methods || []).replace(/</g, '\\u003c');
 
+  const jsonLd = {
+    '@context': 'https://schema.org',
+    '@type': 'Store',
+    name: store.title,
+    description: ogDesc,
+    url: pageUrl,
+    image: ogImage,
+    address: {
+      '@type': 'PostalAddress',
+      addressCountry: 'PE',
+      ...(store.district ? { addressLocality: store.district } : {})
+    },
+    hasOfferCatalog: {
+      '@type': 'OfferCatalog',
+      name: `Catálogo ${store.title}`,
+      itemListElement: (products as any[]).slice(0, 30).map((p) => ({
+        '@type': 'Offer',
+        priceCurrency: 'PEN',
+        price: (Number(p.price_cents || 0) / 100).toFixed(2),
+        availability: p.stock === 0 ? 'https://schema.org/OutOfStock' : 'https://schema.org/InStock',
+        itemOffered: {
+          '@type': 'Product',
+          name: p.name
+        }
+      }))
+    }
+  };
+  const jsonLdScript = JSON.stringify(jsonLd).replace(/</g, '\\u003c');
+
   const html = `<!doctype html>
 <html lang="es">
 <head>
@@ -102,6 +131,7 @@ storePageRouter.get('/:slug', async (req, res) => {
   <meta name="twitter:description" content="${esc(ogDesc)}" />
   <meta name="twitter:image" content="${esc(ogImage)}" />
   <title>${esc(ogTitle)}</title>
+  <script type="application/ld+json">${jsonLdScript}</script>
   <style>
     :root { --accent: ${accent}; }
     * { box-sizing: border-box; }

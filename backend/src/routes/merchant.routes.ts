@@ -378,7 +378,7 @@ merchantRouter.get('/sales/summary', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const period = typeof req.query.period === 'string' ? req.query.period.toLowerCase() : 'all';
   const rows = (await db
-    .prepare("SELECT source, amount_cents, verified, coalesce(status, 'VALIDATED') AS status, channel_type, occurred_at FROM sales WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') <> 'CANCELLED'")
+    .prepare("SELECT source, amount_cents, verified, coalesce(status, 'VALIDATED') AS status, channel_type, occurred_at FROM sales WHERE merchant_id = ? AND coalesce(status, 'VALIDATED') NOT IN ('CANCELLED', 'VOIDED')")
     .all(merchant.id)) as Array<{ source: string; amount_cents: number; verified: number; status: string; channel_type: string; occurred_at: string }>;
 
   const nowMs = Date.now();

@@ -119,3 +119,24 @@ export function parseCatalogCsv(rawText: string): CatalogCsvParseResult {
 
   return { items, errors };
 }
+
+function csvSafeCell(v: unknown): string {
+  const s = String(v ?? '').replace(/[\r\n]+/g, ' ');
+  const neutralized = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${neutralized.replace(/"/g, '""')}"`;
+}
+
+export function serializeCatalogCsv(
+  items: Array<{ name: string; price_cents: number; stock?: number | null; barcode?: string | null }>
+): string {
+  const header = 'nombre,precio,stock,codigo_barras';
+  const rows = items.map((it) =>
+    [
+      csvSafeCell(it.name),
+      (Number(it.price_cents || 0) / 100).toFixed(2),
+      it.stock !== null && it.stock !== undefined ? String(Math.max(0, Math.floor(Number(it.stock)))) : '',
+      csvSafeCell(it.barcode || '')
+    ].join(',')
+  );
+  return [header, ...rows].join('\n');
+}

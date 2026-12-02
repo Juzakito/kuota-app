@@ -796,6 +796,11 @@ export const v2Api = {
       { method: 'POST', body: JSON.stringify({ items }) }
     ),
   exportArcoData: () => apiRequest<Record<string, any>>('/merchants/me/arco-export'),
+  voidSale: (saleId: string, reason: string) =>
+    apiRequest<{ id: string; status: string; amount_cents: number; concept: string; reason: string; voided_at: string }>(
+      `/merchants/me/sales/${encodeURIComponent(saleId)}/void`,
+      { method: 'POST', body: JSON.stringify({ reason }) }
+    ),
   recoverOpenWaSession: () =>
     apiRequest<{ configured: boolean; healthy: boolean; status: string; recovered: boolean }>('/agent/openwa/recover', {
       method: 'POST'

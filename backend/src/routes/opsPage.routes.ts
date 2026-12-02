@@ -102,6 +102,7 @@ const OPS_HTML = `<!doctype html>
       <div class="tabs" id="tabs">
         <button type="button" data-tab="ruc" class="active">RUC 20 pendientes</button>
         <button type="button" data-tab="golive">Go-Live (Dinero Real)</button>
+        <button type="button" data-tab="dbstats">Base de datos</button>
         <button type="button" data-tab="disputes">Disputas POS</button>
         <button type="button" data-tab="payouts">Liquidaciones (payouts)</button>
         <button type="button" data-tab="complaints">Libro de Reclamaciones</button>
@@ -110,6 +111,7 @@ const OPS_HTML = `<!doctype html>
 
       <div id="panel-ruc" class="card"></div>
       <div id="panel-golive" class="card hidden"></div>
+      <div id="panel-dbstats" class="card hidden"></div>
       <div id="panel-disputes" class="card hidden"></div>
       <div id="panel-payouts" class="card hidden"></div>
       <div id="panel-complaints" class="card hidden"></div>
@@ -225,6 +227,31 @@ const OPS_HTML = `<!doctype html>
           '</tbody></table>';
       }
 
+      async function loadDbStats() {
+        const s = await api('/ops/db-stats');
+        const conns = s.connections || { active: 0, total: 0 };
+        const slow = s.slow_queries || [];
+        const tables = s.top_tables || [];
+        $('panel-dbstats').innerHTML =
+          '<div class="row" style="justify-content:space-between;margin-bottom:12px;">' +
+            '<div><h3 style="margin:0;">Observabilidad PostgreSQL</h3><div class="muted">pg_stat_statements, peso por tabla y conexiones</div></div>' +
+            '<span class="badge ' + (s.pg_stat_statements_enabled ? 'b-ok' : 'b-warn') + '">' + (s.pg_stat_statements_enabled ? 'pg_stat_statements ACTIVO' : 'pg_stat_statements N/D') + '</span>' +
+          '</div>' +
+          '<div class="grid" style="margin-bottom:16px;">' +
+            '<div class="kpi"><div class="k">Tamaño BD</div><div class="v">' + esc(s.db_size_pretty || 'N/D') + '</div></div>' +
+            '<div class="kpi"><div class="k">Conexiones activas</div><div class="v">' + esc(conns.active) + ' / ' + esc(conns.total) + '</div></div>' +
+            '<div class="kpi"><div class="k">Tablas monitoreadas</div><div class="v">' + esc(tables.length) + '</div></div>' +
+          '</div>' +
+          '<h4>Top consultas por tiempo medio (pg_stat_statements)</h4>' +
+          (slow.length ? '<table><thead><tr><th>Consulta</th><th>Media (ms)</th><th>Llamadas</th><th>Total (ms)</th></tr></thead><tbody>' +
+            slow.map((q) => '<tr><td class="mono" style="font-size:11px;">' + esc(q.query_sample) + '</td><td><strong>' + esc(q.mean_ms) + '</strong></td><td>' + esc(q.calls) + '</td><td>' + esc(q.total_ms) + '</td></tr>').join('') +
+            '</tbody></table>' : '<p class="muted">Sin estadísticas de consultas aún.</p>') +
+          '<h4 style="margin-top:16px;">Top tablas por peso en disco</h4>' +
+          (tables.length ? '<table><thead><tr><th>Tabla</th><th>Filas est.</th><th>Peso total</th></tr></thead><tbody>' +
+            tables.map((t) => '<tr><td class="mono"><strong>' + esc(t.table_name) + '</strong></td><td>' + esc(t.rows_est) + '</td><td>' + esc(t.size_pretty) + '</td></tr>').join('') +
+            '</tbody></table>' : '<p class="muted">Sin estadísticas de tablas.</p>');
+      }
+
       async function loadDisputes() {
         const r = await api('/disputes');
         const rows = r.data || [];
@@ -291,6 +318,7 @@ const OPS_HTML = `<!doctype html>
           await loadHealth();
           if (currentTab === 'ruc') await loadRuc();
           else if (currentTab === 'golive') await loadGoLive();
+          else if (currentTab === 'dbstats') await loadDbStats();
           else if (currentTab === 'disputes') await loadDisputes();
           else if (currentTab === 'payouts') await loadPayouts();
           else if (currentTab === 'complaints') await loadComplaints();
@@ -341,7 +369,7 @@ const OPS_HTML = `<!doctype html>
         if (!btn) return;
         currentTab = btn.dataset.tab;
         Array.from($('tabs').querySelectorAll('button')).forEach((b) => b.classList.toggle('active', b === btn));
-        ['ruc', 'golive', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
+        ['ruc', 'golive', 'dbstats', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
           $('panel-' + t).classList.toggle('hidden', t !== currentTab);
         });
         refreshAll();

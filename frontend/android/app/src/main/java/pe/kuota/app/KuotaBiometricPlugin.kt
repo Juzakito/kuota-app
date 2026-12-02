@@ -180,6 +180,7 @@ class KuotaBiometricPlugin : Plugin() {
                     .putExtra(Settings.EXTRA_BIOMETRIC_AUTHENTICATORS_ALLOWED, authenticators)
             )
         }
+        @Suppress("DEPRECATION")
         if (Build.VERSION.SDK_INT >= 28) intents.add(Intent(Settings.ACTION_FINGERPRINT_ENROLL))
         intents.add(Intent(Settings.ACTION_SECURITY_SETTINGS))
         for (intent in intents) {

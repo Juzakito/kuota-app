@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Camera, Download, FileSpreadsheet, Package, Pencil, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Camera, Download, FileSpreadsheet, Package, Pencil, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import { api } from '../api/client';
 import { v2Api } from '../api/v2';
-import { CATALOG_CSV_TEMPLATE, parseCatalogCsv } from '../lib/catalogCsv';
+import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../lib/catalogCsv';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
 import { exportOrShareTextFile } from '../plugins/kuotaFiles';
 import { useToast } from './toast-context';
@@ -52,6 +52,10 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
   const [csvOpen, setCsvOpen] = useState(false);
   const [csvText, setCsvText] = useState('');
   const [importingCsv, setImportingCsv] = useState(false);
+
+  // v4.3 · Búsqueda instantánea, filtro de stock bajo (<= 3) y exportación CSV
+  const [searchQuery, setSearchQuery] = useState('');
+  const [onlyLowStock, setOnlyLowStock] = useState(false);
 
   const stopScanner = useCallback(() => {
     setScanTarget(null);
@@ -240,6 +244,32 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
     }
   };
 
+  const lowStockCount = catalog.filter((p) => p.stock !== null && p.stock !== undefined && Number(p.stock) <= 3).length;
+  const qNorm = searchQuery.trim().toLowerCase();
+  const filteredCatalog = catalog.filter((p) => {
+    if (onlyLowStock && !(p.stock !== null && p.stock !== undefined && Number(p.stock) <= 3)) return false;
+    if (!qNorm) return true;
+    return p.name.toLowerCase().includes(qNorm) || String(p.barcode || '').toLowerCase().includes(qNorm);
+  });
+
+  const handleExportCatalogCsv = async () => {
+    if (catalog.length === 0) {
+      toast.info('Agrega productos antes de exportar.');
+      return;
+    }
+    try {
+      await exportOrShareTextFile({
+        filename: 'mi-catalogo-kuota.csv',
+        content: serializeCatalogCsv(catalog),
+        mimeType: 'text/csv',
+        title: 'Exportar Mi catálogo CSV'
+      });
+      toast.success(`Catálogo exportado (${catalog.length} productos).`);
+    } catch {
+      toast.error('No pudimos exportar el catálogo.');
+    }
+  };
+
   return (
     <div className="space-y-3">
       <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#0b2545] flex items-center justify-between gap-2">
@@ -381,15 +411,48 @@ export const SalesCatalogPanel: React.FC<SalesCatalogPanelProps> = ({ catalog, o
       </form>
 
       <div className="bg-white rounded-2xl border border-[#e1e8f8] overflow-hidden">
+        <div className="p-2.5 bg-[#f7f9ff] border-b border-[#e1e8f8] flex flex-wrap items-center gap-1.5">
+          <div className="relative flex-1 min-w-[140px]">
+            <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#4a5f7e]" />
+            <input
+              type="search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar producto o código…"
+              className="w-full pl-7 pr-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-[11px] font-semibold outline-none focus:border-[#1a3bb0]"
+            />
+          </div>
+          <button
+            type="button"
+            onClick={() => setOnlyLowStock((v) => !v)}
+            className={`px-2.5 py-1.5 rounded-xl text-[10.5px] font-black border cursor-pointer transition ${
+              onlyLowStock ? 'bg-amber-100 border-amber-300 text-amber-900' : 'bg-white border-[#c5cfe8] text-[#4a5f7e]'
+            }`}
+          >
+            Stock bajo ({lowStockCount})
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleExportCatalogCsv()}
+            className="px-2.5 py-1.5 rounded-xl bg-white border border-[#c5cfe8] text-[#00248b] text-[10.5px] font-black inline-flex items-center gap-1 cursor-pointer"
+          >
+            <Download size={11} /> CSV
+          </button>
+        </div>
+
         <div className="grid grid-cols-12 px-3.5 py-2 bg-[#f7f9ff] border-b border-[#e1e8f8] text-[10px] font-black uppercase text-[#4a5f7e]">
           <span className="col-span-6">Producto</span>
           <span className="col-span-4 text-right">Precio</span>
           <span className="col-span-2 text-right">Editar</span>
         </div>
-        {catalog.length === 0 ? (
-          <p className="p-5 text-center text-xs text-[#4a5f7e]">Aún no tienes productos en tu catálogo.</p>
+        {filteredCatalog.length === 0 ? (
+          <p className="p-5 text-center text-xs text-[#4a5f7e]">
+            {catalog.length === 0
+              ? 'Aún no tienes productos en tu catálogo.'
+              : 'Ningún producto coincide con ese filtro.'}
+          </p>
         ) : (
-          catalog.map((p) =>
+          filteredCatalog.map((p) =>
             editingProdId === p.id ? (
               <div key={p.id} className="p-2.5 border-b last:border-b-0 border-[#f0f4ff] bg-[#f7f9ff] space-y-2">
                 <div className="grid grid-cols-3 gap-2">
