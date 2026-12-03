@@ -49,7 +49,7 @@ jobs:
         run: |
           git config --global user.name "kuota-portal-agent[bot]"
           git config --global user.email "kuota-portal-agent@users.noreply.github.com"
-          git add docs/auditoria-archify/index.html docs/auditoria-archify/portal-auditoria-completa.html docs/auditoria-archify/activity-feed.json docs/auditoria-archify/01-matriz-controles-y-parametros.xlsx docs/auditoria-archify/01-matriz-controles-y-parametros.csv docs/auditoria-archify/auditoria-archify.zip docs/auditoria-archify.zip docs/07-arquitectura-backend-logica-completa.md
+          git add docs/auditoria-archify/index.html docs/auditoria-archify/portal-auditoria-completa.html docs/auditoria-archify/activity-feed.json docs/auditoria-archify/08-verificacion-automatica.md docs/auditoria-archify/verification.json docs/auditoria-archify/01-matriz-controles-y-parametros.xlsx docs/auditoria-archify/01-matriz-controles-y-parametros.csv docs/auditoria-archify/auditoria-archify.zip docs/auditoria-archify.zip docs/07-arquitectura-backend-logica-completa.md
           if ! git diff --staged --quiet; then
             git commit -m "chore(agent): sync portal with commit ${GITHUB_SHA::7} [skip ci]"
             git pull --rebase origin ${{ github.ref_name }}
@@ -60,17 +60,36 @@ jobs:
           fi
 
       - name: Deploy to Vercel Production
+        # Solo main publica en producción: una rama de trabajo no debe pisar la web del equipo.
+        if: github.ref == 'refs/heads/main'
         env:
           VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
           VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID || 'team_TdxMosnpbYQKS6CVQ07hQROA' }}
           VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID || 'prj_xGZOTS6vucTxMnyvImiLl6rxVY7v' }}
         run: |
-          if [ -n "$VERCEL_TOKEN" ]; then
-            echo "Deploying to Vercel Production with VERCEL_TOKEN..."
-            npx vercel "docs/auditoria-archify" --prod --yes --token="$VERCEL_TOKEN"
-          else
-            echo "Nota: VERCEL_TOKEN no configurado en secrets. Si tienes Vercel GitHub Integration activa, el push actualiza la web automáticamente."
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error title=Falta VERCEL_TOKEN::El portal NO se publicó. Crea un token en https://vercel.com/account/tokens y guárdalo como secret VERCEL_TOKEN en GitHub (Settings > Secrets and variables > Actions)."
+            exit 1
           fi
+          npx vercel "docs/auditoria-archify" --prod --yes --token="$VERCEL_TOKEN"
+
+      - name: Verify the live portal matches this commit
+        if: github.ref == 'refs/heads/main'
+        run: |
+          # El feed se sirve sin caché; el commit más reciente del feed debe ser el que acabamos de sincronizar.
+          # Se compara con el SHA del push (el commit del bot no cuenta: lleva [skip ci] y no dispara este flujo).
+          expected="${GITHUB_SHA::7}"
+          for attempt in 1 2 3 4 5 6; do
+            live=$(curl -fsS "https://auditoria-archify.vercel.app/activity-feed.json?cb=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('latest_short_sha',''))" || true)
+            if [ "$live" = "$expected" ]; then
+              echo "Portal publicado y al día en $live"
+              exit 0
+            fi
+            echo "Intento $attempt: la web muestra '$live', se esperaba '$expected'. Reintentando en 10 s..."
+            sleep 10
+          done
+          echo "::error title=Portal desactualizado::La web sigue en '$live' y debería estar en '$expected'."
+          exit 1
 
       - name: Agent Run Summary
         run: |
@@ -79,5 +98,5 @@ jobs:
           echo "- **Rama:** \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Commit:** \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
           echo "- **Portal Web:** [https://auditoria-archify.vercel.app](https://auditoria-archify.vercel.app)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Estado de sincronización:** Completado con éxito." >> $GITHUB_STEP_SUMMARY
+          echo "- **Estado de sincronización:** Completado con éxito (publicación verificada en main)." >> $GITHUB_STEP_SUMMARY
           echo "- **Artefactos actualizados:** \`index.html\`, \`portal-auditoria-completa.html\`, \`docs/auditoria-archify.zip\`" >> $GITHUB_STEP_SUMMARY
