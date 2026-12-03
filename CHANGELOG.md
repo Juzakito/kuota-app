@@ -2,6 +2,12 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.7.0 (versionCode 28) — 2026-12-03
+- **Plazo de liquidación unificado a "48 h hábiles" (PR #39):** textos legales y de producto alineados en backend y app, citando el máximo legal del BCRP.
+- **Historial persistente de errores 5xx:** nueva tabla `public.server_error_events` (migración `0045`, sin PII, retención 30 días); `/api/v1/internal/ops/errors` y la pestaña **Errores 5xx** de `/ops` muestran 24 h, 7 días y rutas más afectadas aunque el servidor se reinicie o se despliegue.
+- **`agent.routes.ts` modularizado (1,562 → 35 líneas):** `routes/agent/` (configuración, conversaciones, webhooks) + `services/agentInbound.service.ts` (núcleo de mensajes entrantes de WhatsApp).
+- **Dependencias al día:** `@capacitor/*` 8.6.3, `framer-motion` 14.14, `posthog-js` 1.457, `autoprefixer` 10.7, `express` 5.3, Kotlin 2.4.21 y Gradle 8.14.4 (build sin warnings de Kotlin). `gradle-wrapper` 9.9 queda pendiente: Gradle ≥ 9.6 es incompatible con el Android Gradle Plugin 8.x que usa Capacitor 8.
+
 ## v4.6.0 (versionCode 27) — 2026-12-03
 - **Respaldos honestos de Postgres:** el workflow nocturno ya no termina "en verde" sin respaldar (fallaba en silencio por falta de `PROD_DATABASE_URL`): ahora falla en rojo si no hay secreto, rechaza respaldos vacíos y **restaura cada respaldo en un Postgres 18 desechable** verificando tablas, comercios y bitácora antes de darlo por bueno.
 - **CI con las 15 suites del backend (157 pruebas, antes 44):** `hardening`, `payments-security`, `kyc`, `pay360`, `provider-payments`, `providerReconciliation`, `contacts` y demás ya corren en cada push; corregida la prueba desalineada de foto de perfil (límite real `AVATAR_MAX_BYTES` = 300 KB) y `npm test` en serie.

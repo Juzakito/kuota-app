@@ -258,20 +258,20 @@ const OPS_HTML = `<!doctype html>
         const s = await api('/ops/errors');
         const statusCls = s.status === 'OK' ? 'b-ok' : s.status === 'SPIKE' ? 'b-bad' : 'b-warn';
         const statusTxt = s.status === 'OK' ? 'SIN ERRORES 5xx' : s.status === 'SPIKE' ? 'PICO DE ERRORES' : 'ERRORES AISLADOS';
-        const top = s.top_routes_24h || [];
+        const top = (s.top_routes_7d && s.top_routes_7d.length) ? s.top_routes_7d : (s.top_routes_24h || []);
         const recentRows = s.recent || [];
         $('panel-errors').innerHTML =
           '<div class="row" style="justify-content:space-between;margin-bottom:12px;">' +
-            '<div><h3 style="margin:0;">Errores 5xx del servidor</h3><div class="muted">Sin datos personales · ruta normalizada + X-Request-Id para buscar en logs de Railway · desde ' + esc(dt(s.since)) + '</div></div>' +
+            '<div><h3 style="margin:0;">Errores 5xx del servidor</h3><div class="muted">Sin datos personales · ruta normalizada + X-Request-Id para buscar en logs de Railway · ' + (s.persistent ? 'historial persistente (30 días)' : 'solo memoria desde ' + esc(dt(s.since))) + '</div></div>' +
             '<span class="badge ' + statusCls + '">' + esc(statusTxt) + '</span>' +
           '</div>' +
           '<div class="grid" style="margin-bottom:16px;">' +
             '<div class="kpi"><div class="k">Últimos 5 min</div><div class="v">' + esc(s.window_5min) + ' / ' + esc(s.threshold_5min) + '</div></div>' +
-            '<div class="kpi"><div class="k">Última hora</div><div class="v">' + esc(s.last_hour) + '</div></div>' +
             '<div class="kpi"><div class="k">Últimas 24 h</div><div class="v">' + esc(s.last_24h) + '</div></div>' +
+            '<div class="kpi"><div class="k">Últimos 7 días</div><div class="v">' + esc(s.last_7d ?? '—') + '</div></div>' +
             '<div class="kpi"><div class="k">Alertas enviadas</div><div class="v">' + esc(s.alerts_sent) + '</div></div>' +
           '</div>' +
-          '<h4>Rutas más afectadas (24 h)</h4>' +
+          '<h4>Rutas más afectadas (' + ((s.top_routes_7d && s.top_routes_7d.length) ? '7 días' : '24 h') + ')</h4>' +
           (top.length ? '<table><thead><tr><th>Ruta</th><th>Errores</th></tr></thead><tbody>' +
             top.map((r) => '<tr><td class="mono">' + esc(r.route) + '</td><td><strong>' + esc(r.count) + '</strong></td></tr>').join('') +
             '</tbody></table>' : '<p class="muted">Sin errores 5xx en las últimas 24 horas.</p>') +

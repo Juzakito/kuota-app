@@ -16,7 +16,7 @@ const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
 const { buildPgPoolConfig } = await import('../src/db/client.js');
-const { errorMonitorSnapshot, normalizeRoute, recordServerError, resetErrorMonitor } = await import(
+const { errorMonitorSnapshot, flushErrorPersistence, normalizeRoute, recordServerError, resetErrorMonitor } = await import(
   '../src/services/errorMonitor.service.js'
 );
 const { secrets } = await import('../src/security/config.js');
@@ -390,13 +390,18 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
 
     const unauth = await apiCall('GET', '/internal/ops/errors');
     assert.equal(unauth.status, 401);
+    await flushErrorPersistence();
+    resetErrorMonitor(); // simula un reinicio/despliegue: la memoria se pierde, el historial persistente no
     const authed = await apiCall('GET', '/internal/ops/errors', undefined, {
       Authorization: `Bearer ${secrets.adminToken}`,
       'X-Admin-Actor': 'e2e.auditor'
     });
     assert.equal(authed.status, 200);
-    assert.ok(authed.body.last_24h >= 11);
-    assert.ok(Array.isArray(authed.body.recent) && authed.body.recent.length > 0);
+    assert.equal(authed.body.persistent, true);
+    assert.ok(authed.body.last_24h >= 11, 'el historial sobrevive al reinicio');
+    assert.ok(authed.body.last_7d >= 11);
+    assert.equal(authed.body.top_routes_7d[0].route, 'POST /api/v1/merchants/me/sales/:id/void');
+    assert.ok(Array.isArray(authed.body.recent) && authed.body.recent.length >= 11);
     const raw = JSON.stringify(authed.body);
     assert.ok(!raw.includes('sale_ab12cd34ef') && !raw.includes('secreto'), 'Nunca expone ids ni query strings');
     resetErrorMonitor();

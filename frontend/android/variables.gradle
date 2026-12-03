@@ -1,5 +1,5 @@
 ext {
-    kotlinVersion = '2.2.20'
+    kotlinVersion = '2.4.21'
     minSdkVersion = 24
     compileSdkVersion = 36
     targetSdkVersion = 36

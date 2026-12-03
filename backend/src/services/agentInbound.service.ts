@@ -1,0 +1,442 @@
+// Núcleo de mensajes entrantes del Agente WhatsApp (OpenWA + Meta Cloud API): escudo personal, horario,
+// cerebro IA, catálogo/stock y pedidos. Extraído de routes/agent.routes.ts en v4.7.
+import { v4 as uuidv4 } from 'uuid';
+import { db } from '../db/database.js';
+import { agentPlanOf } from '../security/pricing.js';
+import { formatSoles, nowIso } from '../security/time.js';
+import { markWhatsAppAsRead } from '../integrations/messaging.js';
+import { createAgenticOrder, getEnrichedStoreCatalog } from '../services/agenticCommerce.service.js';
+import { evaluateBusinessHours, evaluateContactPolicy, generateAgentDecision } from '../services/agentBrain.service.js';
+import {
+  merchantMetaCreds,
+  sendMerchantWhatsAppImage,
+  sendMerchantWhatsAppInteractive,
+  sendMerchantWhatsAppText
+} from '../services/agentMessaging.service.js';
+
+// ── Núcleo de procesamiento de mensajes entrantes desde WhatsApp (OpenWA + Meta Cloud API) ─────
+export type IncomingWhatsAppMessage = {
+  wamid?: string;
+  openWaSessionId?: string;
+  metaPhoneNumberId?: string;
+  businessPhone: string;
+  merchantIdHint?: string;
+  customerPhone: string;
+  customerName: string;
+  text: string;
+  buttonReplyId?: string;
+  sourceProvider?: 'OPENWA' | 'META_WHATSAPP';
+};
+
+export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, origin = 'https://kuota-app-production.up.railway.app'): Promise<Record<string, unknown>> {
+  if (msg.wamid) {
+    const fresh = await db
+      .prepare('INSERT INTO whatsapp_webhook_events (wamid, received_at) VALUES (?, ?) ON CONFLICT (wamid) DO NOTHING')
+      .run(msg.wamid, nowIso());
+    if (fresh.changes === 0) {
+      return { wamid: msg.wamid, status: 'DUPLICATE' };
+    }
+  }
+
+  let cfg: Record<string, any> | undefined;
+  // 0. Enrutamiento exacto multi-comercio por OpenWA Session ID
+  if (msg.openWaSessionId) {
+    cfg = (await db
+      .prepare('SELECT * FROM agent_configs WHERE openwa_session_id = ? LIMIT 1')
+      .get(msg.openWaSessionId)) as Record<string, any> | undefined;
+  }
+  // 1. Enrutamiento exacto multi-comercio por Meta Phone Number ID
+  if (!cfg && msg.metaPhoneNumberId) {
+    cfg = (await db
+      .prepare('SELECT * FROM agent_configs WHERE meta_phone_number_id = ? LIMIT 1')
+      .get(msg.metaPhoneNumberId)) as Record<string, any> | undefined;
+  }
+  // 2. Respaldo por número comercial registrado (9 dígitos)
+  if (!cfg && msg.businessPhone) {
+    cfg = (await db
+      .prepare("SELECT * FROM agent_configs WHERE right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 9) = ? LIMIT 1")
+      .get(msg.businessPhone)) as Record<string, any> | undefined;
+  }
+  // 3. Respaldo para simulador sandbox autenticado
+  if (!cfg && msg.merchantIdHint) {
+    cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(msg.merchantIdHint)) as Record<string, any> | undefined;
+  }
+  if (!cfg || !cfg.active || cfg.paused) {
+    return { customer_phone: `+51${msg.customerPhone}`, status: 'IGNORED_INACTIVE' };
+  }
+
+  const merchant = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(cfg.merchant_id)) as Record<string, any> | undefined;
+  if (!merchant) return { status: 'MERCHANT_NOT_FOUND' };
+
+  const inboundProvider = msg.sourceProvider ?? (msg.openWaSessionId ? 'OPENWA' : 'META_WHATSAPP');
+  const creds = merchantMetaCreds(cfg);
+  if (msg.wamid && inboundProvider === 'META_WHATSAPP') {
+    void markWhatsAppAsRead(msg.wamid, creds);
+  }
+
+  const ts = nowIso();
+  const customerE164 = `+51${msg.customerPhone}`;
+  let conv = (await db
+    .prepare('SELECT * FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
+    .get(merchant.id, customerE164)) as Record<string, any> | undefined;
+
+  // Catálogo unificado v3.2 (cargado antes del filtro para detectar menciones de productos)
+  const liveStore = (await db
+    .prepare(
+      `SELECT slug, title, active, status
+       FROM merchant_stores
+       WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
+       LIMIT 1`
+    )
+    .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
+
+  const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
+  const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
+
+  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos)
+  const contactPolicy = evaluateContactPolicy({
+    cfg,
+    customerPhone9: msg.customerPhone,
+    text: msg.text,
+    buttonReplyId: msg.buttonReplyId,
+    hasActiveConv: Boolean(conv),
+    existingContactType: conv?.contact_type ?? null,
+    catalog
+  });
+  if (!contactPolicy.allow) {
+    return {
+      customer_phone: customerE164,
+      status: 'IGNORED_PERSONAL',
+      reason: contactPolicy.reason
+    };
+  }
+
+  const plan = agentPlanOf(cfg.plan_code);
+  const isNewConv = !conv;
+
+  if (isNewConv && Number(cfg.conversations_this_month || 0) >= plan.monthly_conversations) {
+    const convId = 'aconv_' + uuidv4().substring(0, 10);
+    await db
+      .prepare(
+        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, taken_by_owner, created_at)
+         VALUES (?, ?, ?, ?, 'NEEDS_HELP', ?, ?, TRUE, ?)`
+      )
+      .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', ?, ?)`
+      )
+      .run('amsg_' + uuidv4().substring(0, 10), convId, msg.text, msg.wamid ?? null, inboundProvider, ts);
+    await db
+      .prepare("INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'AGENT_LIMIT', ?, ?, ?, ?)")
+      .run(
+        'ntf_' + uuidv4().substring(0, 10),
+        merchant.id,
+        'Límite mensual del Agente alcanzado',
+        `Llegaste a ${plan.monthly_conversations} conversaciones este mes. Atiende a ${msg.customerName} desde WhatsApp o amplía tu plan.`,
+        convId,
+        ts
+      );
+    return { conversation_id: convId, status: 'MONTHLY_LIMIT_REACHED' };
+  }
+
+  if (!conv) {
+    const convId = 'aconv_' + uuidv4().substring(0, 10);
+    await db
+      .prepare(
+        `INSERT INTO agent_conversations (id, merchant_id, customer_name, customer_phone, status, last_message, last_message_at, contact_type, created_at)
+         VALUES (?, ?, ?, ?, 'ORDERING', ?, ?, 'CUSTOMER', ?)`
+      )
+      .run(convId, merchant.id, msg.customerName, customerE164, msg.text.slice(0, 160), ts, ts);
+    await db
+      .prepare('UPDATE agent_configs SET conversations_this_month = conversations_this_month + 1, updated_at = ? WHERE merchant_id = ?')
+      .run(ts, merchant.id);
+    conv = (await db.prepare('SELECT * FROM agent_conversations WHERE id = ?').get(convId)) as Record<string, any>;
+  } else {
+    await db
+      .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ? WHERE id = ?')
+      .run(msg.text.slice(0, 160), ts, conv.id);
+  }
+
+  await db
+    .prepare(
+      `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+       VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', ?, ?)`
+    )
+    .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text, msg.wamid ?? null, inboundProvider, ts);
+
+  // Resolver respuestas numéricas (1, 2, 3) del menú interactivo OpenWA usando last_options_json
+  let resolvedButtonReplyId = msg.buttonReplyId;
+  if (!resolvedButtonReplyId && /^[1-3]$/.test(msg.text.trim()) && typeof conv.last_options_json === 'string') {
+    try {
+      const opts = JSON.parse(conv.last_options_json) as Array<{ id?: string }>;
+      const picked = opts[Number(msg.text.trim()) - 1];
+      if (picked && typeof picked.id === 'string' && picked.id.trim()) {
+        resolvedButtonReplyId = picked.id.trim();
+      }
+    } catch {
+      /* ignorar opciones mal formadas */
+    }
+  }
+
+  // Si el dueño tomó la conversación manualmente o desde su celular, verificar si ya venció el cooldown automático
+  if (conv.taken_by_owner) {
+    if (conv.owner_takeover_until && new Date(conv.owner_takeover_until).getTime() <= Date.now()) {
+      await db
+        .prepare('UPDATE agent_conversations SET taken_by_owner = FALSE, owner_takeover_until = NULL WHERE id = ?')
+        .run(conv.id);
+      conv.taken_by_owner = false;
+    } else {
+      return { conversation_id: conv.id, status: 'OWNER_HANDLING', takeover_until: conv.owner_takeover_until ?? null };
+    }
+  }
+
+  // Horario comercial oficial (America/Lima)
+  const hoursEval = evaluateBusinessHours(cfg);
+  if (!hoursEval.isOpen) {
+    if (hoursEval.mode === 'SILENT') {
+      return { conversation_id: conv.id, status: 'AFTER_HOURS_SILENT' };
+    }
+    if (hoursEval.mode === 'AWAY_MESSAGE') {
+      const lastAwayMs = conv.last_away_sent_at ? new Date(conv.last_away_sent_at).getTime() : 0;
+      const twoHoursMs = 2 * 60 * 60 * 1000;
+      if (Date.now() - lastAwayMs < twoHoursMs) {
+        return { conversation_id: conv.id, status: 'AFTER_HOURS_AWAY_COOLDOWN' };
+      }
+      const awayText = `${hoursEval.awayMessage}${storeUrl ? `\n\n🛍️ Compra 24/7 en nuestra tienda online: ${storeUrl}` : ''}`;
+      const delivery = await sendMerchantWhatsAppText(cfg, customerE164, awayText);
+      const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
+      await db
+        .prepare(
+          `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+           VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+        )
+        .run('amsg_' + uuidv4().substring(0, 10), conv.id, awayText, delivery.message_id ?? null, deliveryStatus, delivery.provider, nowIso());
+      await db
+        .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ?, last_away_sent_at = ? WHERE id = ?')
+        .run(awayText.slice(0, 160), nowIso(), nowIso(), conv.id);
+      return {
+        conversation_id: conv.id,
+        status: 'AFTER_HOURS_AWAY_SENT',
+        reply: awayText,
+        delivery_provider: delivery.provider
+      };
+    }
+  }
+
+  // Cargar historial reciente + métodos de envío para contextualizar al cerebro IA
+  const historyRows = (await db
+    .prepare('SELECT sender, body FROM agent_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 9')
+    .all(conv.id)) as Array<{ sender: string; body: string }>;
+  const history = historyRows.slice(1).reverse();
+
+  const deliveryRows = (await db
+    .prepare('SELECT type, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
+    .all(merchant.id)) as Array<{ type: string; fee_cents: number; eta_text: string | null }>;
+  const deliverySummary = deliveryRows.length
+    ? deliveryRows
+        .map((d) => {
+          const label = d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia';
+          return `${label} (${Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`;
+        })
+        .join(' · ')
+    : null;
+
+  const decision = await generateAgentDecision({
+    cfg,
+    merchant,
+    customerName: msg.customerName,
+    text: msg.text,
+    buttonReplyId: resolvedButtonReplyId,
+    catalog,
+    storeUrl,
+    deliverySummary,
+    history,
+    isAfterHoursNote: !hoursEval.isOpen && hoursEval.mode === 'AUTO_REPLY'
+  });
+
+  // Si la IA detectó conversación personal en modo COMMERCIAL_ONLY -> silenciar
+  if (decision.isPersonal && String(cfg.contact_filter_mode || '').toUpperCase() === 'COMMERCIAL_ONLY') {
+    await db.prepare("UPDATE agent_conversations SET contact_type = 'PERSONAL' WHERE id = ?").run(conv.id);
+    return { conversation_id: conv.id, status: 'IGNORED_PERSONAL', reason: 'AI_DETECTED_PERSONAL' };
+  }
+
+  // Derivación a asesor humano
+  if (decision.intent === 'HANDOFF' || resolvedButtonReplyId === 'HUMAN') {
+    await db.prepare("UPDATE agent_conversations SET taken_by_owner = TRUE, status = 'NEEDS_HELP' WHERE id = ?").run(conv.id);
+    const handoff =
+      decision.reply ||
+      `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`;
+    const delivery = await sendMerchantWhatsAppText(cfg, customerE164, handoff);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+      )
+      .run('amsg_' + uuidv4().substring(0, 10), conv.id, handoff, delivery.message_id ?? null, delivery.provider === 'SANDBOX' ? 'SANDBOX' : 'SENT', delivery.provider, nowIso());
+    return { conversation_id: conv.id, status: 'HANDED_TO_OWNER', reply: handoff, delivery_provider: delivery.provider, engine: decision.engine };
+  }
+
+  const matched = decision.productId ? catalog.find((p) => p.product_id === decision.productId) : undefined;
+  const orderQty = Math.max(1, Math.min(20, decision.qty || 1));
+  const buyIntent = decision.shouldCreateOrder || Boolean(resolvedButtonReplyId?.startsWith('ORDER:'));
+  const greet = cfg.tone === 'PROFESIONAL' ? `Estimado/a ${msg.customerName},` : cfg.tone === 'DIRECTO' ? `Hola ${msg.customerName}:` : `¡Hola ${msg.customerName}!`;
+  const isFormal = merchant.ruc_verified === true;
+  const payHint =
+    isFormal && cfg.accept_kuota_payments
+      ? `puedes pagar con Yape/Plin (${cfg.yape_qr_label || merchant.business_name}) o con 360 Pay / Kuota Payments (boleta electrónica automática)`
+      : `puedes pagar escaneando nuestro QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'nuestro negocio'})`;
+
+  let replyText: string;
+  let paymentRequestId: string | null = null;
+  let storeOrderId: string | null = null;
+  let pay360Code: string | null = null;
+  let buttons: Array<{ id: string; title: string }> = decision.buttons.length ? decision.buttons : [];
+
+  const matchedOutOfStock = Boolean(matched && matched.available_stock !== null && matched.available_stock <= 0);
+  const inStockCatalog = catalog.filter((p) => p.available_stock === null || p.available_stock > 0);
+
+  if (matched && matchedOutOfStock) {
+    const alternatives = inStockCatalog
+      .filter((p) => p.product_id !== matched!.product_id)
+      .sort((a, b) => (a.category === matched!.category ? -1 : 0) - (b.category === matched!.category ? -1 : 0))
+      .slice(0, 2);
+    if (alternatives.length > 0) {
+      const altLines = alternatives.map((a) => `• ${a.name}: ${formatSoles(a.price_cents)}`).join('\n');
+      replyText = `${greet} En este momento *${matched.name}* está agotado. Te propongo estas alternativas disponibles ahora:\n${altLines}${storeUrl ? `\n🛍️ Ver tienda: ${storeUrl}` : ''}`;
+      buttons = [
+        ...alternatives.map((a) => ({ id: `ORDER:${a.product_id}`, title: a.name.slice(0, 20) })),
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ];
+    } else {
+      replyText = `${greet} En este momento *${matched.name}* está agotado y no tenemos otras unidades en stock. ¿Quieres que te avise un asesor cuando repongamos?`;
+      buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
+  } else if (matched && buyIntent) {
+    const lineTotalCents = matched.price_cents * orderQty;
+    const itemLabel = orderQty > 1 ? `${orderQty}x ${matched.name}` : matched.name;
+    if (isFormal && liveStore && cfg.accept_kuota_payments) {
+      const created = await createAgenticOrder({
+        slug: liveStore.slug,
+        items: [{ product_id: matched.product_id, qty: orderQty }],
+        buyerName: msg.customerName,
+        buyerPhone: customerE164,
+        channel: 'WHATSAPP',
+        paymentMethod: 'PAY360_COUPON',
+        deliveryType: 'PICKUP',
+        autoMarkPaid: false
+      });
+      if (created.ok) {
+        storeOrderId = created.order.id;
+        pay360Code = created.payment?.payment_code ?? null;
+        const reqId = 'apay_' + uuidv4().substring(0, 10);
+        paymentRequestId = reqId;
+        await db.tx(async () => {
+          await db
+            .prepare(
+              `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, 'KUOTA_PAYMENTS', 'PENDING', NULL, ?)`
+            )
+            .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, lineTotalCents, `${itemLabel} (${storeOrderId})`, ts);
+          await db
+            .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
+            .run(`${itemLabel} · ${storeOrderId}`, lineTotalCents, conv.id);
+        });
+        const trackLink = `${origin}/t/${liveStore.slug}?order=${storeOrderId}`;
+        replyText = `${greet} Creamos tu pedido *${storeOrderId}* (${itemLabel}) por *${formatSoles(lineTotalCents)}* con stock reservado por 24 h.\n\n💳 *Pago con 360 Pay:*\n1. Abre tu banco o Yape (Yapear Servicios) → *360pay*\n2. Ingresa el código: *${pay360Code}*\n\n🔗 Sigue tu pedido y boleta automática aquí: ${trackLink}`;
+        buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+      } else {
+        replyText = `${greet} ${created.message}`;
+        buttons = [{ id: 'CATALOG', title: 'Ver catálogo' }, { id: 'HUMAN', title: 'Hablar con asesor' }];
+      }
+    } else {
+      const reqId = 'apay_' + uuidv4().substring(0, 10);
+      const saleId = 'sale_' + uuidv4().substring(0, 10);
+      paymentRequestId = reqId;
+      await db.tx(async () => {
+        await db
+          .prepare(
+            `INSERT INTO sales (id, merchant_id, source, amount_cents, concept, payer_name, channel_type, status, verified, occurred_at)
+             VALUES (?, ?, 'AGENT_QR', ?, ?, ?, 'ONLINE', 'PENDING', 0, ?)`
+          )
+          .run(saleId, merchant.id, lineTotalCents, itemLabel, msg.customerName, ts);
+        await db
+          .prepare(
+            `INSERT INTO agent_payment_requests (id, merchant_id, conversation_id, customer_name, customer_phone, amount_cents, concept, method, status, sale_id, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, 'YAPE_PLIN_QR', 'PENDING', ?, ?)`
+          )
+          .run(reqId, merchant.id, conv.id, msg.customerName, customerE164, lineTotalCents, itemLabel, saleId, ts);
+        await db
+          .prepare("UPDATE agent_conversations SET status = 'WAITING_PAYMENT', order_summary = ?, order_amount_cents = ? WHERE id = ?")
+          .run(itemLabel, lineTotalCents, conv.id);
+      });
+      replyText = `${greet} Reservamos ${itemLabel} por *${formatSoles(lineTotalCents)}*. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
+      buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
+  } else if (matched) {
+    if (cfg.auto_send_photos !== false && matched.photos?.[0] && /^https:\/\//i.test(matched.photos[0])) {
+      await sendMerchantWhatsAppImage(cfg, customerE164, matched.photos[0], `${matched.name} · ${formatSoles(matched.price_cents)}`).catch(() => {});
+    }
+    const stockNote = matched.available_stock !== null ? ` (Stock disponible: ${matched.available_stock})` : '';
+    replyText =
+      decision.reply ||
+      `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo responde "1" o "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\n🛍️ Tienda: ${storeUrl}` : ''}`;
+    buttons = [
+      { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
+      { id: 'CATALOG', title: 'Ver catálogo' },
+      { id: 'HUMAN', title: 'Hablar con asesor' }
+    ];
+  } else if (decision.reply) {
+    replyText = decision.reply;
+    if (!buttons.length) {
+      buttons = inStockCatalog.length
+        ? [...inStockCatalog.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })), { id: 'HUMAN', title: 'Hablar con asesor' }]
+        : [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+    }
+  } else if (inStockCatalog.length > 0) {
+    const top = inStockCatalog
+      .slice(0, 3)
+      .map((p) => `• ${p.name}: ${formatSoles(p.price_cents)}${p.available_stock !== null ? ` (${p.available_stock} disp.)` : ''}`)
+      .join('\n');
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'} (${cfg.schedule_text || 'Lun–Sáb'}). Destacados de hoy:\n${top}${storeUrl ? `\n\n🛍️ Mira todo el catálogo online: ${storeUrl}` : ''}\nElige una opción o dime qué deseas pedir.`;
+    buttons = [
+      ...inStockCatalog.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })),
+      { id: 'HUMAN', title: 'Hablar con asesor' }
+    ];
+  } else {
+    replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}.${storeUrl ? ` Visita nuestra tienda: ${storeUrl}` : ''} Cuéntame qué producto buscas y te ayudo al instante.`;
+    buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
+  }
+
+  const delivery =
+    buttons.length > 0
+      ? await sendMerchantWhatsAppInteractive(cfg, customerE164, replyText, buttons, 'Atendido por Kuota')
+      : await sendMerchantWhatsAppText(cfg, customerE164, replyText);
+  const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
+
+  await db
+    .prepare(
+      `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+       VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+    )
+    .run('amsg_' + uuidv4().substring(0, 10), conv.id, replyText, delivery.message_id ?? null, deliveryStatus, delivery.provider, nowIso());
+  await db
+    .prepare('UPDATE agent_conversations SET last_message = ?, last_message_at = ?, last_options_json = ? WHERE id = ?')
+    .run(replyText.slice(0, 160), nowIso(), buttons.length > 0 ? JSON.stringify(buttons) : null, conv.id);
+
+  return {
+    conversation_id: conv.id,
+    matched_product: matched?.name ?? null,
+    out_of_stock: matchedOutOfStock,
+    payment_request_id: paymentRequestId,
+    store_order_id: storeOrderId,
+    pay360_code: pay360Code,
+    store_url: storeUrl,
+    reply: replyText,
+    buttons,
+    wamid: delivery.message_id ?? null,
+    delivery_status: deliveryStatus,
+    delivery_provider: delivery.provider
+  };
+}

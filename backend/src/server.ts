@@ -17,7 +17,7 @@ const server = app.listen(PORT, () => {
       level: 'info',
       event: 'server_started',
       port: PORT,
-      version: '4.6.0',
+      version: '4.7.0',
       msg: `Kuota Backend API running on http://localhost:${PORT}/api/v1`
     })
   );

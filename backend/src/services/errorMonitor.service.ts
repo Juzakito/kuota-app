@@ -6,6 +6,7 @@
 //     KUOTA_CONTACT_EMAIL) con enfriamiento de 30 minutos para no inundar la bandeja.
 //   - Expone un resumen para /api/v1/internal/ops/errors y la pestaña "Errores" de /ops.
 import type { NextFunction, Request, Response } from 'express';
+import { db } from '../db/client.js';
 import { opsEmail } from './complaints.js';
 import { esc, sendMail } from './mailer.js';
 
@@ -107,6 +108,7 @@ export function recordServerError(
   };
   recent.push(event);
   pruneWindow(now);
+  persistEvent(event);
   const key = `${event.method} ${event.route}`;
   const prev = totals.get(key);
   totals.set(key, { count: (prev?.count || 0) + 1, last_at: now, last_status: event.status });
@@ -155,6 +157,84 @@ export function resetErrorMonitor() {
   totals.clear();
   lastAlertAt = 0;
   alertsSent = 0;
+}
+
+// ── v4.7 · Historial persistente en public.server_error_events (sobrevive a despliegues) ─────────
+const RETENTION_DAYS = 30;
+const pendingWrites = new Set<Promise<unknown>>();
+let lastPruneAt = 0;
+
+function persistEvent(event: ServerErrorEvent) {
+  const write = (async () => {
+    try {
+      await db
+        .prepare('INSERT INTO public.server_error_events (occurred_at, method, route, status, request_id) VALUES (?, ?, ?, ?, ?)')
+        .run(new Date(event.ts).toISOString(), event.method, event.route, event.status, event.request_id);
+      if (event.ts - lastPruneAt > 60 * 60_000) {
+        lastPruneAt = event.ts;
+        await db.prepare(`DELETE FROM public.server_error_events WHERE occurred_at < now() - interval '${RETENTION_DAYS} days'`).run();
+      }
+    } catch {
+      /* el monitor nunca debe romper la respuesta ni generar otro 5xx (BD caída, tabla aún sin migrar) */
+    }
+  })();
+  pendingWrites.add(write);
+  void write.finally(() => pendingWrites.delete(write));
+}
+
+/** Solo para pruebas: espera a que terminen las escrituras pendientes del historial. */
+export async function flushErrorPersistence() {
+  await Promise.all([...pendingWrites]);
+}
+
+/** Resumen en memoria + historial persistente (24 h, 7 días y rutas más afectadas) para /ops. */
+export async function errorMonitorReport(now = Date.now()) {
+  const live = errorMonitorSnapshot(now);
+  try {
+    const counts = (await db
+      .prepare(
+        `SELECT count(*) FILTER (WHERE occurred_at >= now() - interval '24 hours')::int AS d1,
+                count(*) FILTER (WHERE occurred_at >= now() - interval '7 days')::int AS d7,
+                count(*)::int AS d30
+         FROM public.server_error_events`
+      )
+      .get()) as { d1: number; d7: number; d30: number } | undefined;
+    const top = (await db
+      .prepare(
+        `SELECT method || ' ' || route AS route, count(*)::int AS count, max(occurred_at) AS last_at
+         FROM public.server_error_events
+         WHERE occurred_at >= now() - interval '7 days'
+         GROUP BY method, route
+         ORDER BY count(*) DESC
+         LIMIT 10`
+      )
+      .all()) as Array<{ route: string; count: number; last_at: string }>;
+    const latest = (await db
+      .prepare(
+        `SELECT occurred_at, method, route, status, request_id
+         FROM public.server_error_events
+         ORDER BY occurred_at DESC
+         LIMIT 25`
+      )
+      .all()) as Array<{ occurred_at: string; method: string; route: string; status: number; request_id: string | null }>;
+    return {
+      ...live,
+      persistent: true,
+      last_24h: Math.max(live.last_24h, Number(counts?.d1 || 0)),
+      last_7d: Number(counts?.d7 || 0),
+      last_30d: Number(counts?.d30 || 0),
+      top_routes_7d: top.map((r) => ({ route: r.route, count: Number(r.count), last_at: new Date(r.last_at).toISOString() })),
+      recent: latest.map((e) => ({
+        at: new Date(e.occurred_at).toISOString(),
+        method: e.method,
+        route: e.route,
+        status: Number(e.status),
+        request_id: e.request_id
+      }))
+    };
+  } catch {
+    return { ...live, persistent: false, last_7d: null, last_30d: null, top_routes_7d: [] as Array<{ route: string; count: number; last_at: string }> };
+  }
 }
 
 /** Middleware: al terminar cada respuesta >= 500 la registra con su ruta normalizada. */
