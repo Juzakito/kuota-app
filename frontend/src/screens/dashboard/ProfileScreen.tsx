@@ -783,7 +783,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                     : profile?.settlement_account
                       ? `${profile.settlement_account.bank} · ${profile.settlement_account.account_masked}`
                       : isFormal
-                        ? 'Configura tu banco y CCI para abonos 48 h'
+                        ? 'Configura tu banco y CCI para abonos 48 h hábiles'
                         : 'Disponible al formalizar tu negocio'}
                 </p>
               </div>

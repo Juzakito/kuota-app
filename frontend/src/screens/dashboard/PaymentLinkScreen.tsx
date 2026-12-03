@@ -628,7 +628,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
               <b className="text-xl text-[#1a3bb0] tabular-nums">{formatSoles(link.amount_cents)}</b>
             </div>
             <div className="flex justify-between gap-3 text-xs">
-              <span className="text-[#4a5f7e]">Recibes neto (48 h):</span>
+              <span className="text-[#4a5f7e]">Recibes neto (48 h hábiles):</span>
               <b className="text-emerald-700">{formatSoles(link.net_cents)}</b>
             </div>
           </div>
@@ -735,7 +735,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
           </h3>
           <p className="text-3xl font-black text-[#1a3bb0] tabular-nums">{formatSoles(link.amount_cents)}</p>
           <p className="text-xs text-[#4a5f7e]">
-            Abono neto programado en 48 h: <strong className="text-emerald-700">{formatSoles(link.net_cents)}</strong>.
+            Abono neto programado en 48 h hábiles: <strong className="text-emerald-700">{formatSoles(link.net_cents)}</strong>.
           </p>
           <div className="p-3 rounded-2xl bg-[#eff3ff] text-xs text-[#00248b] flex items-center justify-center gap-2 font-semibold">
             <FileText size={15} className="shrink-0" />

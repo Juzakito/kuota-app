@@ -125,14 +125,16 @@ def check_findings():
 
     # FND-05: plazo de liquidación
     ambiguo = any_file_matches(['frontend/src/**/*.tsx'], r'h[aá]biles vs calendario')
-    habiles = any_file_matches(['frontend/src/**/*.tsx'], r'48 horas h[aá]biles')
+    config_ts = read('backend/src/security/config.ts') or ''
+    pendiente = "'PENDING_360_VALIDATION'" in config_ts
     if ambiguo:
         estado, detalle = 'VIGENTE', f'La UI aún declara el cómputo de horas "pendiente de validar" (`{ambiguo}`).'
-    elif habiles:
-        estado, detalle = 'REVISAR', (f'La UI ahora afirma "48 horas hábiles" (`{habiles}`) sin SLA formal en el código: '
-                                      'confirmar el plazo con 360Pay y registrarlo.')
+    elif pendiente:
+        estado, detalle = 'REVISAR', ('Los textos ya dicen "48 horas hábiles" (máximo legal, BCRP Circular 0026-2026), pero '
+                                      '`KUOTA_SETTLEMENT_CALENDAR_MODE` sigue por defecto en `PENDING_360_VALIDATION`: falta '
+                                      'confirmar por escrito el plazo contractual con 360Pay.')
     else:
-        estado, detalle = 'REVISAR', 'No se encontró texto de plazo de liquidación en el frontend.'
+        estado, detalle = 'MITIGADO', 'El modo de cómputo del plazo ya no está pendiente de validación en `config.ts`.'
     results.append({'id': 'FND-05', 'titulo': 'Plazo de liquidación de 48 horas', 'estado': estado, 'detalle': detalle})
 
     # FND-06: bitácora WORM y privilegios de BD

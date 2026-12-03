@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-03 20:59 UTC  
+> **Generado:** 2026-12-03 21:12 UTC  
 > **Versión de la app en el código:** v4.5.0 (2026-12-02)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -59,7 +59,7 @@
 | **FND-02** | Aislamiento multi-tenant solo en la capa de aplicación | `VIGENTE` | No hay `ENABLE ROW LEVEL SECURITY` en migraciones ni en el código: el aislamiento sigue dependiendo de `WHERE merchant_id`. |
 | **FND-03** | Simulación de liquidación en producción | `MITIGADO` | `devRouter` solo se monta si `!config.isProd` (backend/src/app.ts): en producción `/api/v1/dev/*` responde 404, como pedía el criterio de aceptación. |
 | **FND-04** | Comisión mínima fija en micro-transacciones | `VIGENTE` | `MIN_FEE_CENTS = 450` (S/ 4.50). |
-| **FND-05** | Plazo de liquidación de 48 horas | `REVISAR` | La UI ahora afirma "48 horas hábiles" (`frontend/src/components/HelpFab.tsx`) sin SLA formal en el código: confirmar el plazo con 360Pay y registrarlo. |
+| **FND-05** | Plazo de liquidación de 48 horas | `REVISAR` | Los textos ya dicen "48 horas hábiles" (máximo legal, BCRP Circular 0026-2026), pero `KUOTA_SETTLEMENT_CALENDAR_MODE` sigue por defecto en `PENDING_360_VALIDATION`: falta confirmar por escrito el plazo contractual con 360Pay. |
 | **FND-06** | Bitácora WORM y superusuario de base de datos | `VIGENTE` | Ninguna migración revoca privilegios sobre `audit_log`: la protección sigue dependiendo de triggers. |
 
 **Leyenda:** `VIGENTE` = la evidencia del hallazgo sigue en el código. `MITIGADO` = el código ya aplica la recomendación. `REVISAR` = la evidencia cambió o no se encontró; requiere lectura humana.

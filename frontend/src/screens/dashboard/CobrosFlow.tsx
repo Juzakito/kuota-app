@@ -595,7 +595,7 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
           </div>
         </div>
         <div className="flex items-center justify-between text-xs pt-2 border-t border-white/15">
-          <span className="text-blue-100">Te llega en 48 h:</span>
+          <span className="text-blue-100">Te llega en 48 h hábiles:</span>
           <strong className="font-black">{soles(overview?.pending_48h_cents ?? 0)}</strong>
         </div>
       </section>

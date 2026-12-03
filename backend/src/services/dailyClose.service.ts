@@ -232,7 +232,7 @@ export async function buildDailyCloseReport(merchantId: string, targetDate?: str
     lines.push('', `⭐ Destacado: ${topConcept.label} (${formatSoles(topConcept.cents)})`);
   }
   if (pending48hCents > 0) {
-    lines.push(`🏦 Por abonar en 48 h: ${formatSoles(pending48hCents)}`);
+    lines.push(`🏦 Por abonar en 48 h hábiles: ${formatSoles(pending48hCents)}`);
   }
   if (lowStockItems.length > 0) {
     const names = lowStockItems

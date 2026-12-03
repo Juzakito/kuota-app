@@ -3,7 +3,7 @@
 > **Commit de Referencia:** `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`  
 > **Rama:** `fix/proveedor-inicio-conciliacion`  
 > **Fecha de Auditoría:** 14 de Noviembre de 2026
-> **Actualizado:** 3 de Diciembre de 2026 contra v4.5.0 (FND-03 mitigado, FND-05 con nota de estado). El estado vivo de cada hallazgo está en el informe 08.
+> **Actualizado:** 3 de Diciembre de 2026 contra v4.5.0 (FND-03 mitigado, FND-05 con la referencia normativa del plazo). El estado vivo de cada hallazgo está en el informe 08.
 
 Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vectores de riesgo identificados durante la auditoría estática del repositorio, acompañados de su análisis de causa raíz, escenarios de abuso y recomendaciones de remediación.
 
@@ -109,7 +109,8 @@ Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vect
   - Commit: `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`
 - **Evidencia en Código:**
   La UI muestra: *"Plazo estimado cumplido: Se conserva el estado Por confirmar a la espera de evidencia formal de 360Pay (plazo real y cómputo de horas hábiles vs calendario pendientes de validar con 360)"*.
-- **Actualización 2026-12-03 (v4.5.0):** la ayuda de la app (`frontend/src/components/HelpFab.tsx`) ahora afirma que Kuota liquida "en 48 horas hábiles" cuando se conecte el banco. El código sigue sin un SLA formal ni calendario bancario (`config.ts`), y el plazo no está confirmado con 360Pay. **Estado: REVISAR.** Decisión pendiente del equipo: confirmar por escrito con 360Pay si son horas hábiles o calendario, y recién entonces fijar la fecha estimada de abono. Hasta entonces el texto es una promesa sin respaldo contractual.
+- **Actualización 2026-12-03:** la norma ya fija el máximo. La Circular 0026-2026 del BCRP (Reglamento del Servicio de Aceptación de Pagos, publicada el 3-oct-2026) establece que la liquidación a los comercios no debe exceder las **48 horas hábiles** posteriores a la transacción, salvo fraude, contracargos, controversias, fallas técnicas o requerimiento de autoridad; en esos casos hay que explicar la retención al comercio dentro del día hábil siguiente. Los aceptadores tienen hasta el 1 de enero de 2027 para adecuarse (con hasta 90 días calendario adicionales si lo piden al BCRP). Los textos de la app se unificaron a "48 h hábiles" y la nota de SLA del backend cita este máximo legal.
+- **Pendiente (REVISAR):** (1) el plazo contractual concreto con 360Pay sigue sin confirmarse por escrito (`KUOTA_SETTLEMENT_CALENDAR_MODE` = `PENDING_360_VALIDATION`); (2) no existe calendario bancario de feriados, así que la fecha estimada de abono sigue calculándose en horas corridas; (3) consultar con asesoría legal si Kuota califica como "aceptador de pagos" o queda en la excepción de quien no contrata con el comercio ni gestiona la liquidación.
 - **Escenario de Falla:**
   Si un cliente paga un viernes a las 18:00, las 48 horas calendario vencen el domingo a las 18:00. Si 360Pay liquida en 48 horas **hábiles**, el abono recién ocurrirá el martes o miércoles siguiente. Durante ese lapso, el comercio asumirá un retraso o incumplimiento de Kuota, generando fricción y saturación del canal de soporte.
 - **Causa Raíz:** Falta de formalización contractual y técnica del SLA de liquidación con 360Pay en el código.

@@ -225,7 +225,7 @@ storePageRouter.get('/:slug', async (req, res) => {
       <div class="top-row">
         <div class="logo">${store.logo_url ? `<img src="${esc(store.logo_url)}" alt="${esc(store.title)}" />` : esc(String(store.title || 'K').slice(0, 1).toUpperCase())}</div>
         <div>
-          <div class="badge">✓ Comercio formal verificado · 360 Pay (48 h) · Boleta automática</div>
+          <div class="badge">✓ Comercio formal verificado · 360 Pay (48 h hábiles) · Boleta automática</div>
           <h1>${esc(store.title)}</h1>
           <p class="sub">${esc(store.tagline || 'Catálogo oficial · Precios en soles con IGV incluido')}</p>
         </div>
