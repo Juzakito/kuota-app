@@ -108,12 +108,13 @@ describe('Migraciones', () => {
         '0042_v3_8_cashier_live_and_indexes.sql',
         '0043_v3_9_fiado_and_expenses.sql',
         '0044_v4_0_goals_and_barcodes.sql',
-        '0045_v4_7_server_error_events.sql'
+        '0045_v4_7_server_error_events.sql',
+        '0046_v4_7_role_grants_hardening.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 45);
+    assert.equal(again!.n, 46);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {
@@ -142,8 +143,15 @@ describe('Aislamiento del módulo de pagos (roles)', () => {
     const merchants = await asRole('kuota_payments_rw', 'SELECT id, kyc_status FROM public.merchant_profiles LIMIT 1');
     assert.equal(merchants.length, 1);
     await assert.rejects(asRole('kuota_payments_rw', 'SELECT * FROM public.credit_purchases'), /permission denied/);
+    await assert.rejects(asRole('kuota_payments_rw', 'SELECT * FROM public.complaints'), /permission denied/);
+    await assert.rejects(asRole('kuota_payments_rw', 'SELECT * FROM public.server_error_events'), /permission denied/);
     await assert.rejects(asRole('kuota_payments_rw', "UPDATE public.merchant_profiles SET kyc_status = 'APPROVED'"), /permission denied/);
     await assert.rejects(asRole('kuota_payments_rw', 'UPDATE public.credit_scores SET level = 6'), /permission denied/);
+    const openpayRows = await asRole(
+      'kuota_payments_rw',
+      "INSERT INTO openpay_webhook_events (event_id, type, status) VALUES ('evt_role_test', 'charge.succeeded', 'received') ON CONFLICT (event_id) DO NOTHING RETURNING event_id"
+    );
+    assert.equal(openpayRows.length, 1);
   });
 });
 

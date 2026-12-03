@@ -1,6 +1,6 @@
 import express, { type NextFunction, type Request, type Response } from 'express';
 import cors from 'cors';
-import { db, initDatabase } from './db/database.js';
+import { db, initDatabase, paymentsDb } from './db/database.js';
 import { publicRouter } from './routes/public.routes.js';
 import { onboardingRouter } from './routes/onboarding.routes.js';
 import { merchantRouter } from './routes/merchant.routes.js';
@@ -166,6 +166,14 @@ export async function createApp() {
       dbOk = false;
     }
     const dbLatencyMs = Date.now() - t0;
+    const tp0 = Date.now();
+    let payDbOk = true;
+    try {
+      await paymentsDb.get('SELECT 1 AS ok');
+    } catch {
+      payDbOk = false;
+    }
+    const payDbLatencyMs = Date.now() - tp0;
     const openwaBase = String(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL || '').trim().replace(/\/+$/, '');
     let openwa: 'ok' | 'degraded' | 'not_configured' = 'not_configured';
     if (openwaBase) {
@@ -179,11 +187,13 @@ export async function createApp() {
         openwa = 'degraded';
       }
     }
-    res.status(dbOk ? 200 : 503).json({
-      status: dbOk ? 'ok' : 'degraded',
+    const allDbOk = dbOk && payDbOk;
+    res.status(allDbOk ? 200 : 503).json({
+      status: allDbOk ? 'ok' : 'degraded',
       version: '4.7.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
+        postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa }
       },
       uptime_sec: Math.round(process.uptime()),

@@ -16,6 +16,7 @@ import { formatSoles, nowIso } from '../security/time.js';
 import { randomId } from '../security/crypto.js';
 import { notifyComplaintResponded } from '../services/complaints.js';
 import { errorMonitorReport } from '../services/errorMonitor.service.js';
+import { mailEnabled } from '../services/mailer.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
 export const internalRouter = Router();
@@ -502,8 +503,17 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   const diditReady = Boolean(process.env.DIDIT_API_KEY && process.env.DIDIT_WEBHOOK_SECRET && process.env.DIDIT_WORKFLOW_ID);
   const playIntegrityReady = Boolean(process.env.KUOTA_PLAY_INTEGRITY_KEY);
   const sunatOseReady = Boolean(process.env.KUOTA_SUNAT_TOKEN || process.env.NUBEFACT_TOKEN || process.env.KUOTA_OSE_TOKEN);
-  const openwaReady = Boolean(process.env.OPENWA_GATEWAY_URL);
+  const openwaReady = Boolean(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL);
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
+  const paymentsDbIsolated = Boolean(process.env.PAYMENTS_DATABASE_URL);
+  const mailReady = mailEnabled();
+  let payDbPingOk = false;
+  try {
+    await db.get('SELECT 1 AS ok');
+    payDbPingOk = true;
+  } catch {
+    payDbPingOk = false;
+  }
 
   const checks = [
     {
@@ -589,6 +599,25 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
       ok: opsAlertReady,
       required: false,
       detail: opsAlertReady ? 'Webhook de alertas críticas activo.' : 'Opcional: agrega KUOTA_OPS_ALERT_WEBHOOK_URL para recibir alertas DEGRADED.'
+    },
+    {
+      id: 'payments_db_isolated',
+      label: 'Credencial aislada de pagos (PAYMENTS_DATABASE_URL / kuota_payments_rw)',
+      ok: paymentsDbIsolated && payDbPingOk,
+      required: false,
+      detail:
+        paymentsDbIsolated && payDbPingOk
+          ? 'Pool de pagos conectado con usuario dedicado de privilegio mínimo.'
+          : 'Configura PAYMENTS_DATABASE_URL con un usuario miembro de kuota_payments_rw.'
+    },
+    {
+      id: 'mail_provider_live',
+      label: 'Proveedor de correo transaccional (SMTP / Resend)',
+      ok: mailReady,
+      required: false,
+      detail: mailReady
+        ? 'Proveedor de correo configurado para Libro de Reclamaciones y avisos.'
+        : 'Configura KUOTA_SMTP_URL o RESEND_API_KEY (+ KUOTA_MAIL_FROM).'
     }
   ];
 
