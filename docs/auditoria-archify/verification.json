@@ -1,10 +1,9 @@
 {
-  "generado": "2026-12-03 22:03 UTC",
-  "version_app": "v4.6.0",
+  "generado": "2026-12-03 22:44 UTC",
+  "version_app": "v4.7.0",
   "fecha_version": "2026-12-03",
-  "endpoints_en_codigo": 274,
+  "endpoints_en_codigo": 258,
   "endpoints_por_archivo": {
-    "agent.routes.ts": 16,
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
     "agentProtocol.routes.ts": 12,
@@ -35,7 +34,7 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 44,
+  "migraciones": 45,
   "pruebas_backend": 15,
   "pruebas_frontend": 1,
   "hallazgos": [
@@ -67,7 +66,7 @@
       "id": "FND-05",
       "titulo": "Plazo de liquidación de 48 horas",
       "estado": "REVISAR",
-      "detalle": "La UI ahora afirma \"48 horas hábiles\" (`frontend/src/components/HelpFab.tsx`) sin SLA formal en el código: confirmar el plazo con 360Pay y registrarlo."
+      "detalle": "Los textos ya dicen \"48 horas hábiles\" (máximo legal, BCRP Circular 0026-2026), pero `KUOTA_SETTLEMENT_CALENDAR_MODE` sigue por defecto en `PENDING_360_VALIDATION`: falta confirmar por escrito el plazo contractual con 360Pay."
     },
     {
       "id": "FND-06",
