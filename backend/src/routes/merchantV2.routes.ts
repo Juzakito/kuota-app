@@ -724,7 +724,7 @@ merchantV2Router.get('/v2/products', async (req, res) => {
     {
       code: 'KUOTA_POS',
       name: 'Kuota POS',
-      tagline: 'Cobra con tarjeta al 1 % + IGV, liquidación en 48 h y boleta automática.',
+      tagline: 'Cobra con tarjeta al 1 % + IGV, liquidación en 48 h hábiles y boleta automática.',
       phase: 1,
       status: !isFormal ? 'REQUIRES_RUC' : posActive ? 'ACTIVE' : 'AVAILABLE',
       chip: !isFormal ? 'Requiere RUC' : posActive ? 'Activo' : 'Disponible',
@@ -775,7 +775,7 @@ merchantV2Router.get('/v2/products', async (req, res) => {
       bullets: [
         'Publica tu tienda /t/tu-negocio en menos de 10 minutos desde Mi catálogo (V5).',
         'Protocolos abiertos UCP y MCP: vende al Agente Kuota, ChatGPT, Gemini y web.',
-        'Cobro directo con 360 Pay en 48 h (cero custodia de Kuota) y boleta automática.'
+        'Cobro directo con 360 Pay en 48 h hábiles (cero custodia de Kuota) y boleta automática.'
       ],
       interest_saved: interestSet.has('AGENTIC_STORE')
     },

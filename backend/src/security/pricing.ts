@@ -46,7 +46,7 @@ export const PLANS: Record<PlanId, Plan> = {
     annual_price_cents: 80000,
     max_tx_cents: 500_000,
     users: 1,
-    features: ['Hasta S/ 5,000 por transacción', 'Cobro por QR y código de pago', 'Boleta automática al confirmar pago', 'Liquidación en 48 h']
+    features: ['Hasta S/ 5,000 por transacción', 'Cobro por QR y código de pago', 'Boleta automática al confirmar pago', 'Liquidación en 48 h hábiles']
   },
   PRO: {
     id: 'PRO',

@@ -565,7 +565,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                   </div>
                   <div>
                     <strong className="text-[#0b2545] block">Cuenta de abono blindada</strong>
-                    Protege el registro y cualquier cambio de tu cuenta bancaria (CCI) donde llegan tus liquidaciones en 48 h.
+                    Protege el registro y cualquier cambio de tu cuenta bancaria (CCI) donde llegan tus liquidaciones en 48 h hábiles.
                   </div>
                 </div>
 

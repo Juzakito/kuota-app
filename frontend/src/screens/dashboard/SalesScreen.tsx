@@ -763,7 +763,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           {settlements?.ruc_required ? (
             <div className="p-5 rounded-3xl bg-white border border-amber-200 text-center space-y-3">
               <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center"><Lock size={22} /></div>
-              <h2 className="text-base font-black text-[#0b2545]">Liquidaciones en 48 h</h2>
+              <h2 className="text-base font-black text-[#0b2545]">Liquidaciones en 48 h hábiles</h2>
               <p className="text-xs text-[#4a5f7e]">Disponibles para comercios formales que cobran con Kuota POS.</p>
               {onOpenFormalize && (
                 <button type="button" onClick={onOpenFormalize} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer">
@@ -776,7 +776,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] space-y-2.5">
                 <div className="flex items-center justify-between">
                   <div>
-                    <p className="text-[10px] font-bold uppercase text-[#4a5f7e]">Por abonar en 48 h</p>
+                    <p className="text-[10px] font-bold uppercase text-[#4a5f7e]">Por abonar en 48 h hábiles</p>
                     <p className="text-xl font-black text-[#00248b]">{soles(settlements?.pending_48h_cents || 0)}</p>
                     <p className="text-[10px] text-[#4a5f7e] mt-0.5">{settlements?.destination_account || 'Cuenta bancaria registrada'}</p>
                   </div>

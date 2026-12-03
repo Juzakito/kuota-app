@@ -340,7 +340,7 @@ export const FormalizationFlow: React.FC<FormalizationFlowProps> = ({
               <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><Landmark size={20} /></div>
               <div>
                 <h1 className="text-xl font-black text-[#0b2545]">Cuenta de abono</h1>
-                <p className="text-[11px] text-[#4a5f7e]">A nombre de tu RUC o representante. Aquí llegan tus cobros en 48 h.</p>
+                <p className="text-[11px] text-[#4a5f7e]">A nombre de tu RUC o representante. Aquí llegan tus cobros en 48 h hábiles.</p>
               </div>
             </div>
 
@@ -400,7 +400,7 @@ export const FormalizationFlow: React.FC<FormalizationFlowProps> = ({
               <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-2 text-xs">
                 <p className="font-black text-[#0b2545]">Lo que desbloqueaste hoy:</p>
                 {[
-                  'Kuota POS: cobra con tarjeta al 1% + IGV y liquida en 48 h',
+                  'Kuota POS: cobra con tarjeta al 1% + IGV y liquida en 48 h hábiles',
                   'Boletas electrónicas automáticas en cada pago (Ventas → Boletas)',
                   'Agente WhatsApp con cobros Kuota Payments'
                 ].map((item) => (

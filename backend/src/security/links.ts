@@ -179,7 +179,7 @@ export async function ownerView(l: LinkRow) {
     settlement_overdue: settlementOverdue,
     settlement_window_ms: windowMs,
     settlement_calendar_mode: config.settlementCalendarMode,
-    settlement_sla_note: 'Plazo real y cómputo (horas hábiles o calendario) pendientes de validar con 360pay.',
+    settlement_sla_note: 'Máximo legal: 48 horas hábiles (BCRP, Circular 0026-2026). El plazo contractual y el cómputo exacto con 360pay se confirman por escrito.',
     last_attempt_failed: Boolean(failedAttempt),
     last_attempt_reason: failedAttempt?.reason ?? null,
     url: link.status === 'ACTIVE' ? payUrl(link.token) : null,

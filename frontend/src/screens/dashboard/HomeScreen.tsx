@@ -438,7 +438,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
         {data.is_formal && (
           <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-emerald-200 font-bold">
-            <span>Te llega en 48 h: {soles(data.today_sales.pending_48h_cents)}</span>
+            <span>Te llega en 48 h hábiles: {soles(data.today_sales.pending_48h_cents)}</span>
             <ChevronRight size={15} />
           </div>
         )}

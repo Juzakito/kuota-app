@@ -304,7 +304,7 @@ export async function describeStorePublic(slug: string, origin: string) {
       auto_electronic_boleta: Boolean(store.ruc_verified),
       payment_mode: 'MODE_A_APPROVE_IN_BANK',
       payment_providers: ['360PAY'],
-      settlement_sla: '48h directo al comercio (sin custodia de Kuota)',
+      settlement_sla: '48 h hábiles directo al comercio (sin custodia de Kuota)',
       delivery_methods: store.delivery_methods,
       categories,
       product_count: products.length

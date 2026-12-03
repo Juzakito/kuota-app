@@ -150,7 +150,7 @@ export const ProfileNotificationsModal: React.FC<ProfileNotificationsModalProps>
           { k: 'validated_payments', label: 'Pagos validados Yape y Plin' },
           { k: 'pos', label: 'Cobros Kuota Payments / POS' },
           { k: 'agent', label: 'Actividad del Agente WhatsApp' },
-          { k: 'settlements', label: 'Liquidaciones y abonos 48 h' },
+          { k: 'settlements', label: 'Liquidaciones y abonos 48 h hábiles' },
           { k: 'product_news', label: 'Lanzamiento de nuevos productos' }
         ] as const
       ).map((row) => (

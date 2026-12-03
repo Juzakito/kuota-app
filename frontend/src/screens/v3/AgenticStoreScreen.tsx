@@ -373,7 +373,7 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
             </div>
             <h2 className="text-base font-black text-[#0b2545]">Solo comercios formales (RUC verificado)</h2>
             <p className="text-xs text-[#4a5f7e] leading-relaxed">
-              La Tienda Agentic Commerce cobra directo con 360 Pay (liquidación en 48 h sin custodia de Kuota), emite boletas electrónicas automáticas y se conecta por UCP y MCP a ChatGPT, Gemini y el Agente Kuota.
+              La Tienda Agentic Commerce cobra directo con 360 Pay (liquidación en 48 h hábiles sin custodia de Kuota), emite boletas electrónicas automáticas y se conecta por UCP y MCP a ChatGPT, Gemini y el Agente Kuota.
             </p>
             <button type="button" onClick={onOpenFormalize} className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer">
               Formalizar mi negocio ahora
