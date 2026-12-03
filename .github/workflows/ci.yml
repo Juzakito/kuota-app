@@ -26,7 +26,8 @@ jobs:
           cache-dependency-path: backend/package-lock.json
       - run: npm ci
       - run: npm run typecheck
-      - run: npx tsx --test --test-concurrency=1 test/platform.test.ts test/v2.test.ts test/v3.test.ts test/e2e.test.ts
+      # v4.6: las 15 suites (antes solo 4) en serie, incluidas hardening, payments-security, kyc y pay360.
+      - run: npm test
 
   frontend:
     name: Frontend Lint, Unit Tests & Build

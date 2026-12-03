@@ -1,5 +1,12 @@
 name: Kuota Postgres Nightly Backup
 
+# v4.6: el respaldo ya no "pasa en verde" sin respaldar nada.
+#   - Sin el secreto PROD_DATABASE_URL el job FALLA en rojo (antes terminaba en 7 s con éxito falso).
+#   - Cada respaldo se restaura automáticamente en un Postgres 18 desechable y se verifica
+#     (tablas y filas clave) antes de darlo por bueno.
+# Nota: el Postgres de Railway solo es accesible por red privada; para respaldar desde GitHub Actions
+# se necesita una URL pública (TCP Proxy) en PROD_DATABASE_URL, o usar los respaldos nativos de Railway.
+
 on:
   schedule:
     # 08:00 UTC = 03:00 hora de Lima (PE)
@@ -15,19 +22,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Verificar secreto PROD_DATABASE_URL
-        id: check
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
         run: |
           if [ -z "$PROD_DATABASE_URL" ]; then
-            echo "configured=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Configura el secreto PROD_DATABASE_URL en Settings -> Secrets -> Actions para activar backups automáticos diarios de Postgres."
-          else
-            echo "configured=true" >> "$GITHUB_OUTPUT"
+            echo "::error title=Sin respaldo de producción::Falta el secreto PROD_DATABASE_URL (Settings -> Secrets -> Actions). Hoy NO se generó ningún respaldo de Postgres."
+            exit 1
           fi
 
       - name: Instalar cliente PostgreSQL 18
-        if: steps.check.outputs.configured == 'true'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq postgresql-common ca-certificates curl
@@ -35,7 +38,6 @@ jobs:
           sudo apt-get install -y -qq postgresql-client-18
 
       - name: Generar respaldo comprimido (pg_dump custom)
-        if: steps.check.outputs.configured == 'true'
         env:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
@@ -44,19 +46,76 @@ jobs:
           mkdir -p backups
           OUT="backups/kuota-pg-${STAMP}.dump"
           pg_dump "$PROD_DATABASE_URL" --format=custom --compress=9 --no-owner --no-acl -f "$OUT"
+          if [ "$(stat -c%s "$OUT")" -lt 10240 ]; then
+            echo "::error::El respaldo pesa menos de 10 KB: probablemente está vacío o incompleto."
+            exit 1
+          fi
           if [ -n "$BACKUP_PASSPHRASE" ]; then
             openssl enc -aes-256-cbc -pbkdf2 -salt -in "$OUT" -out "${OUT}.enc" -pass env:BACKUP_PASSPHRASE
             rm -f "$OUT"
             echo "Respaldo cifrado generado: ${OUT}.enc"
           else
-            echo "Respaldo generado: ${OUT} (opcional: agrega BACKUP_PASSPHRASE para cifrado AES-256)."
+            echo "::warning::Respaldo SIN cifrar: agrega el secreto BACKUP_PASSPHRASE para cifrado AES-256."
           fi
           ls -lh backups/
 
       - name: Subir artefacto con retención de 30 días
-        if: steps.check.outputs.configured == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: kuota-postgres-backup-${{ github.run_id }}
           path: backups/
           retention-days: 30
+
+  restore-verify:
+    name: Verificar restauración del respaldo
+    needs: pg-dump
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: restore_drill_password
+          POSTGRES_DB: kuota_restore
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Descargar respaldo recién generado
+        uses: actions/download-artifact@v4
+        with:
+          name: kuota-postgres-backup-${{ github.run_id }}
+          path: backups
+
+      - name: Instalar cliente PostgreSQL 18
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-common ca-certificates curl
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+          sudo apt-get install -y -qq postgresql-client-18
+
+      - name: Restaurar en Postgres 18 desechable y verificar
+        env:
+          BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
+          RESTORE_URL: postgres://postgres:restore_drill_password@127.0.0.1:5432/kuota_restore
+        run: |
+          FILE=$(ls backups/* | head -n 1)
+          if [ "${FILE##*.}" = "enc" ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -in "$FILE" -out backups/restore.dump -pass env:BACKUP_PASSPHRASE
+            FILE=backups/restore.dump
+          fi
+          # Extensiones o roles ausentes generan avisos; la verificación real son los conteos de abajo.
+          pg_restore --no-owner --no-acl --dbname="$RESTORE_URL" "$FILE" || echo "::warning::pg_restore reportó avisos (revisar log)."
+          TABLES=$(psql "$RESTORE_URL" -tAc "SELECT count(*) FROM information_schema.tables WHERE table_schema IN ('public','payments')")
+          MERCHANTS=$(psql "$RESTORE_URL" -tAc "SELECT count(*) FROM public.merchant_profiles" 2>/dev/null || echo "ERROR")
+          AUDIT=$(psql "$RESTORE_URL" -tAc "SELECT count(*) FROM payments.audit_log" 2>/dev/null || echo "n/d")
+          echo "Tablas restauradas: $TABLES · comercios: $MERCHANTS · bitácora: $AUDIT"
+          echo "### Restauración verificada" >> "$GITHUB_STEP_SUMMARY"
+          echo "- Tablas: $TABLES · Comercios: $MERCHANTS · Bitácora: $AUDIT" >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TABLES" -lt 20 ] || [ "$MERCHANTS" = "ERROR" ]; then
+            echo "::error::La restauración del respaldo no es válida (tablas=$TABLES, comercios=$MERCHANTS)."
+            exit 1
+          fi

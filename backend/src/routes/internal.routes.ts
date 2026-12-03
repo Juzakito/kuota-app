@@ -15,6 +15,7 @@ import { KNOWN_RULES, riskMetrics } from '../security/risk.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { randomId } from '../security/crypto.js';
 import { notifyComplaintResponded } from '../services/complaints.js';
+import { errorMonitorSnapshot } from '../services/errorMonitor.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
 export const internalRouter = Router();
@@ -683,4 +684,9 @@ internalRouter.get('/ops/db-stats', async (_req, res) => {
     top_tables: topTables,
     slow_queries: slowQueries
   });
+});
+
+// ── v4.6 · Monitor de errores 5xx (sin PII): picos, rutas más afectadas y últimos eventos ─────────
+internalRouter.get('/ops/errors', (_req, res) => {
+  res.json(errorMonitorSnapshot());
 });

@@ -16,6 +16,9 @@ const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
 const { buildPgPoolConfig } = await import('../src/db/client.js');
+const { errorMonitorSnapshot, normalizeRoute, recordServerError, resetErrorMonitor } = await import(
+  '../src/services/errorMonitor.service.js'
+);
 const { secrets } = await import('../src/security/config.js');
 
 let origin = '';
@@ -352,5 +355,50 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     assert.equal(custom.idleTimeoutMillis, 45_000);
     assert.ok(custom.options.includes('statement_timeout=25000'));
     assert.ok(custom.options.includes('lock_timeout=3000'));
+  });
+
+  test('7. Monitor de errores 5xx: rutas sin ids, alerta única por pico (enfriamiento) y endpoint admin sin PII', async () => {
+    assert.equal(
+      normalizeRoute('', undefined, '/api/v1/merchants/me/sales/sale_ab12cd34ef/void?token=secreto'),
+      '/api/v1/merchants/me/sales/:id/void'
+    );
+    assert.equal(normalizeRoute('/api/v1/merchants/me', '/sales/:id/void', '/x'), '/api/v1/merchants/me/sales/:id/void');
+    assert.equal(normalizeRoute('', undefined, '/caja/AbCdEfGhIjKlMnOpQrSt12'), '/caja/:id');
+
+    resetErrorMonitor();
+    const alerts: Array<{ count: number }> = [];
+    const notify = (a: { count: number }) => {
+      alerts.push(a);
+    };
+    const base0 = Date.now();
+    for (let i = 0; i < 9; i++) {
+      assert.equal(
+        recordServerError({ method: 'POST', route: '/api/v1/merchants/me/sales/:id/void', status: 500, request_id: `req_${i}`, ts: base0 + i }, notify),
+        null
+      );
+    }
+    const spike = recordServerError({ method: 'POST', route: '/api/v1/merchants/me/sales/:id/void', status: 503, request_id: 'req_9', ts: base0 + 9 }, notify);
+    assert.ok(spike && spike.count === 10);
+    assert.equal(spike!.top_routes[0].route, 'POST /api/v1/merchants/me/sales/:id/void');
+    assert.equal(recordServerError({ method: 'GET', route: '/api/v1/x', status: 500, request_id: null, ts: base0 + 10 }, notify), null);
+    assert.equal(alerts.length, 1, 'enfriamiento: una sola alerta por pico');
+
+    const snap = errorMonitorSnapshot(base0 + 11);
+    assert.equal(snap.status, 'SPIKE');
+    assert.equal(snap.window_5min, 11);
+    assert.equal(snap.alerts_sent, 1);
+
+    const unauth = await apiCall('GET', '/internal/ops/errors');
+    assert.equal(unauth.status, 401);
+    const authed = await apiCall('GET', '/internal/ops/errors', undefined, {
+      Authorization: `Bearer ${secrets.adminToken}`,
+      'X-Admin-Actor': 'e2e.auditor'
+    });
+    assert.equal(authed.status, 200);
+    assert.ok(authed.body.last_24h >= 11);
+    assert.ok(Array.isArray(authed.body.recent) && authed.body.recent.length > 0);
+    const raw = JSON.stringify(authed.body);
+    assert.ok(!raw.includes('sale_ab12cd34ef') && !raw.includes('secreto'), 'Nunca expone ids ni query strings');
+    resetErrorMonitor();
   });
 });

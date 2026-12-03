@@ -29,6 +29,7 @@ import { assertProductionEnv, config, isAllowedOrigin } from './security/config.
 import { rateLimit } from './security/guards.js';
 import { httpCompression } from './security/compression.js';
 import { requestTracing } from './security/observability.js';
+import { serverErrorTracker } from './services/errorMonitor.service.js';
 
 export async function createApp() {
   assertProductionEnv(); // P0-9: falla antes de aceptar tráfico si faltan vars críticas
@@ -40,6 +41,7 @@ export async function createApp() {
   // (los límites por IP se agotan para todos los usuarios a la vez y la bitácora registra IPs falsas).
   if (process.env.KUOTA_TRUST_PROXY === '1' || (process.env.RAILWAY_ENVIRONMENT && process.env.KUOTA_TRUST_PROXY !== '0')) app.set('trust proxy', 1);
   app.use(requestTracing());
+  app.use(serverErrorTracker());
   app.use(httpCompression());
 
   app.use((_req, res, next) => {
@@ -75,7 +77,7 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 26);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 27);
   const apkDownloadUrl =
     (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases/latest';
 
@@ -142,7 +144,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '4.5.0',
+      version: '4.6.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,
@@ -179,7 +181,7 @@ export async function createApp() {
     }
     res.status(dbOk ? 200 : 503).json({
       status: dbOk ? 'ok' : 'degraded',
-      version: '4.5.0',
+      version: '4.6.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         openwa_gateway: { status: openwa }

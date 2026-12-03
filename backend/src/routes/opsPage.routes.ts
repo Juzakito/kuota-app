@@ -103,6 +103,7 @@ const OPS_HTML = `<!doctype html>
         <button type="button" data-tab="ruc" class="active">RUC 20 pendientes</button>
         <button type="button" data-tab="golive">Go-Live (Dinero Real)</button>
         <button type="button" data-tab="dbstats">Base de datos</button>
+        <button type="button" data-tab="errors">Errores 5xx</button>
         <button type="button" data-tab="disputes">Disputas POS</button>
         <button type="button" data-tab="payouts">Liquidaciones (payouts)</button>
         <button type="button" data-tab="complaints">Libro de Reclamaciones</button>
@@ -112,6 +113,7 @@ const OPS_HTML = `<!doctype html>
       <div id="panel-ruc" class="card"></div>
       <div id="panel-golive" class="card hidden"></div>
       <div id="panel-dbstats" class="card hidden"></div>
+      <div id="panel-errors" class="card hidden"></div>
       <div id="panel-disputes" class="card hidden"></div>
       <div id="panel-payouts" class="card hidden"></div>
       <div id="panel-complaints" class="card hidden"></div>
@@ -252,6 +254,33 @@ const OPS_HTML = `<!doctype html>
             '</tbody></table>' : '<p class="muted">Sin estadísticas de tablas.</p>');
       }
 
+      async function loadErrors() {
+        const s = await api('/ops/errors');
+        const statusCls = s.status === 'OK' ? 'b-ok' : s.status === 'SPIKE' ? 'b-bad' : 'b-warn';
+        const statusTxt = s.status === 'OK' ? 'SIN ERRORES 5xx' : s.status === 'SPIKE' ? 'PICO DE ERRORES' : 'ERRORES AISLADOS';
+        const top = s.top_routes_24h || [];
+        const recentRows = s.recent || [];
+        $('panel-errors').innerHTML =
+          '<div class="row" style="justify-content:space-between;margin-bottom:12px;">' +
+            '<div><h3 style="margin:0;">Errores 5xx del servidor</h3><div class="muted">Sin datos personales · ruta normalizada + X-Request-Id para buscar en logs de Railway · desde ' + esc(dt(s.since)) + '</div></div>' +
+            '<span class="badge ' + statusCls + '">' + esc(statusTxt) + '</span>' +
+          '</div>' +
+          '<div class="grid" style="margin-bottom:16px;">' +
+            '<div class="kpi"><div class="k">Últimos 5 min</div><div class="v">' + esc(s.window_5min) + ' / ' + esc(s.threshold_5min) + '</div></div>' +
+            '<div class="kpi"><div class="k">Última hora</div><div class="v">' + esc(s.last_hour) + '</div></div>' +
+            '<div class="kpi"><div class="k">Últimas 24 h</div><div class="v">' + esc(s.last_24h) + '</div></div>' +
+            '<div class="kpi"><div class="k">Alertas enviadas</div><div class="v">' + esc(s.alerts_sent) + '</div></div>' +
+          '</div>' +
+          '<h4>Rutas más afectadas (24 h)</h4>' +
+          (top.length ? '<table><thead><tr><th>Ruta</th><th>Errores</th></tr></thead><tbody>' +
+            top.map((r) => '<tr><td class="mono">' + esc(r.route) + '</td><td><strong>' + esc(r.count) + '</strong></td></tr>').join('') +
+            '</tbody></table>' : '<p class="muted">Sin errores 5xx en las últimas 24 horas.</p>') +
+          '<h4 style="margin-top:16px;">Últimos eventos</h4>' +
+          (recentRows.length ? '<table><thead><tr><th>Hora</th><th>Ruta</th><th>Estado</th><th>X-Request-Id</th></tr></thead><tbody>' +
+            recentRows.map((e) => '<tr><td>' + esc(dt(e.at)) + '</td><td class="mono">' + esc(e.method + ' ' + e.route) + '</td><td><span class="badge b-bad">' + esc(e.status) + '</span></td><td class="mono" style="font-size:11px;">' + esc(e.request_id || '—') + '</td></tr>').join('') +
+            '</tbody></table>' : '<p class="muted">Sin eventos registrados desde el último reinicio.</p>');
+      }
+
       async function loadDisputes() {
         const r = await api('/disputes');
         const rows = r.data || [];
@@ -319,6 +348,7 @@ const OPS_HTML = `<!doctype html>
           if (currentTab === 'ruc') await loadRuc();
           else if (currentTab === 'golive') await loadGoLive();
           else if (currentTab === 'dbstats') await loadDbStats();
+          else if (currentTab === 'errors') await loadErrors();
           else if (currentTab === 'disputes') await loadDisputes();
           else if (currentTab === 'payouts') await loadPayouts();
           else if (currentTab === 'complaints') await loadComplaints();
@@ -369,7 +399,7 @@ const OPS_HTML = `<!doctype html>
         if (!btn) return;
         currentTab = btn.dataset.tab;
         Array.from($('tabs').querySelectorAll('button')).forEach((b) => b.classList.toggle('active', b === btn));
-        ['ruc', 'golive', 'dbstats', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
+        ['ruc', 'golive', 'dbstats', 'errors', 'disputes', 'payouts', 'complaints', 'deletions'].forEach((t) => {
           $('panel-' + t).classList.toggle('hidden', t !== currentTab);
         });
         refreshAll();

@@ -206,7 +206,7 @@ describe('Foto de perfil', () => {
     assert.equal(await bad('javascript:alert(1)'), 422);
     assert.equal(await bad(dataUrl(Buffer.alloc(900, 1))), 422, 'sin cabecera JPEG');
     assert.equal(await bad(dataUrl(jpeg(100))), 422, 'demasiado pequeña');
-    assert.equal(await bad(dataUrl(jpeg(130_000))), 422, 'demasiado grande');
+    assert.equal(await bad(dataUrl(jpeg(310_000))), 422, 'demasiado grande (límite AVATAR_MAX_BYTES = 300 KB)');
     assert.equal(await bad(dataUrl(jpeg(900, Buffer.from('Exif\0\0GPS')))), 422, 'con datos de ubicación (EXIF)');
     assert.equal(await bad(undefined), 422);
   });

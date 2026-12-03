@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.6.0 (versionCode 27) — 2026-12-03
+- **Respaldos honestos de Postgres:** el workflow nocturno ya no termina "en verde" sin respaldar (fallaba en silencio por falta de `PROD_DATABASE_URL`): ahora falla en rojo si no hay secreto, rechaza respaldos vacíos y **restaura cada respaldo en un Postgres 18 desechable** verificando tablas, comercios y bitácora antes de darlo por bueno.
+- **CI con las 15 suites del backend (157 pruebas, antes 44):** `hardening`, `payments-security`, `kyc`, `pay360`, `provider-payments`, `providerReconciliation`, `contacts` y demás ya corren en cada push; corregida la prueba desalineada de foto de perfil (límite real `AVATAR_MAX_BYTES` = 300 KB) y `npm test` en serie.
+- **Monitor de errores 5xx sin PII:** cada respuesta 5xx se registra con ruta normalizada (ids → `:id`) y `X-Request-Id`; si hay ≥ 10 en 5 minutos se emite alerta en logs y correo a operaciones (enfriamiento 30 min). Nuevo `GET /api/v1/internal/ops/errors` y pestaña **Errores 5xx** en `/ops`.
+- **0 alertas de seguridad abiertas:** override de `dompurify` a `^3.4.18` (resuelto `3.5.1`, vía `posthog-js`).
+- **Dependencias y mantenibilidad:** backend en `typescript 7.0.2`, `@types/node 26`, `uuid 14` y `dotenv 18`; `security.routes.ts` (1,510 líneas) dividido en `routes/security/` por tema (sesiones, recuperación de PIN, biometría, seguridad de cobros) y eliminado código muerto `_legacyPinRecover`.
+
 ## v4.5.0 (versionCode 26) — 2026-12-02
 - **0 alertas de seguridad `HIGH` en GitHub:** override de `tar` a `^8.0.2` (resuelto `8.1.0`) en `frontend/package.json`, cerrando las 10 alertas Dependabot heredadas de `@capacitor/cli`, más `actions/checkout@v7` y `actions/setup-node@v7` en todos los workflows.
 - **Pantalla siempre encendida en *Modo Mostrador* y *Caja en Vivo*:** nuevo `setKeepScreenOn` nativo (`FLAG_KEEP_SCREEN_ON`) + hook `useKeepScreenOn` con Screen Wake Lock API en web/PWA, con interruptor **Luz ON / Auto** en el mostrador y botón **Pantalla ON/OFF** con re-adquisición automática en `/caja/:token`.
