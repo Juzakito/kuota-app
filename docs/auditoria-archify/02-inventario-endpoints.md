@@ -3,6 +3,7 @@
 > **Commit de Referencia:** `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`  
 > **Rama:** `fix/proveedor-inicio-conciliacion`  
 > **Fecha de Auditoría:** 14 de Noviembre de 2026  
+> **Alcance:** este inventario detalla solo los 14 endpoints críticos auditados. A v4.5.0 el código declara más de 300 rutas HTTP; el catálogo completo y actualizado se genera automáticamente en el informe 08 (sección 3).  
 > **Servidor Base:** Express.js sobre Node.js (TypeScript)
 
 Este inventario documenta los endpoints críticos del backend de Kuota, detallando sus mecanismos de autenticación, roles autorizados, validación de esquemas, mutaciones y referencias precisas en el código fuente.
@@ -143,7 +144,7 @@ Este inventario documenta los endpoints críticos del backend de Kuota, detallan
 - **Autenticación:** Restringido a entornos no productivos (`config.isProd === false` y `config.sandboxEnabled === true`)
 - **Validación de Entrada:** `window_ms` opcional (por defecto 300,000 ms = 5 minutos).
 - **Efectos Secundarios:**
-  - Si se ejecuta en producción (`isProd === true`), retorna de inmediato HTTP 403 `SANDBOX_ONLY`.
+  - En producción (`isProd === true`) el router `/dev` ya no se monta (404 desde v4.5.0); el guard `SANDBOX_ONLY` (403) sigue como segunda capa.
   - Busca links en estado `PAID` cuyo `paid_at` tenga una antigüedad mayor a `window_ms`.
   - Asigna `settled_at = nowIso()`.
   - Excluye expresamente links con referencias reales de producción (`gateway_ref NOT LIKE 'live_%'`).

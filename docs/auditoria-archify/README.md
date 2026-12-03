@@ -74,7 +74,7 @@ flowchart LR
 
 ### 3.3. Simulación Sandbox (5 Minutos) vs Protección en Producción
 - En sandbox, el endpoint `POST /dev/settle-pending` permite simular las 48 horas de liquidación en una ventana acelerada de **5 minutos** (300,000 ms), actualizando `settled_at` en links de prueba (`gateway_ref NOT LIKE 'live_%'`).
-- En producción, `POST /dev/settle-pending` está **estrictamente bloqueado con HTTP 403 `SANDBOX_ONLY`**. El mero vencimiento de las 48 horas **no liquida** fondos sin confirmación explícita de 360Pay; el sistema mantiene el estado "Por confirmar" y muestra el aviso de plazo estimado cumplido.
+- En producción, `POST /dev/settle-pending` **no existe**: desde v4.5.0 `app.ts` solo monta el router `/dev` si `!config.isProd` (404), y el guard `SANDBOX_ONLY` (403) queda como segunda capa. En la auditoría original estaba solo bloqueado con HTTP 403 `SANDBOX_ONLY`. El mero vencimiento de las 48 horas **no liquida** fondos sin confirmación explícita de 360Pay; el sistema mantiene el estado "Por confirmar" y muestra el aviso de plazo estimado cumplido.
 
 ### 3.4. Política de Sesión Mono-Dispositivo (Brecha con Requisito Multi-Cajero)
 - En `backend/src/security/auth.ts:L284-L299`, el método `revokeSessions(id, { exceptDeviceId })` cierra de forma forzada cualquier sesión previa en otros terminales.
