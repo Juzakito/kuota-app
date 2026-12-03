@@ -1,7 +1,7 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-03 20:59 UTC  
-> **Versión de la app en el código:** v4.5.0 (2026-12-02)  
+> **Generado:** 2026-12-03 21:57 UTC  
+> **Versión de la app en el código:** v4.6.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
 ---
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **302** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 288 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **274** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 260 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **44** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -21,8 +21,7 @@
 | Archivo | Rutas |
 | :--- | ---: |
 | `buyer.routes.ts` | 32 |
-| `internal.routes.ts` | 31 |
-| `security.routes.ts` | 29 |
+| `internal.routes.ts` | 32 |
 | `provider.routes.ts` | 25 |
 | `merchant.routes.ts` | 23 |
 | `store.routes.ts` | 23 |
@@ -226,7 +225,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/expenses` |
 | `DELETE` | `/expenses/:id` |
 
-### `internal.routes.ts` (31)
+### `internal.routes.ts` (32)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -261,6 +260,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/ops/health` |
 | `GET` | `/golive-readiness` |
 | `GET` | `/ops/db-stats` |
+| `GET` | `/ops/errors` |
 
 ### `legal.routes.ts` (7)
 
@@ -412,40 +412,6 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/legal/documents` |
 | `GET` | `/avatar/:token` |
 | `GET` | `/faq` |
-
-### `security.routes.ts` (29)
-
-| Método | Ruta |
-| :--- | :--- |
-| `GET` | `/me` |
-| `GET` | `/pin/status` |
-| `POST` | `/pin/recover/start` |
-| `POST` | `/pin/recover/complete` |
-| `POST` | `/pin/recover` |
-| `POST` | `/sessions` |
-| `POST` | `/sessions/others/close` |
-| `DELETE` | `/sessions/current` |
-| `POST` | `/token/refresh` |
-| `POST` | `/step-up` |
-| `POST` | `/pin/change` |
-| `POST` | `/freeze` |
-| `POST` | `/biometric-key` |
-| `GET` | `/biometric-challenge` |
-| `POST` | `/biometric-verify` |
-| `POST` | `/biometric/enroll/start` |
-| `POST` | `/biometric/enroll/complete` |
-| `POST` | `/biometric/revoke` |
-| `POST` | `/biometric/login/challenge` |
-| `POST` | `/biometric/login/verify` |
-| `GET` | `/limits` |
-| `PUT` | `/limits` |
-| `DELETE` | `/limits/pending` |
-| `GET` | `/devices` |
-| `DELETE` | `/devices/:deviceId` |
-| `GET` | `/alerts` |
-| `POST` | `/pin/recover/otp/start` |
-| `POST` | `/pin/recover/otp/complete` |
-| `POST` | `/integrity/verify` |
 
 ### `seo.routes.ts` (3)
 
