@@ -37,14 +37,17 @@ def app_version():
 
 def scan_endpoints():
     per_file = {}
+    routes = {}
     total = 0
     for path in sorted(glob.glob('backend/src/routes/*.ts')):
         text = read(path) or ''
         found = ROUTE_RE.findall(text)
         if found:
-            per_file[os.path.basename(path)] = len(found)
+            name = os.path.basename(path)
+            per_file[name] = len(found)
+            routes[name] = [(m.upper(), r) for m, r in found]
             total += len(found)
-    return total, per_file
+    return total, per_file, routes
 
 
 def count_unique(pattern, path):
@@ -145,7 +148,7 @@ def check_findings():
 
 def main():
     version, version_date = app_version()
-    total_ep, per_file = scan_endpoints()
+    total_ep, per_file, routes = scan_endpoints()
     documented = documented_counts()
     migrations = len(glob.glob('backend/migrations/*.sql'))
     def count_tests(root):
@@ -204,6 +207,8 @@ def main():
         lines.append(f'| `{name}` | {n} |')
     lines += [
         '',
+        '> Las rutas se declaran relativas al prefijo con el que `app.ts` monta cada archivo; el catálogo completo está en la sección 3.',
+        '',
         '---',
         '',
         '## 2. Estado actual de cada hallazgo',
@@ -218,7 +223,22 @@ def main():
         '**Leyenda:** `VIGENTE` = la evidencia del hallazgo sigue en el código. `MITIGADO` = el código ya aplica la '
         'recomendación. `REVISAR` = la evidencia cambió o no se encontró; requiere lectura humana.',
         '',
+        '---',
+        '',
+        '## 3. Catálogo completo de endpoints detectados en el código',
+        '',
+        'Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario de lo que existe, '
+        'no un análisis de seguridad: el detalle de autenticación y roles de los críticos está en el informe 02.',
+        '',
     ]
+    for name, items in routes.items():
+        lines.append(f'### `{name}` ({len(items)})')
+        lines.append('')
+        lines.append('| Método | Ruta |')
+        lines.append('| :--- | :--- |')
+        for method, route in items:
+            lines.append(f'| `{method}` | `{route}` |')
+        lines.append('')
     with open(os.path.join(AUDIT_DIR, '08-verificacion-automatica.md'), 'w', encoding='utf-8') as f:
         f.write('\n'.join(lines))
     print(f'audit-verify: {total_ep} endpoints, {migrations} migraciones, versión {version}')

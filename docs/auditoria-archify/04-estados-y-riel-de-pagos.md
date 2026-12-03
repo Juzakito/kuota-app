@@ -103,7 +103,7 @@ Cada pago procesado genera un asiento contable compuesto e indivisible en la tab
 | **Tiempo de Simulación** | Ventana configurable de **5 minutos** (300,000 ms) | Plazo contractual previsto de **48 horas** |
 | **Mecanismo de Disparo** | `POST /dev/settle-pending` (manual o temporizado) | Webhook asíncrono o conciliación bancaria directa |
 | **Condición de Liquidación** | `paid_at <= now - window_ms` AND `gateway_ref NOT LIKE 'live_%'` | **Evidencia obligatoria** de 360Pay / archivo de liquidación bancaria |
-| **Protección contra Fuga** | Si `isProd === true` retorna `403 SANDBOX_ONLY` | Ninguna operación se confirma por simple paso del tiempo |
+| **Protección contra Fuga** | Si `isProd === true` el router `/dev` no se monta (404) y, de montarse, `SANDBOX_ONLY` (403) | Ninguna operación se confirma por simple paso del tiempo |
 
 ### Regla Crítica de Producción ante Plazo Cumplido
 En producción, el cumplimiento de las 48 horas estimadas **NO** cambia automáticamente el estado a liquidado ("Cancelado"). 

@@ -3,6 +3,7 @@
 > **Commit de Referencia:** `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`  
 > **Rama:** `fix/proveedor-inicio-conciliacion`  
 > **Fecha de Auditoría:** 14 de Noviembre de 2026
+> **Actualizado:** 3 de Diciembre de 2026 contra v4.5.0 (FND-03 mitigado, FND-05 con nota de estado). El estado vivo de cada hallazgo está en el informe 08.
 
 Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vectores de riesgo identificados durante la auditoría estática del repositorio, acompañados de su análisis de causa raíz, escenarios de abuso y recomendaciones de remediación.
 
@@ -14,7 +15,7 @@ Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vect
 | :--- | :--- | :--- | :--- | :--- |
 | **FND-01** | Revocación Forzada Mono-Dispositivo Incompatible con Multi-Cajero | Sesiones / RBAC | **Media** | `OBSERVADO EN CÓDIGO` |
 | **FND-02** | Segregación Multi-Tenant Dependiente Exclusivamente de la Capa de Aplicación | Base de Datos | **Alta** | `OBSERVADO EN CÓDIGO` |
-| **FND-03** | Riesgo de Ejecución Accidental de Simulación de Liquidación en Producción | Pagos / Sandbox | **Alta** (Mitigada) | `OBSERVADO EN CÓDIGO` |
+| **FND-03** | Riesgo de Ejecución Accidental de Simulación de Liquidación en Producción | Pagos / Sandbox | **Alta** (Mitigada) | `MITIGADO (v4.5.0)` |
 | **FND-04** | Impacto de Comisión Mínima Fija en Micro-Transacciones de Comercios | Financiero / UX | **Media** | `OBSERVADO EN CÓDIGO` |
 | **FND-05** | Ambigüedad en Cómputo de Plazo de Liquidación de 48 Horas (Hábiles vs Calendario) | Pasarela / SLAs | **Media** | `OBSERVADO EN CÓDIGO` |
 | **FND-06** | Integridad de Bitácora WORM Vulnerable a Bypass por Superusuario de Base de Datos | Auditoría / Hardening | **Media** | `OBSERVADO EN CÓDIGO` |
@@ -64,9 +65,10 @@ Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vect
 ---
 
 ### FND-03: Riesgo de Ejecución Accidental de Simulación de Liquidación en Producción
-- **Severidad:** Alta (Actualmente Mitigada)
+- **Severidad:** Alta (Mitigada)
 - **Ubicación en Código:** `backend/src/routes/dev.routes.ts:postSettlePending:L86-L108`
   - Commit: `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`
+- **Actualización 2026-12-03 (v4.5.0):** `backend/src/app.ts` monta el router solo si `!config.isProd` (`if (!config.isProd) app.use('/api/v1/dev', devRouter);`). En producción la ruta no existe y Express responde 404, que era el criterio de aceptación. El guard `SANDBOX_ONLY` (403) de `dev.routes.ts` queda como segunda capa. **Estado: MITIGADO.** Lo comprueba cada push el informe 08.
 - **Evidencia en Código:**
   ```typescript
   if (config.isProd || process.env.NODE_ENV === 'production' || process.env.KUOTA_SANDBOX === '0' || !config.sandboxEnabled) {
@@ -107,6 +109,7 @@ Este registro documenta los hallazgos técnicos, brechas arquitectónicas y vect
   - Commit: `d7bac8b329d817bd6cc39f4fae0e751bda319c5d`
 - **Evidencia en Código:**
   La UI muestra: *"Plazo estimado cumplido: Se conserva el estado Por confirmar a la espera de evidencia formal de 360Pay (plazo real y cómputo de horas hábiles vs calendario pendientes de validar con 360)"*.
+- **Actualización 2026-12-03 (v4.5.0):** la ayuda de la app (`frontend/src/components/HelpFab.tsx`) ahora afirma que Kuota liquida "en 48 horas hábiles" cuando se conecte el banco. El código sigue sin un SLA formal ni calendario bancario (`config.ts`), y el plazo no está confirmado con 360Pay. **Estado: REVISAR.** Decisión pendiente del equipo: confirmar por escrito con 360Pay si son horas hábiles o calendario, y recién entonces fijar la fecha estimada de abono. Hasta entonces el texto es una promesa sin respaldo contractual.
 - **Escenario de Falla:**
   Si un cliente paga un viernes a las 18:00, las 48 horas calendario vencen el domingo a las 18:00. Si 360Pay liquida en 48 horas **hábiles**, el abono recién ocurrirá el martes o miércoles siguiente. Durante ese lapso, el comercio asumirá un retraso o incumplimiento de Kuota, generando fricción y saturación del canal de soporte.
 - **Causa Raíz:** Falta de formalización contractual y técnica del SLA de liquidación con 360Pay en el código.
