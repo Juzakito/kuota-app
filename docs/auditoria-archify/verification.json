@@ -1,0 +1,80 @@
+{
+  "generado": "2026-12-03 20:32 UTC",
+  "version_app": "v4.5.0",
+  "fecha_version": "2026-12-02",
+  "endpoints_en_codigo": 302,
+  "endpoints_por_archivo": {
+    "agent.routes.ts": 16,
+    "agentMetaSignup.routes.ts": 3,
+    "agentOpenWa.routes.ts": 7,
+    "agentProtocol.routes.ts": 12,
+    "buyer.routes.ts": 32,
+    "cashierPage.routes.ts": 4,
+    "credit.routes.ts": 9,
+    "dailyCloseAndPush.routes.ts": 10,
+    "dev.routes.ts": 5,
+    "fiadoExpenses.routes.ts": 8,
+    "internal.routes.ts": 31,
+    "legal.routes.ts": 7,
+    "merchant.routes.ts": 23,
+    "merchantErp.routes.ts": 9,
+    "onboarding.routes.ts": 14,
+    "opsPage.routes.ts": 1,
+    "payPage.routes.ts": 2,
+    "paymentLink.routes.ts": 15,
+    "provider.routes.ts": 25,
+    "providerPayments.routes.ts": 1,
+    "public.routes.ts": 4,
+    "security.routes.ts": 29,
+    "seo.routes.ts": 3,
+    "store.routes.ts": 23,
+    "storePage.routes.ts": 3,
+    "webhook.routes.ts": 6
+  },
+  "documentado": {
+    "controles": 27,
+    "endpoints": 14,
+    "hallazgos": 6
+  },
+  "migraciones": 44,
+  "pruebas_backend": 15,
+  "pruebas_frontend": 1,
+  "hallazgos": [
+    {
+      "id": "FND-01",
+      "titulo": "Revocación mono-dispositivo vs multi-cajero",
+      "estado": "VIGENTE",
+      "detalle": "`revokeSessions(... exceptDeviceId)` sigue revocando las demás sesiones del comercio (backend/src/security/auth.ts)."
+    },
+    {
+      "id": "FND-02",
+      "titulo": "Aislamiento multi-tenant solo en la capa de aplicación",
+      "estado": "VIGENTE",
+      "detalle": "No hay `ENABLE ROW LEVEL SECURITY` en migraciones ni en el código: el aislamiento sigue dependiendo de `WHERE merchant_id`."
+    },
+    {
+      "id": "FND-03",
+      "titulo": "Simulación de liquidación en producción",
+      "estado": "MITIGADO",
+      "detalle": "`devRouter` solo se monta si `!config.isProd` (backend/src/app.ts): en producción `/api/v1/dev/*` responde 404, como pedía el criterio de aceptación."
+    },
+    {
+      "id": "FND-04",
+      "titulo": "Comisión mínima fija en micro-transacciones",
+      "estado": "VIGENTE",
+      "detalle": "`MIN_FEE_CENTS = 450` (S/ 4.50)."
+    },
+    {
+      "id": "FND-05",
+      "titulo": "Plazo de liquidación de 48 horas",
+      "estado": "REVISAR",
+      "detalle": "La UI ahora afirma \"48 horas hábiles\" (`frontend/src/components/HelpFab.tsx`) sin SLA formal en el código: confirmar el plazo con 360Pay y registrarlo."
+    },
+    {
+      "id": "FND-06",
+      "titulo": "Bitácora WORM y superusuario de base de datos",
+      "estado": "VIGENTE",
+      "detalle": "Ninguna migración revoca privilegios sobre `audit_log`: la protección sigue dependiendo de triggers."
+    }
+  ]
+}

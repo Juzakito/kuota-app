@@ -41,7 +41,8 @@ def read_markdown_reports():
         ('pagos', '04-estados-y-riel-de-pagos.md', 'Riel de Pagos, Comisiones y Liquidación', 'Finanzas & Sandbox'),
         ('hallazgos', '05-registro-hallazgos.md', 'Registro de 6 Hallazgos Técnicos', 'Seguridad & Mitigaciones'),
         ('comparativa', '06-comparativa-historica-y-pruebas.md', 'Comparativa Histórica y Banco de Pruebas', 'Pruebas E2E'),
-        ('backend', '07-arquitectura-backend-logica-completa.md', 'Arquitectura Integral y Lógica Profunda del Backend', 'Backend & Core')
+        ('backend', '07-arquitectura-backend-logica-completa.md', 'Arquitectura Integral y Lógica Profunda del Backend', 'Backend & Core'),
+        ('verificacion', '08-verificacion-automatica.md', 'Verificación Automática contra el Código Actual', 'Estado en Vivo')
     ]
     docs_data = {}
     base_dir = os.path.join('docs', 'auditoria-archify')
@@ -2692,7 +2693,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
       </div>
       <h1 class="hero-title">Arquitectura, Pagos<br>y Seguridad Técnica</h1>
       <p class="hero-subtitle">
-        Portal unificado para el equipo de desarrollo y producto. Documenta la unificación de Inicio y Conciliación del perfil Proveedor, el cálculo verificado de comisiones (1% + IGV con piso de S/ 4.50), las reglas de liquidación bancaria, el catálogo de 27 controles normativos y la lectura en vivo de los 8 informes técnicos.
+        Portal unificado para el equipo de desarrollo y producto. Documenta la unificación de Inicio y Conciliación del perfil Proveedor, el cálculo verificado de comisiones (1% + IGV con piso de S/ 4.50), las reglas de liquidación bancaria, el catálogo de 27 controles normativos y la lectura en vivo de los 9 informes técnicos.
       </p>
 
       <div class="hero-chips">
@@ -3301,7 +3302,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
       <div class="section-title-wrap">
         <div class="section-eyebrow">Informes Técnicos &middot; Lector Integrado</div>
         <h2 class="section-title">Lector de Informes Técnicos de Auditoría</h2>
-        <p class="section-desc">Lee cualquiera de los 8 informes elaborados directamente en la aplicación. También puedes copiar el texto en Markdown o descargarlos individualmente.</p>
+        <p class="section-desc">Lee cualquiera de los 9 informes elaborados directamente en la aplicación. También puedes copiar el texto en Markdown o descargarlos individualmente.</p>
       </div>
 
       <!-- Lector In-App -->
@@ -3316,6 +3317,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
             <button class="doc-btn" onclick="showDoc('hallazgos', this)">05-registro-hallazgos.md</button>
             <button class="doc-btn" onclick="showDoc('comparativa', this)">06-comparativa-historica.md</button>
             <button class="doc-btn doc-btn-featured" onclick="showDoc('backend', this)">07-arquitectura-backend.md</button>
+            <button class="doc-btn doc-btn-featured" onclick="showDoc('verificacion', this)">08-verificacion-automatica.md</button>
           </div>
           
           <div class="reader-actions">
@@ -3744,7 +3746,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
           </div>
           <div style="display: flex; align-items: center; gap: 0.35rem;">
             <svg class="icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
-            <span>Guardrails: 8 informes, 10 módulos de backend y 27 controles normativos</span>
+            <span>Guardrails: 9 informes, 10 módulos de backend y 27 controles normativos</span>
           </div>
         </div>
       </div>
@@ -5159,6 +5161,9 @@ def main():
         shutil.copy2(src_backend_doc, mirror_backend_doc)
         print(f"Mirrored backend architecture doc to: {mirror_backend_doc}")
     
+    # Verifica los hallazgos y las cifras contra el código antes de leer los informes
+    subprocess.run(['python3', os.path.join('.github', 'scripts', 'audit-verify.py')], check=True)
+
     docs_data = read_markdown_reports()
     print(f"Loaded {len(docs_data)} technical reports.")
     
