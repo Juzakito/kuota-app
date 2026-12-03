@@ -2,7 +2,7 @@
 // Muestra la bandeja real del comercio (/merchants/me/notifications/inbox) sin copy de crédito.
 import React, { useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { motion, AnimatePresence, useDragControls, useReducedMotion } from 'framer-motion';
+import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { v2Api } from '../../api/v2';
 import { useDialog } from '../../hooks/useDialog';
 import { KuotaNotifications } from '../../plugins/kuotaNotifications';
@@ -44,7 +44,6 @@ export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ isOpen, 
 
 const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> = ({ onClose, onSeen }) => {
   const reduceMotion = useReducedMotion();
-  const dragControls = useDragControls();
   const sheetRef = useRef<HTMLElement>(null);
   const closeBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -111,7 +110,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
 
   return (
     <div className="fixed inset-0 z-50 flex flex-col justify-end">
-      <motion.div
+      <m.div
         aria-hidden="true"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -121,7 +120,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
         className="fixed inset-0 bg-[rgba(11,37,69,0.45)] backdrop-blur-sm cursor-pointer"
       />
 
-      <motion.section
+      <m.section
         ref={sheetRef}
         role="dialog"
         aria-modal="true"
@@ -130,23 +129,16 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={spring}
-        drag="y"
-        dragControls={dragControls}
-        dragListener={false}
-        dragConstraints={{ top: 0, bottom: 0 }}
-        dragElastic={{ top: 0, bottom: 0.7 }}
-        onDragEnd={(_, info) => {
-          if (info.offset.y > 110 || info.velocity.y > 550) onClose();
-        }}
         className="relative z-10 w-full bg-[#FFFEFF] rounded-t-[28px] shadow-[0_8px_24px_rgba(11,37,69,0.18)] flex flex-col pt-3 pb-7 px-5 max-h-[88%] overflow-y-auto overscroll-contain text-[#151c27]"
       >
-        <div
-          onPointerDown={(e) => dragControls.start(e)}
-          className="w-full flex justify-center py-1 touch-none cursor-grab active:cursor-grabbing"
-          aria-hidden="true"
+        <button
+          type="button"
+          onClick={onClose}
+          className="w-full flex justify-center py-1 cursor-pointer"
+          aria-label="Cerrar notificaciones"
         >
           <div className="w-10 h-1 bg-[#b6ccfd] rounded-full" />
-        </div>
+        </button>
 
         <div className="flex items-center justify-between mt-2 mb-3">
           <div className="flex items-center gap-2.5">
@@ -269,7 +261,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
         <p className="text-[10px] text-center text-[#4a5f7e] pt-3">
           Configura qué canales quieres recibir desde Cuenta → Notificaciones.
         </p>
-      </motion.section>
+      </m.section>
     </div>
   );
 };

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import {
   CheckCircle2,
   Copy,
@@ -11,6 +11,7 @@ import {
   Share2,
   ShieldAlert,
   ShieldCheck,
+  Sun,
   Trash2,
   Volume2,
   VolumeX,
@@ -19,6 +20,7 @@ import {
 import { v2Api, type CashierLinkPayload } from '../api/v2';
 import { isCancelled, openSessionWithPin, promptPin } from '../api/payments';
 import { KuotaNotifications } from '../plugins/kuotaNotifications';
+import { useKeepScreenOn } from '../plugins/kuotaSecure';
 import { onListenerChange } from '../services/paymentListener';
 import { hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
 import { useDialog } from '../hooks/useDialog';
@@ -63,7 +65,10 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
   const [sales, setSales] = useState<any[]>([]);
   const [query, setQuery] = useState('');
   const [voiceOn, setVoiceOn] = useState(true);
+  const [keepAwake, setKeepAwake] = useState(true);
   const [speaking, setSpeaking] = useState(false);
+
+  useKeepScreenOn(open && keepAwake);
 
   // v3.8 · Candado PIN al salir (kiosk lock)
   const [pinLocked, setPinLocked] = useState(false);
@@ -239,7 +244,7 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
@@ -247,7 +252,7 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
           className="fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
           onClick={requestSafeClose}
         >
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -273,6 +278,23 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
                 </div>
               </div>
               <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-pressed={keepAwake}
+                  onClick={() => {
+                    hapticLight();
+                    setKeepAwake((v) => !v);
+                  }}
+                  title={keepAwake ? 'Pantalla siempre encendida' : 'Permitir que la pantalla se apague'}
+                  className={`inline-flex items-center gap-1 px-2 py-1.5 rounded-full text-[10px] font-black border cursor-pointer transition-colors ${
+                    keepAwake
+                      ? 'bg-amber-50 text-amber-900 border-amber-300'
+                      : 'bg-white text-[#4a5f7e] border-[#d3dcf2]'
+                  }`}
+                >
+                  <Sun size={11} />
+                  {keepAwake ? 'Luz ON' : 'Auto'}
+                </button>
                 <button
                   type="button"
                   onClick={togglePinLock}
@@ -537,8 +559,8 @@ export const CounterModeSheet: React.FC<CounterModeSheetProps> = ({ open, onClos
                 </div>
               )}
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

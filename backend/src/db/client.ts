@@ -48,15 +48,36 @@ async function pgliteDriver(dataDir: string | undefined): Promise<Driver> {
   };
 }
 
+export interface PgPoolConfigOptions {
+  connectionString: string;
+  max: number;
+  connectionTimeoutMillis: number;
+  idleTimeoutMillis: number;
+  options: string;
+}
+
+/** Configura pool PostgreSQL con límites defensivos para evitar consultas o bloqueos colgados en producción. */
+export function buildPgPoolConfig(url: string, env: NodeJS.ProcessEnv = process.env): PgPoolConfigOptions {
+  const max = Math.min(50, Math.max(2, Number(env.KUOTA_PG_POOL_MAX) || 10));
+  const connectionTimeoutMillis = Math.min(30_000, Math.max(1000, Number(env.KUOTA_PG_CONN_TIMEOUT_MS) || 5000));
+  const idleTimeoutMillis = Math.min(300_000, Math.max(5000, Number(env.KUOTA_PG_IDLE_TIMEOUT_MS) || 30_000));
+  const statementTimeoutMs = Math.min(120_000, Math.max(1000, Number(env.KUOTA_PG_STATEMENT_TIMEOUT_MS) || 15_000));
+  const lockTimeoutMs = Math.min(60_000, Math.max(500, Number(env.KUOTA_PG_LOCK_TIMEOUT_MS) || 5000));
+  const cleanSearchPath = SEARCH_PATH.replace(/\s+/g, '');
+  return {
+    connectionString: url,
+    max,
+    connectionTimeoutMillis,
+    idleTimeoutMillis,
+    options: `-c search_path=${cleanSearchPath} -c TimeZone=UTC -c statement_timeout=${statementTimeoutMs} -c lock_timeout=${lockTimeoutMs}`
+  };
+}
+
 async function pgDriver(url: string): Promise<Driver> {
   const { default: pg } = await import('pg');
   pg.types.setTypeParser(INT8, (v) => Number(v));
   pg.types.setTypeParser(NUMERIC, (v) => Number(v));
-  const pool = new pg.Pool({
-    connectionString: url,
-    max: Number(process.env.KUOTA_PG_POOL_MAX) || 10,
-    options: `-c search_path=${SEARCH_PATH.replace(' ', '')} -c TimeZone=UTC`
-  });
+  const pool = new pg.Pool(buildPgPoolConfig(url));
   // Un corte de una conexión inactiva (reinicio de Postgres) emite 'error' en el pool: sin manejador tumba el proceso.
   pool.on('error', (e: Error) => console.error('[pg-pool]', e.message));
   const fromClient = (c: { query: (...a: any[]) => Promise<any> }): Executor => ({

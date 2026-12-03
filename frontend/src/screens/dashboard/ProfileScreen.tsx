@@ -1,7 +1,7 @@
 // P1–P10 Cuenta del Comercio (Kuota App v2 · APK-061, APK-062, P3 boletas automáticas).
 // Sin datos demo ni secciones de crédito (aKuotas / Salud del negocio).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 import {
   AlertTriangle,
   ArrowLeft,
@@ -1185,7 +1185,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         {activeModal && (
           <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 backdrop-blur-xs">
             <div className="absolute inset-0" onClick={closeModal} aria-hidden="true" />
-            <motion.div
+            <m.div
               ref={modalRef}
               role="dialog"
               aria-modal="true"
@@ -1416,7 +1416,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   </div>
                 </div>
               )}
-            </motion.div>
+            </m.div>
           </div>
         )}
       </AnimatePresence>

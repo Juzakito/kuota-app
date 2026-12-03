@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { MessageCircle, TrendingUp, Users } from 'lucide-react';
 import { getMerchantId } from '../api/client';
 import { v2Api, type SalesInsightsResponse } from '../api/v2';
@@ -76,7 +76,7 @@ export const SalesInsightsCard: React.FC = () => {
                   {d.total_cents > 0 && isSelected ? shortSoles(d.total_cents) : ''}
                 </span>
                 <div className="w-full flex-1 flex items-end justify-center px-0.5">
-                  <motion.div
+                  <m.div
                     initial={reduced ? false : { scaleY: 0 }}
                     animate={{ scaleY: 1 }}
                     transition={{ type: 'spring', stiffness: 260, damping: 24, delay: idx * 0.03 }}

@@ -15,6 +15,7 @@ const { useTestDatabase } = await import('./helpers.js');
 const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
+const { buildPgPoolConfig } = await import('../src/db/client.js');
 const { secrets } = await import('../src/security/config.js');
 
 let origin = '';
@@ -234,6 +235,8 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     const html = await htmlRes.text();
     assert.ok(html.includes('Caja E2E Turno 1'));
     assert.ok(html.includes('EventSource'));
+    assert.ok(html.includes('wakeLock'));
+    assert.ok(html.includes('wakeBtn'));
     assert.ok(html.includes(`/caja/${encodeURIComponent(token)}/manifest.webmanifest`));
 
     const cajaManifestRes = await fetch(`${origin}/caja/${encodeURIComponent(token)}/manifest.webmanifest`);
@@ -326,5 +329,28 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
     assert.equal(typeof dbStats.body.pg_stat_statements_enabled, 'boolean');
     assert.ok(dbStats.body.connections && typeof dbStats.body.connections.total === 'number');
     assert.ok(Array.isArray(dbStats.body.top_tables));
+  });
+
+  test('6. Pool PostgreSQL aplica timeouts defensivos (connectionTimeoutMillis, idleTimeoutMillis, statement_timeout y lock_timeout)', () => {
+    const def = buildPgPoolConfig('postgres://user:pass@localhost:5432/kuota', {});
+    assert.equal(def.max, 10);
+    assert.equal(def.connectionTimeoutMillis, 5000);
+    assert.equal(def.idleTimeoutMillis, 30_000);
+    assert.ok(def.options.includes('statement_timeout=15000'));
+    assert.ok(def.options.includes('lock_timeout=5000'));
+    assert.ok(def.options.includes('TimeZone=UTC'));
+
+    const custom = buildPgPoolConfig('postgres://user:pass@localhost:5432/kuota', {
+      KUOTA_PG_POOL_MAX: '18',
+      KUOTA_PG_CONN_TIMEOUT_MS: '8000',
+      KUOTA_PG_IDLE_TIMEOUT_MS: '45000',
+      KUOTA_PG_STATEMENT_TIMEOUT_MS: '25000',
+      KUOTA_PG_LOCK_TIMEOUT_MS: '3000'
+    });
+    assert.equal(custom.max, 18);
+    assert.equal(custom.connectionTimeoutMillis, 8000);
+    assert.equal(custom.idleTimeoutMillis, 45_000);
+    assert.ok(custom.options.includes('statement_timeout=25000'));
+    assert.ok(custom.options.includes('lock_timeout=3000'));
   });
 });

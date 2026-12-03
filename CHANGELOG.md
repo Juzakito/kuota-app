@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v4.5.0 (versionCode 26) — 2026-12-02
+- **0 alertas de seguridad `HIGH` en GitHub:** override de `tar` a `^8.0.2` (resuelto `8.1.0`) en `frontend/package.json`, cerrando las 10 alertas Dependabot heredadas de `@capacitor/cli`, más `actions/checkout@v7` y `actions/setup-node@v7` en todos los workflows.
+- **Pantalla siempre encendida en *Modo Mostrador* y *Caja en Vivo*:** nuevo `setKeepScreenOn` nativo (`FLAG_KEEP_SCREEN_ON`) + hook `useKeepScreenOn` con Screen Wake Lock API en web/PWA, con interruptor **Luz ON / Auto** en el mostrador y botón **Pantalla ON/OFF** con re-adquisición automática en `/caja/:token`.
+- **Accesos directos nativos Android + Corte Z 58 mm:** `res/xml/shortcuts.xml` (mantén presionado el ícono para abrir **Mostrador**, **Venta rápida** o **Cierre de caja** en 1 toque) y botón **Ticket 58 mm (Corte Z)** en *Cierre de caja* con canales, gastos y utilidad neta.
+- **PostgreSQL más resistente:** el pool de producción aplica `connectionTimeoutMillis`, `idleTimeoutMillis`, `statement_timeout` y `lock_timeout` configurables (`KUOTA_PG_*`) para que un bloqueo o micro-corte no sature las conexiones.
+- **Arranque más liviano y código más mantenible:** animaciones vía `LazyMotion` con features `domMax` cargadas de forma diferida (componentes `m`) y extracción de la conexión WhatsApp (OpenWA + Meta Cloud) a `AgentConnectPanel.tsx` (`AgentScreen.tsx`: 1,610 → ~1,050 líneas).
+
 ## v4.4.0 (versionCode 25) — 2026-12-01
 - **Calculadora de vuelto y buscador en Venta rápida (`BarcodeQuickPosSheet`):** al cobrar en efectivo muestra billetes peruanos rápidos (`Exacto`, `S/ 10`, `S/ 20`, `S/ 50`, `S/ 100` y `S/ 200` si aplica), monto recibido manual y cálculo en vivo de vuelto o faltante sin bloquear el cobro en 1 toque, más buscador instantáneo por nombre o código de barras.
 - **Ajuste rápido de stock (`-` / `+`) en *Mi catálogo* (`SalesCatalogPanel`):** botones compactos en cada fila con actualización optimista, vibración háptica y rollback automático si falla la red.

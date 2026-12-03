@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Check, Flame, Pencil, Target } from 'lucide-react';
 import { v2Api, type SalesGoalProgress } from '../api/v2';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
@@ -104,7 +104,7 @@ export const SalesGoalCard: React.FC<SalesGoalCardProps> = ({ onOpenCatalog }) =
 
         {data.daily_goal_cents > 0 && (
           <div className="h-2 rounded-full bg-[#eef2ff] overflow-hidden">
-            <motion.div
+            <m.div
               initial={reduced ? false : { width: 0 }}
               animate={{ width: `${Math.min(100, Math.max(4, data.daily_pct))}%` }}
               transition={{ type: 'spring', stiffness: 200, damping: 24 }}

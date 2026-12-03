@@ -1,7 +1,11 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { BellRing, Clock, MessageCircle, Plus, Receipt, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
+import { Capacitor } from '@capacitor/core';
+import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { BellRing, Clock, MessageCircle, Plus, Printer, Receipt, Sparkles, TrendingDown, TrendingUp, X } from 'lucide-react';
 import { v2Api, type DailyCloseReport } from '../api/v2';
+import { hapticLight } from '../lib/haptics';
+import { buildDailyCloseTicket58mmHtml } from '../lib/receiptCanvas';
+import { exportOrShareTextFile } from '../plugins/kuotaFiles';
 import { AnimatedAmount } from './AnimatedAmount';
 import { useToast } from './toast-context';
 import { useDialog } from '../hooks/useDialog';
@@ -74,6 +78,52 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
     }
   };
 
+  const handlePrintDailyCloseTicket = async () => {
+    if (!report) return;
+    try {
+      hapticLight();
+      const html = buildDailyCloseTicket58mmHtml({
+        businessName: report.business_name || 'Mi negocio Kuota',
+        dateLabel: report.date,
+        totalCents: report.total_cents,
+        count: report.count,
+        avgTicketCents: report.avg_ticket_cents,
+        expensesCents: report.expenses_cents ?? 0,
+        expensesCount: report.expenses_count ?? 0,
+        netProfitCents: report.net_profit_cents ?? report.total_cents,
+        channels: channelBars.map((c) => ({ label: c.label, count: c.count, cents: c.cents })),
+        topConcept: report.top_concept
+      });
+      if (Capacitor.isNativePlatform()) {
+        await exportOrShareTextFile({
+          filename: `corte-z-${report.date}.html`,
+          content: html,
+          mimeType: 'text/html',
+          title: 'Imprimir Corte Z 58mm'
+        });
+        toast.success('Ticket Corte Z 58mm listo para imprimir o compartir.');
+        return;
+      }
+      const w = window.open('', '_blank', 'width=340,height=640');
+      if (w) {
+        w.document.open();
+        w.document.write(html);
+        w.document.close();
+        w.focus();
+        window.setTimeout(() => w.print(), 250);
+      } else {
+        await exportOrShareTextFile({
+          filename: `corte-z-${report.date}.html`,
+          content: html,
+          mimeType: 'text/html',
+          title: 'Corte Z 58mm'
+        });
+      }
+    } catch {
+      toast.error('No pudimos preparar el ticket térmico de cierre.');
+    }
+  };
+
   const channelBars = report
     ? [
         { key: 'yape', label: 'Yape', color: 'bg-purple-600', ...report.channels.yape },
@@ -88,7 +138,7 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
@@ -96,7 +146,7 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
           className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center"
           onClick={onClose}
         >
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -208,7 +258,7 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
                             <span className="font-black text-[#0b2545] tabular-nums">{soles(c.cents)}</span>
                           </div>
                           <div className="h-1.5 rounded-full bg-white overflow-hidden">
-                            <motion.div
+                            <m.div
                               initial={reduced ? false : { scaleX: 0 }}
                               animate={{ scaleX: pct / 100 }}
                               transition={{ type: 'spring', stiffness: 220, damping: 24 }}
@@ -285,28 +335,37 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
                 </div>
 
                 {/* Acciones */}
-                <div className="flex gap-2">
-                  <a
-                    href={report.whatsapp_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="flex-1 h-11 rounded-full bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
-                  >
-                    <MessageCircle size={15} /> Compartir WhatsApp
-                  </a>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <a
+                      href={report.whatsapp_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 h-11 rounded-full bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-sm"
+                    >
+                      <MessageCircle size={15} /> Compartir WhatsApp
+                    </a>
+                    <button
+                      type="button"
+                      disabled={sending}
+                      onClick={() => void handleSendNow()}
+                      className="px-4 h-11 rounded-full bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <BellRing size={14} /> {sending ? 'Enviando…' : 'Probar alerta'}
+                    </button>
+                  </div>
                   <button
                     type="button"
-                    disabled={sending}
-                    onClick={() => void handleSendNow()}
-                    className="px-4 h-11 rounded-full bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    onClick={() => void handlePrintDailyCloseTicket()}
+                    className="w-full h-10 rounded-full bg-white border border-[#c5cfe8] text-[#0b2545] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <BellRing size={14} /> {sending ? 'Enviando…' : 'Probar alerta'}
+                    <Printer size={14} /> Ticket 58 mm (Corte Z)
                   </button>
                 </div>
               </>
             )}
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

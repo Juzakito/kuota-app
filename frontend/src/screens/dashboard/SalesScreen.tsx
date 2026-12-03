@@ -1,7 +1,7 @@
 // V1 Ventas y conciliación · V2 Detalle de venta · V5 Mi catálogo · V7 Boletas · L1 Liquidaciones (Kuota App v2).
 // Sin botón de registrar venta manual, sin OCR y sin tarjeta de Score visible.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
 import { api, getMerchantId } from '../../api/client';
 import { v2Api } from '../../api/v2';
@@ -154,6 +154,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     const t = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
     return () => clearTimeout(t);
   }, [search]);
+
+  useEffect(() => {
+    const openQuickSale = () => setQuickPosOpen(true);
+    window.addEventListener('kuota:open-quick-sale', openQuickSale);
+    return () => window.removeEventListener('kuota:open-quick-sale', openQuickSale);
+  }, []);
 
   const loadSummary = useCallback(() => {
     const sc = getMerchantId() || 'anon';
@@ -460,7 +466,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                     className={`relative px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${period === p ? 'text-white' : 'text-[#4a5f7e]'}`}
                   >
                     {period === p && (
-                      <motion.span
+                      <m.span
                         layoutId="sales-period-pill"
                         transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 }}
                         className="absolute inset-0 rounded-lg bg-[#1a3bb0]"
@@ -833,7 +839,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       {/* ── V2 · Modal Detalle de venta ─────────────────────────────────────────────────── */}
       <AnimatePresence>
         {detail && (
-          <motion.div
+          <m.div
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
@@ -841,7 +847,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
             onClick={() => setDetail(null)}
           >
-            <motion.div
+            <m.div
               ref={detailRef}
               role="dialog"
               aria-modal="true"
@@ -977,15 +983,15 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                     )}
                   </div>
                 )}
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       {/* ── V7 · Modal Vista previa de Boleta Electrónica (in-app seguro para Android WebView) ── */}
       <AnimatePresence>
         {boletaPreview && (
-          <motion.div
+          <m.div
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
@@ -993,7 +999,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             className="fixed inset-0 z-[55] bg-black/55 flex items-end justify-center"
             onClick={() => setBoletaPreview(null)}
           >
-            <motion.div
+            <m.div
               ref={boletaPreviewRef}
               role="dialog"
               aria-modal="true"
@@ -1032,15 +1038,15 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
               >
                 <Share2 size={15} /> {Capacitor.isNativePlatform() ? 'Compartir / Guardar comprobante' : 'Descargar comprobante'}
               </button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       {/* v4.1 · Hoja Más herramientas de ventas */}
       <AnimatePresence>
         {moreToolsOpen && (
-          <motion.div
+          <m.div
             initial={reduced ? false : { opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={reduced ? undefined : { opacity: 0 }}
@@ -1048,7 +1054,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center"
             onClick={() => setMoreToolsOpen(false)}
           >
-            <motion.div
+            <m.div
               ref={moreToolsRef}
               role="dialog"
               aria-modal="true"
@@ -1166,8 +1172,8 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   <ChevronRight size={15} className="text-[#4a5f7e]" />
                 </button>
               )}
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
 

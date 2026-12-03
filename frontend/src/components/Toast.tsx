@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { AlertCircle, Bell, CheckCircle2, Info, X } from 'lucide-react';
 import { ToastContext, type ToastApi, type ToastItem, type ToastKind } from './toast-context';
 import { playAlertSound } from '../services/notificationAlerts';
@@ -84,7 +84,7 @@ export const ToastViewport: React.FC = () => {
         {ctx.items.map((t) => {
           const { Icon, iconCls, ringCls, label } = STYLE[t.kind];
           return (
-            <motion.button
+            <m.button
               key={t.id}
               type="button"
               layout={!reduceMotion}
@@ -108,7 +108,7 @@ export const ToastViewport: React.FC = () => {
                 <span className="block text-xs font-bold leading-snug text-white">{t.message}</span>
               </span>
               <X size={14} className="text-white/60 shrink-0" />
-            </motion.button>
+            </m.button>
           );
         })}
       </AnimatePresence>

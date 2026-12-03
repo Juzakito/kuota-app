@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { hapticLight, hapticMedium } from '../lib/haptics';
 import {
   ArrowLeft,
@@ -133,7 +133,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
         {showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login' && navMode === 'commerce' && (
           <nav aria-label="Navegación principal del comercio" className="bg-white border-t border-[#e1e8f8] px-1 py-1.5 grid grid-cols-5 items-center z-40 shadow-lg">
             {/* 1. Inicio */}
-            <motion.button
+            <m.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => handleNavTap('inicio')}
@@ -143,20 +143,20 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               }`}
             >
               {activeTab === 'inicio' && (
-                <motion.span
+                <m.span
                   layoutId="kuota-nav-pill"
                   transition={reduced ? { duration: 0 } : navSpring}
                   className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
                 />
               )}
-              <motion.span animate={reduced ? undefined : { y: activeTab === 'inicio' ? -1 : 0 }} transition={navSpring}>
+              <m.span animate={reduced ? undefined : { y: activeTab === 'inicio' ? -1 : 0 }} transition={navSpring}>
                 <Home size={21} strokeWidth={activeTab === 'inicio' ? 2.5 : 2} aria-hidden="true" />
-              </motion.span>
+              </m.span>
               <span className="text-[10px] tracking-tight truncate">Inicio</span>
-            </motion.button>
+            </m.button>
 
             {/* 2. Ventas */}
-            <motion.button
+            <m.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => handleNavTap('ventas')}
@@ -166,20 +166,20 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               }`}
             >
               {activeTab === 'ventas' && (
-                <motion.span
+                <m.span
                   layoutId="kuota-nav-pill"
                   transition={reduced ? { duration: 0 } : navSpring}
                   className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
                 />
               )}
-              <motion.span animate={reduced ? undefined : { y: activeTab === 'ventas' ? -1 : 0 }} transition={navSpring}>
+              <m.span animate={reduced ? undefined : { y: activeTab === 'ventas' ? -1 : 0 }} transition={navSpring}>
                 <Receipt size={21} strokeWidth={activeTab === 'ventas' ? 2.5 : 2} aria-hidden="true" />
-              </motion.span>
+              </m.span>
               <span className="text-[10px] tracking-tight truncate">Ventas</span>
-            </motion.button>
+            </m.button>
 
             {/* 3. Botón Central v2: Cobrar con tarjeta (V2-005 / V2-006) */}
-            <motion.button
+            <m.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.9 }}
               onClick={() => handleNavTap('cobros', true)}
@@ -188,7 +188,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             >
               <div className="relative w-12 h-12 bg-gradient-to-tr from-[#00248b] to-[#1a3bb0] text-white rounded-full shadow-lg shadow-blue-900/35 flex items-center justify-center ring-4 ring-white">
                 {!reduced && isFormal && (
-                  <motion.span
+                  <m.span
                     aria-hidden="true"
                     animate={{ scale: [1, 1.24, 1], opacity: [0.35, 0, 0.35] }}
                     transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
@@ -208,10 +208,10 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               <span className="text-[10px] font-black text-[#1a3bb0] mt-0.5 tracking-tight truncate">
                 Cobrar
               </span>
-            </motion.button>
+            </m.button>
 
             {/* 4. Agente */}
-            <motion.button
+            <m.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => handleNavTap('agente')}
@@ -221,20 +221,20 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               }`}
             >
               {activeTab === 'agente' && (
-                <motion.span
+                <m.span
                   layoutId="kuota-nav-pill"
                   transition={reduced ? { duration: 0 } : navSpring}
                   className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
                 />
               )}
-              <motion.span animate={reduced ? undefined : { y: activeTab === 'agente' ? -1 : 0 }} transition={navSpring}>
+              <m.span animate={reduced ? undefined : { y: activeTab === 'agente' ? -1 : 0 }} transition={navSpring}>
                 <Bot size={21} strokeWidth={activeTab === 'agente' ? 2.5 : 2} aria-hidden="true" />
-              </motion.span>
+              </m.span>
               <span className="text-[10px] tracking-tight truncate">Agente</span>
-            </motion.button>
+            </m.button>
 
             {/* 5. Cuenta */}
-            <motion.button
+            <m.button
               type="button"
               whileTap={reduced ? undefined : { scale: 0.88 }}
               onClick={() => handleNavTap('perfil')}
@@ -244,20 +244,20 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               }`}
             >
               {(activeTab === 'perfil' || currentScreenKey === 'profile') && (
-                <motion.span
+                <m.span
                   layoutId="kuota-nav-pill"
                   transition={reduced ? { duration: 0 } : navSpring}
                   className="absolute -top-1.5 w-7 h-1 rounded-full bg-[#1a3bb0]"
                 />
               )}
-              <motion.span
+              <m.span
                 animate={reduced ? undefined : { y: activeTab === 'perfil' || currentScreenKey === 'profile' ? -1 : 0 }}
                 transition={navSpring}
               >
                 <User size={21} strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.5 : 2} aria-hidden="true" />
-              </motion.span>
+              </m.span>
               <span className="text-[10px] tracking-tight truncate">Cuenta</span>
-            </motion.button>
+            </m.button>
           </nav>
         )}
 
@@ -269,7 +269,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               { id: 'buyer_prefs', Icon: SlidersHorizontal, label: 'Preferencias' },
               { id: 'buyer_account', Icon: User, label: 'Cuenta' }
             ].map(({ id, Icon, label }) => (
-              <motion.button
+              <m.button
                 key={id}
                 type="button"
                 whileTap={reduced ? undefined : { scale: 0.9 }}
@@ -280,7 +280,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 }`}
               >
                 {activeTab === id && (
-                  <motion.span
+                  <m.span
                     layoutId="kuota-buyer-pill"
                     transition={reduced ? { duration: 0 } : navSpring}
                     className="absolute -top-2 w-8 h-1 rounded-full bg-[#1a3bb0]"
@@ -288,7 +288,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 )}
                 <Icon size={21} strokeWidth={activeTab === id ? 2.5 : 2} aria-hidden="true" />
                 <span className="text-[10px] tracking-tight truncate">{label}</span>
-              </motion.button>
+              </m.button>
             ))}
           </nav>
         )}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { CheckCircle2 } from 'lucide-react';
 
 interface SuccessBurstProps {
@@ -31,13 +31,13 @@ export const SuccessBurst: React.FC<SuccessBurstProps> = ({ size = 'lg' }) => {
       {!reduced && (
         <>
           {/* Onda expansiva esmeralda */}
-          <motion.span
+          <m.span
             initial={{ scale: 0.7, opacity: 0.75 }}
             animate={{ scale: 1.75, opacity: 0 }}
             transition={{ duration: 0.75, ease: 'easeOut' }}
             className="absolute inset-0 rounded-full border-2 border-emerald-400 pointer-events-none"
           />
-          <motion.span
+          <m.span
             initial={{ scale: 0.7, opacity: 0.5 }}
             animate={{ scale: 1.45, opacity: 0 }}
             transition={{ duration: 0.65, delay: 0.12, ease: 'easeOut' }}
@@ -49,7 +49,7 @@ export const SuccessBurst: React.FC<SuccessBurstProps> = ({ size = 'lg' }) => {
             const x = Math.round(Math.cos(rad) * d.dist);
             const y = Math.round(Math.sin(rad) * d.dist);
             return (
-              <motion.span
+              <m.span
                 key={d.angle}
                 initial={{ x: 0, y: 0, scale: 0, opacity: 1 }}
                 animate={{ x, y, scale: [0, 1.15, 0.7], opacity: [1, 1, 0] }}
@@ -62,14 +62,14 @@ export const SuccessBurst: React.FC<SuccessBurstProps> = ({ size = 'lg' }) => {
         </>
       )}
 
-      <motion.div
+      <m.div
         initial={reduced ? false : { scale: 0.4, opacity: 0 }}
         animate={{ scale: 1, opacity: 1 }}
         transition={{ type: 'spring', stiffness: 420, damping: 20 }}
         className={`${dim} rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 text-white flex items-center justify-center shadow-lg shadow-emerald-600/30`}
       >
         <CheckCircle2 size={iconSize} strokeWidth={2.4} />
-      </motion.div>
+      </m.div>
     </div>
   );
 };

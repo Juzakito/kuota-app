@@ -1,7 +1,7 @@
 import { applyLoginProfiles, type ProfileKind } from '../../api/profiles';
 import { setBuyerSession, v2Api } from '../../api/v2';
 import React, { useEffect, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 import { apiRequest, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from '../../api/client';
 import { deviceId } from '../../api/payments';
 import { biometricSigningAvailable, getBiometricLinkedMerchantId, loginWithBiometric } from '../../services/biometricPin';
@@ -371,7 +371,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
 
           {/* Step: Phone */}
           {step === 'phone' && (
-            <motion.div
+            <m.div
               key="phone-step"
               initial={{ opacity: 0, x: -20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -415,7 +415,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
 
                 <AnimatePresence>
                   {error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
@@ -423,14 +423,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     >
                       <AlertCircle size={15} className="shrink-0" />
                       <span>{error}</span>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
 
               <div className="space-y-2.5">
                 {bioReady && (
-                  <motion.button
+                  <m.button
                     whileTap={{ scale: 0.97 }}
                     type="button"
                     disabled={loading}
@@ -439,9 +439,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   >
                     <Fingerprint size={19} />
                     <span>{loading ? 'Verificando huella…' : 'Ingresar con huella / Face ID'}</span>
-                  </motion.button>
+                  </m.button>
                 )}
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.97 }}
                   type="button"
                   onClick={handlePhoneNext}
@@ -449,14 +449,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 >
                   <span>Continuar con PIN</span>
                   <ArrowRight size={16} />
-                </motion.button>
+                </m.button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* Step: PIN */}
           {step === 'pin' && (
-            <motion.div
+            <m.div
               key="pin-step"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -489,7 +489,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   </span>
                 </div>
 
-                <motion.div
+                <m.div
                   animate={shake ? { x: [-8, 8, -6, 6, -4, 4, 0] } : { x: 0 }}
                   transition={{ duration: 0.4 }}
                   className="flex items-center justify-center gap-3"
@@ -504,11 +504,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                       }`}
                     />
                   ))}
-                </motion.div>
+                </m.div>
 
                 <AnimatePresence>
                   {error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
@@ -516,17 +516,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     >
                       <AlertCircle size={15} className="shrink-0" />
                       <span>{error}</span>
-                    </motion.div>
+                    </m.div>
                   )}
                   {loading && !error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       className="flex items-center justify-center gap-2 text-xs text-[#1a3bb0] font-bold"
                     >
                       <CheckCircle2 size={15} className="animate-pulse" />
                       <span>Verificando...</span>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
@@ -537,7 +537,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     {row.map((d, di) => {
                       if (d === '') return <div key={di} />;
                       return (
-                        <motion.button
+                        <m.button
                           key={di}
                           type="button"
                           whileTap={{ scale: 0.92 }}
@@ -550,7 +550,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           }`}
                         >
                           {d === 'del' ? <Delete size={20} /> : d}
-                        </motion.button>
+                        </m.button>
                       );
                     })}
                   </div>
@@ -563,12 +563,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   ¿Olvidé mi PIN?
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* Step: Recovery — ingresar DNI */}
           {step === 'recovery_dni' && (
-            <motion.div
+            <m.div
               key="recovery-dni-step"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -615,7 +615,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
 
                 <AnimatePresence>
                   {error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
@@ -623,13 +623,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     >
                       <AlertCircle size={15} className="shrink-0" />
                       <span>{error}</span>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
 
               <div className="space-y-2">
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.97 }}
                   type="button"
                   onClick={() => {
@@ -644,7 +644,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 >
                   <span>Verificar con prueba de vida (Didit)</span>
                   <ArrowRight size={16} />
-                </motion.button>
+                </m.button>
                 <button
                   type="button"
                   disabled={loading}
@@ -654,12 +654,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   Recuperar con código OTP por WhatsApp / SMS
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* Step: Recovery OTP (APK-056) */}
           {step === 'recovery_otp' && (
-            <motion.div
+            <m.div
               key="recovery-otp-step"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -726,12 +726,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
               >
                 {loading ? 'Guardando…' : 'Confirmar y entrar'}
               </button>
-            </motion.div>
+            </m.div>
           )}
 
           {/* Step: Recovery — esperando verificación Didit */}
           {step === 'recovery_didit' && (
-            <motion.div
+            <m.div
               key="recovery-didit-step"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -752,7 +752,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 </div>
                 <AnimatePresence>
                   {error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
@@ -760,12 +760,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     >
                       <AlertCircle size={15} className="shrink-0" />
                       <span>{error}</span>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
               <div className="space-y-3">
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.97 }}
                   type="button"
                   onClick={() => setStep('recovery_pin')}
@@ -773,7 +773,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 >
                   <span>Ya verifiqué — elegir nuevo PIN</span>
                   <ArrowRight size={16} />
-                </motion.button>
+                </m.button>
                 <button
                   type="button"
                   onClick={() => recoveryDiditUrl && window.open(recoveryDiditUrl, '_blank', 'noopener')}
@@ -782,12 +782,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   Abrir verificación de nuevo
                 </button>
               </div>
-            </motion.div>
+            </m.div>
           )}
 
           {/* Step: Recovery — nuevo PIN */}
           {step === 'recovery_pin' && (
-            <motion.div
+            <m.div
               key="recovery-pin-step"
               initial={{ opacity: 0, x: 20 }}
               animate={{ opacity: 1, x: 0 }}
@@ -807,7 +807,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   </p>
                 </div>
 
-                <motion.div
+                <m.div
                   animate={shake ? { x: [-8, 8, -6, 6, -4, 4, 0] } : { x: 0 }}
                   transition={{ duration: 0.4 }}
                   className="flex items-center justify-center gap-3"
@@ -822,11 +822,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                       }`}
                     />
                   ))}
-                </motion.div>
+                </m.div>
 
                 <AnimatePresence>
                   {error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
@@ -834,17 +834,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     >
                       <AlertCircle size={15} className="shrink-0" />
                       <span>{error}</span>
-                    </motion.div>
+                    </m.div>
                   )}
                   {loading && !error && (
-                    <motion.div
+                    <m.div
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       className="flex items-center justify-center gap-2 text-xs text-[#1a3bb0] font-bold"
                     >
                       <CheckCircle2 size={15} className="animate-pulse" />
                       <span>Restableciendo PIN...</span>
-                    </motion.div>
+                    </m.div>
                   )}
                 </AnimatePresence>
               </div>
@@ -855,7 +855,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     {row.map((d, di) => {
                       if (d === '') return <div key={di} />;
                       return (
-                        <motion.button
+                        <m.button
                           key={di}
                           type="button"
                           whileTap={{ scale: 0.92 }}
@@ -868,13 +868,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           }`}
                         >
                           {d === 'del' ? <Delete size={20} /> : d}
-                        </motion.button>
+                        </m.button>
                       );
                     })}
                   </div>
                 ))}
               </div>
-            </motion.div>
+            </m.div>
           )}
 
         </AnimatePresence>

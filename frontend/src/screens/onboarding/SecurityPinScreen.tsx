@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 import { api } from '../../api/client';
 import {
   ShieldCheck,
@@ -230,7 +230,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
         <div className="flex flex-col items-center text-center pt-1">
           <AnimatePresence mode="wait">
             {subStep === 'create' ? (
-              <motion.div
+              <m.div
                 key="create-header"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -246,9 +246,9 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                 <p className="text-xs text-[#4a5f7e] max-w-[310px] mt-1 leading-relaxed">
                   Lo usarás para cobrar con Kuota POS, cambiar tu cuenta de abono y proteger el acceso a tu app.
                 </p>
-              </motion.div>
+              </m.div>
             ) : (
-              <motion.div
+              <m.div
                 key="confirm-header"
                 initial={{ opacity: 0, y: -8 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -269,13 +269,13 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                 <p className="text-xs text-[#4a5f7e] max-w-[290px] mt-1 leading-relaxed">
                   Vuelve a ingresar los 6 dígitos para asegurarnos de que coincidan exactamente.
                 </p>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
         </div>
 
         {/* 6-Digit Display Slots */}
-        <motion.div
+        <m.div
           animate={shake ? { x: [-10, 10, -8, 8, -4, 4, 0] } : {}}
           transition={{ duration: 0.45 }}
           className="flex justify-center items-center gap-2 sm:gap-2.5 py-1"
@@ -285,7 +285,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             const isCurrent = index === currentPin.length;
 
             return (
-              <motion.div
+              <m.div
                 key={index}
                 initial={false}
                 animate={{
@@ -307,7 +307,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                   isFilled ? 'shadow-md shadow-blue-900/5' : ''
                 }`}
               >
-                <motion.span
+                <m.span
                   animate={{
                     scale: isFilled ? 1 : 0.65,
                     backgroundColor: errorMessage
@@ -319,39 +319,39 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                   transition={{ type: 'spring', stiffness: 400, damping: 25 }}
                   className="w-3.5 h-3.5 rounded-full"
                 />
-              </motion.div>
+              </m.div>
             );
           })}
-        </motion.div>
+        </m.div>
 
         {/* Dynamic Status / Error Feedback */}
         {(errorMessage || isMatched) && (
           <div className="min-h-[28px] flex items-center justify-center px-2">
             {errorMessage ? (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: 3 }}
                 animate={{ opacity: 1, y: 0 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border border-red-200 text-red-700 text-xs font-bold"
               >
                 <AlertCircle size={14} className="shrink-0 text-red-600" />
                 <span>{errorMessage}</span>
-              </motion.div>
+              </m.div>
             ) : isMatched ? (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, scale: 0.9 }}
                 animate={{ opacity: 1, scale: 1 }}
                 className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-bold"
               >
                 <CheckCircle2 size={14} className="text-emerald-700" />
                 <span>¡Los 6 dígitos coinciden perfectamente!</span>
-              </motion.div>
+              </m.div>
             ) : null}
           </div>
         )}
 
         {/* End-to-End Encryption Micro-Card (Shown in Confirmation) */}
         {subStep === 'confirm' && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             className="bg-white rounded-2xl p-2.5 border border-[#e1e8f8] shadow-xs flex items-center gap-2.5 mx-auto max-w-[340px]"
@@ -365,7 +365,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                 Tu PIN se encripta de extremo a extremo y nunca será visible para el equipo ni terceros.
               </p>
             </div>
-          </motion.div>
+          </m.div>
         )}
       </div>
 
@@ -382,7 +382,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
           { num: '8', letters: 'TUV' },
           { num: '9', letters: 'WXYZ' }
         ].map((k) => (
-          <motion.button
+          <m.button
             key={k.num}
             whileTap={{ scale: 0.93 }}
             onClick={() => handleDigitPress(k.num)}
@@ -396,12 +396,12 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             ) : (
               <span className="text-[10px] opacity-0 mt-0.5">•</span>
             )}
-          </motion.button>
+          </m.button>
         ))}
 
         {/* Aux Key: Fingerprint on Step 1, Clear on Step 2 */}
         {subStep === 'create' ? (
-          <motion.button
+          <m.button
             whileTap={{ scale: 0.9 }}
             onClick={() => setShowBiometricToast(true)}
             className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex flex-col items-center justify-center text-[#4a5f7e] hover:text-[#1a3bb0] transition-colors cursor-pointer"
@@ -411,43 +411,43 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             <span className="text-[10px] font-bold uppercase tracking-wider mt-0.5 text-slate-500">
               Biometría
             </span>
-          </motion.button>
+          </m.button>
         ) : (
-          <motion.button
+          <m.button
             whileTap={{ scale: 0.9 }}
             onClick={handleClear}
             className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex items-center justify-center text-[#4a5f7e] hover:text-red-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wider"
           >
             Borrar
-          </motion.button>
+          </m.button>
         )}
 
         {/* Key 0 */}
-        <motion.button
+        <m.button
           whileTap={{ scale: 0.93 }}
           onClick={() => handleDigitPress('0')}
           className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs hover:border-[#b6ccfd] active:bg-[#eff3ff] flex flex-col items-center justify-center transition-all cursor-pointer"
         >
           <span className="text-xl font-black text-[#0b2545] leading-none">0</span>
           <span className="text-[10px] text-[#4a5f7e] font-bold mt-0.5">+</span>
-        </motion.button>
+        </m.button>
 
         {/* Backspace Key */}
-        <motion.button
+        <m.button
           whileTap={{ scale: 0.9 }}
           onClick={handleBackspace}
           className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex items-center justify-center text-[#0b2545] hover:text-red-600 transition-colors cursor-pointer"
           aria-label="Borrar último dígito"
         >
           <Delete size={24} />
-        </motion.button>
+        </m.button>
       </div>
 
       {/* Bottom CTA Button */}
       <div className="w-full flex flex-col items-center gap-2 pt-2 pb-1">
         {subStep === 'create' ? (
           <>
-            <motion.button
+            <m.button
               whileTap={{ scale: 0.97 }}
               disabled={createdPin.length !== 6}
               onClick={handleProceedToConfirm}
@@ -459,7 +459,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             >
               <span>Continuar</span>
               <ArrowRight size={16} />
-            </motion.button>
+            </m.button>
             <button
               type="button"
               onClick={() => setShowInfoModal(true)}
@@ -470,7 +470,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
           </>
         ) : (
           <>
-            <motion.button
+            <m.button
               whileTap={{ scale: 0.97 }}
               disabled={confirmedPin.length !== 6 || isSubmitting || isSuccess}
               onClick={handleFinalSubmit}
@@ -498,7 +498,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                   <ArrowRight size={16} />
                 </>
               )}
-            </motion.button>
+            </m.button>
             <button
               type="button"
               onClick={() => {
@@ -517,13 +517,13 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
       {/* Info Modal: "¿Por qué necesito un PIN?" */}
       <AnimatePresence>
         {showInfoModal && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-3 sm:p-5"
           >
-            <motion.div
+            <m.div
               initial={{ y: 50, scale: 0.95 }}
               animate={{ y: 0, scale: 1 }}
               exit={{ y: 50, scale: 0.95 }}
@@ -587,15 +587,15 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
               >
                 Entendido
               </button>
-            </motion.div>
-          </motion.div>
+            </m.div>
+          </m.div>
         )}
       </AnimatePresence>
 
       {/* Biometric Toast / Notice */}
       <AnimatePresence>
         {showBiometricToast && (
-          <motion.div
+          <m.div
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
@@ -611,7 +611,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             >
               <X size={14} />
             </button>
-          </motion.div>
+          </m.div>
         )}
       </AnimatePresence>
     </div>

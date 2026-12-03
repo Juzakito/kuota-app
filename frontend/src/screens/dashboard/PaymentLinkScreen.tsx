@@ -1,6 +1,6 @@
 // K3–K5 · Monto y productos de Mi catálogo (V5), QR/código 360pay (K4), recordatorios WhatsApp y Pago recibido (K5).
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { api, ApiError } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { profilesApi } from '../../api/profiles';
@@ -491,7 +491,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
 
             <div className="flex justify-between gap-1.5">
               {[20, 50, 100, 200].map((v) => (
-                <motion.button
+                <m.button
                   key={v}
                   whileTap={{ scale: 0.92 }}
                   type="button"
@@ -499,7 +499,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
                   className="flex-1 py-1.5 bg-white border border-[#e1e8f8] hover:border-[#1a3bb0] rounded-xl text-xs font-bold text-[#1a3bb0] cursor-pointer"
                 >
                   +{v}
-                </motion.button>
+                </m.button>
               ))}
             </div>
 
@@ -574,7 +574,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
           </div>
         </div>
       ) : link && !paymentSuccess ? (
-        <motion.section
+        <m.section
           initial={reduced ? false : { opacity: 0, y: 12, scale: 0.97 }}
           animate={{ opacity: 1, y: 0, scale: 1 }}
           transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
@@ -721,9 +721,9 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
               <Plus size={13} aria-hidden="true" /> Nuevo cobro
             </button>
           </div>
-        </motion.section>
+        </m.section>
       ) : link ? (
-        <motion.section
+        <m.section
           initial={reduced ? false : { opacity: 0, scale: 0.94, y: 10 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           transition={{ type: 'spring', stiffness: 360, damping: 26 }}
@@ -760,7 +760,7 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
               Ver ventas y boleta
             </button>
           </div>
-        </motion.section>
+        </m.section>
       ) : null}
     </div>
   );

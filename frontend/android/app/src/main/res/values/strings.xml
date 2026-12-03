@@ -4,4 +4,10 @@
     <string name="title_activity_main">Kuota</string>
     <string name="package_name">pe.kuota.app</string>
     <string name="custom_url_scheme">pe.kuota.app</string>
+    <string name="shortcut_counter_short">Mostrador</string>
+    <string name="shortcut_counter_long">Modo Mostrador Antifraude</string>
+    <string name="shortcut_quicksale_short">Venta rápida</string>
+    <string name="shortcut_quicksale_long">Venta rápida de catálogo</string>
+    <string name="shortcut_dailyclose_short">Cierre de caja</string>
+    <string name="shortcut_dailyclose_long">Cierre de caja de hoy</string>
 </resources>

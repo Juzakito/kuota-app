@@ -1558,7 +1558,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '4.4.0');
+    assert.equal(h.body.version, '4.5.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 

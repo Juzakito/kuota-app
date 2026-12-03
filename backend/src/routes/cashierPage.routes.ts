@@ -214,6 +214,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
       <span>Lee cada pago nuevo en voz alta</span>
     </div>
     <div class="btns">
+      <button type="button" class="btn on" id="wakeBtn">Pantalla ON</button>
       <button type="button" class="btn" id="testBtn">Probar</button>
       <button type="button" class="btn on" id="voiceBtn">Voz ON</button>
     </div>
@@ -236,6 +237,8 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
   var initialized = false;
   var voiceOn = true;
   var sseConnected = false;
+  var wakeWanted = true;
+  var wakeSentinel = null;
 
   var qEl = document.getElementById('q');
   var listEl = document.getElementById('list');
@@ -244,6 +247,45 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
   var statusEl = document.getElementById('statusTxt');
   var voiceBtn = document.getElementById('voiceBtn');
   var testBtn = document.getElementById('testBtn');
+  var wakeBtn = document.getElementById('wakeBtn');
+
+  function updateWakeUi(){
+    if (!wakeBtn) return;
+    wakeBtn.textContent = wakeWanted ? 'Pantalla ON' : 'Pantalla OFF';
+    wakeBtn.classList.toggle('on', wakeWanted);
+  }
+  function requestWakeLock(){
+    if (!wakeWanted || !('wakeLock' in navigator) || document.visibilityState !== 'visible') return;
+    try {
+      if (wakeSentinel && !wakeSentinel.released) return;
+      navigator.wakeLock.request('screen').then(function(s){
+        wakeSentinel = s;
+        s.addEventListener('release', function(){ wakeSentinel = null; });
+      }).catch(function(){});
+    } catch(_e){}
+  }
+  function releaseWakeLock(){
+    try { if (wakeSentinel) wakeSentinel.release().catch(function(){}); } catch(_e){}
+    wakeSentinel = null;
+  }
+  if (wakeBtn) {
+    if (!('wakeLock' in navigator)) {
+      wakeBtn.style.display = 'none';
+    } else {
+      wakeBtn.addEventListener('click', function(){
+        wakeWanted = !wakeWanted;
+        updateWakeUi();
+        if (wakeWanted) requestWakeLock(); else releaseWakeLock();
+      });
+      document.addEventListener('visibilitychange', function(){
+        if (document.visibilityState === 'visible' && wakeWanted) requestWakeLock();
+      });
+      document.addEventListener('pointerdown', function(){
+        if (wakeWanted && !wakeSentinel) requestWakeLock();
+      }, { once: true });
+      requestWakeLock();
+    }
+  }
 
   function escHtml(s){ return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
   function fmtSoles(c){ return 'S/ ' + (Number(c||0)/100).toLocaleString('es-PE',{minimumFractionDigits:2,maximumFractionDigits:2}); }

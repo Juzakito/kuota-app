@@ -1,7 +1,7 @@
 // I1 · Inicio del Comercio (Kuota App v2 · sin crédito, centrado en ventas hoy y Mis productos).
 import React, { useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { getMerchantId } from '../../api/client';
 import { v2Api, type V2HomeData } from '../../api/v2';
 import { KuotaNotifications } from '../../plugins/kuotaNotifications';
@@ -189,7 +189,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         .catch(() => {});
     }
     const openCounterEv = () => setCounterOpen(true);
+    const openDailyCloseEv = () => setDailyCloseOpen(true);
     window.addEventListener('kuota:open-counter', openCounterEv);
+    window.addEventListener('kuota:open-daily-close', openDailyCloseEv);
     const unsub = onListenerChange(() => {
       setValStatus(listenerStatus());
       setOfflineQueued(pendingOfflineCount());
@@ -197,6 +199,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
     return () => {
       unsub();
       window.removeEventListener('kuota:open-counter', openCounterEv);
+      window.removeEventListener('kuota:open-daily-close', openDailyCloseEv);
     };
   }, [loadData]);
 
@@ -275,14 +278,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </button>
 
-        <motion.button
+        <m.button
           type="button"
           whileTap={reduced ? undefined : { scale: 0.9 }}
           onClick={onOpenNotifications}
           aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
           className="w-10 h-10 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#0b2545] relative shrink-0 cursor-pointer shadow-xs"
         >
-          <motion.span
+          <m.span
             animate={
               unread > 0 && !reduced
                 ? { rotate: [0, -14, 14, -8, 8, 0] }
@@ -291,18 +294,18 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             transition={{ duration: 0.65, repeat: unread > 0 ? Infinity : 0, repeatDelay: 4.5 }}
           >
             <Bell size={18} />
-          </motion.span>
+          </m.span>
           {unread > 0 && (
-            <motion.span
+            <m.span
               initial={reduced ? false : { scale: 0 }}
               animate={{ scale: 1 }}
               transition={{ type: 'spring', stiffness: 520, damping: 22 }}
               className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white"
             >
               {unread > 9 ? '9+' : unread}
-            </motion.span>
+            </m.span>
           )}
-        </motion.button>
+        </m.button>
       </div>
 
       {/* 3. Alerta roja fija si el Validador Yape/Plin está apagado */}
@@ -392,7 +395,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       )}
 
       {/* 2. Ventas de hoy (tarjeta principal) */}
-      <motion.button
+      <m.button
         type="button"
         {...cardEnter(0.03)}
         whileTap={reduced ? undefined : { scale: 0.985 }}
@@ -439,13 +442,13 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <ChevronRight size={15} />
           </div>
         )}
-      </motion.button>
+      </m.button>
 
       {/* v4.0 · Meta diaria/mensual con racha y alerta de stock bajo */}
       <SalesGoalCard onOpenCatalog={() => onNavigateTab('ventas')} />
 
       {/* 4. Accesos rápidos (4) */}
-      <motion.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">
+      <m.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">
         <button
           type="button"
           onClick={onOpenCharge}
@@ -494,11 +497,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
           <span className="text-[10px] font-bold text-[#0b2545] leading-tight">Mis productos</span>
         </button>
-      </motion.div>
+      </m.div>
 
       {/* 4B. Modo Día 1 guiado (2 pasos simples) o Acceso rápido Cierre de Caja */}
       {isDayOneMerchant ? (
-        <motion.section {...cardEnter(0.1)} className="p-3.5 rounded-2xl bg-white border border-[#d8e2ff] shadow-xs space-y-2.5">
+        <m.section {...cardEnter(0.1)} className="p-3.5 rounded-2xl bg-white border border-[#d8e2ff] shadow-xs space-y-2.5">
           <div className="flex items-center justify-between">
             <p className="text-xs font-black text-[#0b2545]">Tu primer paso hoy</p>
             <span className="px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-[9px] font-black">
@@ -539,9 +542,9 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             <span>{showAdvancedCards ? 'Ocultar herramientas avanzadas' : 'Ver Tienda, BNPL, Crédito y más'}</span>
             <ChevronDown size={14} className={`transition-transform ${showAdvancedCards ? 'rotate-180' : ''}`} />
           </button>
-        </motion.section>
+        </m.section>
       ) : (
-        <motion.div {...cardEnter(0.1)} className="grid grid-cols-2 gap-2">
+        <m.div {...cardEnter(0.1)} className="grid grid-cols-2 gap-2">
           <button
             type="button"
             onClick={() => {
@@ -575,7 +578,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               <p className="text-[9.5px] text-[#4a5f7e] truncate">Resumen 9 PM</p>
             </div>
           </button>
-        </motion.div>
+        </m.div>
       )}
 
       {/* 5. Tarjeta Mis productos (con los íconos de los 6 productos) */}
@@ -700,7 +703,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             {data.recent_sales.map((s, idx) => {
               const isPending = s.status === 'PENDING';
               return (
-                <motion.button
+                <m.button
                   key={s.id}
                   type="button"
                   {...cardEnter(0.12 + idx * 0.035)}
@@ -726,7 +729,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       {isPending ? 'Pendiente' : 'Validada'}
                     </span>
                   </div>
-                </motion.button>
+                </m.button>
               );
             })}
           </div>

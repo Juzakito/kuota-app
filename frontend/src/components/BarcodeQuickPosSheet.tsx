@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { Barcode, Camera, CheckCircle2, Minus, Plus, Search, ShoppingCart, X } from 'lucide-react';
 import { api } from '../api/client';
 import { v2Api } from '../api/v2';
@@ -196,7 +196,7 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
@@ -204,7 +204,7 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
           className="fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
           onClick={handleClose}
         >
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -435,8 +435,8 @@ export const BarcodeQuickPosSheet: React.FC<BarcodeQuickPosSheetProps> = ({ open
                 </button>
               </div>
             )}
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

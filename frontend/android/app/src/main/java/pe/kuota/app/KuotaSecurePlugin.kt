@@ -19,6 +19,9 @@ class KuotaSecurePlugin : Plugin() {
         /** Estado pedido por la web: MainActivity lo respeta al volver de segundo plano. */
         @Volatile
         var sensitive: Boolean = false
+
+        @Volatile
+        var keepScreenOn: Boolean = false
     }
 
     @PluginMethod
@@ -37,6 +40,20 @@ class KuotaSecurePlugin : Plugin() {
                 } catch (_: SecurityException) {
                     // Best-effort si el OEM restringe HIDE_OVERLAY_WINDOWS
                 }
+            }
+            call.resolve()
+        }
+    }
+
+    @PluginMethod
+    fun setKeepScreenOn(call: PluginCall) {
+        val enabled = call.getBoolean("enabled", false) ?: false
+        keepScreenOn = enabled
+        activity.runOnUiThread {
+            if (enabled) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
             }
             call.resolve()
         }

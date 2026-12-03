@@ -284,3 +284,64 @@ body { width: 54mm; margin: 0 auto; font-family: "Courier New", Consolas, monosp
 </body>
 </html>`;
 }
+
+export interface DailyCloseTicketPayload {
+  businessName: string;
+  dateLabel: string;
+  totalCents: number;
+  count: number;
+  avgTicketCents: number;
+  expensesCents: number;
+  expensesCount: number;
+  netProfitCents: number;
+  channels: Array<{ label: string; count: number; cents: number }>;
+  topConcept?: { label: string; cents: number } | null;
+}
+
+/**
+ * Genera el ticket térmico 58mm del Cierre de Caja / Corte Z diario.
+ */
+export function buildDailyCloseTicket58mmHtml(data: DailyCloseTicketPayload): string {
+  const channelsHtml = data.channels
+    .map(
+      (c) =>
+        `<div class="row"><span>${escHtml(c.label)} (${c.count})</span><span>${escHtml(formatReceiptSoles(c.cents))}</span></div>`
+    )
+    .join('');
+
+  return `<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Corte Z 58mm · ${escHtml(data.businessName)}</title>
+<style>
+@page { size: 58mm auto; margin: 2mm; }
+body { width: 54mm; margin: 0 auto; font-family: "Courier New", Consolas, monospace; font-size: 11px; color: #000; line-height: 1.35; }
+.c { text-align: center; }
+.b { font-weight: 700; }
+.big { font-size: 17px; font-weight: 900; margin: 4px 0; }
+.hr { border-top: 1px dashed #000; margin: 6px 0; }
+.row { display: flex; justify-content: space-between; gap: 6px; margin: 2px 0; }
+.row span:last-child { text-align: right; font-weight: 700; word-break: break-word; }
+.foot { font-size: 9.5px; margin-top: 8px; text-align: center; }
+</style>
+</head>
+<body>
+  <div class="c b" style="font-size:13px">${escHtml((data.businessName || 'COMERCIO KUOTA').toUpperCase())}</div>
+  <div class="c b">CIERRE DE CAJA · CORTE Z</div>
+  <div class="c">${escHtml(data.dateLabel)}</div>
+  <div class="hr"></div>
+  <div class="c">TOTAL INGRESOS HOY</div>
+  <div class="c big">${escHtml(formatReceiptSoles(data.totalCents))}</div>
+  <div class="row"><span>Operaciones:</span><span>${data.count}</span></div>
+  <div class="row"><span>Ticket prom.:</span><span>${escHtml(formatReceiptSoles(data.avgTicketCents))}</span></div>
+  ${channelsHtml ? `<div class="hr"></div><div class="b">DESGLOSE POR CANAL</div>${channelsHtml}` : ''}
+  <div class="hr"></div>
+  <div class="row"><span>Gastos (${data.expensesCount}):</span><span>-${escHtml(formatReceiptSoles(data.expensesCents))}</span></div>
+  <div class="row b"><span>UTILIDAD NETA:</span><span>${escHtml(formatReceiptSoles(data.netProfitCents))}</span></div>
+  ${data.topConcept ? `<div class="hr"></div><div class="row"><span>Top hoy:</span><span>${escHtml(data.topConcept.label)} (${escHtml(formatReceiptSoles(data.topConcept.cents))})</span></div>` : ''}
+  <div class="hr"></div>
+  <div class="foot">Generado con Kuota · Hora Lima<br>Documento de control interno</div>
+</body>
+</html>`;
+}

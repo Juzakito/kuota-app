@@ -1,6 +1,6 @@
 // Estudio del Bot WhatsApp (IA Generativa, Horarios Lima, Escudo Personales vs. Clientes y Probador en vivo)
 import React, { useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { v2Api, type AgentOverview } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import {
@@ -231,7 +231,7 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
             }`}
           >
             {tab === t.id && (
-              <motion.span
+              <m.span
                 layoutId="bot-studio-tab-pill"
                 transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
                 className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"

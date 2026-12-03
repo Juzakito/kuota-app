@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="kuota_counter"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_counter_short"
+        android:shortcutLongLabel="@string/shortcut_counter_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="pe.kuota.app"
+            android:targetClass="pe.kuota.app.MainActivity">
+            <extra android:name="open_tab" android:value="counter" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="kuota_quicksale"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_quicksale_short"
+        android:shortcutLongLabel="@string/shortcut_quicksale_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="pe.kuota.app"
+            android:targetClass="pe.kuota.app.MainActivity">
+            <extra android:name="open_tab" android:value="quick_sale" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="kuota_dailyclose"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_dailyclose_short"
+        android:shortcutLongLabel="@string/shortcut_dailyclose_long">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="pe.kuota.app"
+            android:targetClass="pe.kuota.app.MainActivity">
+            <extra android:name="open_tab" android:value="daily_close" />
+        </intent>
+    </shortcut>
+</shortcuts>

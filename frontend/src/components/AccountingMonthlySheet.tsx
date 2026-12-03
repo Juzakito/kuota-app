@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Download, FileSpreadsheet, MessageCircle, X } from 'lucide-react';
 import { v2Api, type MonthlyAccountingReport } from '../api/v2';
 import { exportOrShareTextFile } from '../plugins/kuotaFiles';
@@ -70,7 +70,7 @@ export const AccountingMonthlySheet: React.FC<AccountingMonthlySheetProps> = ({ 
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
@@ -78,7 +78,7 @@ export const AccountingMonthlySheet: React.FC<AccountingMonthlySheetProps> = ({ 
           className="fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
           onClick={onClose}
         >
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -183,8 +183,8 @@ export const AccountingMonthlySheet: React.FC<AccountingMonthlySheetProps> = ({ 
                 </div>
               </>
             )}
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

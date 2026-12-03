@@ -4,7 +4,7 @@ import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 
 import { Capacitor } from '@capacitor/core';
 import { App as NativeApp } from '@capacitor/app';
 import { StatusBar } from '@capacitor/status-bar';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 import {
   Bell,
   CheckCircle2,
@@ -530,6 +530,17 @@ function AppShell() {
         goTo('dashboard');
         setActiveTab('inicio');
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('kuota:open-counter')), 120);
+      } else if (tab === 'quick_sale') {
+        setSalesSubTab('movimientos');
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('ventas');
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('kuota:open-quick-sale')), 120);
+      } else if (tab === 'daily_close') {
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('inicio');
+        window.setTimeout(() => window.dispatchEvent(new CustomEvent('kuota:open-daily-close')), 120);
       } else if (tab === 'inicio') {
         setAppMode('commerce');
         goTo('dashboard');
@@ -971,7 +982,7 @@ function AppShell() {
           {/* V6 · Banner in-app clickable de pago validado → abre directo V2 */}
           <AnimatePresence>
             {validatedBanner && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: -28, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -24, scale: 0.96 }}
@@ -1016,14 +1027,14 @@ function AppShell() {
                     <X size={15} />
                   </button>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
           {/* Alerta emergente superior clickable para pedidos, agente WhatsApp, POS y pruebas */}
           <AnimatePresence>
             {emergingBanner && !validatedBanner && (
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, y: -28, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -24, scale: 0.96 }}
@@ -1065,13 +1076,13 @@ function AppShell() {
                     <X size={15} />
                   </button>
                 </div>
-              </motion.div>
+              </m.div>
             )}
           </AnimatePresence>
 
           {!locked && (
             <AnimatePresence mode="wait">
-              <motion.div
+              <m.div
                 key={`${currentScreen}-${activeTab}`}
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
@@ -1080,7 +1091,7 @@ function AppShell() {
                 className="flex-1 flex flex-col h-full"
               >
                 <Suspense fallback={<ScreenFallback />}>{renderScreen()}</Suspense>
-              </motion.div>
+              </m.div>
             </AnimatePresence>
           )}
 

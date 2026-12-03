@@ -1,5 +1,5 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, m } from 'framer-motion';
 import { Delete, Fingerprint, Loader2, ShieldCheck } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { CancelledError, setPinHandler, type PinPromptOptions } from '../api/payments';
@@ -180,7 +180,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
 
   return (
     <div className="fixed inset-0 z-[70] flex items-end justify-center">
-      <motion.div
+      <m.div
         className="absolute inset-0 bg-[rgba(11,37,69,0.45)] backdrop-blur-sm"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
@@ -188,7 +188,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
         onClick={busy ? undefined : onCancel}
         aria-hidden="true"
       />
-      <motion.div
+      <m.div
         className="relative w-full"
         initial={{ y: 80, opacity: 0 }}
         animate={{ y: 0, opacity: 1 }}
@@ -240,7 +240,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
             </div>
           )}
 
-          <motion.div
+          <m.div
             key={shakeKey}
             className="flex justify-center gap-3 py-1"
             animate={shakeKey ? { x: [-10, 10, -8, 8, -4, 4, 0] } : {}}
@@ -249,7 +249,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
             aria-label={`${pin.length} de 6 dígitos ingresados`}
           >
             {Array.from({ length: 6 }, (_, i) => (
-              <motion.span
+              <m.span
                 key={i}
                 animate={ok ? { scale: [1, 1.5, 1] } : {}}
                 transition={{ duration: 0.4, delay: ok ? i * 0.05 : 0 }}
@@ -258,7 +258,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
                 }`}
               />
             ))}
-          </motion.div>
+          </m.div>
 
           <div className="min-h-[18px] text-center" role="alert">
             {ok ? (
@@ -320,7 +320,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
             Cancelar
           </button>
         </DialogPanel>
-      </motion.div>
+      </m.div>
     </div>
   );
 };

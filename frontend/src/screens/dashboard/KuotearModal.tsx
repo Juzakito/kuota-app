@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { m, AnimatePresence } from 'framer-motion';
 import { track } from '../../lib/analytics';
 import { api } from '../../api/client';
 import { AnimatedNumber } from '../../components/AnimatedNumber';
@@ -49,7 +49,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
       {isOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end">
           {/* Backdrop with Fade */}
-          <motion.div
+          <m.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -59,7 +59,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
           />
 
           {/* Spring Bottom Sheet */}
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -73,7 +73,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
             {/* Drag Handle & Close */}
             <div className="flex justify-between items-center">
               <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto"></div>
-              <motion.button
+              <m.button
                 whileTap={{ scale: 0.85 }}
                 whileHover={{ scale: 1.1 }}
                 type="button"
@@ -82,11 +82,11 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                 className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-500 hover:bg-slate-200 transition"
               >
                 <X size={18} aria-hidden="true" />
-              </motion.button>
+              </m.button>
             </div>
 
             {/* Header Summary with Animated Balance */}
-            <motion.div
+            <m.div
               initial={{ scale: 0.95, opacity: 0 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ delay: 0.1 }}
@@ -106,12 +106,12 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                 </div>
                 <span className="text-xs text-blue-100 font-semibold">Disponible para compras</span>
               </div>
-            </motion.div>
+            </m.div>
 
             {activeTab === 'menu' ? (
               <div className="space-y-3">
                 {/* Option 1: Comprar al crédito */}
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.97 }}
                   whileHover={{ y: -2 }}
                   onClick={() => {
@@ -139,10 +139,10 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                   <div className="w-8 h-8 rounded-full bg-blue-50 group-hover:bg-[#1a3bb0] text-[#1a3bb0] group-hover:text-white flex items-center justify-center shrink-0 transition ml-2">
                     <ArrowRight size={16} className="group-hover:translate-x-0.5 transition" />
                   </div>
-                </motion.button>
+                </m.button>
 
                 {/* Option 2: Vender y cobrar */}
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.97 }}
                   whileHover={{ y: -2 }}
                   onClick={() => {
@@ -170,10 +170,10 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                   <div className="w-8 h-8 rounded-full bg-emerald-50 group-hover:bg-emerald-600 text-emerald-700 group-hover:text-white flex items-center justify-center shrink-0 transition ml-2">
                     <ArrowRight size={16} className="group-hover:translate-x-0.5 transition" />
                   </div>
-                </motion.button>
+                </m.button>
 
                 {/* Option 3: Simulate before buying (Quick helper) */}
-                <motion.button
+                <m.button
                   whileTap={{ scale: 0.98 }}
                   onClick={() => {
                     setActiveTab('simulator');
@@ -183,11 +183,11 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                 >
                   <Calculator size={15} className="text-amber-700" />
                   <span>¿Deseas simular tus 3 cuotas antes de comprar?</span>
-                </motion.button>
+                </m.button>
               </div>
             ) : (
               /* Simulator view with spring transition */
-              <motion.div
+              <m.div
                 initial={{ opacity: 0, x: 20 }}
                 animate={{ opacity: 1, x: 0 }}
                 exit={{ opacity: 0, x: -20 }}
@@ -212,19 +212,19 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                       onChange={(e) => setSimAmount(e.target.value)}
                       className="w-full text-base font-bold text-[#0b2545] p-2 border border-slate-200 rounded-xl focus:outline-none"
                     />
-                    <motion.button
+                    <m.button
                       whileTap={{ scale: 0.95 }}
                       onClick={handleSimulate}
                       disabled={loadingSim}
                       className="px-4 py-2 bg-[#1a3bb0] text-white rounded-xl text-xs font-bold shrink-0 cursor-pointer"
                     >
                       {loadingSim ? '...' : 'Calcular'}
-                    </motion.button>
+                    </m.button>
                   </div>
                 </div>
 
                 {simulationResult && (
-                  <motion.div
+                  <m.div
                     initial={{ opacity: 0, y: 10 }}
                     animate={{ opacity: 1, y: 0 }}
                     className="p-3.5 bg-white rounded-2xl border border-blue-100 shadow-sm space-y-2.5"
@@ -253,11 +253,11 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                         </div>
                       ))}
                     </div>
-                  </motion.div>
+                  </m.div>
                 )}
-              </motion.div>
+              </m.div>
             )}
-          </motion.div>
+          </m.div>
         </div>
       )}
     </AnimatePresence>

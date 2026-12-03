@@ -11,7 +11,7 @@ import {
   humanDirectionReason
 } from '../src/services/paymentNotificationClassifier.ts';
 import { clearAllSwr, invalidateSwr, readSwr, writeSwr } from '../src/lib/swrCache.ts';
-import { buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
+import { buildDailyCloseTicket58mmHtml, buildThermalTicket58mmHtml, formatReceiptSoles } from '../src/lib/receiptCanvas.ts';
 import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../src/lib/catalogCsv.ts';
 import { calculateCashChange, cashBillSuggestions } from '../src/lib/cashChange.ts';
 import {
@@ -242,5 +242,30 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.deepEqual(calculateCashChange(-100, Number.NaN), { status: 'EMPTY', changeCents: 0, missingCents: 0 });
     assert.deepEqual(cashBillSuggestions(5000), [1000, 2000, 5000, 10000]);
     assert.deepEqual(cashBillSuggestions(15000), [1000, 2000, 5000, 10000, 20000]);
+  });
+
+  test('12. Genera Corte Z térmico 58mm (Cierre de Caja) con canales, gastos, utilidad neta y anti-XSS', () => {
+    const html = buildDailyCloseTicket58mmHtml({
+      businessName: 'Bodega <Prueba> & Más',
+      dateLabel: '2026-12-02',
+      totalCents: 35000,
+      count: 9,
+      avgTicketCents: 3889,
+      expensesCents: 4500,
+      expensesCount: 2,
+      netProfitCents: 30500,
+      channels: [
+        { label: 'Yape', count: 6, cents: 24000 },
+        { label: 'Kuota POS', count: 3, cents: 11000 }
+      ],
+      topConcept: { label: 'Café <img src=x onerror=alert(1)>', cents: 12000 }
+    });
+    assert.ok(html.includes('CIERRE DE CAJA · CORTE Z'));
+    assert.ok(html.includes('S/ 350.00'));
+    assert.ok(html.includes('Yape (6)'));
+    assert.ok(html.includes('-S/ 45.00'));
+    assert.ok(html.includes('S/ 305.00'));
+    assert.ok(!html.includes('<img src=x'));
+    assert.ok(html.includes('&lt;Prueba&gt;'));
   });
 });

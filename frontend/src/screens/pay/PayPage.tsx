@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import {
   AlertTriangle,
   BadgeCheck,
@@ -252,7 +252,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
                     </button>
                     <AnimatePresence initial={false}>
                       {showSteps && (
-                        <motion.ol
+                        <m.ol
                           initial={reduced ? false : { opacity: 0, height: 0 }}
                           animate={{ opacity: 1, height: 'auto' }}
                           exit={reduced ? undefined : { opacity: 0, height: 0 }}
@@ -269,7 +269,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
                             Ingresa el código <strong className="font-mono">{state.link.payment_code}</strong> y confirma{' '}
                             <strong>{formatSoles(state.link.amount_cents)}</strong>.
                           </li>
-                        </motion.ol>
+                        </m.ol>
                       )}
                     </AnimatePresence>
                   </div>
@@ -332,7 +332,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
         )}
 
         {state.kind === 'paid' && (
-          <motion.section
+          <m.section
             initial={reduced ? false : { opacity: 0, scale: 0.94, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 26 }}
@@ -364,7 +364,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
                 </div>
               )}
             </div>
-          </motion.section>
+          </m.section>
         )}
       </div>
     </main>

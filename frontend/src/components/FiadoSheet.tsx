@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { BookOpenCheck, CheckCircle2, Clock, MessageCircle, Plus, Trash2, X } from 'lucide-react';
 import { v2Api, type ReceivableItem, type ReceivablesResponse } from '../api/v2';
 import { useToast } from './toast-context';
@@ -137,7 +137,7 @@ export const FiadoSheet: React.FC<FiadoSheetProps> = ({ open, onClose, onDataCha
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <m.div
           initial={reduced ? false : { opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={reduced ? undefined : { opacity: 0 }}
@@ -145,7 +145,7 @@ export const FiadoSheet: React.FC<FiadoSheetProps> = ({ open, onClose, onDataCha
           className="fixed inset-0 z-50 bg-black/55 flex items-end justify-center"
           onClick={onClose}
         >
-          <motion.div
+          <m.div
             ref={sheetRef}
             role="dialog"
             aria-modal="true"
@@ -381,8 +381,8 @@ export const FiadoSheet: React.FC<FiadoSheetProps> = ({ open, onClose, onDataCha
                 ))
               )}
             </div>
-          </motion.div>
-        </motion.div>
+          </m.div>
+        </m.div>
       )}
     </AnimatePresence>
   );

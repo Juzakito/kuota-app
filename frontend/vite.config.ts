@@ -17,7 +17,6 @@ export default defineConfig(({ mode }) => {
         output: {
           manualChunks(id) {
             if (!id.includes('node_modules')) return undefined
-            if (id.includes('framer-motion')) return 'vendor-motion'
             if (id.includes('lucide-react')) return 'vendor-icons'
             if (id.includes('@capacitor')) return 'vendor-capacitor'
             if (id.includes('posthog-js')) return 'vendor-analytics'

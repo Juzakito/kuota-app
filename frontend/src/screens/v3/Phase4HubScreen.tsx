@@ -1,6 +1,6 @@
 // Fase 4 · Hub financiero y comercial: BNPL diario 0%, Crédito por niveles, Cashback 2.5% y Red de Proveedores Unificada.
 import React, { useCallback, useEffect, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import {
   v3Api,
   type BnplOverview,
@@ -417,7 +417,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               }`}
             >
               {tab === t.id && (
-                <motion.span
+                <m.span
                   layoutId="phase4-tab-pill"
                   transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
                   className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"
@@ -434,7 +434,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
       ) : !bnpl || !cashback ? (
         <LoadState error={true} onRetry={() => { setLoading(true); loadAll(); }} />
       ) : (
-        <motion.div
+        <m.div
           key={tab}
           initial={reduced ? false : { opacity: 0, y: 8 }}
           animate={{ opacity: 1, y: 0 }}
@@ -686,7 +686,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       </span>
                     </div>
                     <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                      <motion.div
+                      <m.div
                         className="h-full rounded-full bg-emerald-400 origin-left"
                         initial={reduced ? false : { scaleX: 0 }}
                         animate={{
@@ -721,7 +721,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       <span className="text-[#1a3bb0]">{activeCredit.amortized_pct}% pagado</span>
                     </div>
                     <div className="h-2 rounded-full bg-[#eff3ff] overflow-hidden">
-                      <motion.div
+                      <m.div
                         className="h-full rounded-full bg-[#1a3bb0] origin-left"
                         initial={reduced ? false : { scaleX: 0 }}
                         animate={{ scaleX: Math.min(1, Math.max(0, Number(activeCredit.amortized_pct || 0) / 100)) }}
@@ -1219,7 +1219,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               </div>
             </>
           )}
-        </motion.div>
+        </m.div>
       )}
     </div>
   );
