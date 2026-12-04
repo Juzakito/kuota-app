@@ -396,9 +396,12 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       {/* Cabecera y navegación rápida B1–B7 / B9 */}
       <div className="space-y-2.5">
         <div className="flex items-start justify-between gap-2">
-          <div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#1a3bb0]">Kuota Agentic Commerce · Comprador</p>
-            <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Hola, {buyerName.split(' ')[0]}</h1>
+          <div className="flex items-center gap-2.5 min-w-0">
+            <img src="/brand/LogoKuota_.png" alt="Kuota" className="w-9 h-9 rounded-xl shadow-xs shrink-0 object-contain" />
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-wider text-[#1a3bb0] truncate">Kuota Agentic Commerce</p>
+              <h1 className="text-xl font-black text-[#0b2545] tracking-tight truncate">Hola, {buyerName.split(' ')[0]}</h1>
+            </div>
           </div>
           {hasCommerceAccount && onSwitchToCommerce && (
             <button type="button" onClick={onSwitchToCommerce} className="px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer">

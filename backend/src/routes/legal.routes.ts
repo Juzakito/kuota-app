@@ -33,8 +33,8 @@ const STYLE = `
 *{box-sizing:border-box}
 body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f4f7ff;line-height:1.6}
 header{background:linear-gradient(150deg,var(--brand),var(--brand2));color:#fff;padding:22px 20px 26px}
-header .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px}
-header .brand i{width:32px;height:32px;border-radius:10px;background:rgba(255,255,255,.18);display:flex;align-items:center;justify-content:center;font-style:normal}
+header .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}
+header .brand img{width:32px;height:32px;border-radius:9px;display:block;border:1px solid rgba(255,255,255,.22)}
 header h1{font-size:22px;margin:14px 0 2px}
 header p{margin:0;opacity:.9;font-size:13px;color:#fff}
 main{max-width:760px;margin:-14px auto 40px;background:#fff;border-radius:20px 20px 16px 16px;padding:22px 20px 28px;box-shadow:0 10px 30px rgba(0,36,139,.08)}
@@ -59,8 +59,8 @@ footer{text-align:center;font-size:12px;color:var(--mut);padding:0 20px 30px}
 
 function page(title: string, subtitle: string, body: string, extraScript = ''): string {
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#00248b"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
-<header><div class="brand"><i>K</i>Kuota</div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></header>
+<meta name="theme-color" content="#00248b"><link rel="icon" type="image/png" href="/brand/LogoKuota_.png"><link rel="icon" type="image/svg+xml" href="/kuota-icon.svg"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
+<header><div class="brand"><img src="/brand/LogoKuota_.png" alt="Kuota"><span>Kuota</span></div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></header>
 <main>${body}</main>
 <footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/legal/eliminar-cuenta">Eliminar cuenta</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
 ${extraScript ? `<script>${extraScript}</script>` : ''}</body></html>`;

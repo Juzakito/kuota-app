@@ -65,7 +65,10 @@ storePageRouter.get('/:slug/manifest.webmanifest', async (req, res) => {
     background_color: '#f5f7ff',
     theme_color: accent,
     lang: 'es-PE',
-    icons: [{ src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
+    icons: [
+      { src: '/brand/LogoKuota_.png', sizes: '528x528', type: 'image/png', purpose: 'any maskable' },
+      { src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
+    ]
   });
 });
 
@@ -186,8 +189,9 @@ storePageRouter.get('/:slug', async (req, res) => {
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-title" content="${esc(String(store.title || 'Tienda').slice(0, 20))}" />
   <link rel="manifest" href="/t/${encodeURIComponent(store.slug)}/manifest.webmanifest" />
+  <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
   <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
-  <link rel="apple-touch-icon" href="/kuota-icon.svg" />
+  <link rel="apple-touch-icon" href="/brand/LogoKuota_.png" />
   <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
   <meta name="description" content="${esc(ogDesc)}" />
   <link rel="canonical" href="${esc(pageUrl)}" />
@@ -333,8 +337,12 @@ storePageRouter.get('/:slug', async (req, res) => {
     </div>
 
     ${showAgentBadge ? `<div class="agent-bar">
-      <div><strong>Agentic Commerce Ready (UCP + MCP)</strong> · Compatible con Agente Kuota, ChatGPT y Gemini.</div>
+      <div style="display:flex;align-items:center;gap:9px">
+        <img src="/brand/LogoKuota_.png" alt="Kuota" style="width:22px;height:22px;border-radius:6px;display:block;flex-shrink:0" />
+        <span><strong>Agentic Commerce Ready (UCP + MCP)</strong> · Impulsado por Kuota · Compatible con Agente Kuota, Claude, ChatGPT y Gemini.</span>
+      </div>
       <div>
+        <a href="/agentic" target="_blank" rel="noopener">Kuota Agentic</a>
         <a href="${esc(ucpUrl)}" target="_blank" rel="noopener">UCP JSON</a>
         <a href="/api/v1/mcp" target="_blank" rel="noopener">MCP Server</a>
         <a href="${esc(manifestUrl)}" target="_blank" rel="noopener">agent-manifest.json</a>

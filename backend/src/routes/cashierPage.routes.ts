@@ -113,7 +113,10 @@ cashierPageRouter.get(
       background_color: '#f4f7ff',
       theme_color: '#065f46',
       lang: 'es-PE',
-      icons: [{ src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any maskable' }]
+      icons: [
+        { src: '/brand/LogoKuota_.png', sizes: '528x528', type: 'image/png', purpose: 'any maskable' },
+        { src: '/kuota-icon.svg', sizes: 'any', type: 'image/svg+xml', purpose: 'any' }
+      ]
     });
   }
 );
@@ -158,8 +161,9 @@ h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Caja Kuota">
 <link rel="manifest" href="/caja/${encodedToken}/manifest.webmanifest">
+<link rel="icon" type="image/png" href="/brand/LogoKuota_.png">
 <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg">
-<link rel="apple-touch-icon" href="/kuota-icon.svg">
+<link rel="apple-touch-icon" href="/brand/LogoKuota_.png">
 <title>${esc(title)} · Caja en Vivo Kuota</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
@@ -225,7 +229,7 @@ body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background
 
   <div class="sec"><span>Últimos pagos reales de hoy</span><span id="countTxt">0 visibles</span></div>
   <div id="list" class="list"><div class="empty">Cargando pagos en vivo…</div></div>
-  <div class="foot">Acceso revocable por el propietario · Kuota Caja en Vivo</div>
+  <div class="foot" style="display:flex;align-items:center;justify-content:center;gap:7px"><img src="/brand/LogoKuota_.png" alt="Kuota" style="width:18px;height:18px;border-radius:5px;display:block"><span>Acceso revocable por el propietario · Kuota Caja en Vivo</span></div>
 </div>
 
 <script>

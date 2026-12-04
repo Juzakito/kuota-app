@@ -29,8 +29,15 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
       aria-label="Kuota bloqueada"
       className="fixed inset-0 z-[60] bg-gradient-to-b from-[#00185c] via-[#00248b] to-[#0d2478] flex flex-col items-center justify-center text-white px-8 text-center"
     >
-      <div className="w-20 h-20 rounded-3xl bg-white/15 border border-white/25 flex items-center justify-center mb-5 shadow-lg">
-        <Lock size={34} />
+      <div className="relative mb-5">
+        <img
+          src="/brand/LogoKuota_.png"
+          alt="Kuota"
+          className="w-20 h-20 rounded-3xl shadow-lg border border-white/25 object-contain"
+        />
+        <span className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-white text-[#00248b] flex items-center justify-center shadow-md">
+          <Lock size={15} />
+        </span>
       </div>
       <p className="inline-flex items-center gap-1 text-[10.5px] font-black uppercase tracking-wider text-emerald-300 mb-1">
         <ShieldCheck size={12} /> Protección activa

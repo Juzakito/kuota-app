@@ -53,6 +53,9 @@ function payHtml(sandbox: boolean, og?: PayOgMeta): string {
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
 <meta name="theme-color" content="#00248b">${ogTags}
+<link rel="icon" type="image/png" href="/brand/LogoKuota_.png">
+<link rel="icon" type="image/svg+xml" href="/kuota-icon.svg">
+<link rel="apple-touch-icon" href="/brand/LogoKuota_.png">
 <title>${escMeta(title)}</title>
 <style>
 :root{--brand:#00248b;--brand2:#1a3bb0;--ink:#0b1d4d;--mut:#5a6b8c;--line:#e1e8f8;--bg:#eef2ff;--ok:#0e9f6e;--err:#d92d20}
@@ -62,7 +65,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;c
 .wrap{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}
 .topbar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0}
 .brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;color:var(--brand);letter-spacing:-.3px}
-.brand i{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--brand),var(--brand2));color:#fff;display:flex;align-items:center;justify-content:center;font-style:normal;font-weight:800;font-size:17px;box-shadow:0 6px 14px rgba(0,36,139,.28)}
+.brand img{height:28px;width:auto;display:block;object-fit:contain}
 .secure{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--ok);background:#e7f8f1;border:1px solid #c5eedd;border-radius:999px;padding:5px 10px}
 .secure svg{width:13px;height:13px}
 .card{background:#fff;border-radius:26px;box-shadow:0 18px 40px rgba(0,36,139,.12),0 2px 6px rgba(0,36,139,.06);overflow:hidden}
@@ -139,7 +142,7 @@ body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;c
 <body>
 <div class="wrap">
   <div class="topbar">
-    <div class="brand"><i>K</i>Kuota</div>
+    <div class="brand"><img src="/brand/KuotaLogotipo.png" alt="Kuota"></div>
     <div class="secure"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/></svg>Pago seguro</div>
   </div>
   ${sandbox ? '<div class="sim"><span>🧪</span><span><b>Modo de prueba · simulado.</b> Este pago no mueve dinero real: el banco aún no está conectado.</span></div>' : ''}

@@ -2126,10 +2126,26 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(landingRes.status, 200);
     const landingHtml = await landingRes.text();
     assert.ok(landingHtml.includes('/fonts/kuota-fonts.css'));
+    assert.ok(landingHtml.includes('/brand/KuotaLogotipo.png'));
+    assert.ok(landingHtml.includes('/brand/Kuotafly1_1.png'));
     assert.ok(landingHtml.includes('#00248b'));
     assert.ok(landingHtml.includes('Plus Jakarta Sans'));
     assert.ok(landingHtml.includes('ap2/2026-01'));
     assert.ok(!landingHtml.includes('👋'));
+
+    // Logotipos oficiales de Kuota servidos desde /brand/* y /kuota-icon.svg
+    for (const [assetPath, expectedMime] of [
+      ['/brand/KuotaLogotipo.png', 'image/png'],
+      ['/brand/LogoKuota_.png', 'image/png'],
+      ['/brand/Kuotafly1_1.png', 'image/png'],
+      ['/brand/Kuotalogotiposvg.svg', 'image/svg+xml'],
+      ['/kuota-icon.svg', 'image/svg+xml'],
+      ['/apple-touch-icon.png', 'image/png']
+    ] as const) {
+      const aRes = await fetch(`${origin}${assetPath}`);
+      assert.equal(aRes.status, 200, `${assetPath} debe responder 200`);
+      assert.ok(String(aRes.headers.get('content-type') || '').includes(expectedMime), `${assetPath} MIME debe incluir ${expectedMime}`);
+    }
     const landingScripts = [...landingHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
     assert.ok(landingScripts.length >= 1, '/agentic debe incluir bloque script');
     for (const m of landingScripts) {

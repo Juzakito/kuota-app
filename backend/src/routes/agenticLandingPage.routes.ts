@@ -71,7 +71,20 @@ agenticLandingRouter.get('/', (req, res) => {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Kuota Agentic Commerce · Convierte conversaciones con agentes en ventas reales</title>
   <meta name="description" content="Infraestructura peruana de comercio agéntico sobre UCP, MCP y mandatos AP2. Conecta tu catálogo a Claude, ChatGPT, Gemini y WhatsApp con cobro directo 360 Pay y boleta SUNAT." />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Kuota" />
+  <meta property="og:locale" content="es_PE" />
+  <meta property="og:title" content="Kuota Agentic Commerce · Comercio con Agentes de IA en Perú" />
+  <meta property="og:description" content="Conecta tu catálogo a WhatsApp, Claude, ChatGPT y Gemini sobre UCP, MCP y mandatos AP2 con cobro directo 360 Pay y boleta SUNAT." />
+  <meta property="og:url" content="${origin}/agentic" />
+  <meta property="og:image" content="${origin}/brand/Kuotafly1_1.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Kuota Agentic Commerce · UCP + MCP + AP2" />
+  <meta name="twitter:description" content="Convierte conversaciones con agentes de IA en ventas reales con stock atómico y boleta SUNAT." />
+  <meta name="twitter:image" content="${origin}/brand/Kuotafly1_1.png" />
+  <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
   <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <link rel="apple-touch-icon" href="/brand/LogoKuota_.png" />
   <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
   <style>
     :root {
@@ -125,7 +138,12 @@ agenticLandingRouter.get('/', (req, res) => {
       box-shadow: 0 10px 28px rgba(0, 36, 139, .07);
     }
     .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
-    .brand-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--navy), var(--royal)); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: 16px; }
+    .brand-logo { height: 28px; width: auto; display: block; object-fit: contain; }
+    .brand-ico { width: 36px; height: 36px; border-radius: 10px; object-fit: contain; display: block; box-shadow: 0 6px 18px rgba(0,0,0,.22); }
+    .site-foot { max-width: 1120px; margin: 0 auto 48px; padding: 20px 24px 0; border-top: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; font-size: 12.5px; color: var(--muted); }
+    .site-foot a { color: var(--muted); text-decoration: none; font-weight: 600; }
+    .site-foot a:hover { color: var(--navy); }
+    .site-foot-links { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
     .brand-text { font-weight: 800; font-size: 18px; letter-spacing: -.025em; color: var(--navy); }
     .brand-tag { font-size: 11px; font-weight: 800; color: var(--royal); background: var(--soft); border: 1px solid #d4e0ff; padding: 3px 9px; border-radius: 999px; }
     .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13.5px; font-weight: 700; color: var(--muted); }
@@ -262,8 +280,7 @@ agenticLandingRouter.get('/', (req, res) => {
   <div class="nav-outer">
     <nav class="nav">
       <a class="brand" href="/agentic">
-        <span class="brand-mark">K</span>
-        <span class="brand-text">kuota</span>
+        <img class="brand-logo" src="/brand/KuotaLogotipo.png" alt="Kuota" />
         <span class="brand-tag">Agentic Commerce</span>
       </a>
       <div class="nav-links">
@@ -426,6 +443,9 @@ agenticLandingRouter.get('/', (req, res) => {
 
   <section class="wrap">
     <div class="cta-box">
+      <div style="display:flex;justify-content:center;margin-bottom:14px">
+        <img class="brand-ico" src="/brand/LogoKuota_.png" alt="Kuota" style="width:46px;height:46px;border-radius:13px;border:1px solid rgba(255,255,255,.22)" />
+      </div>
       <h2>Conecta tu comercio o tu agente hoy mismo</h2>
       <p>Servidor HTTP MCP remoto y descubrimiento UCP ya activos en producción para comercios verificados de todo el Perú.</p>
       <div class="code-strip">
@@ -438,6 +458,20 @@ agenticLandingRouter.get('/', (req, res) => {
       </div>
     </div>
   </section>
+
+  <footer class="site-foot">
+    <div style="display:flex;align-items:center;gap:12px">
+      <img src="/brand/KuotaLogotipo.png" alt="Kuota" style="height:22px;width:auto;display:block" />
+      <span>© ${new Date().getFullYear()} Kuota · Infraestructura de Comercio Agéntico Perú</span>
+    </div>
+    <div class="site-foot-links">
+      <a href="/studio">Kuota Studio</a>
+      <a href="/.well-known/ucp">UCP v5.0</a>
+      <a href="/legal/privacidad">Privacidad</a>
+      <a href="/legal/terminos">Términos</a>
+      <a href="/reclamaciones">Libro de Reclamaciones</a>
+    </div>
+  </footer>
 
   <!-- Modal Conectar Agente MCP (Claude / ChatGPT / Grok) -->
   <div class="modal-bg" id="mcpModal">

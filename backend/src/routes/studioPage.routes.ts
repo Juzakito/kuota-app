@@ -19,7 +19,9 @@ studioPageRouter.get('/', (_req, res) => {
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Kuota Studio · Editor Web de Escritorio</title>
+  <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
   <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <link rel="apple-touch-icon" href="/brand/LogoKuota_.png" />
   <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
   <style>
     :root {
@@ -108,8 +110,8 @@ studioPageRouter.get('/', (_req, res) => {
     .auth-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(circle at 18% 15%, #e4ecff 0%, #f9f9ff 52%, #eff3ff 100%); }
     .auth-card { width: 100%; max-width: 430px; background: #ffffff; border: 1px solid var(--border); border-radius: 22px; padding: 34px; box-shadow: 0 22px 54px rgba(0, 36, 139, .10); animation: fadeScaleIn .46s var(--ease-out-expo) both; }
     .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
-    .brand-badge { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--primary), var(--primary-mid)); color: #ffffff; font-weight: 800; display: grid; place-items: center; font-size: 16px; letter-spacing: -.03em; box-shadow: 0 6px 14px rgba(0, 36, 139, .24); animation: gentleFloat 5s ease-in-out infinite; }
-    .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -.025em; color: var(--primary); }
+    .brand-logo-lg { height: 32px; width: auto; display: block; object-fit: contain; }
+    .brand-logo-sm { height: 24px; width: auto; display: block; object-fit: contain; }
     .brand-sub { font-size: 11px; font-weight: 700; color: var(--primary-mid); background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; border: 1px solid #d4e0ff; }
 
     /* Desktop Shell */
@@ -527,9 +529,8 @@ studioPageRouter.get('/', (_req, res) => {
         <div class="auth-shell">
           <form id="loginForm" class="auth-card">
             <div class="brand-row">
-              <div class="brand-badge">K</div>
-              <div class="brand-name">Kuota Studio</div>
-              <span class="brand-sub">Desktop</span>
+              <img class="brand-logo-lg" src="/brand/KuotaLogotipo.png" alt="Kuota" />
+              <span class="brand-sub">Studio Desktop</span>
             </div>
             <h1 style="margin:0 0 6px;font-size:21px;font-weight:800">Personaliza tu Tienda Agéntica</h1>
             <p style="margin:0 0 22px;font-size:13px;color:var(--muted);line-height:1.5">
@@ -1259,8 +1260,7 @@ studioPageRouter.get('/', (_req, res) => {
         <div class="app">
           <aside class="sidebar">
             <div class="sb-head">
-              <div class="brand-badge" style="width:28px;height:28px;font-size:14px">K</div>
-              <span style="font-weight:800;font-size:16px;letter-spacing:-.02em">kuota</span>
+              <img class="brand-logo-sm" src="/brand/KuotaLogotipo.png" alt="Kuota" />
               <span class="brand-sub">Studio</span>
             </div>
             <div class="sb-store-wrap">

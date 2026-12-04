@@ -11,6 +11,8 @@ const OPS_HTML = `<!doctype html>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
+  <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
   <title>Kuota Ops · Backoffice Operativo</title>
   <style>
     :root { --bg:#f5f7ff; --card:#ffffff; --ink:#0b2545; --muted:#4a5f7e; --brand:#1a3bb0; --brand-dark:#00248b; --line:#dce4f7; --ok:#047857; --warn:#b45309; --bad:#b91c1c; }
@@ -54,9 +56,12 @@ const OPS_HTML = `<!doctype html>
 </head>
 <body>
   <header>
-    <div>
-      <h1>Kuota Ops · Backoffice Operativo</h1>
-      <div class="sub">Revisiones KYB RUC 20 · Disputas POS · Liquidaciones · Salud operativa · ARCO</div>
+    <div class="row" style="gap:12px">
+      <img src="/brand/LogoKuota_.png" alt="Kuota" style="width:36px;height:36px;border-radius:10px;border:1px solid rgba(255,255,255,.22);display:block;flex-shrink:0" />
+      <div>
+        <h1>Kuota Ops · Backoffice Operativo</h1>
+        <div class="sub">Revisiones KYB RUC 20 · Disputas POS · Liquidaciones · Salud operativa · ARCO</div>
+      </div>
     </div>
     <div id="hdr-actions" class="row hidden">
       <span id="hdr-actor" class="sub"></span>
@@ -67,6 +72,7 @@ const OPS_HTML = `<!doctype html>
 
   <main>
     <section id="login-view" class="card login-box">
+      <img src="/brand/KuotaLogotipo.png" alt="Kuota" style="height:26px;width:auto;display:block;margin-bottom:14px" />
       <h2 style="margin:0 0 6px;font-size:17px;">Acceso restringido de operaciones</h2>
       <p class="muted" style="margin:0 0 12px;">Ingresa tu <strong>KUOTA_ADMIN_TOKEN</strong>. El token solo se guarda en memoria de pestaña (<code>sessionStorage</code>).</p>
       <form id="login-form">
@@ -481,7 +487,7 @@ opsPageRouter.get('/', (_req, res) => {
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+    "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
   );
   res.send(OPS_HTML);
 });
