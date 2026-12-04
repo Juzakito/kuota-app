@@ -25,7 +25,8 @@ import { storeRouter } from './routes/store.routes.js';
 import { storePageRouter } from './routes/storePage.routes.js';
 import { studioPageRouter } from './routes/studioPage.routes.js';
 import { agenticLandingRouter, agenticLeadsPublicRouter } from './routes/agenticLandingPage.routes.js';
-import { mcpRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
+import { mcpRouter, mcpStoreRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
+import { mcpOAuthRouter, mcpOAuthWellKnownRouter } from './routes/mcpOAuth.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
 import { rateLimit } from './security/guards.js';
@@ -196,14 +197,14 @@ export async function createApp() {
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '5.1.0',
+      version: '5.2.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,
-        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 18 }
+        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 21, oauth21: true }
       },
       uptime_sec: Math.round(process.uptime()),
       timestamp: new Date().toISOString()
@@ -235,8 +236,12 @@ export async function createApp() {
   app.use('/studio', studioPageRouter);
   // v5.0 · Kuota Agentic Commerce landing interactiva (/agentic · demo MCP/UCP/AP2 + alta de comercios)
   app.use('/agentic', agenticLandingRouter);
-  // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp) y alias raíz Streamable HTTP MCP (/mcp)
+  // Descubrimiento estándar UCP (/.well-known/ucp), OAuth 2.1 MCP (/.well-known/oauth-* + /oauth/*) y endpoints Streamable HTTP MCP (/mcp/store con login + /mcp público)
   app.use('/.well-known/ucp', wellKnownUcpRouter);
+  app.use('/.well-known', mcpOAuthWellKnownRouter);
+  app.use('/oauth', mcpOAuthRouter);
+  app.use('/mcp/store', mcpStoreRouter);
+  app.use('/mcp/merchant', mcpStoreRouter);
   app.use('/mcp', mcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
   app.use('/ops', opsPageRouter);

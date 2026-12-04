@@ -484,10 +484,17 @@ agenticLandingRouter.get('/', (req, res) => {
         Conecta Claude, ChatGPT, Grok o cualquier cliente MCP remoto al servidor oficial de Kuota Agentic Commerce.
       </p>
       <div class="field">
-        <label>Servidor MCP remoto (HTTP JSON-RPC 2.0)</label>
+        <label>Conector MCP para Comercios (con Login OAuth 2.1 automático)</label>
         <div style="display:flex;gap:8px">
-          <input class="input" readonly value="${mcpUrl}" />
-          <button type="button" class="btn btn-primary btn-sm" data-copy="${mcpUrl}">Copiar</button>
+          <input class="input" readonly value="${origin}/mcp/store" />
+          <button type="button" class="btn btn-primary btn-sm" data-copy="${origin}/mcp/store">Copiar</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Servidor MCP público / Compradores (HTTP Streamable)</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" readonly value="${origin}/mcp" />
+          <button type="button" class="btn btn-outline btn-sm" data-copy="${origin}/mcp">Copiar</button>
         </div>
       </div>
       <div class="field">
@@ -498,9 +505,9 @@ agenticLandingRouter.get('/', (req, res) => {
         </div>
       </div>
       <div style="background:var(--surface-tint);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12.5px;color:var(--ink);line-height:1.6">
-        <strong>Claude:</strong> Personalizar → Conectores → Añadir conector personalizado → pega la URL MCP y tu cabecera <code>Authorization: Bearer kbm_...</code> (generada en tu app Kuota Comprador).<br/>
-        <strong>ChatGPT / Grok:</strong> Aplicaciones / Herramientas MCP → servidor remoto HTTP → pega la URL MCP.<br/>
-        <strong>Herramientas activas (14):</strong> <code>search_merchants</code>, <code>search_catalog</code>, <code>create_checkout</code>, <code>get_checkout</code>, <code>update_checkout</code>, <code>complete_checkout</code>, <code>cancel_checkout</code> y el set completo UCP.
+        <strong>Para comercios (Claude / ChatGPT):</strong> pega <code>${origin}/mcp/store</code> → se abrirá el login oficial de Kuota (Celular + PIN) para crear tu tienda, agregar o editar productos y gestionar pedidos.<br/>
+        <strong>Para compradores (BYO-Agent):</strong> pega <code>${origin}/mcp</code> con tu llave <code>kbm_...</code> generada en la app.<br/>
+        <strong>Herramientas activas (21):</strong> <code>merchant_upsert_store</code>, <code>merchant_create_product</code>, <code>merchant_update_product</code>, <code>merchant_delete_product</code>, <code>merchant_list_orders</code>, <code>merchant_update_order_status</code>, <code>search_merchants</code>, <code>search_catalog</code> y checkout AP2 completo.
       </div>
     </div>
   </div>

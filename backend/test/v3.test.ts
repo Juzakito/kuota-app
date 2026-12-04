@@ -843,9 +843,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 18);
+    assert.equal(wkJson.operations.length, 21);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 18 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 21 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -853,7 +853,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 18);
+    assert.equal(mcpList.body.result.tools.length, 21);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2186,13 +2186,14 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.1.0');
+    assert.equal(wkJson.version, '5.2.0');
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
     assert.equal(wkJson.capabilities?.merchant_admin_mcp, true);
+    assert.equal(wkJson.capabilities?.mcp_oauth21_login, true);
     assert.equal(wkJson.capabilities?.mcp_idempotency, true);
-    assert.equal(wkJson.operations.length, 18);
+    assert.equal(wkJson.operations.length, 21);
 
     // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
     const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
@@ -2501,7 +2502,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
     assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
     assert.ok(batchJson[3].result.prompts.length >= 1);
-    assert.equal(batchJson[4].result.tools.length, 18);
+    assert.equal(batchJson[4].result.tools.length, 21);
 
     // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
     const mcpSseAc = new AbortController();
@@ -2685,9 +2686,304 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 5. Telemetría profunda en /api/v1/health/deep
     const deep = await call('GET', '/health/deep');
     assert.equal(deep.status, 200);
-    assert.equal(deep.body.version, '5.1.0');
+    assert.equal(deep.body.version, '5.2.0');
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
-    assert.equal(deep.body.checks?.mcp?.tools, 18);
+    assert.equal(deep.body.checks?.mcp?.tools, 21);
+    assert.equal(deep.body.checks?.mcp?.oauth21, true);
+  });
+
+  test('v5.2 MCP OAuth 2.1 Login + PKCE + /mcp/store · Flujo completo de registro dinámico, login comercio (Celular+PIN), alta/edición/borrado de productos y gestión de pedidos desde cualquier LLM', async () => {
+    // 1. Reto OAuth 2.1 (RFC 9728) al conectar /mcp/store o /mcp/merchant sin token
+    const unauthStore = await fetch(`${origin}/mcp/store`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18' } })
+    });
+    assert.equal(unauthStore.status, 401);
+    const wwwAuth = unauthStore.headers.get('www-authenticate') || '';
+    assert.ok(wwwAuth.includes('Bearer'));
+    assert.ok(wwwAuth.includes('/.well-known/oauth-protected-resource/mcp/store'));
+
+    // 2. Descubrimiento RFC 9728 (Protected Resource) y RFC 8414 (Authorization Server)
+    const prRes = await fetch(`${origin}/.well-known/oauth-protected-resource/mcp/store`);
+    assert.equal(prRes.status, 200);
+    const prJson = (await prRes.json()) as Json;
+    assert.equal(prJson.resource, `${origin}/mcp/store`);
+    assert.deepEqual(prJson.authorization_servers, [origin]);
+
+    const asRes = await fetch(`${origin}/.well-known/oauth-authorization-server`);
+    assert.equal(asRes.status, 200);
+    const asJson = (await asRes.json()) as Json;
+    assert.equal(asJson.authorization_endpoint, `${origin}/oauth/authorize`);
+    assert.equal(asJson.token_endpoint, `${origin}/oauth/token`);
+    assert.equal(asJson.registration_endpoint, `${origin}/oauth/register`);
+    assert.ok(asJson.code_challenge_methods_supported.includes('S256'));
+
+    // 3. Registro dinámico de cliente OAuth (RFC 7591) simulando Claude.ai + app nativa Cursor
+    const dcrRes = await fetch(`${origin}/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Claude.ai Test',
+        redirect_uris: ['https://claude.ai/api/mcp/auth_callback', 'cursor://anysphere.cursor-retrieval/oauth/callback'],
+        token_endpoint_auth_method: 'none'
+      })
+    });
+    assert.equal(dcrRes.status, 201);
+    const dcrJson = (await dcrRes.json()) as Json;
+    const clientId = String(dcrJson.client_id || '');
+    assert.ok(clientId.startsWith('mcpcli_'));
+
+    const redirectUri = 'https://claude.ai/api/mcp/auth_callback';
+    const authorizeWithPkce = async (stateTag: string) => {
+      const verifier = crypto.randomBytes(32).toString('base64url');
+      const challenge = crypto.createHash('sha256').update(verifier, 'utf8').digest('base64url');
+      const authGet = await fetch(
+        `${origin}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=${encodeURIComponent(stateTag)}&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256&scope=store_read+store_write+catalog_write+orders_manage`
+      );
+      assert.equal(authGet.status, 200);
+      const csp = authGet.headers.get('content-security-policy') || '';
+      assert.ok(csp.includes("frame-ancestors 'none'"));
+      assert.ok(!csp.includes('form-action'), 'No bloquear redirects OAuth cross-origin en Chromium');
+      const html = await authGet.text();
+      assert.ok(html.includes('/brand/KuotaLogotipo.png'));
+      assert.ok(html.includes('Claude.ai Test'));
+      const m = html.match(/name="csrf_token"\s+value="([^"]+)"/);
+      assert.ok(m && m[1], 'csrf_token presente en formulario de login Kuota');
+      return { verifier, csrfToken: m[1] };
+    };
+
+    // 4. Pantalla de login: PIN incorrecto -> 401; Cancelar -> 302 access_denied; Celular+PIN válidos -> 302 con código PKCE
+    const flow1 = await authorizeWithPkce('st_pkce_check');
+    const wrongPinPost = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf_token: flow1.csrfToken, phone: '987111222', pin: '000000', decision: 'allow' }),
+      redirect: 'manual'
+    });
+    assert.equal(wrongPinPost.status, 401);
+
+    const denyPost = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf_token: flow1.csrfToken, decision: 'deny' }),
+      redirect: 'manual'
+    });
+    assert.equal(denyPost.status, 302);
+    assert.ok((denyPost.headers.get('location') || '').includes('error=access_denied'));
+
+    // Código 1 para verificar rechazo estricto de PKCE (code_verifier incorrecto)
+    const okPost1 = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf_token: flow1.csrfToken, phone: '987111222', pin: PIN, decision: 'allow' }),
+      redirect: 'manual'
+    });
+    assert.equal(okPost1.status, 302);
+    const loc1 = new URL(okPost1.headers.get('location') || '');
+    assert.equal(loc1.origin + loc1.pathname, redirectUri);
+    assert.equal(loc1.searchParams.get('state'), 'st_pkce_check');
+    const code1 = loc1.searchParams.get('code') || '';
+    assert.ok(code1.startsWith('kmac_'));
+
+    const badPkceTok = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: code1,
+        redirect_uri: redirectUri,
+        code_verifier: 'wrong_verifier_000000000000000000000000000000'
+      })
+    });
+    assert.equal(badPkceTok.status, 400);
+    const badPkceJson = (await badPkceTok.json()) as Json;
+    assert.equal(badPkceJson.error, 'invalid_grant');
+
+    // 5. Código 2 + PKCE válido -> emite access_token (kmc_...) + refresh_token (kmr_...) y rechaza reuso
+    const flow2 = await authorizeWithPkce('st_ok_login');
+    const okPost2 = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf_token: flow2.csrfToken, phone: '+51 987 111 222', pin: PIN, decision: 'allow' }),
+      redirect: 'manual'
+    });
+    assert.equal(okPost2.status, 302);
+    const loc2 = new URL(okPost2.headers.get('location') || '');
+    const code2 = loc2.searchParams.get('code') || '';
+    assert.ok(code2.startsWith('kmac_'));
+
+    const tokRes = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: code2,
+        redirect_uri: redirectUri,
+        code_verifier: flow2.verifier
+      })
+    });
+    assert.equal(tokRes.status, 200);
+    const tokJson = (await tokRes.json()) as Json;
+    const accessToken = String(tokJson.access_token || '');
+    const refreshToken = String(tokJson.refresh_token || '');
+    assert.equal(tokJson.token_type, 'Bearer');
+    assert.ok(accessToken.startsWith('kmc_'));
+    assert.ok(refreshToken.startsWith('kmr_'));
+
+    // Reutilizar el mismo código debe fallar con 400 invalid_grant
+    const replayCode = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: code2,
+        redirect_uri: redirectUri,
+        code_verifier: flow2.verifier
+      })
+    });
+    assert.equal(replayCode.status, 400);
+
+    // 6. Sesión MCP Streamable HTTP completa en /mcp/store con el Bearer OAuth del comercio
+    const oauthMcpCall = async (payload: unknown, token = accessToken) => {
+      const r = await fetch(`${origin}/mcp/store`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      });
+      const text = await r.text();
+      return { status: r.status, body: (text ? JSON.parse(text) : {}) as Json };
+    };
+
+    const initStore = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'initialize',
+      params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
+    });
+    assert.equal(initStore.status, 200);
+    assert.equal(initStore.body.result.serverInfo.version, '5.2.0');
+
+    const notifStore = await oauthMcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
+    assert.equal(notifStore.status, 202);
+
+    const listTools = await oauthMcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
+    assert.equal(listTools.status, 200);
+    assert.equal(listTools.body.result.tools.length, 21);
+
+    // 7. Agregar producto a la tienda desde cualquier LLM vía OAuth + foto + variantes -> aparece en App y Tienda web
+    const addItem = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'merchant_create_product',
+        arguments: {
+          name: 'Chompa Alpaca OAuth',
+          price_soles: 149.9,
+          stock: 8,
+          category: 'Ropa y moda',
+          description: 'Tejida a mano en Cusco, agregada desde Claude OAuth MCP.',
+          photo_url: 'https://cdn.kuota.pe/demo/chompa-alpaca.jpg',
+          variants: [{ label: 'Talla', options: ['S', 'M', 'L'] }],
+          idempotency_key: 'idem-oauth-chompa-01'
+        }
+      }
+    });
+    assert.equal(addItem.status, 200);
+    assert.equal(addItem.body.result.isError, false);
+    const oauthProdId = String(addItem.body.result.structuredContent.product_id || '');
+    assert.ok(oauthProdId.startsWith('prod_'));
+    assert.equal(addItem.body.result.structuredContent.photo_url, 'https://cdn.kuota.pe/demo/chompa-alpaca.jpg');
+
+    // Verificar visibilidad inmediata en /merchants/me/products y en /store/public/:slug
+    const appCatalog = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+    assert.ok((appCatalog.body as any[]).some((p) => p.id === oauthProdId && Number(p.price_cents) === 14990));
+    const webStore = await call('GET', `/store/public/${storeSlug}`);
+    assert.ok((webStore.body.products as any[]).some((p) => p.product_id === oauthProdId));
+
+    // 8. Crear y pagar pedido de ese producto -> listar pedidos y avanzar estado (accept -> ship) desde MCP OAuth
+    const ordOauth = await call('POST', `/store/public/${storeSlug}/orders`, {
+      items: [{ product_id: oauthProdId, qty: 1 }],
+      buyer_name: 'Cliente OAuth MCP',
+      buyer_phone: '922334455',
+      delivery_type: 'PICKUP',
+      payment_method: 'PAY360_COUPON',
+      channel: 'WEB'
+    });
+    assert.equal(ordOauth.status, 201);
+    const payOrdOauth = await call('POST', '/sandbox/360pay/pay-order', { order_id: ordOauth.body.id, method: 'YAPE' });
+    assert.equal(payOrdOauth.status, 200);
+
+    const listOrdersMcp = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: { name: 'merchant_list_orders', arguments: { status: 'PAID', limit: 10 } }
+    });
+    assert.equal(listOrdersMcp.status, 200);
+    assert.equal(listOrdersMcp.body.result.isError, false);
+    assert.ok((listOrdersMcp.body.result.structuredContent.orders as Json[]).some((o) => o.id === ordOauth.body.id));
+
+    const acceptOrdMcp = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 5,
+      method: 'tools/call',
+      params: { name: 'merchant_update_order_status', arguments: { order_id: ordOauth.body.id, action: 'accept' } }
+    });
+    assert.equal(acceptOrdMcp.status, 200);
+    assert.equal(acceptOrdMcp.body.result.structuredContent.order.status, 'ACCEPTED');
+
+    const shipOrdMcp = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 6,
+      method: 'tools/call',
+      params: { name: 'merchant_update_order_status', arguments: { order_id: ordOauth.body.id, action: 'ship' } }
+    });
+    assert.equal(shipOrdMcp.status, 200);
+    assert.equal(shipOrdMcp.body.result.structuredContent.order.status, 'SHIPPED');
+
+    // 9. Eliminar producto desde MCP OAuth -> desaparece del catálogo móvil
+    const delProdMcp = await oauthMcpCall({
+      jsonrpc: '2.0',
+      id: 7,
+      method: 'tools/call',
+      params: { name: 'merchant_delete_product', arguments: { product_id: oauthProdId } }
+    });
+    assert.equal(delProdMcp.status, 200);
+    assert.equal(delProdMcp.body.result.structuredContent.deleted, true);
+    const appCatalogAfterDel = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+    assert.ok(!(appCatalogAfterDel.body as any[]).some((p) => p.id === oauthProdId));
+
+    // 10. Rotación de refresh_token (invalida access_token anterior y activa el nuevo) + RFC 7009 revoke
+    const rotRes = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken })
+    });
+    assert.equal(rotRes.status, 200);
+    const rotJson = (await rotRes.json()) as Json;
+    const newAccessToken = String(rotJson.access_token || '');
+    assert.ok(newAccessToken.startsWith('kmc_') && newAccessToken !== accessToken);
+
+    const oldDenied = await oauthMcpCall({ jsonrpc: '2.0', id: 8, method: 'ping' }, accessToken);
+    assert.equal(oldDenied.status, 401);
+
+    const newOk = await oauthMcpCall({ jsonrpc: '2.0', id: 9, method: 'ping' }, newAccessToken);
+    assert.equal(newOk.status, 200);
+
+    const revRes = await fetch(`${origin}/oauth/revoke`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token: newAccessToken })
+    });
+    assert.equal(revRes.status, 200);
+
+    const afterRevokeDenied = await oauthMcpCall({ jsonrpc: '2.0', id: 10, method: 'ping' }, newAccessToken);
+    assert.equal(afterRevokeDenied.status, 401);
   });
 });

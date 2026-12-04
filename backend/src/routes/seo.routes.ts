@@ -128,6 +128,8 @@ seoRouter.get('/robots.txt', (req, res) => {
       'Allow: /brand/',
       'Allow: /mcp',
       'Allow: /.well-known/ucp',
+      'Allow: /.well-known/oauth-protected-resource',
+      'Allow: /.well-known/oauth-authorization-server',
       'Disallow: /api/',
       'Disallow: /ops',
       'Disallow: /studio',

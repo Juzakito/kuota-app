@@ -31,6 +31,7 @@ import { requestOrigin, slugifyStoreName } from './store.routes.js';
 
 export const ucpRouter = Router();
 export const mcpRouter = Router();
+export const mcpStoreRouter = Router();
 export const wellKnownUcpRouter = Router();
 
 const agentPublicLimiter = rateLimit({ name: 'ucp-mcp-agents', windowMs: 60_000, max: 120 });
@@ -867,6 +868,13 @@ async function runAgentOperation(
     const description = typeof args.description === 'string' ? args.description.trim().slice(0, 500) : '';
     const sku = typeof args.sku === 'string' && args.sku.trim() ? args.sku.trim().slice(0, 40) : null;
     const tags = Array.isArray(args.tags) ? args.tags.map((t: unknown) => String(t).trim().slice(0, 28)).filter(Boolean).slice(0, 10) : [];
+    const singlePhoto = typeof args.photo_url === 'string' && /^https:\/\//i.test(args.photo_url.trim()) ? args.photo_url.trim().slice(0, 500) : null;
+    const photos = Array.isArray(args.photos)
+      ? args.photos.map((u: unknown) => String(u || '').trim()).filter((u: string) => /^https:\/\//i.test(u)).slice(0, 8)
+      : singlePhoto
+        ? [singlePhoto]
+        : [];
+    const variants = Array.isArray(args.variants) ? args.variants.slice(0, 8) : [];
     const prodId = randomId('prod', 8);
     const spId = randomId('sp', 8);
     const ts = nowIso();
@@ -881,10 +889,10 @@ async function runAgentOperation(
       await db
         .prepare(
           `INSERT INTO store_products
-             (id, merchant_id, product_id, description, category, stock, reserved_stock, visible, status, hidden_from_storefront, agent_excluded, sku, tags_json, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, 0, TRUE, 'PUBLISHED', FALSE, FALSE, ?, ?, ?)`
+             (id, merchant_id, product_id, description, category, photos_json, variants_json, stock, reserved_stock, visible, status, hidden_from_storefront, agent_excluded, sku, tags_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, TRUE, 'PUBLISHED', FALSE, FALSE, ?, ?, ?)`
         )
-        .run(spId, agent.merchantId, prodId, description, category, stock, sku, JSON.stringify(tags), ts);
+        .run(spId, agent.merchantId, prodId, description, category, JSON.stringify(photos), JSON.stringify(variants), stock, sku, JSON.stringify(tags), ts);
     });
 
     emitMerchantSync(agent.merchantId, 'catalog', 'product.created', prodId, 'agent');
@@ -897,6 +905,8 @@ async function runAgentOperation(
         price_soles: Number((priceCents / 100).toFixed(2)),
         stock,
         category,
+        photo_url: photos[0] ?? null,
+        photos,
         sku,
         tags,
         status: 'PUBLISHED',
@@ -935,12 +945,18 @@ async function runAgentOperation(
       await db
         .prepare('UPDATE products SET name = ?, price_cents = ?, stock = ?, updated_at = ? WHERE id = ? AND merchant_id = ?')
         .run(nextName, nextPrice, nextStock, ts, productId, agent.merchantId);
+      const nextPhotos = Array.isArray(args.photos)
+        ? args.photos.map((u: unknown) => String(u || '').trim()).filter((u: string) => /^https:\/\//i.test(u)).slice(0, 8)
+        : typeof args.photo_url === 'string' && /^https:\/\//i.test(args.photo_url.trim())
+          ? [args.photo_url.trim().slice(0, 500)]
+          : null;
       await db
         .prepare(
           `UPDATE store_products
            SET stock = ?,
                description = COALESCE(?, description),
                category = COALESCE(?, category),
+               photos_json = COALESCE(?, photos_json),
                visible = COALESCE(?, visible),
                updated_at = ?
            WHERE product_id = ? AND merchant_id = ?`
@@ -949,6 +965,7 @@ async function runAgentOperation(
           nextStock,
           typeof args.description === 'string' ? args.description.trim().slice(0, 500) : null,
           typeof args.category === 'string' && args.category.trim() ? args.category.trim().slice(0, 40) : null,
+          nextPhotos ? JSON.stringify(nextPhotos) : null,
           typeof args.visible === 'boolean' ? args.visible : null,
           ts,
           productId,
@@ -970,6 +987,67 @@ async function runAgentOperation(
     };
   }
 
+  if (op === 'merchant_delete_product') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Inicia sesión por OAuth en /mcp/store (Bearer kmc_...) para eliminar productos.' } }
+      };
+    }
+    const productId = String(args.product_id || '').trim();
+    const ts = nowIso();
+    const upd = await db
+      .prepare('UPDATE products SET deleted_at = ?, updated_at = ? WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
+      .run(ts, ts, productId, agent.merchantId);
+    if (upd.changes === 0) {
+      return { status: 404, body: { error: { code: 'PRODUCT_NOT_FOUND', message: 'Producto no encontrado en tu catálogo.' } } };
+    }
+    await db
+      .prepare("UPDATE store_products SET visible = FALSE, status = 'ARCHIVED', updated_at = ? WHERE product_id = ? AND merchant_id = ?")
+      .run(ts, productId, agent.merchantId);
+    emitMerchantSync(agent.merchantId, 'catalog', 'product.deleted', productId, 'agent');
+    return { status: 200, body: { product_id: productId, deleted: true, synced_to_app_and_studio: true } };
+  }
+
+  if (op === 'merchant_list_orders') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Inicia sesión por OAuth en /mcp/store (Bearer kmc_...) para ver los pedidos de tu tienda.' } }
+      };
+    }
+    const statusFilter = typeof args.status === 'string' && args.status.trim() ? args.status.trim().toUpperCase() : null;
+    const limit = Math.max(1, Math.min(50, Number(args.limit) || 20));
+    const rows = statusFilter
+      ? ((await db
+          .prepare('SELECT * FROM store_orders WHERE merchant_id = ? AND status = ? ORDER BY created_at DESC LIMIT ?')
+          .all(agent.merchantId, statusFilter, limit)) as Array<Record<string, any>>)
+      : ((await db
+          .prepare('SELECT * FROM store_orders WHERE merchant_id = ? ORDER BY created_at DESC LIMIT ?')
+          .all(agent.merchantId, limit)) as Array<Record<string, any>>);
+    return { status: 200, body: { count: rows.length, orders: rows.map(formatOrderRow) } };
+  }
+
+  if (op === 'merchant_update_order_status') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Inicia sesión por OAuth en /mcp/store (Bearer kmc_...) para gestionar pedidos.' } }
+      };
+    }
+    const orderId = String(args.order_id || '').trim();
+    const action = String(args.action || '').toLowerCase();
+    if (!['accept', 'ship', 'reject'].includes(action)) {
+      return { status: 422, body: { error: { code: 'INVALID_ACTION', message: 'Usa action: accept, ship o reject.' } } };
+    }
+    const tr = await transitionAgenticOrder(orderId, action as 'accept' | 'ship' | 'reject', {
+      merchantId: agent.merchantId,
+      reason: typeof args.reason === 'string' ? args.reason.trim().slice(0, 180) : undefined
+    });
+    if (!tr.ok) return { status: tr.status, body: { error: { code: tr.code, message: tr.message } } };
+    return { status: 200, body: { order: tr.order, synced_to_app_and_studio: true } };
+  }
+
   return { status: 400, body: { error: { code: 'UNKNOWN_OPERATION', message: `Operación no soportada: ${op}` } } };
 }
 
@@ -978,7 +1056,7 @@ wellKnownUcpRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   res.json({
     protocol: 'ucp/2026-01',
-    version: '5.1.0',
+    version: '5.2.0',
     platform: 'Kuota Agentic Commerce',
     country: 'PE',
     currency: 'PEN',
@@ -988,6 +1066,7 @@ wellKnownUcpRouter.get('/', (req, res) => {
       stateful_checkouts: true,
       byo_agent_mcp: true,
       merchant_admin_mcp: true,
+      mcp_oauth21_login: true,
       mcp_idempotency: true,
       ap2_delegated_mandates: true,
       whatsapp_merchant_approval: true,
@@ -1014,7 +1093,9 @@ wellKnownUcpRouter.get('/', (req, res) => {
       order_cancel: `${origin}/api/v1/ucp/orders/{id}/cancel`,
       agent_register: `${origin}/api/v1/ucp/agents/register`,
       mcp_server: `${origin}/api/v1/mcp`,
-      mcp_streamable_http: `${origin}/mcp`
+      mcp_streamable_http: `${origin}/mcp`,
+      mcp_store_oauth: `${origin}/mcp/store`,
+      oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`
     },
     operations: [
       'search_merchants',
@@ -1034,7 +1115,10 @@ wellKnownUcpRouter.get('/', (req, res) => {
       'merchant_get_store',
       'merchant_upsert_store',
       'merchant_create_product',
-      'merchant_update_product'
+      'merchant_update_product',
+      'merchant_delete_product',
+      'merchant_list_orders',
+      'merchant_update_order_status'
     ]
   });
 });
@@ -1385,8 +1469,10 @@ const MCP_TOOLS = [
         stock: { type: 'number' },
         category: { type: 'string' },
         description: { type: 'string' },
+        photo_url: { type: 'string' },
         sku: { type: 'string' },
         tags: { type: 'array', items: { type: 'string' } },
+        variants: { type: 'array', items: { type: 'object' } },
         idempotency_key: { type: 'string' }
       },
       required: ['name']
@@ -1405,10 +1491,44 @@ const MCP_TOOLS = [
         stock: { type: 'number' },
         category: { type: 'string' },
         description: { type: 'string' },
+        photo_url: { type: 'string' },
         visible: { type: 'boolean' },
         idempotency_key: { type: 'string' }
       },
       required: ['product_id']
+    }
+  },
+  {
+    name: 'merchant_delete_product',
+    description: 'Elimina un producto del catálogo móvil y lo archiva en la tienda web sincronizando por SSE.',
+    inputSchema: {
+      type: 'object',
+      properties: { product_id: { type: 'string' } },
+      required: ['product_id']
+    }
+  },
+  {
+    name: 'merchant_list_orders',
+    description: 'Lista los pedidos recientes de la Tienda Agéntica del comercio autenticado.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        status: { type: 'string', description: 'Filtro opcional: PENDING_PAYMENT, PAID, ACCEPTED, SHIPPED, DELIVERED, CANCELLED' },
+        limit: { type: 'number' }
+      }
+    }
+  },
+  {
+    name: 'merchant_update_order_status',
+    description: 'Acepta, marca en camino o rechaza un pedido de tu tienda sincronizando con la app, Studio y WhatsApp del comprador.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        order_id: { type: 'string' },
+        action: { type: 'string', enum: ['accept', 'ship', 'reject'] },
+        reason: { type: 'string' }
+      },
+      required: ['order_id', 'action']
     }
   }
 ];
@@ -1467,10 +1587,11 @@ mcpRouter.get('/', (req, res) => {
   res.setHeader('MCP-Protocol-Version', '2025-06-18');
   res.json({
     server: 'kuota-agentic-commerce-mcp',
-    version: '5.0.0',
+    version: '5.2.0',
     protocolVersion: '2025-06-18',
     transport: 'streamable-http',
-    endpoints: ['/api/v1/mcp', '/mcp'],
+    oauth21: true,
+    endpoints: ['/api/v1/mcp', '/mcp', '/mcp/store', '/mcp/merchant'],
     tools: MCP_TOOLS.map((t) => t.name)
   });
 });
@@ -1510,9 +1631,9 @@ async function handleMcpRpcItem(
             resources: { listChanged: false },
             prompts: { listChanged: false }
           },
-          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.0.0' },
+          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.2.0' },
           instructions:
-            'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, abrir y completar checkouts con estado (360 Pay o mandatos delegados AP2) y consultar pedidos.'
+            'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, completar checkouts (360 Pay o mandatos AP2) y, tras iniciar sesión con tu cuenta de comercio por OAuth 2.1 (/mcp/store), crear, editar o eliminar productos y gestionar pedidos de tu tienda directamente desde cualquier LLM.'
         }
       }
     };
@@ -1566,11 +1687,12 @@ async function handleMcpRpcItem(
                 mimeType: 'application/json',
                 text: JSON.stringify({
                   protocol: 'ucp/2026-01',
-                  version: '5.0.0',
+                  version: '5.2.0',
                   platform: 'Kuota Agentic Commerce',
                   country: 'PE',
                   currency: 'PEN',
-                  mcp_endpoints: [`${origin}/api/v1/mcp`, `${origin}/mcp`],
+                  mcp_endpoints: [`${origin}/api/v1/mcp`, `${origin}/mcp`, `${origin}/mcp/store`],
+                  oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`,
                   ucp_discovery: `${origin}/.well-known/ucp`,
                   tools: MCP_TOOLS.map((t) => t.name)
                 })
@@ -1664,7 +1786,9 @@ async function handleMcpRpcItem(
       'order.create',
       'merchant_upsert_store',
       'merchant_create_product',
-      'merchant_update_product'
+      'merchant_update_product',
+      'merchant_delete_product',
+      'merchant_update_order_status'
     ]).has(toolName);
 
     if (idemKey && isMutatingTool) {
@@ -1760,3 +1884,40 @@ mcpRouter.post('/', agentPublicLimiter, async (req, res) => {
   if (out.protocolVersion) res.setHeader('MCP-Protocol-Version', out.protocolVersion);
   return res.status(out.httpStatus ?? 200).json(out.payload);
 });
+
+// ── /mcp/store (y /mcp/merchant) · Endpoint MCP con Login OAuth 2.1 obligatorio ──
+// Al conectar esta URL en Claude.ai, ChatGPT o cualquier LLM, el reto HTTP 401 + WWW-Authenticate
+// abre automáticamente la pantalla oficial de login Kuota (Celular + PIN) y vincula la tienda del comercio.
+mcpStoreRouter.use((req, res, next) => {
+  const reqOrigin = headerString(req, 'origin');
+  res.setHeader('Access-Control-Allow-Origin', reqOrigin || '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, Authorization, X-Kuota-Agent-Key, X-Agent-Name, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID, Idempotency-Key'
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate');
+  res.setHeader('Vary', 'Origin, Accept');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+mcpStoreRouter.use(async (req, res, next) => {
+  const origin = requestOrigin(req);
+  const basePath = req.baseUrl === '/mcp/merchant' ? '/mcp/merchant' : '/mcp/store';
+  const resourceMetaUrl = `${origin}/.well-known/oauth-protected-resource${basePath}`;
+  const challenge = `Bearer realm="Kuota Store MCP", resource_metadata="${resourceMetaUrl}", scope="store_read store_write catalog_write orders_manage"`;
+  const resolved = await resolveExternalAgent(req, 'MCP');
+  if (!resolved.ok || !resolved.agent.merchantId) {
+    res.setHeader('WWW-Authenticate', challenge);
+    return res.status(401).json({
+      error: 'unauthorized',
+      error_description: 'Inicia sesión con tu cuenta de comercio Kuota (OAuth 2.1) para gestionar tu tienda y agregar productos desde tu LLM.',
+      resource_metadata: resourceMetaUrl,
+      authorization_server: `${origin}/.well-known/oauth-authorization-server`
+    });
+  }
+  next();
+});
+
+mcpStoreRouter.use('/', mcpRouter);
