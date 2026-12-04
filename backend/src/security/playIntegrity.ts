@@ -20,10 +20,13 @@ const PACKAGE_NAME = 'pe.kuota.app';
 export interface IntegrityVerdict {
   ok: boolean;
   reason?: string;
+  degraded?: boolean;
 }
 
 /**
- * Verifica el token de Play Integrity. Lanza un error si el token es inválido en producción.
+ * Verifica el token de Play Integrity. Lanza/rechaza si el token es inválido en producción.
+ * Con KUOTA_PLAY_INTEGRITY_STRICT=1 falla cerrado (fail-closed) incluso si Google no responde;
+ * sin modo estricto marca `degraded: true` para auditar y disparar alerta operativa sin ocultar la falla.
  * @param token  Token devuelto por KuotaPlayIntegrityPlugin en el cliente.
  * @param nonce  Nonce esperado (el mismo que se pasó al cliente).
  */
@@ -35,14 +38,16 @@ export async function verifyIntegrityToken(
   if (!isProd || config.sandboxEnabled || process.env.KUOTA_INTEGRITY_SKIP === '1') {
     return { ok: true };
   }
+  const strict = process.env.KUOTA_PLAY_INTEGRITY_STRICT === '1';
   if (!token) {
     return { ok: false, reason: 'TOKEN_MISSING' };
   }
   const apiKey = process.env.KUOTA_PLAY_INTEGRITY_KEY;
   if (!apiKey) {
-    // Sin clave configurada en prod: fail-open con log (no bloquear si no está configurado aún).
-    console.warn('[play-integrity] KUOTA_PLAY_INTEGRITY_KEY no configurada; verificación omitida.');
-    return { ok: true };
+    console.warn('[play-integrity] KUOTA_PLAY_INTEGRITY_KEY no configurada en producción.');
+    return strict
+      ? { ok: false, reason: 'KEY_MISSING' }
+      : { ok: true, degraded: true, reason: 'KEY_MISSING' };
   }
   try {
     const url = `${GOOGLE_INTEGRITY_URL}/${PACKAGE_NAME}:decodeIntegrityToken?key=${apiKey}`;
@@ -50,6 +55,7 @@ export async function verifyIntegrityToken(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ integrity_token: token }),
+      signal: AbortSignal.timeout(8000),
     });
     if (!resp.ok) {
       return { ok: false, reason: `GOOGLE_API_ERROR_${resp.status}` };
@@ -78,7 +84,8 @@ export async function verifyIntegrityToken(
     return { ok: true };
   } catch (e) {
     console.error('[play-integrity] error al verificar token:', e);
-    // Fail-open: no bloquear operaciones si Google no responde (disponibilidad > seguridad aquí).
-    return { ok: true };
+    return strict
+      ? { ok: false, reason: 'INTEGRITY_UNAVAILABLE' }
+      : { ok: true, degraded: true, reason: 'INTEGRITY_UNAVAILABLE' };
   }
 }

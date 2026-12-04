@@ -190,6 +190,18 @@ creditRouter.post('/purchases', async (req, res) => {
   if (!integrity.ok) {
     return res.status(403).json({ error: { code: 'INTEGRITY_FAILED', message: 'No se pudo verificar la integridad del dispositivo.', reason: integrity.reason } });
   }
+  if (integrity.degraded) {
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'PLAY_INTEGRITY_DEGRADED',
+      target: typeof provider_id === 'string' ? provider_id : null,
+      result: 'OK',
+      ip: clientIp(req),
+      deviceId: headerString(req, 'x-device-id') || null,
+      details: { reason: integrity.reason ?? 'UNKNOWN' }
+    });
+  }
 
   // Step-up PIN: confirmar identidad del comerciante antes de comprometer crédito.
   const ip = clientIp(req);

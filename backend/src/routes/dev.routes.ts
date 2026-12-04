@@ -51,7 +51,7 @@ devRouter.post('/reset-accounts', async (_req, res) => {
   await paymentsDb.run("DELETE FROM users WHERE id != 'usr_carlos'");
   await paymentsDb.run('UPDATE merchant_credentials SET failed_attempts = 0, locked_until = NULL');
   // Fija el PIN de Carlos a 111111 para que siempre se pueda entrar durante pruebas.
-  const testPin = hashPin('111111');
+  const testPin = await hashPin('111111');
   await paymentsDb.run(
     "UPDATE merchant_credentials SET pin_hash = ? WHERE merchant_id = 'mer_carlos'",
     testPin
@@ -64,7 +64,7 @@ devRouter.post('/reset-accounts', async (_req, res) => {
 devRouter.post('/set-test-pin', async (req, res) => {
   const pin = String(req.body?.pin || '111111');
   const merchant_id = req.body?.merchant_id as string | undefined;
-  const hash = hashPin(pin);
+  const hash = await hashPin(pin);
   if (merchant_id) {
     await paymentsDb.run(
       'UPDATE merchant_credentials SET pin_hash = ?, failed_attempts = 0, locked_until = NULL WHERE merchant_id = ?',

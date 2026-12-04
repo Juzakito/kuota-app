@@ -3,7 +3,7 @@
 // tope global del día (costo de API). Ajustar con variables de entorno:
 //   DIDIT_PER_MERCHANT_DAILY_CAP  — sesiones Didit por comerciante por 24 h (default 3)
 //   DIDIT_GLOBAL_DAILY_CAP        — sesiones Didit totales por día UTC (default 100)
-import { db } from '../db/database.js';
+import { paymentsDb as db } from '../db/database.js';
 import { randomToken } from './crypto.js';
 
 function perMerchantCap() { return Number(process.env.DIDIT_PER_MERCHANT_DAILY_CAP ?? 3); }

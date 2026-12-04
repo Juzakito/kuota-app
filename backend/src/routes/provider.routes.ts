@@ -665,7 +665,7 @@ providerRouter.put('/settlement-account', optionalIdempotent, async (req, res) =
   }
   const pin = req.body?.pin;
   const ip = typeof req.ip === 'string' ? req.ip : null;
-  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !verifyPin(pin, prov.pin_hash)) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !(await verifyPin(pin, prov.pin_hash))) {
     // P0-2 / F8: incremento atómico en PostgreSQL para evitar bypass por peticiones paralelas.
     const inc = (await db.prepare(
       'UPDATE provider_profiles SET pin_failed_attempts = COALESCE(pin_failed_attempts, 0) + 1 WHERE id = ? RETURNING pin_failed_attempts'

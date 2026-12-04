@@ -506,6 +506,8 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   const openwaReady = Boolean(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL);
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
   const paymentsDbIsolated = Boolean(process.env.PAYMENTS_DATABASE_URL);
+  const dualControlEnabled = Boolean(process.env.KUOTA_ADMIN_SECOND_TOKEN || process.env.KUOTA_REQUIRE_DUAL_CONTROL === '1');
+  const adminRbacSeparated = Boolean(process.env.KUOTA_ADMIN_READ_TOKEN && process.env.KUOTA_ADMIN_OPS_TOKEN);
   const mailReady = mailEnabled();
   let payDbPingOk = false;
   try {
@@ -513,6 +515,15 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
     payDbPingOk = true;
   } catch {
     payDbPingOk = false;
+  }
+  let coreDbLeastPrivilege = false;
+  try {
+    const r = (await coreDb.get<{ isolated: boolean }>(
+      "SELECT pg_has_role(current_user, 'kuota_core_rw', 'MEMBER') AND NOT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user) AS isolated"
+    )) as { isolated?: boolean } | undefined;
+    coreDbLeastPrivilege = Boolean(r?.isolated);
+  } catch {
+    coreDbLeastPrivilege = false;
   }
 
   const checks = [
@@ -609,6 +620,25 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
         paymentsDbIsolated && payDbPingOk
           ? 'Pool de pagos conectado con usuario dedicado de privilegio mínimo.'
           : 'Configura PAYMENTS_DATABASE_URL con un usuario miembro de kuota_payments_rw.'
+    },
+    {
+      id: 'core_db_isolated',
+      label: 'Credencial aislada del núcleo (DATABASE_URL / kuota_core_rw)',
+      ok: coreDbLeastPrivilege,
+      required: false,
+      detail: coreDbLeastPrivilege
+        ? 'Pool núcleo conectado con kuota_core_rw (sin acceso al esquema payments).'
+        : 'Ejecuta migraciones pre-deploy con MIGRATE_DATABASE_URL y asigna kuota_core_rw a DATABASE_URL.'
+    },
+    {
+      id: 'dual_control_rbac',
+      label: 'Doble Control (Cuatro Ojos) y roles Admin separados (READ/OPS/SUPER)',
+      ok: dualControlEnabled && adminRbacSeparated,
+      required: false,
+      detail:
+        dualControlEnabled && adminRbacSeparated
+          ? 'Doble control activo y tokens READ/OPS/SUPER segregados.'
+          : 'Configura KUOTA_ADMIN_SECOND_TOKEN, KUOTA_ADMIN_READ_TOKEN y KUOTA_ADMIN_OPS_TOKEN.'
     },
     {
       id: 'mail_provider_live',

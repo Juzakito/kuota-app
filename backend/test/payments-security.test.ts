@@ -91,7 +91,7 @@ async function createMerchant(id: string, pin: string, kyc = 'APPROVED') {
     sqlTime(new Date(Date.now() - 60 * 86_400_000))
   );
   await db.prepare('INSERT INTO merchant_profiles (id, user_id, business_name, ruc, kyc_status) VALUES (?, ?, ?, ?, ?)').run(id, `usr_${id}`, `Comercio ${id}`, '20123456789', kyc);
-  await db.prepare('INSERT INTO merchant_credentials (merchant_id, pin_hash, pin_updated_at) VALUES (?, ?, ?)').run(id, hashPin(pin), new Date().toISOString());
+  await db.prepare('INSERT INTO merchant_credentials (merchant_id, pin_hash, pin_updated_at) VALUES (?, ?, ?)').run(id, await hashPin(pin), new Date().toISOString());
   await db.prepare('INSERT INTO credit_scores (merchant_id, score, level) VALUES (?, 600, 1)').run(id);
 }
 

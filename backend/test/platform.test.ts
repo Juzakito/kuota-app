@@ -109,12 +109,13 @@ describe('Migraciones', () => {
         '0043_v3_9_fiado_and_expenses.sql',
         '0044_v4_0_goals_and_barcodes.sql',
         '0045_v4_7_server_error_events.sql',
-        '0046_v4_7_role_grants_hardening.sql'
+        '0046_v4_7_role_grants_hardening.sql',
+        '0047_v4_7_didit_session_log_grant.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 46);
+    assert.equal(again!.n, 47);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {
@@ -130,6 +131,7 @@ describe('Aislamiento del módulo de pagos (roles)', () => {
   test('el núcleo no puede leer ni escribir en la zona de dinero', async () => {
     await assert.rejects(asRole('kuota_core_rw', 'SELECT * FROM payments.payment_links'), /permission denied/);
     await assert.rejects(asRole('kuota_core_rw', 'SELECT * FROM payments.merchant_credentials'), /permission denied/);
+    await assert.rejects(asRole('kuota_core_rw', 'SELECT * FROM payments.didit_session_log'), /permission denied/);
     const ok = await asRole('kuota_core_rw', 'SELECT id FROM public.merchant_profiles LIMIT 1');
     assert.equal(ok.length, 1);
   });
@@ -152,6 +154,34 @@ describe('Aislamiento del módulo de pagos (roles)', () => {
       "INSERT INTO openpay_webhook_events (event_id, type, status) VALUES ('evt_role_test', 'charge.succeeded', 'received') ON CONFLICT (event_id) DO NOTHING RETURNING event_id"
     );
     assert.equal(openpayRows.length, 1);
+    const diditRows = await asRole(
+      'kuota_payments_rw',
+      "INSERT INTO didit_session_log (id, merchant_key, type) VALUES ('dsl_role_test', 'mer_test', 'KYC') RETURNING id"
+    );
+    assert.equal(diditRows.length, 1);
+  });
+
+  test('purga TTL de rate_limit_buckets e idempotency_keys + hashPin asíncrono', async () => {
+    const { pruneSecurityTables } = await import('../src/security/guards.js');
+    const { hashPin, verifyPin } = await import('../src/security/crypto.js');
+    const h = await hashPin('849201');
+    assert.equal(await verifyPin('849201', h), true);
+    assert.equal(await verifyPin('111111', h), false);
+
+    const oldMs = Date.now() - 2 * 60 * 60_000;
+    const oldIso = new Date(Date.now() - 8 * 24 * 60 * 60_000).toISOString();
+    await db.run('INSERT INTO payments.rate_limit_buckets (key, count, reset_at) VALUES (?, 5, ?)', 'expired:test', oldMs);
+    await db.run(
+      'INSERT INTO payments.idempotency_keys (merchant_id, idem_key, request_hash, status_code, response_json, created_at) VALUES (?, ?, ?, 201, ?, ?)',
+      'mer_carlos',
+      'idem_expired_test_1234',
+      'hash123',
+      '{"ok":true}',
+      oldIso
+    );
+    const pruned = await pruneSecurityTables();
+    assert.ok(pruned.rate_limits_deleted >= 1);
+    assert.ok(pruned.idempotency_deleted >= 1);
   });
 });
 

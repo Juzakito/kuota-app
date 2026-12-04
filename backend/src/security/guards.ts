@@ -37,6 +37,24 @@ export async function resetRateLimits() {
   await db.prepare('DELETE FROM payments.rate_limit_buckets').run();
 }
 
+/**
+ * Purga periódica de tablas de control con TTL (evita crecimiento ilimitado de disco):
+ * - rate_limit_buckets expirados hace más de 1 hora
+ * - idempotency_keys completados hace más de 7 días o bloqueados (status_code=0) hace >15 min
+ */
+export async function pruneSecurityTables(): Promise<{ rate_limits_deleted: number; idempotency_deleted: number }> {
+  const bucketCutoff = Date.now() - 60 * 60_000;
+  const idemDoneCutoff = new Date(Date.now() - 7 * 24 * 60 * 60_000).toISOString();
+  const idemStuckCutoff = new Date(Date.now() - 15 * 60_000).toISOString();
+  const r1 = await db.run('DELETE FROM payments.rate_limit_buckets WHERE reset_at < ?', bucketCutoff);
+  const r2 = await db.run(
+    'DELETE FROM payments.idempotency_keys WHERE (status_code <> 0 AND created_at < ?) OR (status_code = 0 AND created_at < ?)',
+    idemDoneCutoff,
+    idemStuckCutoff
+  );
+  return { rate_limits_deleted: r1.changes, idempotency_deleted: r2.changes };
+}
+
 const IDEM_KEY = /^[A-Za-z0-9_-]{16,80}$/;
 const inFlightIdem = new Map<string, Promise<void>>();
 

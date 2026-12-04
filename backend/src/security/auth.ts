@@ -130,7 +130,7 @@ export async function checkPin(merchantId: string, pin: unknown, ctx: { ip: stri
       extra: { locked_until: cred.locked_until }
     };
   }
-  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !verifyPin(pin, cred.pin_hash)) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !(await verifyPin(pin, cred.pin_hash))) {
     // Incremento atómico: intentos simultáneos no se pierden.
     const bumped = await db.get<{ failed_attempts: number }>(
       'UPDATE merchant_credentials SET failed_attempts = failed_attempts + 1 WHERE merchant_id = ? RETURNING failed_attempts',

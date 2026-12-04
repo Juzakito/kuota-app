@@ -29,7 +29,7 @@ export async function seedSecurity() {
   if (!isProd && (await db.get("SELECT 1 FROM merchant_profiles WHERE id = 'mer_carlos'"))) {
     await db.run(
       "INSERT INTO merchant_credentials (merchant_id, pin_hash, pin_updated_at) VALUES ('mer_carlos', ?, ?) ON CONFLICT (merchant_id) DO NOTHING",
-      hashPin(DEMO_MERCHANT_PIN),
+      await hashPin(DEMO_MERCHANT_PIN),
       now
     );
   }

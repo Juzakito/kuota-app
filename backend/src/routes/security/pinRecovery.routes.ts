@@ -186,7 +186,7 @@ pinRecoveryRouter.post('/pin/recover/complete', authLimiter, async (req, res) =>
     const token = randomToken(32);
     await coreDb.run(
       'UPDATE provider_profiles SET pin_hash=?, access_token_hash=?, provider_token_expires_at=?, pin_failed_attempts=0, pin_locked_until=NULL WHERE id=?',
-      hashPin(newPin), sha256Hex(token), addHours(new Date(), 90 * 24).toISOString(), pending.providerId
+      await hashPin(newPin), sha256Hex(token), addHours(new Date(), 90 * 24).toISOString(), pending.providerId
     );
     recoverFailures.delete(pending.providerId);
     await audit({ actorType: 'MERCHANT', actorId: pending.providerId, action: 'PIN_RESET', result: 'OK', ip, deviceId, details: { method: 'DIDIT_LIVENESS', role: 'PROVIDER' } });
@@ -205,7 +205,7 @@ pinRecoveryRouter.post('/pin/recover/complete', authLimiter, async (req, res) =>
   }
 
   const cooldownUntil = addHours(new Date(), config.cooldownHours).toISOString();
-  await setMerchantPinHash(merchant.id, hashPin(newPin));
+  await setMerchantPinHash(merchant.id, await hashPin(newPin));
   await db.prepare('UPDATE merchant_credentials SET cooldown_until=? WHERE merchant_id=?').run(cooldownUntil, merchant.id);
   const closed = await revokeSessions(merchant.id);
   await revokeIdentityTokens(merchant.id);
@@ -337,7 +337,7 @@ pinRecoveryRouter.post('/pin/recover/otp/complete', authLimiter, async (req, res
     const bToken = randomToken(32);
     await coreDb
       .prepare('UPDATE public.buyer_profiles SET pin_hash = ?, access_token_hash = ?, token_expires_at = ?, pin_failed_attempts = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?')
-      .run(hashPin(newPin), sha256Hex(bToken), addHours(new Date(), 90 * 24).toISOString(), nowIso(), buyerProfile.id);
+      .run(await hashPin(newPin), sha256Hex(bToken), addHours(new Date(), 90 * 24).toISOString(), nowIso(), buyerProfile.id);
     accounts.push('BUYER');
     buyerPayload = { buyer_id: buyerProfile.id, buyer_token: bToken };
   }
@@ -350,7 +350,7 @@ pinRecoveryRouter.post('/pin/recover/otp/complete', authLimiter, async (req, res
         return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
       }
       const cooldownUntil = addHours(new Date(), config.cooldownHours).toISOString();
-      await setMerchantPinHash(merchant.id, hashPin(newPin));
+      await setMerchantPinHash(merchant.id, await hashPin(newPin));
       await db.prepare('UPDATE merchant_credentials SET cooldown_until = ? WHERE merchant_id = ?').run(cooldownUntil, merchant.id);
       const closed = await revokeSessions(merchant.id);
       await revokeIdentityTokens(merchant.id);

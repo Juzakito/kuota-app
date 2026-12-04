@@ -87,7 +87,7 @@ providerPaymentsRouter.post('/session', limiter, async (req, res) => {
     const minutes = Math.ceil((new Date(prov.pin_locked_until).getTime() - now.getTime()) / 60_000);
     return fail(res, 423, 'PIN_LOCKED', `Bloqueamos el PIN por varios intentos fallidos. Inténtalo en ${minutes} min.`, { locked_until: prov.pin_locked_until });
   }
-  if (!prov.pin_hash || typeof req.body?.pin !== 'string' || !verifyPin(req.body.pin, prov.pin_hash)) {
+  if (!prov.pin_hash || typeof req.body?.pin !== 'string' || !(await verifyPin(req.body.pin, prov.pin_hash))) {
     const bumped = await coreDb.get<{ pin_failed_attempts: number }>(
       'UPDATE provider_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts',
       prov.id

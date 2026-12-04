@@ -66,27 +66,36 @@ export function canonicalJson(value: unknown): string {
 }
 
 // ---------------------------------------------------------------- PIN
-// scrypt (memoria-intensivo) sobre HMAC(pimienta, PIN). Un PIN de 6 dígitos solo
-// tiene 10^6 combinaciones: la pimienta (fuera de la base) y el bloqueo por
-// intentos son lo que impide probarlas todas.
+// scrypt asíncrono (memoria-intensivo en threadpool libuv, sin bloquear el event loop)
+// sobre HMAC(pimienta, PIN). Un PIN de 6 dígitos solo tiene 10^6 combinaciones:
+// la pimienta (fuera de la base) y el bloqueo por intentos impiden probarlas todas.
 const SCRYPT = { N: 16384, r: 8, p: 1, keylen: 32 };
 
 function peppered(pin: string): Buffer {
   return crypto.createHmac('sha256', secrets.pinPepper).update(pin).digest();
 }
 
-export function hashPin(pin: string): string {
+function scryptAsync(password: Buffer, salt: Buffer, keylen: number, options: crypto.ScryptOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, options, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+export async function hashPin(pin: string): Promise<string> {
   const salt = crypto.randomBytes(16);
-  const hash = crypto.scryptSync(peppered(pin), salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
+  const hash = await scryptAsync(peppered(pin), salt, SCRYPT.keylen, { N: SCRYPT.N, r: SCRYPT.r, p: SCRYPT.p });
   return ['scrypt', SCRYPT.N, SCRYPT.r, SCRYPT.p, salt.toString('base64url'), hash.toString('base64url')].join('$');
 }
 
-export function verifyPin(pin: string, stored: string): boolean {
+export async function verifyPin(pin: string, stored: string): Promise<boolean> {
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const [, n, r, p, saltB64, hashB64] = parts;
   const expected = Buffer.from(hashB64, 'base64url');
-  const actual = crypto.scryptSync(peppered(pin), Buffer.from(saltB64, 'base64url'), expected.length, {
+  const actual = await scryptAsync(peppered(pin), Buffer.from(saltB64, 'base64url'), expected.length, {
     N: Number(n),
     r: Number(r),
     p: Number(p)

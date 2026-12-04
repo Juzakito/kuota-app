@@ -308,7 +308,7 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
       email,
       b.whatsapp_authorized !== false,
       JSON.stringify(prefs),
-      hashPin(pin),
+      await hashPin(pin),
       sha256Hex(token),
       expiresAt,
       ts,
@@ -352,7 +352,7 @@ buyerRouter.post('/login', buyerLimiter, async (req, res) => {
     return fail(res, 423, 'PIN_LOCKED', `Bloqueamos el PIN por varios intentos fallidos. Inténtalo en ${minutes} min.`, { locked_until: buyer.pin_locked_until });
   }
 
-  if (!/^\d{6}$/.test(pin) || !verifyPin(pin, buyer.pin_hash)) {
+  if (!/^\d{6}$/.test(pin) || !(await verifyPin(pin, buyer.pin_hash))) {
     const bumped = (await db
       .prepare('UPDATE buyer_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts')
       .get(buyer.id)) as { pin_failed_attempts: number } | undefined;
@@ -862,7 +862,7 @@ buyerRouter.post('/pin/change', buyerLimiter, async (req, res) => {
   }
   const currentPin = typeof req.body?.current_pin === 'string' ? req.body.current_pin : '';
   const newPin = typeof req.body?.new_pin === 'string' ? req.body.new_pin : '';
-  if (!/^\d{6}$/.test(currentPin) || !verifyPin(currentPin, buyer.pin_hash)) {
+  if (!/^\d{6}$/.test(currentPin) || !(await verifyPin(currentPin, buyer.pin_hash))) {
     const bumped = (await db
       .prepare('UPDATE buyer_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts')
       .get(buyer.id)) as { pin_failed_attempts: number } | undefined;
@@ -881,7 +881,7 @@ buyerRouter.post('/pin/change', buyerLimiter, async (req, res) => {
   const nextToken = randomToken(32);
   await db
     .prepare('UPDATE buyer_profiles SET pin_hash = ?, access_token_hash = ?, token_expires_at = ?, pin_failed_attempts = 0, pin_locked_until = NULL, updated_at = ? WHERE id = ?')
-    .run(hashPin(newPin), sha256Hex(nextToken), addHours(now, 90 * 24).toISOString(), nowIso(), buyer.id);
+    .run(await hashPin(newPin), sha256Hex(nextToken), addHours(now, 90 * 24).toISOString(), nowIso(), buyer.id);
   await audit({ actorType: 'MERCHANT', actorId: buyer.id, action: 'BUYER_PIN_CHANGED', result: 'OK', ip: clientIp(req) });
   res.json({ changed: true, buyer_token: nextToken });
 });
@@ -949,7 +949,7 @@ buyerRouter.put('/budget', buyerLimiter, async (req, res) => {
   if (!buyer) return;
   const b = (req.body ?? {}) as Record<string, any>;
   const pin = typeof b.pin === 'string' ? b.pin : '';
-  if (!/^\d{6}$/.test(pin) || !verifyPin(pin, buyer.pin_hash)) {
+  if (!/^\d{6}$/.test(pin) || !(await verifyPin(pin, buyer.pin_hash))) {
     return fail(res, 401, 'PIN_INVALID', 'Ingresa tu PIN de 6 dígitos para modificar tu presupuesto autorizado.');
   }
 

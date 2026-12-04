@@ -74,7 +74,7 @@ async function providerLogin(req: Request, res: Response): Promise<boolean> {
     return true;
   }
   const pin = req.body?.pin;
-  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !verifyPin(pin, prov.pin_hash)) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !(await verifyPin(pin, prov.pin_hash))) {
     const bumped = await coreDb.get<{ pin_failed_attempts: number }>(
       'UPDATE provider_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts',
       prov.id
@@ -122,7 +122,7 @@ async function dualProviderLogin(phoneRaw: unknown, pin: unknown) {
     phone
   );
   if (!prov?.pin_hash || (prov.pin_locked_until && new Date(prov.pin_locked_until) > new Date())) return null;
-  if (!verifyPin(pin, prov.pin_hash)) return null;
+  if (!(await verifyPin(pin, prov.pin_hash))) return null;
   const token = randomToken(32);
   await coreDb.run('UPDATE provider_profiles SET access_token_hash = ?, provider_token_expires_at = ? WHERE id = ?', sha256Hex(token), addHours(new Date(), 90 * 24).toISOString(), prov.id);
   return { provider_id: prov.id, provider_token: token, business_name: prov.legal_name, kyc_status: prov.kyc_status };
@@ -148,7 +148,7 @@ async function buyerLoginDirect(req: Request, res: Response): Promise<boolean> {
     return true;
   }
   const pin = req.body?.pin;
-  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !verifyPin(pin, buyer.pin_hash)) {
+  if (typeof pin !== 'string' || !/^\d{6}$/.test(pin) || !(await verifyPin(pin, buyer.pin_hash))) {
     const bumped = await coreDb.get<{ pin_failed_attempts: number }>(
       'UPDATE buyer_profiles SET pin_failed_attempts = pin_failed_attempts + 1 WHERE id = ? RETURNING pin_failed_attempts',
       buyer.id
@@ -214,7 +214,7 @@ async function dualBuyerLogin(phoneRaw: unknown, pin: unknown) {
     phone
   );
   if (!buyer?.pin_hash || (buyer.pin_locked_until && new Date(buyer.pin_locked_until) > new Date())) return null;
-  if (!verifyPin(pin, buyer.pin_hash)) return null;
+  if (!(await verifyPin(pin, buyer.pin_hash))) return null;
   const token = randomToken(32);
   await coreDb.run(
     'UPDATE buyer_profiles SET access_token_hash = ?, token_expires_at = ? WHERE id = ?',
@@ -329,11 +329,11 @@ sessionRouter.post('/pin/change', authLimiter, requireMerchant, async (req, res)
   const problem = pinProblem(newPin, { dni: ownerRow?.dni, phone: ownerRow?.phone });
   if (problem) return fail(res, 422, 'PIN_WEAK', problem);
   const cred = (await credentialFor(auth.merchantId))!;
-  if (verifyPin(newPin, cred.pin_hash)) return fail(res, 422, 'PIN_UNCHANGED', 'El nuevo PIN debe ser distinto del actual.');
+  if (await verifyPin(newPin, cred.pin_hash)) return fail(res, 422, 'PIN_UNCHANGED', 'El nuevo PIN debe ser distinto del actual.');
 
   const cooldownUntil = addHours(new Date(), config.cooldownHours).toISOString();
   await db.prepare('UPDATE merchant_credentials SET pin_hash = ?, pin_updated_at = ?, cooldown_until = ?, failed_attempts = 0, locked_until = NULL WHERE merchant_id = ?').run(
-    hashPin(newPin),
+    await hashPin(newPin),
     nowIso(),
     cooldownUntil,
     auth.merchantId

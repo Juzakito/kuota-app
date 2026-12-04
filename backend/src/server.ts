@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { createApp } from './app.js';
 import { closeDatabases } from './db/database.js';
 import { verifyAuditChain } from './security/audit.js';
+import { pruneSecurityTables } from './security/guards.js';
 import { complaintsDigest } from './services/complaints.js';
 import { runDueDailyCloses } from './services/dailyClose.service.js';
 import { runOpenWaWatchdog } from './services/openWaWatchdog.service.js';
@@ -52,6 +53,12 @@ const watchOpenWa = () =>
 const tWaInit = setTimeout(watchOpenWa, 120_000).unref();
 const tWaInt = setInterval(watchOpenWa, 10 * 60_000).unref();
 
+// Purga periódica de tablas temporales de seguridad (rate_limit_buckets >1h, idempotency_keys >7d).
+const watchPrune = () =>
+  void pruneSecurityTables().catch((e) => console.error('[security-prune]', e instanceof Error ? e.message : e));
+const tPruneInit = setTimeout(watchPrune, 180_000).unref();
+const tPruneInt = setInterval(watchPrune, 60 * 60_000).unref();
+
 // Graceful shutdown (Kuota v3.9): drena peticiones en vuelo, cierra streams SSE y pools de Postgres sin cortar 5xx.
 let shuttingDown = false;
 async function gracefulShutdown(signal: string) {
@@ -67,6 +74,8 @@ async function gracefulShutdown(signal: string) {
   clearInterval(tCloseInt);
   clearTimeout(tWaInit);
   clearInterval(tWaInt);
+  clearTimeout(tPruneInit);
+  clearInterval(tPruneInt);
   closeAllPaymentStreams();
 
   const forceTimer = setTimeout(() => {

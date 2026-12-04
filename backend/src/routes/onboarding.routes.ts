@@ -840,7 +840,7 @@ onboardingRouter.post('/sessions/:id/security-pin', async (req, res) => {
     return res.status(409).json({ error: { code: 'PIN_ALREADY_SET', message: 'Esta cuenta ya tiene un PIN. Inicia sesión con tu PIN.' } });
   }
   // El PIN nunca se guarda en texto plano: scrypt con pimienta (ver security/crypto.ts).
-  const pinHash = hashPin(pin);
+  const pinHash = await hashPin(pin);
   if (providerOwner) {
     // Credencial del proveedor: con ella inicia sesión después (teléfono + PIN).
     await db.prepare('UPDATE provider_profiles SET pin_hash = ?, pin_failed_attempts = 0, pin_locked_until = NULL WHERE id = ?').run(pinHash, providerOwner.id);
