@@ -151,11 +151,27 @@ const isTestMock = (gw: OpenWaGatewayConfig) => process.env.NODE_ENV === 'test' 
 const MOCK_QR_DATA_URL =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
 
+/** Traduce mensajes técnicos en inglés de OpenWA/SQLite a avisos claros en español para el comercio. */
+export function humanizeOpenWaError(raw: string | undefined | null, fallback = 'No pudimos completar la acción en WhatsApp. Inténtalo nuevamente.'): string {
+  const text = String(raw || '').trim();
+  if (!text) return fallback;
+  if (/could not be claimed for the start/i.test(text)) {
+    return 'Tu sesión de WhatsApp ya se está iniciando. Espera 3 segundos y vuelve a intentarlo.';
+  }
+  if (/database could not serve the request|database or disk is full|sqlite_full|sqliteerror/i.test(text)) {
+    return 'El servicio de WhatsApp está liberando espacio o reiniciando su base de datos. Espera unos segundos y vuelve a intentar.';
+  }
+  if (/session is not (?:ready|connected)|not connected/i.test(text)) {
+    return 'Tu WhatsApp aún se está reconectando. Espera unos segundos y vuelve a probar.';
+  }
+  return text;
+}
+
 async function openWaFetch(
   gw: OpenWaGatewayConfig,
   apiPath: string,
   init: { method?: string; body?: unknown; timeoutMs?: number } = {}
-): Promise<{ ok: boolean; status: number; data: any; error?: string }> {
+): Promise<{ ok: boolean; status: number; data: any; error?: string; rawError?: string }> {
   const url = `${gw.baseUrl}${apiPath.startsWith('/') ? apiPath : `/${apiPath}`}`;
   try {
     const res = await fetch(url, {
@@ -180,7 +196,8 @@ async function openWaFetch(
         json?.error?.message ||
         json?.error ||
         `HTTP ${res.status}`;
-      return { ok: false, status: res.status, data: json, error: String(msg) };
+      const rawError = String(msg);
+      return { ok: false, status: res.status, data: json, rawError, error: humanizeOpenWaError(rawError) };
     }
     return { ok: true, status: res.status, data: json };
   } catch (e: any) {
@@ -375,9 +392,12 @@ export async function openWaStartSession(
   if (res.ok && res.data?.id) {
     return { ok: true, session: mapSession(res.data) };
   }
-  // 409 = ya está corriendo o iniciando -> consultamos el estado actual
-  if (res.status === 409) {
-    return openWaGetSession(gw, sessionId);
+  // 409 o "could not be claimed for the start" = ya está corriendo o iniciando -> consultamos el estado actual
+  if (res.status === 409 || /could not be claimed for the start|already (?:running|starting|initializing)/i.test(res.rawError || '')) {
+    const current = await openWaGetSession(gw, sessionId);
+    if (current.ok && ['ready', 'qr_ready', 'authenticating', 'initializing'].includes(current.session.status)) {
+      return current;
+    }
   }
   return { ok: false, error: res.error || 'No pudimos iniciar la sesión en OpenWA.' };
 }

@@ -75,7 +75,7 @@ agentOpenWaRouter.post('/openwa/connect', agentMsgLimiter, async (req, res) => {
   const wh = await openWaEnsureWebhook(gw, session.id, webhookUrl, cfg.openwa_webhook_id);
   const webhookId = wh.ok ? wh.webhookId : (cfg.openwa_webhook_id ?? null);
 
-  if (!['ready', 'qr_ready', 'authenticating'].includes(session.status)) {
+  if (!['ready', 'qr_ready', 'authenticating', 'initializing'].includes(session.status)) {
     const started = await openWaStartSession(gw, session.id);
     if (!started.ok) return fail(res, 502, 'OPENWA_START_FAILED', started.error);
     session = started.session;
@@ -272,10 +272,22 @@ agentOpenWaRouter.post('/openwa/pairing-code', agentMsgLimiter, async (req, res)
   const webhookUrl = `${requestOrigin(req)}/api/v1/agent/webhook/openwa`;
   const wh = await openWaEnsureWebhook(gw, session.id, webhookUrl, cfg.openwa_webhook_id);
 
-  if (!['ready', 'qr_ready', 'authenticating'].includes(session.status)) {
+  if (!['ready', 'qr_ready', 'authenticating', 'initializing'].includes(session.status)) {
     const started = await openWaStartSession(gw, session.id);
     if (!started.ok) return fail(res, 502, 'OPENWA_START_FAILED', started.error);
     session = started.session;
+  }
+
+  // Si la sesión ya estaba inicializando, esperar brevemente a que quede lista para emitir código
+  if (session.status === 'initializing' && process.env.NODE_ENV !== 'test') {
+    for (let i = 0; i < 3; i++) {
+      await sleep(800);
+      const fresh = await openWaGetSession(gw, session.id);
+      if (fresh.ok) {
+        session = fresh.session;
+        if (session.status !== 'initializing') break;
+      }
+    }
   }
 
   await db

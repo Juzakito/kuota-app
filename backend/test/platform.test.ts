@@ -182,6 +182,13 @@ describe('Aislamiento del módulo de pagos (roles)', () => {
     const pruned = await pruneSecurityTables();
     assert.ok(pruned.rate_limits_deleted >= 1);
     assert.ok(pruned.idempotency_deleted >= 1);
+
+    const { humanizeOpenWaError } = await import('../src/integrations/openwa.js');
+    assert.match(humanizeOpenWaError('Session abc could not be claimed for the start; nothing was started'), /iniciando/i);
+    assert.match(
+      humanizeOpenWaError('The database could not serve the request; retry later. A write may already have taken effect'),
+      /espacio|base de datos/i
+    );
   });
 });
 
