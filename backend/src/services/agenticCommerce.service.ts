@@ -21,6 +21,7 @@ import { centsToSoles, computeStorePaymentFees, pay360, pay360Enabled } from '..
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 import { creditCashbackForPosSale } from './cashback.service.js';
+import { emitMerchantSync } from './paymentEventsBus.js';
 
 export type OrderChannel = 'WEB' | 'WHATSAPP' | 'KUOTA_AGENT' | 'EXTERNAL_AGENT' | 'WEB_STORE' | 'BUYER_AGENT' | 'WHATSAPP_CATALOG';
 export type DeliveryType = 'PICKUP' | 'LOCAL' | 'PROVINCE';
@@ -206,9 +207,9 @@ export async function getEnrichedStoreCatalog(
     .prepare(
       `SELECT p.id AS product_id, p.name, p.price_cents, p.is_frequent,
               sp.id AS sp_id, sp.description, sp.rich_description_html, sp.photos_json, sp.category, sp.variants_json,
-              sp.stock, sp.reserved_stock, sp.visible, sp.agent_excluded,
+              COALESCE(sp.stock, p.stock) AS stock, sp.reserved_stock, sp.visible, sp.agent_excluded,
               sp.status, sp.hidden_from_storefront, sp.compare_at_price_cents,
-              sp.collections_json, sp.tags_json, sp.weight_grams, sp.weight_unit, sp.sku, sp.track_inventory
+              sp.collections_json, sp.tags_json, sp.weight_grams, sp.weight_unit, COALESCE(sp.sku, p.barcode) AS sku, sp.track_inventory
        FROM products p
        LEFT JOIN store_products sp ON sp.product_id = p.id
        WHERE p.merchant_id = ? AND p.deleted_at IS NULL
@@ -626,6 +627,9 @@ export async function createAgenticOrder(params: {
     return { ok: true as const, order: confirmed.order, payment: confirmed.payment };
   }
 
+  emitMerchantSync(String(q.merchant_id), 'orders', 'order.created', orderId, params.channel === 'WEB' || params.channel === 'WEB_STORE' ? 'storefront' : 'agent');
+  emitMerchantSync(String(q.merchant_id), 'catalog', 'stock.reserved', orderId, 'storefront');
+
   return {
     ok: true as const,
     order: {
@@ -711,6 +715,14 @@ export async function confirmAgenticOrderPayment(
              WHERE product_id = ?`
           )
           .run(Number(it.qty), Number(it.qty), ts, it.product_id);
+        await db
+          .prepare(
+            `UPDATE products
+             SET stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ?) END,
+                 updated_at = ?
+             WHERE id = ? AND merchant_id = ?`
+          )
+          .run(Number(it.qty), ts, it.product_id, order.merchant_id);
       }
     }
     return true;
@@ -867,6 +879,9 @@ export async function confirmAgenticOrderPayment(
 
   const refreshedOrder = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any>;
   const refreshedPay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
+  emitMerchantSync(String(order.merchant_id), 'orders', 'order.paid', orderId, 'storefront');
+  emitMerchantSync(String(order.merchant_id), 'sales', 'sale.created', saleId, 'storefront');
+  emitMerchantSync(String(order.merchant_id), 'catalog', 'stock.updated', orderId, 'storefront');
   return {
     already_paid: false,
     cashback_cents: cashbackCents,
@@ -963,6 +978,9 @@ export async function transitionAgenticOrder(
   }
 
   const updated = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any>;
+  emitMerchantSync(String(order.merchant_id), 'orders', `order.${action}`, orderId, opts.byBuyer ? 'storefront' : 'app');
+  if (action === 'reject') emitMerchantSync(String(order.merchant_id), 'refunds', 'refund.created', orderId, 'app');
+  if (action === 'cancel') emitMerchantSync(String(order.merchant_id), 'catalog', 'stock.released', orderId, opts.byBuyer ? 'storefront' : 'app');
   return { ok: true as const, order: formatOrderRow(updated) };
 }
 

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { v3Api, type OrderRefund, type StoreOrder } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
+import { useMerchantSync } from '../../lib/merchantSync';
 import {
   AlertTriangle,
   Bot,
@@ -89,6 +90,10 @@ export const StoreOrdersPanel: React.FC = () => {
   useEffect(() => {
     void fetchOrders();
   }, [fetchOrders]);
+
+  useMerchantSync(['orders', 'refunds'], () => {
+    void fetchOrders();
+  });
 
   const act = async (id: string, fn: () => Promise<any>, okMsg: string) => {
     setBusyId(id);

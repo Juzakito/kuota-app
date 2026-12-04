@@ -6,7 +6,7 @@
 import { db } from '../db/database.js';
 import { randomId } from '../security/crypto.js';
 import { formatSoles, limaDate, nowIso } from '../security/time.js';
-import { emitMerchantPayment } from './paymentEventsBus.js';
+import { emitMerchantPayment, emitMerchantSync } from './paymentEventsBus.js';
 
 function limaDayStartIso(ymd: string): string {
   const [y, m, d] = ymd.split('-').map(Number);
@@ -581,6 +581,8 @@ export async function executeQuickCatalogSale(
     occurred_at: now
   });
 
+  emitMerchantSync(merchantId, 'catalog', 'stock.updated', saleId, 'app');
+
   return {
     sale_id: saleId,
     total_cents: totalCents,
@@ -653,6 +655,11 @@ export async function bulkImportCatalogProducts(merchantId: string, rawItems: un
              WHERE id = ? AND merchant_id = ?`
           )
           .run(name, priceCents, barcode, stock, matchId, merchantId);
+        if (stock !== null) {
+          await db
+            .prepare('UPDATE store_products SET stock = ?, updated_at = utc_now_text() WHERE product_id = ? AND merchant_id = ?')
+            .run(stock, matchId, merchantId);
+        }
         byName.set(name.toLowerCase(), matchId);
         if (barcode) byBarcode.set(barcode.toLowerCase(), matchId);
         updated += 1;
@@ -682,6 +689,10 @@ export async function bulkImportCatalogProducts(merchantId: string, rawItems: un
        ORDER BY sort_order ASC, created_at DESC`
     )
     .all(merchantId)) as Array<Record<string, any>>;
+
+  if (created > 0 || updated > 0) {
+    emitMerchantSync(merchantId, 'catalog', 'catalog.bulk_imported', null, 'app');
+  }
 
   return {
     created,
@@ -808,6 +819,8 @@ export async function voidMerchantSale(merchantId: string, saleId: string, rawRe
   await db
     .prepare("UPDATE sales SET status = 'VOIDED', verified = 0, concept = ? WHERE id = ? AND merchant_id = ?")
     .run(nextConcept, saleId, merchantId);
+
+  emitMerchantSync(merchantId, 'sales', 'sale.voided', saleId, 'app');
 
   return {
     id: sale.id,

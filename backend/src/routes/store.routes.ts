@@ -14,6 +14,7 @@ import { getMerchantProfile } from '../security/merchantContext.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { creditCashbackForPosSale } from '../services/cashback.service.js';
+import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
@@ -88,6 +89,10 @@ export function requestOrigin(req: Request): string {
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-app-production.up.railway.app').split(',')[0].trim();
   return `${proto}://${host}`;
+}
+
+function syncSource(req: Request): MerchantSyncSource {
+  return String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio' ? 'studio' : 'app';
 }
 
 export interface StoreOrderItemInput {
@@ -430,13 +435,13 @@ storeRouter.put('/me', async (req, res) => {
 
   const themeColor = typeof b.theme_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.theme_color.trim())
     ? b.theme_color.trim()
-    : existing?.theme_color || '#1a3bb0';
+    : existing?.theme_color || '#001391';
   const accentColor = typeof b.accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent_color.trim())
     ? b.accent_color.trim()
-    : existing?.accent_color || '#10b981';
+    : existing?.accent_color || '#0C6DFF';
   const bgColor = typeof b.bg_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.bg_color.trim())
     ? b.bg_color.trim()
-    : existing?.bg_color || '#f5f7ff';
+    : existing?.bg_color || '#F7F8F8';
   const fontFamily = typeof b.font_family === 'string' && ['PLUS_JAKARTA', 'INTER', 'PLAYFAIR', 'SPACE_GROTESK', 'SYSTEM'].includes(b.font_family)
     ? b.font_family
     : existing?.font_family || 'PLUS_JAKARTA';
@@ -585,6 +590,7 @@ storeRouter.put('/me', async (req, res) => {
   });
 
   const origin = requestOrigin(req);
+  emitMerchantSync(String(merchant.id), 'store', 'store.updated', String(updated.slug), syncSource(req));
   res.json({
     store: updated,
     storefront_url: `${origin}/t/${updated.slug}`,
@@ -606,6 +612,7 @@ storeRouter.post('/me/publish', async (req, res) => {
   if (upd.changes === 0) return fail(res, 404, 'STORE_NOT_CREATED', 'Primero configura tu tienda en Crear mi tienda (T1).');
   const store = (await db.prepare('SELECT * FROM merchant_stores WHERE merchant_id = ?').get(merchant.id)) as Record<string, any>;
   const origin = requestOrigin(req);
+  emitMerchantSync(String(merchant.id), 'store', 'store.published', String(store.slug), syncSource(req));
   res.json({ status: 'LIVE', store, storefront_url: `${origin}/t/${store.slug}` });
 });
 
@@ -613,6 +620,7 @@ storeRouter.post('/me/pause', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const ts = nowIso();
   await db.prepare("UPDATE merchant_stores SET active = FALSE, status = 'PAUSED', updated_at = ? WHERE merchant_id = ?").run(ts, merchant.id);
+  emitMerchantSync(String(merchant.id), 'store', 'store.paused', null, syncSource(req));
   res.json({ status: 'PAUSED', paused: true });
 });
 
@@ -666,8 +674,8 @@ storeRouter.post('/me/products', async (req, res) => {
 
   await db.tx(async () => {
     await db
-      .prepare('INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, sort_order, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
-      .run(productId, merchant.id, name, priceCents, ts);
+      .prepare('INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, barcode, stock, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, 0, ?, ?)')
+      .run(productId, merchant.id, name, priceCents, sku ? sku.slice(0, 48) : null, stock, ts, ts);
     await db
       .prepare(
         `INSERT INTO store_products (
@@ -683,6 +691,7 @@ storeRouter.post('/me/products', async (req, res) => {
       );
   });
 
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.created', productId, syncSource(req));
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.status(201).json({ product: all.find((p) => p.product_id === productId) ?? null });
 });
@@ -736,9 +745,9 @@ storeRouter.put('/me/products/:productId', async (req, res) => {
   const ts = nowIso();
 
   await db.tx(async () => {
-    if (nextName !== prod.name || nextPriceCents !== prod.price_cents) {
-      await db.prepare('UPDATE products SET name = ?, price_cents = ? WHERE id = ? AND merchant_id = ?').run(nextName, nextPriceCents, prod.id, merchant.id);
-    }
+    await db
+      .prepare('UPDATE products SET name = ?, price_cents = ?, stock = ?, barcode = COALESCE(?, barcode), updated_at = ? WHERE id = ? AND merchant_id = ?')
+      .run(nextName, nextPriceCents, stock, sku ? sku.slice(0, 48) : null, ts, prod.id, merchant.id);
     await db
       .prepare(
         `INSERT INTO store_products (
@@ -773,8 +782,20 @@ storeRouter.put('/me/products/:productId', async (req, res) => {
       );
   });
 
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.updated', prod.id, syncSource(req));
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.json({ product: all.find((p) => p.product_id === prod.id) ?? null });
+});
+
+storeRouter.delete('/me/products/:productId', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const ts = nowIso();
+  const upd = await db
+    .prepare('UPDATE products SET deleted_at = ?, updated_at = ? WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
+    .run(ts, ts, req.params.productId, merchant.id);
+  if (upd.changes === 0) return fail(res, 404, 'PRODUCT_NOT_FOUND', 'Producto no encontrado.');
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.deleted', String(req.params.productId), syncSource(req));
+  res.json({ deleted: true, product_id: req.params.productId });
 });
 
 // Colecciones de tienda (Desktop Store Studio)
@@ -807,12 +828,14 @@ storeRouter.post('/me/collections', async (req, res) => {
     return fail(res, 409, 'COLLECTION_EXISTS', 'Ya existe una colección con ese nombre o enlace.');
   }
   const created = await db.prepare('SELECT * FROM store_collections WHERE id = ?').get(id);
+  emitMerchantSync(String(merchant.id), 'collections', 'collection.created', id, syncSource(req));
   res.status(201).json({ collection: created });
 });
 
 storeRouter.delete('/me/collections/:id', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   await db.prepare('DELETE FROM store_collections WHERE id = ? AND merchant_id = ?').run(req.params.id, merchant.id);
+  emitMerchantSync(String(merchant.id), 'collections', 'collection.deleted', String(req.params.id), syncSource(req));
   res.json({ deleted: true });
 });
 
@@ -831,6 +854,7 @@ storeRouter.post('/me/products/:productId/suggest-description', async (req, res)
 storeRouter.get('/me/delivery', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const methods = await ensureDefaultDeliveryMethods(String(merchant.id));
+  emitMerchantSync(String(merchant.id), 'delivery', 'delivery.updated', null, syncSource(req));
   res.json({ methods });
 });
 
@@ -862,6 +886,7 @@ storeRouter.put('/me/delivery', async (req, res) => {
     }
   });
   const methods = await ensureDefaultDeliveryMethods(String(merchant.id));
+  emitMerchantSync(String(merchant.id), 'delivery', 'delivery.updated', null, syncSource(req));
   res.json({ methods });
 });
 
@@ -891,6 +916,7 @@ storeRouter.put('/me/agents', async (req, res) => {
         .run(randomId('sp', 8), merchant.id, p.id, ex, ts);
     }
   }
+  emitMerchantSync(String(merchant.id), 'store', 'agents.updated', null, syncSource(req));
   res.json({ agents_mode: agentsMode, agent_max_order_cents: maxCents, updated: true });
 });
 
@@ -989,6 +1015,7 @@ storeRouter.post('/me/orders/:id/fulfill', async (req, res) => {
     .prepare("UPDATE store_orders SET status = 'FULFILLED', delivered_at = coalesce(delivered_at, ?), paid_at = coalesce(paid_at, ?) WHERE id = ? AND merchant_id = ?")
     .run(ts, ts, order.id, merchant.id);
 
+  emitMerchantSync(String(merchant.id), 'orders', 'order.fulfilled', String(order.id), syncSource(req));
   res.json({ id: order.id, status: 'FULFILLED' });
 });
 
@@ -1048,6 +1075,8 @@ storeRouter.post('/me/orders/:id/refunds/:refundId/resolve', async (req, res) =>
   await db.prepare("UPDATE store_orders SET status = 'REFUNDED' WHERE id = ?").run(refund.order_id);
   await db.prepare("UPDATE order_payments SET status = 'REFUNDED' WHERE order_id = ?").run(refund.order_id);
 
+  emitMerchantSync(String(merchant.id), 'refunds', 'refund.completed', String(refund.id), syncSource(req));
+  emitMerchantSync(String(merchant.id), 'orders', 'order.refunded', String(refund.order_id), syncSource(req));
   res.json({ id: refund.id, status: 'COMPLETED', proof_ref: proofRef, proof_channel: proofChannel, credit_note_number: creditNote });
 });
 
@@ -1286,6 +1315,9 @@ storeRouter.post('/public/:slug/orders', publicOrderLimiter, async (req, res) =>
       autoMarkPaid
     })
   );
+
+  emitMerchantSync(String(store.merchant_id), 'orders', 'order.created', String(order.id), 'storefront');
+  if (order.sale_id) emitMerchantSync(String(store.merchant_id), 'sales', 'sale.created', String(order.sale_id), 'storefront');
 
   const summaryText = `Hola ${store.title}, hice el pedido ${order.id} (${resolvedItems.map((i) => `${i.qty}x ${i.name}`).join(', ')}) por ${formatSoles(order.total_cents)}.`;
   const cleanWa = String(store.whatsapp_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');

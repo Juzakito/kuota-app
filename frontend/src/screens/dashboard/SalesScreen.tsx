@@ -20,6 +20,7 @@ import { SalesSkeleton } from '../../components/ScreenSkeleton';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { readSwr, writeSwr } from '../../lib/swrCache';
+import { useMerchantSync } from '../../lib/merchantSync';
 import { useDialog } from '../../hooks/useDialog';
 import { exportOrShareImageDataUrl, exportOrShareTextFile } from '../../plugins/kuotaFiles';
 import { buildThermalTicket58mmHtml, renderReceiptPngDataUrl } from '../../lib/receiptCanvas';
@@ -177,6 +178,12 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     loadSummary();
   }, [loadSummary]);
 
+  const [syncTick, setSyncTick] = useState(0);
+  useMerchantSync(['sales', 'catalog', 'orders', 'refunds'], () => {
+    loadSummary();
+    setSyncTick((n) => n + 1);
+  });
+
   useEffect(() => {
     let alive = true;
     const isUnfiltered = channelFilter === 'ALL' && statusFilter === 'ALL' && typeFilter === 'ALL' && !debouncedSearch;
@@ -196,7 +203,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       })
       .catch(() => {});
     return () => { alive = false; };
-  }, [channelFilter, statusFilter, typeFilter, period, debouncedSearch]);
+  }, [channelFilter, statusFilter, typeFilter, period, debouncedSearch, syncTick]);
 
   useEffect(() => {
     if (subTab === 'boletas') {
@@ -206,7 +213,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
     } else if (subTab === 'liquidaciones') {
       v2Api.getSettlements().then(setSettlements).catch(() => {});
     }
-  }, [subTab]);
+  }, [subTab, syncTick]);
 
   // V6 → V2: abrir detalle de venta directo cuando llega un saleId desde el banner de pago validado
   useEffect(() => {

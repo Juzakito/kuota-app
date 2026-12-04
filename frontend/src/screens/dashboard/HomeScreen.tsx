@@ -17,6 +17,7 @@ import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
 import { useToast } from '../../components/toast-context';
 import { hapticLight } from '../../lib/haptics';
 import { readSwr, writeSwr } from '../../lib/swrCache';
+import { useMerchantSync } from '../../lib/merchantSync';
 import {
   enableListener,
   flushOfflineQueue,
@@ -179,6 +180,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       })
       .finally(() => setLoading(false));
   }, [onFormalStatusChange]);
+
+  useMerchantSync(['sales', 'orders', 'store', 'catalog'], () => {
+    loadData();
+  });
 
   useEffect(() => {
     loadData();

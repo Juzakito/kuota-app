@@ -29,7 +29,7 @@ import { classifyPaymentNotification } from '../security/paymentNotificationClas
 import { dailyCloseAndPushRouter } from './dailyCloseAndPush.routes.js';
 import { dispatchMerchantPush } from '../services/pushNotification.service.js';
 import { extractSecurityDigits } from '../services/cashierLink.service.js';
-import { emitMerchantPayment } from '../services/paymentEventsBus.js';
+import { emitMerchantPayment, emitMerchantSync } from '../services/paymentEventsBus.js';
 
 export const merchantV2Router = Router();
 merchantV2Router.use(dailyCloseAndPushRouter);
@@ -364,9 +364,18 @@ merchantV2Router.patch('/products/:id', async (req, res) => {
         ? null
         : Math.max(0, Math.min(999_999, Math.floor(Number(req.body.stock) || 0)))
       : existing.stock ?? null;
-  await db
-    .prepare('UPDATE products SET name = ?, price_cents = ?, barcode = ?, stock = ?, updated_at = utc_now_text() WHERE id = ? AND merchant_id = ?')
-    .run(name, priceCents, barcode, stock, existing.id, merchant.id);
+  await db.tx(async () => {
+    await db
+      .prepare('UPDATE products SET name = ?, price_cents = ?, barcode = ?, stock = ?, updated_at = utc_now_text() WHERE id = ? AND merchant_id = ?')
+      .run(name, priceCents, barcode, stock, existing.id, merchant.id);
+    if (req.body?.stock !== undefined) {
+      await db
+        .prepare('UPDATE store_products SET stock = ?, updated_at = utc_now_text() WHERE product_id = ? AND merchant_id = ?')
+        .run(stock, existing.id, merchant.id);
+    }
+  });
+  const src = req.headers['x-kuota-client'] === 'studio' ? 'studio' : 'app';
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.updated', String(existing.id), src);
   res.json({ id: existing.id, name, price_cents: priceCents, barcode, stock });
 });
 
@@ -376,6 +385,8 @@ merchantV2Router.delete('/products/:id', async (req, res) => {
     .prepare('UPDATE products SET deleted_at = utc_now_text() WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
     .run(req.params.id, merchant.id);
   if (upd.changes === 0) return fail(res, 404, 'PRODUCT_NOT_FOUND', 'Producto no encontrado.');
+  const src = req.headers['x-kuota-client'] === 'studio' ? 'studio' : 'app';
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.deleted', String(req.params.id), src);
   res.status(204).end();
 });
 

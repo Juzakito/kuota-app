@@ -16,6 +16,12 @@ import { avatarUrl } from '../security/links.js';
 import { limaDate, limaDayStart, parseTime } from '../security/time.js';
 import { getNotificationState, markSeen, parsePreferences, savePreferences, unreadCount } from './notifications.js';
 import { merchantV2Router } from './merchantV2.routes.js';
+import {
+  emitMerchantSync,
+  getMerchantSyncState,
+  onStreamShutdown,
+  subscribeMerchantSync
+} from '../services/paymentEventsBus.js';
 
 export const merchantRouter = Router();
 
@@ -370,8 +376,68 @@ merchantRouter.post('/products', async (req, res) => {
     VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT coalesce(max(sort_order), 0) + 1 FROM products WHERE merchant_id = ?))
   `).run(id, merchant.id, name.trim(), Math.round(price_cents), is_frequent ? 1 : 0, barcode, stock, merchant.id);
 
+  const src = req.headers['x-kuota-client'] === 'studio' ? 'studio' : 'app';
+  emitMerchantSync(String(merchant.id), 'catalog', 'product.created', id, src);
   res.status(201).json({ id, name: name.trim(), price_cents: Math.round(price_cents), is_frequent, barcode, stock });
 });
+
+// Kuota v4.9 · Sincronización en tiempo real Store Studio ↔ App móvil (SSE autenticado + versión ligera)
+merchantRouter.get('/sync/version', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const state = getMerchantSyncState(String(merchant.id));
+  res.json({ ...state, ts: new Date().toISOString() });
+});
+
+merchantRouter.get(
+  '/sync/stream',
+  rateLimit({ name: 'merchant-sync-stream', windowMs: 60_000, max: 60 }),
+  async (req, res) => {
+    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const merchantId = String(merchant.id);
+    const initial = getMerchantSyncState(merchantId);
+
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+
+    const writeEvent = (event: string, data: unknown) => {
+      if (res.writableEnded) return;
+      res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    };
+
+    writeEvent('connected', {
+      merchant_id: merchantId,
+      version: initial.version,
+      last_event: initial.last_event,
+      ts: new Date().toISOString()
+    });
+
+    const unsubSync = subscribeMerchantSync(merchantId, (ev) => {
+      writeEvent('sync', ev);
+    });
+    const unsubShut = onStreamShutdown(() => cleanup());
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 25_000);
+    heartbeat.unref?.();
+
+    let closed = false;
+    function cleanup() {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubSync();
+      unsubShut();
+      if (!res.writableEnded) res.end();
+    }
+
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+  }
+);
 
 // PRD 06 / v2 V1: Ventas de mi negocio (soporta period=today|week|month y desglose por canal/estado)
 merchantRouter.get('/sales/summary', async (req, res) => {

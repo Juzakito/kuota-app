@@ -60,14 +60,23 @@ export interface StoreProductItem {
   product_id: string;
   name: string;
   price_cents: number;
+  compare_at_price_cents?: number | null;
   description: string;
+  rich_description_html?: string;
   photos: string[];
   category: string;
+  collections?: string[];
+  tags?: string[];
   variants: Array<{ name: string; options: string[] }>;
   stock: number | null;
   reserved_stock: number;
   available_stock: number | null;
   visible: boolean;
+  status?: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
+  hidden_from_storefront?: boolean;
+  sku?: string | null;
+  weight_grams?: number;
+  weight_unit?: 'g' | 'kg';
   agent_excluded: boolean;
   is_frequent: boolean;
 }

@@ -21,6 +21,7 @@ const { useTestDatabase } = await import('./helpers.js');
 const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
+const { closeAllPaymentStreams } = await import('../src/services/paymentEventsBus.js');
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
 const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
 
@@ -38,7 +39,9 @@ before(async () => {
 });
 
 after(async () => {
+  closeAllPaymentStreams();
   server?.close();
+  server?.closeAllConnections?.();
   await closeDatabases();
   await dropTestDatabase();
   fs.rmSync(tmp, { recursive: true, force: true });
@@ -2011,5 +2014,94 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(meStore.status, 200);
     assert.ok(String(meStore.body.studio_url).endsWith('/studio'));
     assert.ok(Array.isArray(meStore.body.collections) && meStore.body.collections.length >= 1);
+
+    // 8. Paleta institucional BBVA y sin emojis en /studio
+    assert.ok(studioHtml.includes('#001391'));
+    assert.ok(studioHtml.includes('#F7F8F8'));
+    assert.ok(!studioHtml.includes('#5b46f6'));
+    assert.ok(!studioHtml.includes('👋'));
+
+    // 9. Sincronización bidireccional en tiempo real (SSE /merchants/me/sync/stream + stock atómico products ↔ store_products)
+    const verBefore = await call('GET', '/merchants/me/sync/version', undefined, merchantA.headers);
+    assert.equal(verBefore.status, 200);
+    const startVer = Number(verBefore.body.version || 0);
+
+    // Abrir stream SSE como app móvil y recibir evento en vivo al crear producto desde Studio
+    const sseAc = new AbortController();
+    try {
+      const sseRes = await fetch(`${base}/merchants/me/sync/stream`, {
+        headers: { ...merchantA.headers, Accept: 'text/event-stream' },
+        signal: sseAc.signal
+      });
+      assert.equal(sseRes.status, 200);
+      const sseReader = sseRes.body!.getReader();
+      const dec = new TextDecoder();
+      let sseBuf = '';
+      const waitSseFor = async (needle: string) => {
+        const deadline = Date.now() + 3000;
+        while (Date.now() < deadline) {
+          if (sseBuf.includes(needle)) return sseBuf;
+          const chunk = await Promise.race([
+            sseReader.read(),
+            new Promise<{ value: undefined; done: true }>((r) => setTimeout(() => r({ value: undefined, done: true }), 400))
+          ]);
+          if (chunk.value) sseBuf += dec.decode(chunk.value, { stream: true });
+        }
+        return sseBuf;
+      };
+
+      await waitSseFor('event: connected');
+
+      // Crear producto desde Desktop Studio con stock 15
+      const studioHeaders = { ...merchantA.headers, 'X-Kuota-Client': 'studio' };
+      const syncProd = await call(
+        'POST',
+        '/store/me/products',
+        { name: 'Chompa Sincronizada', price_cents: 9_500, stock: 15, sku: 'SYNC-015' },
+        studioHeaders
+      );
+      assert.equal(syncProd.status, 201);
+      const syncPid = String(syncProd.body.product.product_id);
+
+      // La app móvil recibe el evento SSE de Studio al instante (con el ID del nuevo producto)
+      const gotStream = await waitSseFor(syncPid);
+      assert.ok(gotStream.includes('event: sync'));
+      assert.ok(gotStream.includes('"source":"studio"'));
+      assert.ok(gotStream.includes(syncPid));
+
+      // La lista de productos de la app móvil (/merchants/me/products) ya refleja stock = 15
+      const appProds1 = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+      assert.equal(appProds1.status, 200);
+      const inApp1 = (appProds1.body as any[]).find((x) => x.id === syncPid);
+      assert.ok(inApp1);
+      assert.equal(Number(inApp1.stock), 15);
+
+      // Editar stock desde Studio -> 9 y confirmar reflejo inmediato en /merchants/me/products
+      const updStudio = await call('PUT', `/store/me/products/${syncPid}`, { stock: 9 }, studioHeaders);
+      assert.equal(updStudio.status, 200);
+      const appProds2 = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+      assert.equal(Number((appProds2.body as any[]).find((x) => x.id === syncPid)?.stock), 9);
+
+      // Editar stock desde la app móvil (PATCH /merchants/me/products/:id) -> 6 y confirmar reflejo en Studio (/store/me/products) + SSE
+      sseBuf = '';
+      const updApp = await call('PATCH', `/merchants/me/products/${syncPid}`, { stock: 6 }, merchantA.headers);
+      assert.equal(updApp.status, 200);
+      const gotAppSync = await waitSseFor('"source":"app"');
+      assert.ok(gotAppSync.includes('"action":"product.updated"'));
+      const studioProds = await call('GET', '/store/me/products', undefined, studioHeaders);
+      assert.equal(Number(studioProds.body.items.find((x: any) => x.product_id === syncPid)?.stock), 6);
+
+      // Eliminar desde Studio y confirmar borrado inmediato en app móvil
+      const delStudio = await call('DELETE', `/store/me/products/${syncPid}`, undefined, studioHeaders);
+      assert.equal(delStudio.status, 200);
+      const appProds3 = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+      assert.ok(!(appProds3.body as any[]).some((x) => x.id === syncPid));
+
+      const verAfter = await call('GET', '/merchants/me/sync/version', undefined, merchantA.headers);
+      assert.ok(Number(verAfter.body.version) > startVer);
+    } finally {
+      sseAc.abort();
+      closeAllPaymentStreams();
+    }
   });
 });
