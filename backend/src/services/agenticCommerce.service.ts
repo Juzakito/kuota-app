@@ -30,14 +30,24 @@ export interface EnrichedStoreProduct {
   product_id: string;
   name: string;
   price_cents: number;
+  compare_at_price_cents: number | null;
   description: string;
+  rich_description_html: string;
   photos: string[];
   category: string;
+  collections: string[];
+  tags: string[];
   variants: Array<{ name: string; options: string[] }>;
   stock: number | null;
   reserved_stock: number;
   available_stock: number | null; // null = siempre disponible
   visible: boolean;
+  status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED';
+  hidden_from_storefront: boolean;
+  weight_grams: number;
+  weight_unit: 'g' | 'kg';
+  sku: string | null;
+  track_inventory: boolean;
   agent_excluded: boolean;
   is_frequent: boolean;
 }
@@ -188,25 +198,28 @@ export async function releaseExpiredReservations(merchantId?: string): Promise<n
 /** Catálogo unificado de una tienda (Mi catálogo V5 + enriquecimiento de store_products). */
 export async function getEnrichedStoreCatalog(
   merchantId: string,
-  opts: { onlyVisible?: boolean; forAgent?: boolean; q?: string; category?: string } = {}
+  opts: { onlyVisible?: boolean; includeHidden?: boolean; forAgent?: boolean; q?: string; category?: string; collection?: string } = {}
 ): Promise<EnrichedStoreProduct[]> {
   await releaseExpiredReservations(merchantId);
 
   const rows = (await db
     .prepare(
       `SELECT p.id AS product_id, p.name, p.price_cents, p.is_frequent,
-              sp.id AS sp_id, sp.description, sp.photos_json, sp.category, sp.variants_json,
-              sp.stock, sp.reserved_stock, sp.visible, sp.agent_excluded
+              sp.id AS sp_id, sp.description, sp.rich_description_html, sp.photos_json, sp.category, sp.variants_json,
+              sp.stock, sp.reserved_stock, sp.visible, sp.agent_excluded,
+              sp.status, sp.hidden_from_storefront, sp.compare_at_price_cents,
+              sp.collections_json, sp.tags_json, sp.weight_grams, sp.weight_unit, sp.sku, sp.track_inventory
        FROM products p
        LEFT JOIN store_products sp ON sp.product_id = p.id
        WHERE p.merchant_id = ? AND p.deleted_at IS NULL
        ORDER BY p.is_frequent DESC, p.sort_order ASC, p.created_at DESC
-       LIMIT 100`
+       LIMIT 150`
     )
     .all(merchantId)) as Array<Record<string, any>>;
 
   const qNorm = (opts.q || '').trim().toLowerCase();
   const catNorm = (opts.category || '').trim().toLowerCase();
+  const colNorm = (opts.collection || '').trim().toLowerCase();
 
   return rows
     .map((r) => {
@@ -214,30 +227,52 @@ export async function getEnrichedStoreCatalog(
       const reserved = Number(r.reserved_stock || 0);
       const available = stock === null ? null : Math.max(0, stock - reserved);
       const visible = r.visible === null || r.visible === undefined ? true : Boolean(r.visible);
+      const rawStatus = String(r.status || 'PUBLISHED').toUpperCase();
+      const status: 'PUBLISHED' | 'DRAFT' | 'ARCHIVED' =
+        rawStatus === 'DRAFT' || rawStatus === 'ARCHIVED' ? rawStatus : 'PUBLISHED';
+      const hiddenFromStorefront = Boolean(r.hidden_from_storefront);
+      const compareAt =
+        r.compare_at_price_cents !== null && r.compare_at_price_cents !== undefined
+          ? Number(r.compare_at_price_cents)
+          : null;
       const agentExcluded = Boolean(r.agent_excluded);
       return {
         id: String(r.sp_id || r.product_id),
         product_id: String(r.product_id),
         name: String(r.name),
         price_cents: Number(r.price_cents),
+        compare_at_price_cents: compareAt,
         description: String(r.description || ''),
+        rich_description_html: String(r.rich_description_html || ''),
         photos: safeJsonParse<string[]>(r.photos_json, []),
         category: String(r.category || 'General'),
+        collections: safeJsonParse<string[]>(r.collections_json, []),
+        tags: safeJsonParse<string[]>(r.tags_json, []),
         variants: safeJsonParse<Array<{ name: string; options: string[] }>>(r.variants_json, []),
         stock,
         reserved_stock: reserved,
         available_stock: available,
         visible,
+        status,
+        hidden_from_storefront: hiddenFromStorefront,
+        weight_grams: Number(r.weight_grams || 0),
+        weight_unit: r.weight_unit === 'kg' ? ('kg' as const) : ('g' as const),
+        sku: r.sku ? String(r.sku) : null,
+        track_inventory: r.track_inventory === null || r.track_inventory === undefined ? true : Boolean(r.track_inventory),
         agent_excluded: agentExcluded,
         is_frequent: Boolean(r.is_frequent)
       };
     })
     .filter((p) => {
-      if (opts.onlyVisible && !p.visible) return false;
-      if (opts.forAgent && p.agent_excluded) return false;
+      if (opts.onlyVisible) {
+        if (!p.visible || p.status !== 'PUBLISHED') return false;
+        if (!opts.includeHidden && p.hidden_from_storefront) return false;
+      }
+      if (opts.forAgent && (p.agent_excluded || p.hidden_from_storefront || p.status !== 'PUBLISHED')) return false;
       if (catNorm && catNorm !== 'all' && catNorm !== 'todas' && p.category.toLowerCase() !== catNorm) return false;
+      if (colNorm && !p.collections.some((c) => c.toLowerCase() === colNorm)) return false;
       if (qNorm) {
-        const hay = `${p.name} ${p.description} ${p.category}`.toLowerCase();
+        const hay = `${p.name} ${p.description} ${p.category} ${p.sku || ''} ${p.tags.join(' ')} ${p.collections.join(' ')}`.toLowerCase();
         const tokens = qNorm.split(/\s+/).filter(Boolean);
         if (!tokens.every((t) => hay.includes(t))) return false;
       }

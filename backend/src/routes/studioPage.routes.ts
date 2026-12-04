@@ -1,0 +1,1411 @@
+// Kuota Desktop Store Studio (/studio) · Editor web de escritorio estilo Shopify / Uvodo para personalizar
+// la Tienda Agentic Commerce (/t/:slug) con todas las variables de diseño, productos, colecciones, inventario y pedidos.
+import { Router } from 'express';
+
+export const studioPageRouter = Router();
+
+studioPageRouter.get('/', (_req, res) => {
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'"
+  );
+
+  res.send(`<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kuota Studio · Editor Web de Escritorio</title>
+  <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e5e7eb;
+      --border-strong: #d1d5db;
+      --text: #111827;
+      --muted: #6b7280;
+      --primary: #5b46f6;
+      --primary-hover: #4834e0;
+      --primary-soft: #f3f1ff;
+      --kuota-blue: #1a3bb0;
+      --green: #10b981;
+      --green-soft: #ecfdf5;
+      --amber: #d97706;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --blue-soft: #eff6ff;
+      --blue-border: #bfdbfe;
+    }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Segoe UI', Roboto, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; }
+    button, input, select, textarea { font-family: inherit; }
+
+    /* Auth Gate */
+    .auth-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: linear-gradient(135deg, #f5f7ff 0%, #eef2ff 50%, #f8fafc 100%); }
+    .auth-card { width: 100%; max-width: 420px; background: #fff; border: 1px solid var(--border); border-radius: 16px; padding: 32px; box-shadow: 0 20px 50px rgba(17,24,39,.08); }
+    .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
+    .brand-badge { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--kuota-blue), var(--primary)); color: #fff; font-weight: 900; display: grid; place-items: center; font-size: 16px; }
+    .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -.02em; }
+    .brand-sub { font-size: 11px; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 999px; }
+
+    /* Desktop Shell (Uvodo / Shopify style) */
+    .app { display: flex; min-height: 100vh; }
+    .sidebar { width: 248px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; }
+    .sb-head { height: 56px; padding: 0 18px; display: flex; align-items: center; gap: 9px; border-bottom: 1px solid var(--border); }
+    .sb-store-wrap { padding: 14px 14px 8px; }
+    .sb-store { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px; background: #fff; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
+    .sb-store:hover { border-color: var(--border-strong); background: #fafafa; }
+    .sb-store-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .sb-store-slug { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .status-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--green); }
+    .status-dot.draft { background: var(--amber); }
+
+    .sb-nav { flex: 1; overflow-y: auto; padding: 6px 10px 16px; }
+    .nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 0; background: transparent; border-radius: 8px; color: #374151; font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left; transition: background .12s, color .12s; }
+    .nav-item:hover { background: #f3f4f6; color: var(--text); }
+    .nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 600; }
+    .nav-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .nav-sub { padding-left: 26px; margin: 2px 0 6px; display: flex; flex-direction: column; gap: 2px; }
+    .nav-sub .nav-item { padding: 7px 10px; font-size: 13px; position: relative; }
+    .nav-sub .nav-item.active::before { content: ''; width: 5px; height: 5px; border-radius: 99px; background: var(--primary); position: absolute; left: -6px; }
+    .sb-sec { font-size: 11px; font-weight: 600; color: #9ca3af; padding: 14px 12px 6px; letter-spacing: .02em; }
+    .eye-btn { border: 0; background: transparent; color: #9ca3af; cursor: pointer; padding: 2px 4px; border-radius: 6px; display: inline-flex; align-items: center; }
+    .eye-btn:hover { color: var(--primary); background: var(--primary-soft); }
+    .sb-foot { padding: 10px; border-top: 1px solid var(--border); }
+
+    .main { margin-left: 248px; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 56px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 20; }
+    .topbar-right { display: flex; align-items: center; gap: 12px; }
+    .avatar-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 5px; border-radius: 999px; border: 1px solid var(--border); background: #fff; font-size: 13px; font-weight: 600; }
+    .avatar-sq { width: 26px; height: 26px; border-radius: 7px; background: #f472b6; color: #fff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+    .content { padding: 28px 36px 60px; max-width: 1240px; width: 100%; margin: 0 auto; }
+
+    /* Typography & Buttons */
+    .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 22px; flex-wrap: wrap; }
+    .page-title { font-size: 26px; font-weight: 800; letter-spacing: -.02em; margin: 0; }
+    .page-sub { font-size: 13.5px; color: var(--muted); margin: 4px 0 0; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; border: 1px solid transparent; cursor: pointer; transition: all .12s; text-decoration: none; }
+    .btn-primary { background: var(--primary); color: #fff; }
+    .btn-primary:hover { background: var(--primary-hover); }
+    .btn-primary:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-outline { background: #fff; color: var(--text); border-color: var(--border-strong); }
+    .btn-outline:hover { background: #f9fafb; }
+    .btn-danger { background: var(--red-soft); color: var(--red); border-color: #fecaca; }
+    .btn-sm { padding: 6px 11px; font-size: 12px; }
+
+    /* Cards & Checklist (Screenshot 1) */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; }
+    .card-pad { padding: 20px; }
+    .card-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 14px; }
+    .progress-bar { height: 3px; background: #e5e7eb; width: 100%; overflow: hidden; }
+    .progress-fill { height: 100%; background: var(--green); transition: width .25s ease; }
+    .check-row { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--border); cursor: pointer; transition: background .12s; }
+    .check-row:hover { background: #fafafa; }
+    .check-row.done { background: #f9fdfb; }
+    .check-icon { width: 38px; height: 38px; border-radius: 10px; background: #f3f4f6; display: grid; place-items: center; flex-shrink: 0; color: #9ca3af; font-size: 16px; }
+    .check-row.done .check-icon { background: var(--green-soft); color: var(--green); }
+    .check-title { font-weight: 700; font-size: 14px; }
+    .check-row.done .check-title { color: var(--muted); }
+    .check-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+    .info-banner { margin-top: 18px; background: var(--blue-soft); border: 1px solid var(--blue-border); border-radius: 10px; padding: 14px 18px; display: flex; align-items: flex-start; gap: 12px; font-size: 13px; color: #1e3a8a; }
+
+    /* 2-Column Product Editor (Screenshot 2) */
+    .editor-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, .95fr); gap: 24px; align-items: start; }
+    .field { margin-bottom: 16px; }
+    .field label { display: block; font-size: 12.5px; font-weight: 600; color: #374151; margin-bottom: 6px; }
+    .input, .select, .textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px; font-size: 13.5px; background: #fff; color: var(--text); outline: none; transition: border-color .12s, box-shadow .12s; }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(91,70,246,.12); }
+    .help-text { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
+
+    /* Rich Text Toolbar (exact Uvodo Screenshot 2) */
+    .rt-wrap { border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: #fff; }
+    .rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: #fafafa; }
+    .rt-btn { border: 0; background: transparent; min-width: 30px; height: 28px; padding: 0 7px; border-radius: 6px; font-size: 13px; font-weight: 700; color: #374151; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+    .rt-btn:hover { background: #e5e7eb; }
+    .rt-editor { min-height: 118px; padding: 12px; font-size: 13.5px; line-height: 1.55; outline: none; }
+    .rt-editor:empty::before { content: attr(data-placeholder); color: #9ca3af; }
+
+    /* Media Gallery Dropzone */
+    .media-box { border: 1.5px dashed var(--border-strong); border-radius: 10px; padding: 14px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: #fcfcfd; }
+    .media-thumb { width: 112px; height: 112px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); position: relative; background: #f3f4f6; }
+    .media-thumb img { width: 100%; height: 100%; object-fit: cover; }
+    .media-rm { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 99px; border: 0; background: rgba(17,24,39,.75); color: #fff; font-size: 12px; cursor: pointer; }
+    .media-add { width: 112px; height: 112px; border-radius: 10px; border: 1px solid var(--border); background: #fff; display: grid; place-items: center; cursor: pointer; color: var(--primary); font-size: 26px; font-weight: 300; }
+    .media-add:hover { border-color: var(--primary); background: var(--primary-soft); }
+
+    /* Tags chips & Weight row */
+    .tag-input-row { display: flex; gap: 6px; }
+    .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+    .tag-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--primary-soft); color: var(--primary); padding: 4px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+    .tag-chip button { border: 0; background: transparent; color: var(--primary); cursor: pointer; font-weight: 800; padding: 0; }
+    .weight-row { display: grid; grid-template-columns: 1fr 78px; gap: 8px; }
+
+    /* Tables & Badges */
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 11px 14px; border-bottom: 1px solid var(--border); background: #fafafa; }
+    td { padding: 12px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tr:last-child td { border-bottom: 0; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
+    .pill-green { background: var(--green-soft); color: #047857; }
+    .pill-amber { background: var(--amber-soft); color: #b45309; }
+    .pill-gray { background: #f3f4f6; color: #4b5563; }
+    .pill-purple { background: var(--primary-soft); color: var(--primary); }
+
+    /* Theme Customizer Split View */
+    .customizer { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; align-items: start; }
+    .preview-shell { background: #e5e7eb; border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; display: flex; flex-direction: column; position: sticky; top: 76px; }
+    .preview-bar { background: #fff; border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .preview-frame-wrap { padding: 14px; display: flex; justify-content: center; background: #eef2f7; min-height: 620px; }
+    .preview-frame { width: 100%; height: 640px; border: 1px solid var(--border-strong); border-radius: 12px; background: #fff; transition: width .2s ease; }
+    .preview-frame.mobile { width: 390px; border-radius: 26px; border: 8px solid #111827; }
+    .color-row { display: flex; align-items: center; gap: 8px; }
+    .color-row input[type="color"] { width: 38px; height: 34px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 2px; background: #fff; cursor: pointer; }
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
+    .kpi-val { font-size: 22px; font-weight: 800; margin-top: 6px; }
+    .toast { position: fixed; right: 24px; bottom: 24px; background: #111827; color: #fff; padding: 11px 16px; border-radius: 10px; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px rgba(0,0,0,.22); z-index: 99; display: none; }
+    .toast.show { display: block; }
+    .divider { height: 1px; background: var(--border); margin: 16px 0; }
+    .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .check-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+    @media (max-width: 1024px) {
+      .sidebar { position: static; width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
+      .app { flex-direction: column; }
+      .main { margin-left: 0; }
+      .content { padding: 18px; }
+      .editor-grid, .customizer { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+  </style>
+</head>
+<body>
+  <div id="root"></div>
+  <div id="toast" class="toast"></div>
+
+  <script>
+    const SESSION_KEY = 'kuota.studio.session.v1';
+    const DEVICE_KEY = 'kuota.studio.device_id';
+    const fmt = (c) => 'S/ ' + (Number(c || 0) / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    const esc = (s) => String(s ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+
+    function getDeviceId() {
+      let id = localStorage.getItem(DEVICE_KEY);
+      if (!id) {
+        id = 'studio-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
+        localStorage.setItem(DEVICE_KEY, id);
+      }
+      return id;
+    }
+
+    function getSession() {
+      try { return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null'); } catch { return null; }
+    }
+    function saveSession(s) {
+      if (s) sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+      else sessionStorage.removeItem(SESSION_KEY);
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 3200);
+    }
+
+    async function api(path, opts = {}) {
+      const s = getSession();
+      const headers = {
+        'X-Device-Id': getDeviceId(),
+        'X-App-Version-Code': '28',
+        ...(opts.body ? { 'Content-Type': 'application/json' } : {}),
+        ...(s?.merchant_id ? { 'X-Merchant-Id': s.merchant_id } : {}),
+        ...(s?.identity_token ? { 'X-Merchant-Token': s.identity_token } : {}),
+        ...(s?.access_token ? { Authorization: 'Bearer ' + s.access_token } : {}),
+        ...(opts.headers || {})
+      };
+      const res = await fetch('/api/v1' + path, { ...opts, headers });
+      const data = res.status === 204 ? null : await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (res.status === 401 && path !== '/auth/sessions') {
+          saveSession(null);
+          render();
+        }
+        throw new Error((data && data.error && data.error.message) || ('Error HTTP ' + res.status));
+      }
+      return data;
+    }
+
+    // Global State
+    const state = {
+      view: 'home', // home | products | product_editor | collections | inventory | orders | finances | customers | marketing | online_store | sell_link | settings
+      catalogOpen: true,
+      loading: false,
+      storeData: null,
+      orders: [],
+      editingProduct: null, // null = new product
+      draftPhotos: [],
+      draftTags: [],
+      draftCollections: [],
+      previewMode: 'desktop',
+      previewBump: Date.now()
+    };
+
+    async function loadStudioData() {
+      state.loading = true;
+      render();
+      try {
+        const [storeRes, ordRes] = await Promise.all([
+          api('/store/me'),
+          api('/store/me/orders').catch(() => ({ items: [] }))
+        ]);
+        state.storeData = storeRes;
+        state.orders = Array.isArray(ordRes?.items) ? ordRes.items : [];
+      } catch (e) {
+        showToast(e.message);
+      } finally {
+        state.loading = false;
+        render();
+      }
+    }
+
+    function openProductEditor(prod) {
+      state.editingProduct = prod || null;
+      state.draftPhotos = prod && Array.isArray(prod.photos) ? [...prod.photos] : [];
+      state.draftTags = prod && Array.isArray(prod.tags) ? [...prod.tags] : [];
+      state.draftCollections = prod && Array.isArray(prod.collections) ? [...prod.collections] : [];
+      state.view = 'product_editor';
+      render();
+    }
+
+    function renderAuth() {
+      document.getElementById('root').innerHTML = \`
+        <div class="auth-shell">
+          <form id="loginForm" class="auth-card">
+            <div class="brand-row">
+              <div class="brand-badge">K</div>
+              <div class="brand-name">Kuota Studio</div>
+              <span class="brand-sub">Desktop</span>
+            </div>
+            <h1 style="margin:0 0 6px;font-size:21px;font-weight:800">Personaliza tu Tienda Agéntica</h1>
+            <p style="margin:0 0 22px;font-size:13px;color:var(--muted);line-height:1.5">
+              Inicia sesión con tu cuenta de comercio Kuota para editar tu web, productos, colecciones, inventario y diseño visual desde computadora.
+            </p>
+            <div class="field">
+              <label>Celular registrado (9 dígitos)</label>
+              <input class="input" id="authPhone" placeholder="9XXXXXXXX" maxlength="11" inputmode="tel" required />
+            </div>
+            <div class="field">
+              <label>PIN de acceso (6 dígitos)</label>
+              <input class="input" id="authPin" type="password" placeholder="••••••" maxlength="6" inputmode="numeric" required />
+            </div>
+            <div id="authErr" style="color:var(--red);font-size:12.5px;font-weight:600;margin-bottom:12px"></div>
+            <button class="btn btn-primary" type="submit" id="authBtn" style="width:100%;padding:11px">Entrar a Kuota Studio →</button>
+          </form>
+        </div>
+      \`;
+      document.getElementById('loginForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const phone = document.getElementById('authPhone').value.replace(/\\D/g, '').slice(-9);
+        const pin = document.getElementById('authPin').value.trim();
+        const btn = document.getElementById('authBtn');
+        const err = document.getElementById('authErr');
+        err.textContent = '';
+        btn.disabled = true;
+        btn.textContent = 'Verificando…';
+        try {
+          const data = await api('/auth/sessions', {
+            method: 'POST',
+            body: JSON.stringify({ phone, pin, device_id: getDeviceId(), device_label: 'Kuota Studio Desktop' })
+          });
+          saveSession({
+            merchant_id: data.merchant_id,
+            identity_token: data.identity_token,
+            access_token: data.access_token,
+            refresh_token: data.refresh_token,
+            phone
+          });
+          await loadStudioData();
+        } catch (ex) {
+          err.textContent = ex.message || 'No se pudo iniciar sesión.';
+          btn.disabled = false;
+          btn.textContent = 'Entrar a Kuota Studio →';
+        }
+      });
+    }
+
+    function renderHome(sd) {
+      const st = sd?.store;
+      const hasStore = Boolean(st && st.status === 'LIVE');
+      const hasProducts = (sd?.catalog || []).length > 0;
+      const hasCustom = Boolean(st && (st.hero_title || st.banner_url || st.announcement_enabled || (st.font_family && st.font_family !== 'PLUS_JAKARTA')));
+      const steps = [
+        { done: hasStore, title: 'Activa y publica tu tienda online', desc: hasStore ? 'Activa en ' + sd.storefront_url : 'Define el nombre, enlace /t/tu-tienda y métodos de entrega.', go: 'settings' },
+        { done: hasProducts, title: 'Crea y enriquece tus productos', desc: 'Agrega fotos múltiples, descripción rica, precios de oferta, colecciones, etiquetas y peso.', go: 'products' },
+        { done: hasCustom, title: 'Personaliza el diseño web de tu tienda', desc: 'Configura colores, tipografía, banner Hero, barra de anuncios y estilo de catálogo en vivo.', go: 'online_store' },
+        { done: Boolean(sd?.stats?.paid_orders > 0), title: 'Crea links de cobro 360 Pay', desc: 'Genera enlaces instantáneos para cobrar por Yape, Plin o tarjeta con boleta automática.', go: 'sell_link' }
+      ];
+      const pct = Math.round((steps.filter((x) => x.done).length / steps.length) * 100);
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Bienvenido a Kuota Studio 👋</h1>
+            <p class="page-sub">Sigue estos pasos para personalizar tu tienda web y empezar a vender desde computadora.</p>
+          </div>
+          \${sd?.storefront_url ? \`<a class="btn btn-outline" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener">Ver tienda en vivo ↗</a>\` : ''}
+        </div>
+        \${!sd?.is_formal ? \`
+          <div class="info-banner" style="background:var(--amber-soft);border-color:#fde68a;color:#92400e;margin-top:0;margin-bottom:18px">
+            <strong>⚠ Requiere RUC verificado:</strong> Verifica tu RUC desde la app móvil Kuota para publicar tu tienda web y cobrar con 360 Pay + boleta automática.
+          </div>
+        \` : ''}
+        <div class="card">
+          <div style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center">
+            <strong style="font-size:14.5px">¡Empecemos!</strong>
+            <span style="font-size:12px;color:var(--muted);font-weight:600">\${pct}% completado</span>
+          </div>
+          <div class="progress-bar"><div class="progress-fill" style="width:\${pct}%"></div></div>
+          \${steps.map((s) => \`
+            <div class="check-row \${s.done ? 'done' : ''}" data-nav="\${s.go}">
+              <div class="check-icon">\${s.done ? '✓' : '○'}</div>
+              <div style="flex:1">
+                <div class="check-title">\${esc(s.title)}</div>
+                <div class="check-desc">\${esc(s.desc)}</div>
+              </div>
+              <span style="color:var(--muted);font-size:16px">→</span>
+            </div>
+          \`).join('')}
+        </div>
+        <div class="info-banner">
+          <span style="font-weight:800;font-size:15px">ⓘ</span>
+          <div>
+            <div style="font-weight:600">Potencia tu tienda con Agente WhatsApp + Protocolo Agentic Commerce (UCP &amp; MCP)</div>
+            <a href="#" data-nav="marketing" style="color:var(--primary);font-weight:700;text-decoration:none;display:inline-block;margin-top:4px">Configurar Agentes IA y SEO →</a>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderProducts(sd) {
+      const items = sd?.catalog || [];
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Productos</h1>
+            <p class="page-sub">\${items.length} productos sincronizados entre tu app móvil, tu tienda web y agentes IA.</p>
+          </div>
+          <button class="btn btn-primary" id="btnNewProd">+ Crear producto</button>
+        </div>
+        <div class="card">
+          <div style="padding:14px 16px;border-bottom:1px solid var(--border);display:flex;gap:10px;align-items:center">
+            <input class="input" id="prodSearch" placeholder="Buscar por nombre, SKU, categoría o etiqueta…" style="max-width:340px" />
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Estado</th>
+                  <th>Precio</th>
+                  <th>Stock</th>
+                  <th>Colecciones / Tags</th>
+                  <th style="text-align:right">Acción</th>
+                </tr>
+              </thead>
+              <tbody id="prodTbody">
+                \${!items.length ? \`<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:36px">Aún no tienes productos. Haz clic en <strong>+ Crear producto</strong>.</td></tr>\` : items.map((p) => \`
+                  <tr data-search="\${esc((p.name + ' ' + (p.sku||'') + ' ' + p.category + ' ' + (p.tags||[]).join(' ')).toLowerCase())}">
+                    <td>
+                      <div style="display:flex;align-items:center;gap:11px">
+                        <div style="width:42px;height:42px;border-radius:8px;overflow:hidden;background:#f3f4f6;display:grid;place-items:center;font-weight:800;color:var(--primary);flex-shrink:0">
+                          \${p.photos && p.photos[0] ? \`<img src="\${esc(p.photos[0])}" style="width:100%;height:100%;object-fit:cover" />\` : esc(p.name.slice(0,2).toUpperCase())}
+                        </div>
+                        <div>
+                          <div style="font-weight:700">\${esc(p.name)}</div>
+                          <div style="font-size:12px;color:var(--muted)">\${esc(p.category)}\${p.sku ? ' · SKU ' + esc(p.sku) : ''}</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>
+                      <span class="pill \${p.status === 'PUBLISHED' ? 'pill-green' : p.status === 'DRAFT' ? 'pill-amber' : 'pill-gray'}">\${p.status === 'PUBLISHED' ? 'Publicado' : p.status === 'DRAFT' ? 'Borrador' : 'Archivado'}</span>
+                      \${p.hidden_from_storefront ? '<span class="pill pill-purple" style="margin-left:4px">Solo enlace</span>' : ''}
+                    </td>
+                    <td>
+                      <strong>\${fmt(p.price_cents)}</strong>
+                      \${p.compare_at_price_cents && p.compare_at_price_cents > p.price_cents ? \`<div style="font-size:11px;color:#9ca3af;text-decoration:line-through">\${fmt(p.compare_at_price_cents)}</div>\` : ''}
+                    </td>
+                    <td>\${p.available_stock === null ? '<span style="color:var(--muted)">Ilimitado</span>' : '<strong>' + p.available_stock + '</strong>'}</td>
+                    <td>
+                      \${(p.collections || []).slice(0,2).map((c) => '<span class="pill pill-gray" style="margin:2px">' + esc(c) + '</span>').join('')}
+                      \${(p.tags || []).slice(0,3).map((t) => '<span class="pill pill-purple" style="margin:2px">#' + esc(t) + '</span>').join('')}
+                    </td>
+                    <td style="text-align:right">
+                      <button class="btn btn-outline btn-sm" data-edit-prod="\${esc(p.product_id)}">Editar</button>
+                    </td>
+                  </tr>
+                \`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderProductEditor(sd) {
+      const p = state.editingProduct;
+      const cols = sd?.collections || [];
+      const variantsText = (p?.variants || []).map((v) => v.name + ': ' + (v.options || []).join(', ')).join('\\n');
+      const directUrl = p && sd?.storefront_url ? (sd.storefront_url + '?p=' + encodeURIComponent(p.product_id)) : '';
+      return \`
+        <div class="page-head">
+          <div style="display:flex;align-items:center;gap:12px">
+            <button class="btn btn-outline btn-sm" data-nav="products">← Volver</button>
+            <h1 class="page-title">\${p ? 'Editar producto' : 'Crear producto'}</h1>
+          </div>
+          <div style="display:flex;gap:10px">
+            <button class="btn btn-outline" data-nav="products">Descartar</button>
+            <button class="btn btn-primary" id="btnSaveProduct">\${p ? 'Guardar cambios' : 'Agregar'}</button>
+          </div>
+        </div>
+
+        <div class="editor-grid">
+          <!-- LEFT COLUMN: PRODUCT, MEDIA, PRICING (exact Uvodo layout) -->
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="card card-pad">
+              <div class="card-label">Producto</div>
+              <div class="field">
+                <label>Título</label>
+                <input class="input" id="peTitle" placeholder="Ej. Casaca Denim Oversize Azul" value="\${esc(p?.name || '')}" />
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>Descripción</label>
+                <div class="rt-wrap">
+                  <div class="rt-toolbar">
+                    <button type="button" class="rt-btn" data-cmd="bold" title="Negrita"><b>B</b></button>
+                    <button type="button" class="rt-btn" data-cmd="italic" title="Cursiva"><i>I</i></button>
+                    <button type="button" class="rt-btn" data-cmd="strikeThrough" title="Tachado"><s>S</s></button>
+                    <button type="button" class="rt-btn" data-cmd="justifyLeft" title="Alinear izquierda">≡</button>
+                    <button type="button" class="rt-btn" data-cmd="justifyCenter" title="Centrar">≣</button>
+                    <button type="button" class="rt-btn" data-cmd="justifyRight" title="Derecha">≢</button>
+                    <button type="button" class="rt-btn" data-cmd="formatBlock" data-val="H2" title="Título H1">H1</button>
+                    <button type="button" class="rt-btn" data-cmd="formatBlock" data-val="H3" title="Subtítulo H2">H2</button>
+                    <button type="button" class="rt-btn" id="rtLinkBtn" title="Enlace">🔗</button>
+                    <button type="button" class="rt-btn" data-cmd="insertUnorderedList" title="Lista">•≡</button>
+                    <button type="button" class="rt-btn" data-cmd="removeFormat" title="Limpiar formato">Tₓ</button>
+                  </div>
+                  <div id="peRichEditor" class="rt-editor" contenteditable="true" data-placeholder="Describe materiales, medidas, beneficios o detalles de entrega…">\${p?.rich_description_html || esc(p?.description || '')}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="row-between" style="margin-bottom:14px">
+                <div class="card-label" style="margin:0">Multimedia</div>
+                <button type="button" class="btn btn-outline btn-sm" id="btnAddMediaUrl" style="color:var(--primary);border-color:transparent;background:transparent">+ Agregar media desde URL</button>
+              </div>
+              <div class="media-box" id="mediaGallery">
+                \${state.draftPhotos.map((u, idx) => \`
+                  <div class="media-thumb">
+                    <img src="\${esc(u)}" alt="Foto \${idx + 1}" />
+                    <button type="button" class="media-rm" data-rm-photo="\${idx}">×</button>
+                  </div>
+                \`).join('')}
+                <label class="media-add" title="Subir imagen desde tu computadora">
+                  +
+                  <input type="file" id="pePhotoFile" accept="image/*" style="display:none" />
+                </label>
+              </div>
+              <div class="help-text">Hasta 8 imágenes por producto. La primera es la portada principal en tu tienda web.</div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">Precios y Variantes</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px">
+                <div class="field">
+                  <label>Precio (S/)</label>
+                  <input class="input" id="pePrice" type="number" step="0.01" min="0.10" placeholder="0.00" value="\${p ? (p.price_cents / 100).toFixed(2) : ''}" />
+                </div>
+                <div class="field">
+                  <label>Precio anterior / oferta (S/)</label>
+                  <input class="input" id="peComparePrice" type="number" step="0.01" min="0" placeholder="Opcional" value="\${p?.compare_at_price_cents ? (p.compare_at_price_cents / 100).toFixed(2) : ''}" />
+                </div>
+                <div class="field">
+                  <label>SKU / Código</label>
+                  <input class="input" id="peSku" placeholder="Ej. CAS-AZ-01" value="\${esc(p?.sku || '')}" />
+                </div>
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>Variantes (una línea por grupo: Nombre: Opción 1, Opción 2)</label>
+                <textarea class="textarea" id="peVariants" rows="3" placeholder="Talla: S, M, L, XL&#10;Color: Azul, Negro">\${esc(variantsText)}</textarea>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: PRODUCT STATUS, ORGANIZATION, SHIPPING (exact Uvodo layout) -->
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="card card-pad">
+              <div class="card-label">Estado del producto</div>
+              <div class="field">
+                <label>Visibilidad</label>
+                <select class="select" id="peStatus">
+                  <option value="PUBLISHED" \${(!p || p.status === 'PUBLISHED') ? 'selected' : ''}>Publicado</option>
+                  <option value="DRAFT" \${p?.status === 'DRAFT' ? 'selected' : ''}>Borrador</option>
+                  <option value="ARCHIVED" \${p?.status === 'ARCHIVED' ? 'selected' : ''}>Archivado</option>
+                </select>
+              </div>
+              <label class="check-inline">
+                <input type="checkbox" id="peHidden" \${p?.hidden_from_storefront ? 'checked' : ''} />
+                <span>Ocultar este producto</span>
+              </label>
+              <p class="help-text">Los productos ocultos no aparecen en la tienda ni en búsquedas. Solo son accesibles mediante enlace directo.</p>
+              \${directUrl ? \`<button type="button" class="btn btn-outline btn-sm" id="btnCopyDirect" data-copy="\${esc(directUrl)}" style="margin-top:8px;width:100%">Copiar enlace directo</button>\` : ''}
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">Organización</div>
+              <div class="field">
+                <label>Categoría</label>
+                <input class="input" id="peCategory" placeholder="Ej. Ropa y moda" value="\${esc(p?.category || 'General')}" />
+              </div>
+              <div class="field">
+                <label>Colecciones</label>
+                \${cols.length ? \`
+                  <div style="display:flex;flex-direction:column;gap:6px;max-height:140px;overflow-y:auto;padding:8px;border:1px solid var(--border);border-radius:8px">
+                    \${cols.map((c) => \`
+                      <label class="check-inline">
+                        <input type="checkbox" class="pe-col-cb" value="\${esc(c.slug)}" \${state.draftCollections.includes(c.slug) || state.draftCollections.includes(c.name) ? 'checked' : ''} />
+                        <span>\${esc(c.name)}</span>
+                      </label>
+                    \`).join('')}
+                  </div>
+                \` : \`<div class="help-text">Aún no tienes colecciones. <a href="#" data-nav="collections" style="color:var(--primary);font-weight:600">Crear una →</a></div>\`}
+              </div>
+              <div class="field" style="margin-bottom:0">
+                <label>Etiquetas (Tags)</label>
+                <div class="tag-input-row">
+                  <input class="input" id="peTagInput" placeholder="polo, oversize, negro" />
+                  <button type="button" class="btn btn-outline" id="btnAddTag">+</button>
+                </div>
+                <div class="chips-wrap" id="peTagsWrap">
+                  \${state.draftTags.map((t, i) => \`<span class="tag-chip">\${esc(t)} <button type="button" data-rm-tag="\${i}">×</button></span>\`).join('')}
+                </div>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">Envío e Inventario</div>
+              <div class="field">
+                <label>Peso</label>
+                <div class="weight-row">
+                  <input class="input" id="peWeight" type="number" min="0" step="1" value="\${p ? (p.weight_unit === 'kg' ? (Number(p.weight_grams || 0) / 1000) : Number(p.weight_grams || 0)) : 0}" />
+                  <select class="select" id="peWeightUnit">
+                    <option value="g" \${(!p || p.weight_unit !== 'kg') ? 'selected' : ''}>g</option>
+                    <option value="kg" \${p?.weight_unit === 'kg' ? 'selected' : ''}>kg</option>
+                  </select>
+                </div>
+              </div>
+              <div class="field">
+                <label>Stock disponible (vacío = siempre disponible)</label>
+                <input class="input" id="peStock" type="number" min="0" placeholder="Siempre disponible" value="\${p && p.stock !== null && p.stock !== undefined ? p.stock : ''}" />
+              </div>
+              <label class="check-inline">
+                <input type="checkbox" id="peAgentExcluded" \${p?.agent_excluded ? 'checked' : ''} />
+                <span>Excluir este producto de agentes IA</span>
+              </label>
+            </div>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderCollections(sd) {
+      const cols = sd?.collections || [];
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Colecciones</h1>
+            <p class="page-sub">Agrupa productos (ej. Novedades, Ofertas, Invierno 2026) para mostrar filtros en tu tienda web.</p>
+          </div>
+        </div>
+        <div class="editor-grid">
+          <div class="card">
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Colección</th><th>Slug</th><th>Descripción</th><th style="text-align:right">Acción</th></tr></thead>
+                <tbody>
+                  \${!cols.length ? '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:32px">Sin colecciones creadas todavía.</td></tr>' : cols.map((c) => \`
+                    <tr>
+                      <td><strong>\${esc(c.name)}</strong></td>
+                      <td><code>\${esc(c.slug)}</code></td>
+                      <td style="color:var(--muted)">\${esc(c.description || '—')}</td>
+                      <td style="text-align:right"><button class="btn btn-danger btn-sm" data-del-col="\${esc(c.id)}">Eliminar</button></td>
+                    </tr>
+                  \`).join('')}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <form class="card card-pad" id="colForm">
+            <div class="card-label">Nueva colección</div>
+            <div class="field"><label>Nombre</label><input class="input" id="colName" placeholder="Ej. Más vendidos" required /></div>
+            <div class="field"><label>Descripción</label><textarea class="textarea" id="colDesc" rows="2" placeholder="Opcional"></textarea></div>
+            <div class="field"><label>Imagen URL (opcional)</label><input class="input" id="colImg" placeholder="https://..." /></div>
+            <button class="btn btn-primary" type="submit" style="width:100%">Crear colección</button>
+          </form>
+        </div>
+      \`;
+    }
+
+    function renderInventory(sd) {
+      const items = sd?.catalog || [];
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Inventario</h1>
+            <p class="page-sub">Edita existencias en tiempo real; las reservas de pedidos pendientes se liberan automáticamente.</p>
+          </div>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Producto</th><th>SKU</th><th>Reservado</th><th>Disponible</th><th>Nuevo stock</th><th style="text-align:right">Guardar</th></tr></thead>
+              <tbody>
+                \${!items.length ? '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">No hay productos en el catálogo.</td></tr>' : items.map((p) => \`
+                  <tr>
+                    <td><strong>\${esc(p.name)}</strong></td>
+                    <td>\${esc(p.sku || '—')}</td>
+                    <td>\${Number(p.reserved_stock || 0)}</td>
+                    <td><strong>\${p.available_stock === null ? '∞' : p.available_stock}</strong></td>
+                    <td><input class="input" type="number" min="0" id="inv-\${esc(p.product_id)}" value="\${p.stock === null ? '' : p.stock}" placeholder="Ilimitado" style="width:120px" /></td>
+                    <td style="text-align:right"><button class="btn btn-outline btn-sm" data-save-inv="\${esc(p.product_id)}">Actualizar</button></td>
+                  </tr>
+                \`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderOrders() {
+      const list = state.orders || [];
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Pedidos</h1>
+            <p class="page-sub">Pedidos de Tienda Web, WhatsApp, Agente Kuota y Agentes Externos (UCP/MCP).</p>
+          </div>
+          <button class="btn btn-outline" id="btnRefreshOrders">Actualizar</button>
+        </div>
+        <div class="card">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Pedido</th><th>Comprador</th><th>Canal</th><th>Total</th><th>Estado</th><th>Acciones</th></tr></thead>
+              <tbody>
+                \${!list.length ? '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">Todavía no hay pedidos registrados.</td></tr>' : list.map((o) => \`
+                  <tr>
+                    <td><strong>\${esc(o.id)}</strong><div style="font-size:11px;color:var(--muted)">\${o.boleta_number ? 'Boleta ' + esc(o.boleta_number) : ''}</div></td>
+                    <td>\${esc(o.buyer_name || 'Cliente')}<div style="font-size:11px;color:var(--muted)">\${esc(o.buyer_phone || '')}</div></td>
+                    <td><span class="pill pill-gray">\${esc(o.channel)}</span></td>
+                    <td><strong>\${fmt(o.total_cents)}</strong></td>
+                    <td><span class="pill \${['PAID','ACCEPTED','SHIPPED','DELIVERED','FULFILLED'].includes(o.status) ? 'pill-green' : 'pill-amber'}">\${esc(o.status)}</span></td>
+                    <td>
+                      \${o.status === 'PAID' ? \`<button class="btn btn-primary btn-sm" data-ord-act="accept" data-ord-id="\${esc(o.id)}">Aceptar</button>\` : ''}
+                      \${o.status === 'ACCEPTED' ? \`<button class="btn btn-outline btn-sm" data-ord-act="ship" data-ord-id="\${esc(o.id)}">Marcar enviado</button>\` : ''}
+                      \${o.status === 'SHIPPED' ? \`<button class="btn btn-outline btn-sm" data-ord-act="deliver" data-ord-id="\${esc(o.id)}">Validar entrega</button>\` : ''}
+                    </td>
+                  </tr>
+                \`).join('')}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderOnlineStore(sd) {
+      const st = sd?.store || {};
+      const liveUrl = sd?.storefront_url ? (sd.storefront_url + '?preview=' + state.previewBump) : '';
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Personalizador de Tienda Online</h1>
+            <p class="page-sub">Edita todas las variables visuales, textos, banners, colores, tipografía y enlaces de tu web desplegada.</p>
+          </div>
+          <div style="display:flex;gap:10px">
+            \${sd?.storefront_url ? \`<a class="btn btn-outline" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener">Abrir web en vivo ↗</a>\` : ''}
+            <button class="btn btn-primary" id="btnSaveTheme">Guardar y publicar cambios</button>
+          </div>
+        </div>
+
+        <div class="customizer">
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card card-pad">
+              <div class="card-label">1. Barra de anuncios y Hero</div>
+              <label class="check-inline" style="margin-bottom:10px">
+                <input type="checkbox" id="thAnnOn" \${st.announcement_enabled ? 'checked' : ''} />
+                <span>Mostrar barra de anuncio superior</span>
+              </label>
+              <div class="field"><label>Texto de anuncio</label><input class="input" id="thAnnText" placeholder="Ej. 🚚 Envío gratis en Lima en pedidos desde S/ 99" value="\${esc(st.announcement_bar || '')}" /></div>
+              <div class="field"><label>Título principal (Hero)</label><input class="input" id="thHeroTitle" placeholder="\${esc(st.title || 'Tu tienda')}" value="\${esc(st.hero_title || '')}" /></div>
+              <div class="field"><label>Subtítulo (Hero)</label><textarea class="textarea" id="thHeroSub" rows="2" placeholder="Ej. Prendas hechas en Perú · Envíos el mismo día">\${esc(st.hero_subtitle || '')}</textarea></div>
+              <div class="field" style="margin-bottom:0"><label>Banner de portada (URL imagen)</label><input class="input" id="thBanner" placeholder="https://..." value="\${esc(st.banner_url || '')}" /></div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">2. Colores, Tipografía y Layout</div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                <div class="field"><label>Color principal</label><div class="color-row"><input type="color" id="thColor" value="\${esc(st.theme_color || '#1a3bb0')}" /><span style="font-size:12px;font-family:monospace" id="thColorVal">\${esc(st.theme_color || '#1a3bb0')}</span></div></div>
+                <div class="field"><label>Color acento CTA</label><div class="color-row"><input type="color" id="thAccent" value="\${esc(st.accent_color || '#10b981')}" /><span style="font-size:12px;font-family:monospace" id="thAccentVal">\${esc(st.accent_color || '#10b981')}</span></div></div>
+              </div>
+              <div class="field"><label>Color de fondo página</label><div class="color-row"><input type="color" id="thBg" value="\${esc(st.bg_color || '#f5f7ff')}" /><span style="font-size:12px;font-family:monospace" id="thBgVal">\${esc(st.bg_color || '#f5f7ff')}</span></div></div>
+              <div class="field">
+                <label>Tipografía</label>
+                <select class="select" id="thFont">
+                  <option value="PLUS_JAKARTA" \${(st.font_family || 'PLUS_JAKARTA') === 'PLUS_JAKARTA' ? 'selected' : ''}>Plus Jakarta Sans (Moderna)</option>
+                  <option value="INTER" \${st.font_family === 'INTER' ? 'selected' : ''}>Inter (Limpia / SaaS)</option>
+                  <option value="PLAYFAIR" \${st.font_family === 'PLAYFAIR' ? 'selected' : ''}>Playfair Display (Editorial / Moda)</option>
+                  <option value="SPACE_GROTESK" \${st.font_family === 'SPACE_GROTESK' ? 'selected' : ''}>Space Grotesk (Tech)</option>
+                  <option value="SYSTEM" \${st.font_family === 'SYSTEM' ? 'selected' : ''}>Sistema (Ultra rápida)</option>
+                </select>
+              </div>
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                <div class="field" style="margin-bottom:0">
+                  <label>Estilo de catálogo</label>
+                  <select class="select" id="thLayout">
+                    <option value="GRID" \${(st.layout_style || 'GRID') === 'GRID' ? 'selected' : ''}>Grilla estándar</option>
+                    <option value="EDITORIAL" \${st.layout_style === 'EDITORIAL' ? 'selected' : ''}>Editorial (fotos grandes)</option>
+                    <option value="MINIMAL" \${st.layout_style === 'MINIMAL' ? 'selected' : ''}>Minimalista</option>
+                    <option value="CATALOG" \${st.layout_style === 'CATALOG' ? 'selected' : ''}>Lista catálogo</option>
+                  </select>
+                </div>
+                <div class="field" style="margin-bottom:0">
+                  <label>Botones</label>
+                  <select class="select" id="thRadius">
+                    <option value="SM" \${st.button_radius === 'SM' ? 'selected' : ''}>Recto (6px)</option>
+                    <option value="MD" \${(st.button_radius || 'MD') === 'MD' ? 'selected' : ''}>Redondeado (12px)</option>
+                    <option value="FULL" \${st.button_radius === 'FULL' ? 'selected' : ''}>Píldora</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">3. Redes sociales, pie de página y módulos</div>
+              <div class="field"><label>Instagram URL</label><input class="input" id="thIg" placeholder="https://instagram.com/tutienda" value="\${esc(st.instagram_url || '')}" /></div>
+              <div class="field"><label>TikTok URL</label><input class="input" id="thTt" placeholder="https://tiktok.com/@tutienda" value="\${esc(st.tiktok_url || '')}" /></div>
+              <div class="field"><label>Facebook URL</label><input class="input" id="thFb" placeholder="https://facebook.com/tutienda" value="\${esc(st.facebook_url || '')}" /></div>
+              <div class="field"><label>Texto de pie de página</label><input class="input" id="thFooter" placeholder="Ej. Envíos a todo el Perú · Atendemos por WhatsApp" value="\${esc(st.footer_text || '')}" /></div>
+              <label class="check-inline" style="margin-bottom:8px"><input type="checkbox" id="thShowWa" \${st.show_whatsapp_fab !== false ? 'checked' : ''} /><span>Mostrar botón de consulta WhatsApp</span></label>
+              <label class="check-inline"><input type="checkbox" id="thShowAgent" \${st.show_agent_badge !== false ? 'checked' : ''} /><span>Mostrar barra Agentic Commerce (UCP/MCP)</span></label>
+            </div>
+          </div>
+
+          <div class="preview-shell">
+            <div class="preview-bar">
+              <div style="font-size:12.5px;font-weight:700;color:var(--muted)">Vista previa en vivo · \${esc(sd?.storefront_url || 'Activa tu tienda para previsualizar')}</div>
+              <div style="display:flex;gap:6px">
+                <button type="button" class="btn btn-sm \${state.previewMode === 'desktop' ? 'btn-primary' : 'btn-outline'}" id="btnPrevDesk">Escritorio</button>
+                <button type="button" class="btn btn-sm \${state.previewMode === 'mobile' ? 'btn-primary' : 'btn-outline'}" id="btnPrevMob">Móvil</button>
+              </div>
+            </div>
+            <div class="preview-frame-wrap">
+              \${liveUrl ? \`<iframe id="previewIframe" class="preview-frame \${state.previewMode === 'mobile' ? 'mobile' : ''}" src="\${esc(liveUrl)}"></iframe>\` : \`<div style="padding:48px;text-align:center;color:var(--muted)">Guarda y publica tu tienda en <strong>Configuración</strong> para activar la vista previa en vivo.</div>\`}
+            </div>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderFinances(sd) {
+      const s = sd?.stats || {};
+      const ch = s.by_channel || {};
+      return \`
+        <div class="page-head"><div><h1 class="page-title">Finanzas de Tienda</h1><p class="page-sub">Resumen de ventas online por canal y liquidaciones 360 Pay (48 h hábiles).</p></div></div>
+        <div class="kpi-grid">
+          <div class="card card-pad"><div class="card-label" style="margin:0">Ingresos totales</div><div class="kpi-val">\${fmt(s.revenue_cents)}</div></div>
+          <div class="card card-pad"><div class="card-label" style="margin:0">Pedidos pagados</div><div class="kpi-val">\${Number(s.paid_orders || 0)}</div></div>
+          <div class="card card-pad"><div class="card-label" style="margin:0">Tienda Web</div><div class="kpi-val">\${fmt(ch.web_cents)}</div></div>
+          <div class="card card-pad"><div class="card-label" style="margin:0">WhatsApp + Agentes IA</div><div class="kpi-val">\${fmt(Number(ch.whatsapp_cents || 0) + Number(ch.kuota_agent_cents || 0) + Number(ch.external_agent_cents || 0))}</div></div>
+        </div>
+        <div class="card card-pad">
+          <div class="card-label">Desglose por canal Agentic Commerce</div>
+          <table>
+            <thead><tr><th>Canal</th><th>Volumen confirmado</th></tr></thead>
+            <tbody>
+              <tr><td>Tienda Web (/t/\${esc(sd?.store?.slug || '...')})</td><td><strong>\${fmt(ch.web_cents)}</strong></td></tr>
+              <tr><td>Agente WhatsApp</td><td><strong>\${fmt(ch.whatsapp_cents)}</strong></td></tr>
+              <tr><td>Agente de Compras Kuota</td><td><strong>\${fmt(ch.kuota_agent_cents)}</strong></td></tr>
+              <tr><td>Agentes Externos (UCP / MCP)</td><td><strong>\${fmt(ch.external_agent_cents)}</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+      \`;
+    }
+
+    function renderCustomers() {
+      const map = new Map();
+      for (const o of state.orders || []) {
+        const key = o.buyer_phone || o.buyer_name || o.id;
+        const prev = map.get(key) || { name: o.buyer_name || 'Cliente Web', phone: o.buyer_phone || '—', count: 0, spent: 0 };
+        prev.count += 1;
+        prev.spent += Number(o.total_cents || 0);
+        map.set(key, prev);
+      }
+      const rows = Array.from(map.values());
+      return \`
+        <div class="page-head"><div><h1 class="page-title">Clientes</h1><p class="page-sub">\${rows.length} compradores registrados desde tus canales online.</p></div></div>
+        <div class="card"><div class="table-wrap"><table>
+          <thead><tr><th>Nombre</th><th>Celular</th><th>Pedidos</th><th>Total comprado</th></tr></thead>
+          <tbody>
+            \${!rows.length ? '<tr><td colspan="4" style="text-align:center;color:var(--muted);padding:32px">Aún no hay compradores en tu tienda online.</td></tr>' : rows.map((c) => \`
+              <tr><td><strong>\${esc(c.name)}</strong></td><td>\${esc(c.phone)}</td><td>\${c.count}</td><td><strong>\${fmt(c.spent)}</strong></td></tr>
+            \`).join('')}
+          </tbody>
+        </table></div></div>
+      \`;
+    }
+
+    function renderMarketing(sd) {
+      const st = sd?.store || {};
+      return \`
+        <div class="page-head">
+          <div><h1 class="page-title">Marketing, SEO y Agentes IA</h1><p class="page-sub">Controla cómo Google, ChatGPT, Gemini y el Agente Kuota encuentran y venden tu catálogo.</p></div>
+          <button class="btn btn-primary" id="btnSaveMarketing">Guardar cambios</button>
+        </div>
+        <div class="editor-grid">
+          <div class="card card-pad">
+            <div class="card-label">Posicionamiento SEO (Google y Redes)</div>
+            <div class="field"><label>Título SEO (meta title)</label><input class="input" id="mkSeoTitle" placeholder="\${esc(st.title || '')} · Tienda oficial" value="\${esc(st.seo_title || '')}" /></div>
+            <div class="field" style="margin-bottom:0"><label>Descripción SEO (meta description)</label><textarea class="textarea" id="mkSeoDesc" rows="3" placeholder="Compra online con Yape, Plin o tarjeta y boleta automática…">\${esc(st.seo_description || '')}</textarea></div>
+          </div>
+          <div class="card card-pad">
+            <div class="card-label">Protocolo Agentic Commerce (UCP + MCP)</div>
+            <div class="field">
+              <label>Acceso de agentes IA</label>
+              <select class="select" id="mkAgentsMode">
+                <option value="ALL" \${(st.agents_mode || 'ALL') === 'ALL' ? 'selected' : ''}>Todos (Agente Kuota + ChatGPT / Gemini UCP &amp; MCP)</option>
+                <option value="KUOTA_ONLY" \${st.agents_mode === 'KUOTA_ONLY' ? 'selected' : ''}>Solo Agente Kuota</option>
+                <option value="NONE" \${st.agents_mode === 'NONE' ? 'selected' : ''}>Desactivado (solo compras directas web)</option>
+              </select>
+            </div>
+            <div class="field"><label>Monto máximo por pedido de agente (S/)</label><input class="input" id="mkMaxOrder" type="number" min="10" max="50000" value="\${Math.round(Number(st.agent_max_order_cents || 200000) / 100)}" /></div>
+            <div class="divider"></div>
+            <div class="help-text">
+              <strong>UCP:</strong> <code>\${esc(sd?.ucp_url || '—')}</code><br/>
+              <strong>MCP:</strong> <code>\${esc(sd?.mcp_url || '—')}</code>
+            </div>
+          </div>
+        </div>
+      \`;
+    }
+
+    function renderSellLink(sd) {
+      return \`
+        <div class="page-head"><div><h1 class="page-title">Cobrar con Link (360 Pay)</h1><p class="page-sub">Usa tu app móvil Kuota para emitir links de cobro con confirmación PIN / biometría o comparte el enlace directo de cualquier producto.</p></div></div>
+        <div class="card card-pad">
+          <div class="card-label">Enlaces directos de tus productos</div>
+          <div class="table-wrap"><table>
+            <thead><tr><th>Producto</th><th>Precio</th><th>Enlace directo</th><th style="text-align:right">Copiar</th></tr></thead>
+            <tbody>
+              \${!(sd?.catalog || []).length ? '<tr><td colspan="4" style="color:var(--muted);padding:24px;text-align:center">Crea un producto primero.</td></tr>' : (sd.catalog || []).map((p) => {
+                const url = sd?.storefront_url ? (sd.storefront_url + '?p=' + encodeURIComponent(p.product_id)) : 'Publica tu tienda primero';
+                return \`<tr><td><strong>\${esc(p.name)}</strong></td><td>\${fmt(p.price_cents)}</td><td><code style="font-size:12px">\${esc(url)}</code></td><td style="text-align:right"><button class="btn btn-outline btn-sm" data-copy="\${esc(url)}">Copiar link</button></td></tr>\`;
+              }).join('')}
+            </tbody>
+          </table></div>
+        </div>
+      \`;
+    }
+
+    function renderSettings(sd) {
+      const st = sd?.store || {};
+      const methods = sd?.delivery_methods || [];
+      return \`
+        <div class="page-head">
+          <div><h1 class="page-title">Configuración de Tienda</h1><p class="page-sub">Identidad, enlace público /t/:slug, horarios, métodos de entrega y estado de publicación.</p></div>
+          <div style="display:flex;gap:10px">
+            \${st.status === 'LIVE' ? '<button class="btn btn-outline" id="btnPauseStore">Pausar tienda</button>' : '<button class="btn btn-outline" id="btnPublishStore">Publicar ahora</button>'}
+            <button class="btn btn-primary" id="btnSaveSettings">Guardar configuración</button>
+          </div>
+        </div>
+        <div class="editor-grid">
+          <div class="card card-pad">
+            <div class="card-label">Identidad y Enlace</div>
+            <div class="field"><label>Nombre de la tienda</label><input class="input" id="stTitle" value="\${esc(st.title || sd?.merchant_name || '')}" /></div>
+            <div class="field"><label>Enlace público (/t/...)</label><input class="input" id="stSlug" value="\${esc(st.slug || sd?.suggested_slug || '')}" /></div>
+            <div class="field"><label>Descripción corta (tagline)</label><input class="input" id="stTagline" value="\${esc(st.tagline || '')}" /></div>
+            <div class="field"><label>Logo URL</label><input class="input" id="stLogo" placeholder="https://..." value="\${esc(st.logo_url || '')}" /></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
+              <div class="field"><label>WhatsApp de atención</label><input class="input" id="stWa" placeholder="9XXXXXXXX" value="\${esc(st.whatsapp_phone || '')}" /></div>
+              <div class="field"><label>Horario de atención</label><input class="input" id="stSched" value="\${esc(st.schedule_text || 'Lunes a sábado 9:00 a.m. – 8:00 p.m.')}" /></div>
+            </div>
+          </div>
+          <div class="card card-pad">
+            <div class="card-label">Devoluciones y Entregas</div>
+            <div class="field"><label>Plazo de devolución (días)</label><input class="input" id="stRetDays" type="number" min="1" max="30" value="\${Number(st.return_window_days || 7)}" /></div>
+            <div class="field"><label>Política de cambios y devoluciones</label><textarea class="textarea" id="stRetPolicy" rows="3">\${esc(st.return_policy_text || '')}</textarea></div>
+            <div class="divider"></div>
+            <div class="card-label">Métodos de entrega activos</div>
+            \${methods.map((m) => \`<div style="padding:8px 0;border-bottom:1px solid var(--border);font-size:13px"><strong>\${esc(m.label)}</strong> · \${m.fee_cents ? fmt(m.fee_cents) : 'Gratis'} <span style="color:var(--muted)">(\${esc(m.eta_text)})</span></div>\`).join('') || '<div class="help-text">Se crearán automáticamente al guardar.</div>'}
+          </div>
+        </div>
+      \`;
+    }
+
+    function render() {
+      const sess = getSession();
+      if (!sess) return renderAuth();
+      const sd = state.storeData;
+      const st = sd?.store;
+      const slugLabel = st?.slug || sd?.suggested_slug || 'mi-tienda';
+      const merchantName = sd?.merchant_name || ('Comercio ' + (sess.phone || ''));
+      const initials = merchantName.split(/\\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase() || 'KS';
+      const isCatalogView = ['products', 'product_editor', 'collections', 'inventory', 'orders'].includes(state.view);
+
+      let mainHtml = '<div style="padding:48px;text-align:center;color:var(--muted)">Cargando tu estudio…</div>';
+      if (sd) {
+        if (state.view === 'home') mainHtml = renderHome(sd);
+        else if (state.view === 'products') mainHtml = renderProducts(sd);
+        else if (state.view === 'product_editor') mainHtml = renderProductEditor(sd);
+        else if (state.view === 'collections') mainHtml = renderCollections(sd);
+        else if (state.view === 'inventory') mainHtml = renderInventory(sd);
+        else if (state.view === 'orders') mainHtml = renderOrders();
+        else if (state.view === 'finances') mainHtml = renderFinances(sd);
+        else if (state.view === 'customers') mainHtml = renderCustomers();
+        else if (state.view === 'marketing') mainHtml = renderMarketing(sd);
+        else if (state.view === 'online_store') mainHtml = renderOnlineStore(sd);
+        else if (state.view === 'sell_link') mainHtml = renderSellLink(sd);
+        else if (state.view === 'settings') mainHtml = renderSettings(sd);
+      }
+
+      document.getElementById('root').innerHTML = \`
+        <div class="app">
+          <aside class="sidebar">
+            <div class="sb-head">
+              <div class="brand-badge" style="width:28px;height:28px;font-size:14px">K</div>
+              <span style="font-weight:800;font-size:16px;letter-spacing:-.02em">kuota</span>
+              <span class="brand-sub">Studio</span>
+            </div>
+            <div class="sb-store-wrap">
+              <button type="button" class="sb-store" id="btnCopyStoreUrl" title="Copiar enlace de tu tienda">
+                <span class="sb-store-left">
+                  <span class="status-dot \${st?.status === 'LIVE' ? '' : 'draft'}"></span>
+                  <span class="sb-store-slug">\${esc(slugLabel)}</span>
+                </span>
+                <span style="color:#9ca3af;font-size:12px">⇅</span>
+              </button>
+            </div>
+            <nav class="sb-nav">
+              <button class="nav-item \${state.view === 'home' ? 'active' : ''}" data-nav="home"><span class="nav-left">⌂ Inicio</span></button>
+              <button class="nav-item \${isCatalogView ? 'active' : ''}" id="btnToggleCatalog">
+                <span class="nav-left">⊞ Catálogo</span>
+                <span style="font-size:11px">\${state.catalogOpen ? '⌃' : '⌄'}</span>
+              </button>
+              \${state.catalogOpen ? \`
+                <div class="nav-sub">
+                  <button class="nav-item \${['products','product_editor'].includes(state.view) ? 'active' : ''}" data-nav="products">Productos</button>
+                  <button class="nav-item \${state.view === 'collections' ? 'active' : ''}" data-nav="collections">Colecciones</button>
+                  <button class="nav-item \${state.view === 'inventory' ? 'active' : ''}" data-nav="inventory">Inventario</button>
+                  <button class="nav-item \${state.view === 'orders' ? 'active' : ''}" data-nav="orders">Pedidos \${sd?.stats?.awaiting_accept_count ? '<span class="pill pill-purple">' + sd.stats.awaiting_accept_count + '</span>' : ''}</button>
+                </div>
+              \` : ''}
+              <button class="nav-item \${state.view === 'finances' ? 'active' : ''}" data-nav="finances"><span class="nav-left">◎ Finanzas</span></button>
+              <button class="nav-item \${state.view === 'customers' ? 'active' : ''}" data-nav="customers"><span class="nav-left">☺ Clientes</span></button>
+              <button class="nav-item \${state.view === 'marketing' ? 'active' : ''}" data-nav="marketing"><span class="nav-left">✦ Marketing e IA</span></button>
+
+              <div class="sb-sec">Canales de venta</div>
+              <div class="nav-item \${state.view === 'online_store' ? 'active' : ''}" data-nav="online_store">
+                <span class="nav-left">🏪 Tienda Online</span>
+                \${sd?.storefront_url ? \`<a class="eye-btn" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener" title="Abrir tienda en vivo" onclick="event.stopPropagation()">👁</a>\` : ''}
+              </div>
+              <div class="nav-item \${state.view === 'sell_link' ? 'active' : ''}" data-nav="sell_link">
+                <span class="nav-left">🔗 Cobrar con Link</span>
+              </div>
+            </nav>
+            <div class="sb-foot">
+              <button class="nav-item \${state.view === 'settings' ? 'active' : ''}" data-nav="settings"><span class="nav-left">⚙ Configuración</span></button>
+            </div>
+          </aside>
+
+          <div class="main">
+            <header class="topbar">
+              <div style="font-size:12.5px;color:var(--muted)">
+                \${st?.status === 'LIVE' ? '<span class="pill pill-green">● Tienda en vivo</span>' : '<span class="pill pill-amber">● Borrador / Pausada</span>'}
+              </div>
+              <div class="topbar-right">
+                \${sd?.storefront_url ? \`<a class="btn btn-outline btn-sm" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener">Ver web ↗</a>\` : ''}
+                <div class="avatar-pill">
+                  <span class="avatar-sq">\${esc(initials)}</span>
+                  <span>\${esc(merchantName.slice(0, 24))}</span>
+                </div>
+                <button class="btn btn-outline btn-sm" id="btnLogout">Salir</button>
+              </div>
+            </header>
+            <div class="content">\${mainHtml}</div>
+          </div>
+        </div>
+      \`;
+
+      bindEvents();
+    }
+
+    function bindEvents() {
+      document.querySelectorAll('[data-nav]').forEach((el) => {
+        el.addEventListener('click', (e) => {
+          e.preventDefault();
+          state.view = el.getAttribute('data-nav');
+          render();
+        });
+      });
+
+      const toggleCat = document.getElementById('btnToggleCatalog');
+      if (toggleCat) toggleCat.addEventListener('click', () => { state.catalogOpen = !state.catalogOpen; render(); });
+
+      const copyStore = document.getElementById('btnCopyStoreUrl');
+      if (copyStore) copyStore.addEventListener('click', () => {
+        const u = state.storeData?.storefront_url;
+        if (u && navigator.clipboard) { navigator.clipboard.writeText(u); showToast('Enlace copiado: ' + u); }
+        else { state.view = 'settings'; render(); }
+      });
+
+      const logoutBtn = document.getElementById('btnLogout');
+      if (logoutBtn) logoutBtn.addEventListener('click', async () => {
+        await api('/auth/sessions/current', { method: 'DELETE' }).catch(() => {});
+        saveSession(null);
+        state.storeData = null;
+        render();
+      });
+
+      document.querySelectorAll('[data-copy]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const val = b.getAttribute('data-copy');
+          if (val && navigator.clipboard) { navigator.clipboard.writeText(val); showToast('Enlace copiado'); }
+        });
+      });
+
+      // Products list
+      const btnNew = document.getElementById('btnNewProd');
+      if (btnNew) btnNew.addEventListener('click', () => openProductEditor(null));
+      document.querySelectorAll('[data-edit-prod]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const pid = b.getAttribute('data-edit-prod');
+          const found = (state.storeData?.catalog || []).find((x) => x.product_id === pid);
+          if (found) openProductEditor(found);
+        });
+      });
+      const prodSearch = document.getElementById('prodSearch');
+      if (prodSearch) prodSearch.addEventListener('input', () => {
+        const q = prodSearch.value.trim().toLowerCase();
+        document.querySelectorAll('#prodTbody tr[data-search]').forEach((tr) => {
+          tr.style.display = !q || tr.getAttribute('data-search').includes(q) ? '' : 'none';
+        });
+      });
+
+      // Product editor bindings
+      document.querySelectorAll('.rt-btn[data-cmd]').forEach((b) => {
+        b.addEventListener('click', () => {
+          document.getElementById('peRichEditor')?.focus();
+          document.execCommand(b.getAttribute('data-cmd'), false, b.getAttribute('data-val') || null);
+        });
+      });
+      const rtLink = document.getElementById('rtLinkBtn');
+      if (rtLink) rtLink.addEventListener('click', () => {
+        const u = prompt('Ingresa el enlace HTTPS:');
+        if (u && /^https?:\\/\\//i.test(u)) document.execCommand('createLink', false, u);
+      });
+
+      const btnAddUrl = document.getElementById('btnAddMediaUrl');
+      if (btnAddUrl) btnAddUrl.addEventListener('click', () => {
+        const u = prompt('Pega la URL HTTPS de la imagen:');
+        if (u && /^https?:\\/\\//i.test(u.trim())) {
+          state.draftPhotos = [...state.draftPhotos, u.trim()].slice(0, 8);
+          render();
+        }
+      });
+      const fileInp = document.getElementById('pePhotoFile');
+      if (fileInp) fileInp.addEventListener('change', (e) => {
+        const f = e.target.files && e.target.files[0];
+        if (!f) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const canvas = document.createElement('canvas');
+            const max = 900;
+            const scale = Math.min(1, max / Math.max(img.width, img.height));
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+            state.draftPhotos = [...state.draftPhotos, dataUrl].slice(0, 8);
+            render();
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(f);
+      });
+      document.querySelectorAll('[data-rm-photo]').forEach((b) => {
+        b.addEventListener('click', () => {
+          const idx = Number(b.getAttribute('data-rm-photo'));
+          state.draftPhotos.splice(idx, 1);
+          render();
+        });
+      });
+
+      const addTagFn = () => {
+        const inp = document.getElementById('peTagInput');
+        if (!inp) return;
+        const raw = inp.value.split(',').map((t) => t.trim()).filter(Boolean);
+        if (!raw.length) return;
+        state.draftTags = Array.from(new Set([...state.draftTags, ...raw])).slice(0, 20);
+        inp.value = '';
+        render();
+      };
+      const btnAddTag = document.getElementById('btnAddTag');
+      if (btnAddTag) btnAddTag.addEventListener('click', addTagFn);
+      const tagInp = document.getElementById('peTagInput');
+      if (tagInp) tagInp.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTagFn(); } });
+      document.querySelectorAll('[data-rm-tag]').forEach((b) => {
+        b.addEventListener('click', () => {
+          state.draftTags.splice(Number(b.getAttribute('data-rm-tag')), 1);
+          render();
+        });
+      });
+
+      const btnSaveProd = document.getElementById('btnSaveProduct');
+      if (btnSaveProd) btnSaveProd.addEventListener('click', async () => {
+        btnSaveProd.disabled = true;
+        try {
+          const name = document.getElementById('peTitle').value.trim();
+          const price = Number(document.getElementById('pePrice').value);
+          const compareRaw = document.getElementById('peComparePrice').value;
+          const editorEl = document.getElementById('peRichEditor');
+          const richHtml = editorEl ? editorEl.innerHTML : '';
+          const plainDesc = editorEl ? (editorEl.textContent || '').trim() : '';
+          const sku = document.getElementById('peSku').value.trim();
+          const status = document.getElementById('peStatus').value;
+          const hidden = document.getElementById('peHidden').checked;
+          const category = document.getElementById('peCategory').value.trim() || 'General';
+          const stockRaw = document.getElementById('peStock').value;
+          const weightVal = Number(document.getElementById('peWeight').value || 0);
+          const weightUnit = document.getElementById('peWeightUnit').value === 'kg' ? 'kg' : 'g';
+          const weightGrams = weightUnit === 'kg' ? Math.round(weightVal * 1000) : Math.round(weightVal);
+          const agentExcluded = document.getElementById('peAgentExcluded').checked;
+          const selectedCols = Array.from(document.querySelectorAll('.pe-col-cb:checked')).map((cb) => cb.value);
+          const variants = document.getElementById('peVariants').value
+            .split('\\n')
+            .map((line) => {
+              const parts = line.split(':');
+              if (parts.length < 2) return null;
+              const vName = parts[0].trim();
+              const opts = parts.slice(1).join(':').split(',').map((o) => o.trim()).filter(Boolean);
+              return vName && opts.length ? { name: vName, options: opts } : null;
+            })
+            .filter(Boolean);
+
+          const payload = {
+            name,
+            price_cents: Math.round(price * 100),
+            compare_at_price_cents: compareRaw ? Math.round(Number(compareRaw) * 100) : null,
+            description: plainDesc,
+            rich_description_html: richHtml,
+            photos: state.draftPhotos,
+            category,
+            collections: selectedCols,
+            tags: state.draftTags,
+            variants,
+            stock: stockRaw === '' ? null : Number(stockRaw),
+            status,
+            visible: status === 'PUBLISHED',
+            hidden_from_storefront: hidden,
+            weight_grams: weightGrams,
+            weight_unit: weightUnit,
+            sku: sku || null,
+            agent_excluded: agentExcluded
+          };
+
+          if (state.editingProduct) {
+            await api('/store/me/products/' + encodeURIComponent(state.editingProduct.product_id), { method: 'PUT', body: JSON.stringify(payload) });
+            showToast('Producto actualizado');
+          } else {
+            await api('/store/me/products', { method: 'POST', body: JSON.stringify(payload) });
+            showToast('Producto creado');
+          }
+          state.view = 'products';
+          await loadStudioData();
+        } catch (ex) {
+          showToast(ex.message);
+          btnSaveProd.disabled = false;
+        }
+      });
+
+      // Collections
+      const colForm = document.getElementById('colForm');
+      if (colForm) colForm.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        try {
+          await api('/store/me/collections', {
+            method: 'POST',
+            body: JSON.stringify({
+              name: document.getElementById('colName').value.trim(),
+              description: document.getElementById('colDesc').value.trim(),
+              image_url: document.getElementById('colImg').value.trim() || null
+            })
+          });
+          showToast('Colección creada');
+          await loadStudioData();
+        } catch (ex) { showToast(ex.message); }
+      });
+      document.querySelectorAll('[data-del-col]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          try {
+            await api('/store/me/collections/' + encodeURIComponent(b.getAttribute('data-del-col')), { method: 'DELETE' });
+            showToast('Colección eliminada');
+            await loadStudioData();
+          } catch (ex) { showToast(ex.message); }
+        });
+      });
+
+      // Inventory inline save
+      document.querySelectorAll('[data-save-inv]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const pid = b.getAttribute('data-save-inv');
+          const raw = document.getElementById('inv-' + pid).value;
+          try {
+            await api('/store/me/products/' + encodeURIComponent(pid), {
+              method: 'PUT',
+              body: JSON.stringify({ stock: raw === '' ? null : Number(raw) })
+            });
+            showToast('Stock actualizado');
+            await loadStudioData();
+          } catch (ex) { showToast(ex.message); }
+        });
+      });
+
+      // Orders
+      const btnRefOrd = document.getElementById('btnRefreshOrders');
+      if (btnRefOrd) btnRefOrd.addEventListener('click', loadStudioData);
+      document.querySelectorAll('[data-ord-act]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const act = b.getAttribute('data-ord-act');
+          const oid = b.getAttribute('data-ord-id');
+          try {
+            let body = {};
+            if (act === 'deliver') {
+              const code = prompt('Ingresa el código de entrega de 6 caracteres del cliente:');
+              if (!code) return;
+              body = { delivery_code: code.trim().toUpperCase() };
+            }
+            await api('/store/me/orders/' + encodeURIComponent(oid) + '/' + act, { method: 'POST', body: JSON.stringify(body) });
+            showToast('Pedido actualizado');
+            await loadStudioData();
+          } catch (ex) { showToast(ex.message); }
+        });
+      });
+
+      // Theme Customizer
+      ['thColor', 'thAccent', 'thBg'].forEach((id) => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('input', () => {
+          const lbl = document.getElementById(id + 'Val');
+          if (lbl) lbl.textContent = el.value;
+        });
+      });
+      const prevDesk = document.getElementById('btnPrevDesk');
+      const prevMob = document.getElementById('btnPrevMob');
+      if (prevDesk) prevDesk.addEventListener('click', () => { state.previewMode = 'desktop'; render(); });
+      if (prevMob) prevMob.addEventListener('click', () => { state.previewMode = 'mobile'; render(); });
+      const btnSaveTheme = document.getElementById('btnSaveTheme');
+      if (btnSaveTheme) btnSaveTheme.addEventListener('click', async () => {
+        btnSaveTheme.disabled = true;
+        try {
+          await api('/store/me', {
+            method: 'PUT',
+            body: JSON.stringify({
+              announcement_enabled: document.getElementById('thAnnOn').checked,
+              announcement_bar: document.getElementById('thAnnText').value.trim(),
+              hero_title: document.getElementById('thHeroTitle').value.trim(),
+              hero_subtitle: document.getElementById('thHeroSub').value.trim(),
+              banner_url: document.getElementById('thBanner').value.trim(),
+              theme_color: document.getElementById('thColor').value,
+              accent_color: document.getElementById('thAccent').value,
+              bg_color: document.getElementById('thBg').value,
+              font_family: document.getElementById('thFont').value,
+              layout_style: document.getElementById('thLayout').value,
+              button_radius: document.getElementById('thRadius').value,
+              instagram_url: document.getElementById('thIg').value.trim(),
+              tiktok_url: document.getElementById('thTt').value.trim(),
+              facebook_url: document.getElementById('thFb').value.trim(),
+              footer_text: document.getElementById('thFooter').value.trim(),
+              show_whatsapp_fab: document.getElementById('thShowWa').checked,
+              show_agent_badge: document.getElementById('thShowAgent').checked
+            })
+          });
+          state.previewBump = Date.now();
+          showToast('Diseño web guardado y publicado en vivo');
+          await loadStudioData();
+        } catch (ex) { showToast(ex.message); btnSaveTheme.disabled = false; }
+      });
+
+      // Marketing & SEO
+      const btnSaveMk = document.getElementById('btnSaveMarketing');
+      if (btnSaveMk) btnSaveMk.addEventListener('click', async () => {
+        try {
+          await api('/store/me', {
+            method: 'PUT',
+            body: JSON.stringify({
+              seo_title: document.getElementById('mkSeoTitle').value.trim(),
+              seo_description: document.getElementById('mkSeoDesc').value.trim(),
+              agents_mode: document.getElementById('mkAgentsMode').value,
+              agent_max_order_cents: Math.round(Number(document.getElementById('mkMaxOrder').value || 2000) * 100)
+            })
+          });
+          showToast('SEO y configuración de agentes IA guardados');
+          await loadStudioData();
+        } catch (ex) { showToast(ex.message); }
+      });
+
+      // Settings
+      const btnSaveSet = document.getElementById('btnSaveSettings');
+      if (btnSaveSet) btnSaveSet.addEventListener('click', async () => {
+        try {
+          await api('/store/me', {
+            method: 'PUT',
+            body: JSON.stringify({
+              title: document.getElementById('stTitle').value.trim(),
+              slug: document.getElementById('stSlug').value.trim(),
+              tagline: document.getElementById('stTagline').value.trim(),
+              logo_url: document.getElementById('stLogo').value.trim(),
+              whatsapp_phone: document.getElementById('stWa').value.trim(),
+              schedule_text: document.getElementById('stSched').value.trim(),
+              return_window_days: Number(document.getElementById('stRetDays').value || 7),
+              return_policy_text: document.getElementById('stRetPolicy').value.trim()
+            })
+          });
+          showToast('Configuración guardada');
+          await loadStudioData();
+        } catch (ex) { showToast(ex.message); }
+      });
+      const btnPause = document.getElementById('btnPauseStore');
+      if (btnPause) btnPause.addEventListener('click', async () => {
+        try { await api('/store/me/pause', { method: 'POST' }); showToast('Tienda pausada'); await loadStudioData(); } catch (ex) { showToast(ex.message); }
+      });
+      const btnPub = document.getElementById('btnPublishStore');
+      if (btnPub) btnPub.addEventListener('click', async () => {
+        try { await api('/store/me/publish', { method: 'POST' }); showToast('¡Tienda publicada en vivo!'); await loadStudioData(); } catch (ex) { showToast(ex.message); }
+      });
+    }
+
+    if (getSession()) loadStudioData();
+    else render();
+  </script>
+</body>
+</html>`);
+});

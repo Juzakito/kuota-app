@@ -32,12 +32,56 @@ const publicOrderLimiter = rateLimit({ name: 'store-public-orders', windowMs: 60
 export function slugifyStoreName(input: string, fallbackSuffix = 'tienda'): string {
   const cleaned = input
     .normalize('NFD')
-    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[\u0000-\u001f\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 40);
   return cleaned.length >= 3 ? cleaned : `kuota-${fallbackSuffix.slice(-6).toLowerCase()}`;
+}
+
+/** Sanitiza HTML enriquecido del editor de productos (solo etiquetas seguras de formato; sin scripts/eventos). */
+export function sanitizeRichHtml(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw.trim()) return '';
+  let out = raw.slice(0, 8000);
+  out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*>[\s\S]*?<\/\1>/gi, '');
+  out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*\/?>/gi, '');
+  out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  out = out.replace(/javascript\s*:/gi, '');
+  // Permitir solo etiquetas seguras de texto enriquecido
+  out = out.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (match, tagRaw: string, attrs: string) => {
+    const tag = tagRaw.toLowerCase();
+    const allowed = new Set(['b', 'strong', 'i', 'em', 's', 'strike', 'u', 'p', 'br', 'div', 'span', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'a']);
+    if (!allowed.has(tag)) return '';
+    if (match.startsWith('</')) return `</${tag}>`;
+    if (tag === 'br') return '<br>';
+    if (tag === 'a') {
+      const hrefMatch = attrs.match(/href\s*=\s*(?:"(https?:\/\/[^"]+)"|'(https?:\/\/[^']+)')/i);
+      const href = hrefMatch?.[1] || hrefMatch?.[2];
+      return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">` : '<a>';
+    }
+    const alignMatch = attrs.match(/text-align\s*:\s*(left|center|right)/i);
+    if (alignMatch) return `<${tag} style="text-align:${alignMatch[1].toLowerCase()}">`;
+    return `<${tag}>`;
+  });
+  return out.trim();
+}
+
+function safeHttpUrl(raw: unknown, maxLen = 600): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^data:image\/(png|jpe?g|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed.length <= 550_000 ? trimmed : null;
+  }
+  return /^https?:\/\//i.test(trimmed) ? trimmed.slice(0, maxLen) : null;
+}
+
+function safeSocialUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim().slice(0, 260);
+  if (!trimmed) return null;
+  return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }
 
 export function requestOrigin(req: Request): string {
@@ -265,6 +309,10 @@ storeRouter.get('/me', async (req, res) => {
     .prepare("SELECT count(*) AS cnt FROM order_refunds WHERE merchant_id = ? AND status IN ('REQUESTED', 'APPROVED_AWAITING_PROOF', 'DISPUTED')")
     .get(merchant.id)) as { cnt: number };
 
+  const collections = (await db
+    .prepare('SELECT * FROM store_collections WHERE merchant_id = ? ORDER BY sort_order ASC, created_at DESC LIMIT 60')
+    .all(merchant.id)) as Array<Record<string, any>>;
+
   const origin = requestOrigin(req);
   const suggestedSlug = store?.slug || slugifyStoreName(String(merchant.business_name || 'mi-tienda'), String(merchant.id));
 
@@ -280,12 +328,14 @@ storeRouter.get('/me', async (req, res) => {
     suggested_slug: suggestedSlug,
     store: store ?? null,
     storefront_url: store ? `${origin}/t/${store.slug}` : null,
+    studio_url: `${origin}/studio`,
     legacy_storefront_url: store ? `${origin}/tienda/${store.slug}` : null,
     agent_manifest_url: store ? `${origin}/api/v1/store/public/${store.slug}/agent-manifest.json` : null,
     ucp_url: store ? `${origin}/api/v1/ucp/stores/${store.slug}` : null,
     mcp_url: `${origin}/api/v1/mcp`,
     catalog_count: catalog.length,
     catalog,
+    collections,
     delivery_methods: deliveryMethods,
     pending_refunds_count: Number(refundsRow?.cnt || 0),
     stats: {
@@ -338,7 +388,7 @@ storeRouter.put('/me', async (req, res) => {
   const whatsappPhone = typeof b.whatsapp_phone === 'string' && b.whatsapp_phone.trim()
     ? b.whatsapp_phone.trim().slice(0, 20)
     : existing?.whatsapp_phone ?? null;
-  const logoUrl = typeof b.logo_url === 'string' ? b.logo_url.trim().slice(0, 300) || null : existing?.logo_url ?? null;
+  const logoUrl = b.logo_url !== undefined ? safeHttpUrl(b.logo_url, 600) : existing?.logo_url ?? null;
 
   const nextStatus =
     typeof b.status === 'string' && ['DRAFT', 'LIVE', 'PAUSED'].includes(b.status)
@@ -381,6 +431,56 @@ storeRouter.put('/me', async (req, res) => {
   const themeColor = typeof b.theme_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.theme_color.trim())
     ? b.theme_color.trim()
     : existing?.theme_color || '#1a3bb0';
+  const accentColor = typeof b.accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent_color.trim())
+    ? b.accent_color.trim()
+    : existing?.accent_color || '#10b981';
+  const bgColor = typeof b.bg_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.bg_color.trim())
+    ? b.bg_color.trim()
+    : existing?.bg_color || '#f5f7ff';
+  const fontFamily = typeof b.font_family === 'string' && ['PLUS_JAKARTA', 'INTER', 'PLAYFAIR', 'SPACE_GROTESK', 'SYSTEM'].includes(b.font_family)
+    ? b.font_family
+    : existing?.font_family || 'PLUS_JAKARTA';
+  const layoutStyle = typeof b.layout_style === 'string' && ['GRID', 'EDITORIAL', 'MINIMAL', 'CATALOG'].includes(b.layout_style)
+    ? b.layout_style
+    : existing?.layout_style || 'GRID';
+  const buttonRadius = typeof b.button_radius === 'string' && ['SM', 'MD', 'FULL'].includes(b.button_radius)
+    ? b.button_radius
+    : existing?.button_radius || 'MD';
+  const heroTitle = b.hero_title !== undefined
+    ? (typeof b.hero_title === 'string' ? b.hero_title.trim().slice(0, 100) || null : null)
+    : existing?.hero_title ?? null;
+  const heroSubtitle = b.hero_subtitle !== undefined
+    ? (typeof b.hero_subtitle === 'string' ? b.hero_subtitle.trim().slice(0, 220) || null : null)
+    : existing?.hero_subtitle ?? null;
+  const bannerUrl = b.banner_url !== undefined ? safeHttpUrl(b.banner_url, 600) : existing?.banner_url ?? null;
+  const announcementBar = b.announcement_bar !== undefined
+    ? (typeof b.announcement_bar === 'string' ? b.announcement_bar.trim().slice(0, 160) || null : null)
+    : existing?.announcement_bar ?? null;
+  const announcementEnabled = typeof b.announcement_enabled === 'boolean'
+    ? b.announcement_enabled
+    : Boolean(existing?.announcement_enabled);
+  const footerText = b.footer_text !== undefined
+    ? (typeof b.footer_text === 'string' ? b.footer_text.trim().slice(0, 240) || null : null)
+    : existing?.footer_text ?? null;
+  const instagramUrl = b.instagram_url !== undefined ? safeSocialUrl(b.instagram_url) : existing?.instagram_url ?? null;
+  const tiktokUrl = b.tiktok_url !== undefined ? safeSocialUrl(b.tiktok_url) : existing?.tiktok_url ?? null;
+  const facebookUrl = b.facebook_url !== undefined ? safeSocialUrl(b.facebook_url) : existing?.facebook_url ?? null;
+  const seoTitle = b.seo_title !== undefined
+    ? (typeof b.seo_title === 'string' ? b.seo_title.trim().slice(0, 90) || null : null)
+    : existing?.seo_title ?? null;
+  const seoDescription = b.seo_description !== undefined
+    ? (typeof b.seo_description === 'string' ? b.seo_description.trim().slice(0, 220) || null : null)
+    : existing?.seo_description ?? null;
+  const showWhatsappFab = typeof b.show_whatsapp_fab === 'boolean'
+    ? b.show_whatsapp_fab
+    : existing?.show_whatsapp_fab !== false;
+  const showAgentBadge = typeof b.show_agent_badge === 'boolean'
+    ? b.show_agent_badge
+    : existing?.show_agent_badge !== false;
+  const customSectionsJson = Array.isArray(b.custom_sections)
+    ? JSON.stringify(b.custom_sections.slice(0, 10))
+    : existing?.custom_sections_json || '[]';
+
   const ts = nowIso();
   const publishedAt = active ? existing?.published_at || ts : existing?.published_at || null;
 
@@ -390,8 +490,12 @@ storeRouter.put('/me', async (req, res) => {
          merchant_id, slug, title, tagline, whatsapp_phone, logo_url,
          active, status, accept_ai_agents, agents_mode, agent_max_order_cents,
          schedule_text, return_policy_text, return_window_days, theme_color,
+         hero_title, hero_subtitle, banner_url, announcement_bar, announcement_enabled,
+         font_family, layout_style, button_radius, accent_color, bg_color,
+         footer_text, instagram_url, tiktok_url, facebook_url,
+         seo_title, seo_description, show_whatsapp_fab, show_agent_badge, custom_sections_json,
          published_at, created_at, updated_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (merchant_id) DO UPDATE SET
          slug = excluded.slug,
          title = excluded.title,
@@ -407,6 +511,25 @@ storeRouter.put('/me', async (req, res) => {
          return_policy_text = excluded.return_policy_text,
          return_window_days = excluded.return_window_days,
          theme_color = excluded.theme_color,
+         hero_title = excluded.hero_title,
+         hero_subtitle = excluded.hero_subtitle,
+         banner_url = excluded.banner_url,
+         announcement_bar = excluded.announcement_bar,
+         announcement_enabled = excluded.announcement_enabled,
+         font_family = excluded.font_family,
+         layout_style = excluded.layout_style,
+         button_radius = excluded.button_radius,
+         accent_color = excluded.accent_color,
+         bg_color = excluded.bg_color,
+         footer_text = excluded.footer_text,
+         instagram_url = excluded.instagram_url,
+         tiktok_url = excluded.tiktok_url,
+         facebook_url = excluded.facebook_url,
+         seo_title = excluded.seo_title,
+         seo_description = excluded.seo_description,
+         show_whatsapp_fab = excluded.show_whatsapp_fab,
+         show_agent_badge = excluded.show_agent_badge,
+         custom_sections_json = excluded.custom_sections_json,
          published_at = COALESCE(merchant_stores.published_at, excluded.published_at),
          updated_at = excluded.updated_at`
     )
@@ -426,6 +549,25 @@ storeRouter.put('/me', async (req, res) => {
       returnPolicyText,
       returnWindowDays,
       themeColor,
+      heroTitle,
+      heroSubtitle,
+      bannerUrl,
+      announcementBar,
+      announcementEnabled,
+      fontFamily,
+      layoutStyle,
+      buttonRadius,
+      accentColor,
+      bgColor,
+      footerText,
+      instagramUrl,
+      tiktokUrl,
+      facebookUrl,
+      seoTitle,
+      seoDescription,
+      showWhatsappFab,
+      showAgentBadge,
+      customSectionsJson,
       publishedAt,
       ts,
       ts
@@ -481,6 +623,70 @@ storeRouter.get('/me/products', async (req, res) => {
   res.json({ items });
 });
 
+// T2 + Desktop Studio · Crear producto completo (Mi catálogo + store_products en una sola llamada)
+storeRouter.post('/me/products', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const b = (req.body ?? {}) as Record<string, any>;
+  const name = typeof b.name === 'string' && b.name.trim().length >= 2 ? b.name.trim().slice(0, 120) : '';
+  const priceCents = Math.round(Number(b.price_cents));
+  if (!name) return fail(res, 422, 'NAME_REQUIRED', 'Ingresa el título del producto (mínimo 2 caracteres).');
+  if (!Number.isFinite(priceCents) || priceCents <= 0 || priceCents > 50_000_000) {
+    return fail(res, 422, 'PRICE_INVALID', 'Ingresa un precio válido en soles.');
+  }
+
+  const productId = 'prd_' + uuidv4().substring(0, 10);
+  const ts = nowIso();
+  const description = typeof b.description === 'string' ? b.description.trim().slice(0, 1200) : '';
+  const richHtml = sanitizeRichHtml(b.rich_description_html);
+  const photos = Array.isArray(b.photos)
+    ? b.photos.map((u: unknown) => safeHttpUrl(u, 600)).filter((u): u is string => Boolean(u)).slice(0, 8)
+    : [];
+  const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim().slice(0, 50) : 'General';
+  const collections = Array.isArray(b.collections)
+    ? b.collections.map((c: unknown) => String(c).trim()).filter(Boolean).slice(0, 10)
+    : [];
+  const tags = Array.isArray(b.tags)
+    ? b.tags.map((t: unknown) => String(t).trim().slice(0, 32)).filter(Boolean).slice(0, 20)
+    : [];
+  const variants = Array.isArray(b.variants) ? b.variants.slice(0, 8) : [];
+  const stock = b.stock === null || b.stock === '' || b.stock === undefined ? null : Math.max(0, Math.min(99999, Math.floor(Number(b.stock))));
+  const status = ['PUBLISHED', 'DRAFT', 'ARCHIVED'].includes(String(b.status || '').toUpperCase())
+    ? String(b.status).toUpperCase()
+    : 'PUBLISHED';
+  const visible = typeof b.visible === 'boolean' ? b.visible : status === 'PUBLISHED';
+  const hiddenFromStorefront = Boolean(b.hidden_from_storefront);
+  const compareAt = b.compare_at_price_cents !== null && b.compare_at_price_cents !== undefined && b.compare_at_price_cents !== ''
+    ? Math.max(0, Math.min(50_000_000, Math.round(Number(b.compare_at_price_cents))))
+    : null;
+  const weightGrams = Math.max(0, Math.min(1_000_000, Math.round(Number(b.weight_grams || 0))));
+  const weightUnit = b.weight_unit === 'kg' ? 'kg' : 'g';
+  const sku = typeof b.sku === 'string' && b.sku.trim() ? b.sku.trim().slice(0, 60) : null;
+  const trackInventory = b.track_inventory !== false;
+  const agentExcluded = Boolean(b.agent_excluded);
+
+  await db.tx(async () => {
+    await db
+      .prepare('INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, sort_order, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)')
+      .run(productId, merchant.id, name, priceCents, ts);
+    await db
+      .prepare(
+        `INSERT INTO store_products (
+           id, merchant_id, product_id, description, rich_description_html, photos_json, category,
+           collections_json, tags_json, variants_json, stock, visible, status, hidden_from_storefront,
+           compare_at_price_cents, weight_grams, weight_unit, sku, track_inventory, agent_excluded, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        randomId('sp', 8), merchant.id, productId, description, richHtml, JSON.stringify(photos), category,
+        JSON.stringify(collections), JSON.stringify(tags), JSON.stringify(variants), stock, visible, status,
+        hiddenFromStorefront, compareAt, weightGrams, weightUnit, sku, trackInventory, agentExcluded, ts
+      );
+  });
+
+  const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
+  res.status(201).json({ product: all.find((p) => p.product_id === productId) ?? null });
+});
+
 storeRouter.put('/me/products/:productId', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const prod = (await db
@@ -488,36 +694,126 @@ storeRouter.put('/me/products/:productId', async (req, res) => {
     .get(req.params.productId, merchant.id)) as { id: string; name: string; price_cents: number } | undefined;
   if (!prod) return fail(res, 404, 'PRODUCT_NOT_FOUND', 'Producto no encontrado en Mi catálogo.');
 
+  const prevSp = (await db
+    .prepare('SELECT * FROM store_products WHERE product_id = ? AND merchant_id = ?')
+    .get(prod.id, merchant.id)) as Record<string, any> | undefined;
+
   const b = (req.body ?? {}) as Record<string, any>;
-  const description = typeof b.description === 'string' ? b.description.trim().slice(0, 400) : '';
+  const nextName = typeof b.name === 'string' && b.name.trim().length >= 2 ? b.name.trim().slice(0, 120) : prod.name;
+  const nextPriceCents = b.price_cents !== undefined && Number.isFinite(Number(b.price_cents)) && Number(b.price_cents) > 0
+    ? Math.min(50_000_000, Math.round(Number(b.price_cents)))
+    : prod.price_cents;
+
+  const description = typeof b.description === 'string' ? b.description.trim().slice(0, 1200) : String(prevSp?.description || '');
+  const richHtml = b.rich_description_html !== undefined ? sanitizeRichHtml(b.rich_description_html) : String(prevSp?.rich_description_html || '');
   const photos = Array.isArray(b.photos)
-    ? b.photos.map((u: unknown) => String(u).trim()).filter((u: string) => /^https?:\/\/|^data:image\//.test(u)).slice(0, 5)
-    : [];
-  const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim().slice(0, 50) : 'General';
-  const variants = Array.isArray(b.variants) ? b.variants.slice(0, 8) : [];
-  const stock = b.stock === null || b.stock === '' || b.stock === undefined ? null : Math.max(0, Math.min(99999, Math.floor(Number(b.stock))));
-  const visible = typeof b.visible === 'boolean' ? b.visible : true;
-  const agentExcluded = typeof b.agent_excluded === 'boolean' ? b.agent_excluded : false;
+    ? b.photos.map((u: unknown) => safeHttpUrl(u, 600)).filter((u): u is string => Boolean(u)).slice(0, 8)
+    : prevSp?.photos_json ? JSON.parse(String(prevSp.photos_json)) : [];
+  const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim().slice(0, 50) : String(prevSp?.category || 'General');
+  const collections = Array.isArray(b.collections)
+    ? b.collections.map((c: unknown) => String(c).trim()).filter(Boolean).slice(0, 10)
+    : prevSp?.collections_json ? JSON.parse(String(prevSp.collections_json)) : [];
+  const tags = Array.isArray(b.tags)
+    ? b.tags.map((t: unknown) => String(t).trim().slice(0, 32)).filter(Boolean).slice(0, 20)
+    : prevSp?.tags_json ? JSON.parse(String(prevSp.tags_json)) : [];
+  const variants = Array.isArray(b.variants) ? b.variants.slice(0, 8) : prevSp?.variants_json ? JSON.parse(String(prevSp.variants_json)) : [];
+  const stock = b.stock === undefined
+    ? (prevSp?.stock ?? null)
+    : (b.stock === null || b.stock === '' ? null : Math.max(0, Math.min(99999, Math.floor(Number(b.stock)))));
+  const status = b.status !== undefined && ['PUBLISHED', 'DRAFT', 'ARCHIVED'].includes(String(b.status).toUpperCase())
+    ? String(b.status).toUpperCase()
+    : String(prevSp?.status || 'PUBLISHED');
+  const visible = typeof b.visible === 'boolean' ? b.visible : (prevSp?.visible !== undefined ? Boolean(prevSp.visible) : status === 'PUBLISHED');
+  const hiddenFromStorefront = typeof b.hidden_from_storefront === 'boolean' ? b.hidden_from_storefront : Boolean(prevSp?.hidden_from_storefront);
+  const compareAt = b.compare_at_price_cents === undefined
+    ? (prevSp?.compare_at_price_cents ?? null)
+    : (b.compare_at_price_cents === null || b.compare_at_price_cents === '' ? null : Math.max(0, Math.min(50_000_000, Math.round(Number(b.compare_at_price_cents)))));
+  const weightGrams = b.weight_grams !== undefined ? Math.max(0, Math.min(1_000_000, Math.round(Number(b.weight_grams || 0)))) : Number(prevSp?.weight_grams || 0);
+  const weightUnit = b.weight_unit !== undefined ? (b.weight_unit === 'kg' ? 'kg' : 'g') : (prevSp?.weight_unit === 'kg' ? 'kg' : 'g');
+  const sku = b.sku !== undefined ? (typeof b.sku === 'string' && b.sku.trim() ? b.sku.trim().slice(0, 60) : null) : (prevSp?.sku ?? null);
+  const trackInventory = typeof b.track_inventory === 'boolean' ? b.track_inventory : (prevSp?.track_inventory !== false);
+  const agentExcluded = typeof b.agent_excluded === 'boolean' ? b.agent_excluded : Boolean(prevSp?.agent_excluded);
   const ts = nowIso();
 
-  await db
-    .prepare(
-      `INSERT INTO store_products (id, merchant_id, product_id, description, photos_json, category, variants_json, stock, visible, agent_excluded, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (product_id) DO UPDATE SET
-         description = excluded.description,
-         photos_json = excluded.photos_json,
-         category = excluded.category,
-         variants_json = excluded.variants_json,
-         stock = excluded.stock,
-         visible = excluded.visible,
-         agent_excluded = excluded.agent_excluded,
-         updated_at = excluded.updated_at`
-    )
-    .run(randomId('sp', 8), merchant.id, prod.id, description, JSON.stringify(photos), category, JSON.stringify(variants), stock, visible, agentExcluded, ts);
+  await db.tx(async () => {
+    if (nextName !== prod.name || nextPriceCents !== prod.price_cents) {
+      await db.prepare('UPDATE products SET name = ?, price_cents = ? WHERE id = ? AND merchant_id = ?').run(nextName, nextPriceCents, prod.id, merchant.id);
+    }
+    await db
+      .prepare(
+        `INSERT INTO store_products (
+           id, merchant_id, product_id, description, rich_description_html, photos_json, category,
+           collections_json, tags_json, variants_json, stock, visible, status, hidden_from_storefront,
+           compare_at_price_cents, weight_grams, weight_unit, sku, track_inventory, agent_excluded, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (product_id) DO UPDATE SET
+           description = excluded.description,
+           rich_description_html = excluded.rich_description_html,
+           photos_json = excluded.photos_json,
+           category = excluded.category,
+           collections_json = excluded.collections_json,
+           tags_json = excluded.tags_json,
+           variants_json = excluded.variants_json,
+           stock = excluded.stock,
+           visible = excluded.visible,
+           status = excluded.status,
+           hidden_from_storefront = excluded.hidden_from_storefront,
+           compare_at_price_cents = excluded.compare_at_price_cents,
+           weight_grams = excluded.weight_grams,
+           weight_unit = excluded.weight_unit,
+           sku = excluded.sku,
+           track_inventory = excluded.track_inventory,
+           agent_excluded = excluded.agent_excluded,
+           updated_at = excluded.updated_at`
+      )
+      .run(
+        randomId('sp', 8), merchant.id, prod.id, description, richHtml, JSON.stringify(photos), category,
+        JSON.stringify(collections), JSON.stringify(tags), JSON.stringify(variants), stock, visible, status,
+        hiddenFromStorefront, compareAt, weightGrams, weightUnit, sku, trackInventory, agentExcluded, ts
+      );
+  });
 
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.json({ product: all.find((p) => p.product_id === prod.id) ?? null });
+});
+
+// Colecciones de tienda (Desktop Store Studio)
+storeRouter.get('/me/collections', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const items = await db
+    .prepare('SELECT * FROM store_collections WHERE merchant_id = ? ORDER BY sort_order ASC, created_at DESC LIMIT 60')
+    .all(merchant.id);
+  res.json({ items });
+});
+
+storeRouter.post('/me/collections', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const b = (req.body ?? {}) as Record<string, any>;
+  const name = typeof b.name === 'string' && b.name.trim().length >= 2 ? b.name.trim().slice(0, 60) : '';
+  if (!name) return fail(res, 422, 'COLLECTION_NAME_REQUIRED', 'Ingresa un nombre para la colección.');
+  const slug = slugifyStoreName(typeof b.slug === 'string' && b.slug.trim() ? b.slug : name, randomId('col', 4));
+  const description = typeof b.description === 'string' ? b.description.trim().slice(0, 240) : '';
+  const imageUrl = safeHttpUrl(b.image_url, 500);
+  const id = randomId('col', 8);
+  const ts = nowIso();
+  try {
+    await db
+      .prepare(
+        `INSERT INTO store_collections (id, merchant_id, slug, name, description, image_url, sort_order, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, ?, ?)`
+      )
+      .run(id, merchant.id, slug, name, description, imageUrl, Math.max(0, Number(b.sort_order || 0)), ts, ts);
+  } catch {
+    return fail(res, 409, 'COLLECTION_EXISTS', 'Ya existe una colección con ese nombre o enlace.');
+  }
+  const created = await db.prepare('SELECT * FROM store_collections WHERE id = ?').get(id);
+  res.status(201).json({ collection: created });
+});
+
+storeRouter.delete('/me/collections/:id', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  await db.prepare('DELETE FROM store_collections WHERE id = ? AND merchant_id = ?').run(req.params.id, merchant.id);
+  res.json({ deleted: true });
 });
 
 storeRouter.post('/me/products/:productId/suggest-description', async (req, res) => {
@@ -794,9 +1090,10 @@ storeRouter.get('/public/:slug', async (req, res) => {
 
   if (!row) return fail(res, 404, 'STORE_NOT_FOUND', 'Esta tienda no existe o está pausada.');
 
-  const products = (await db
-    .prepare('SELECT id, name, price_cents, is_frequent FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
-    .all(row.merchant_id)) as Array<Record<string, any>>;
+  const enriched = await getEnrichedStoreCatalog(String(row.merchant_id), { onlyVisible: true, forAgent: false });
+  const collections = await db
+    .prepare('SELECT id, slug, name, description, image_url FROM store_collections WHERE merchant_id = ? AND active = TRUE ORDER BY sort_order ASC, name ASC LIMIT 40')
+    .all(row.merchant_id);
 
   const origin = requestOrigin(req);
   res.json({
@@ -804,8 +1101,25 @@ storeRouter.get('/public/:slug', async (req, res) => {
       slug: row.slug,
       title: row.title,
       tagline: row.tagline,
+      hero_title: row.hero_title ?? null,
+      hero_subtitle: row.hero_subtitle ?? null,
+      banner_url: row.banner_url ?? null,
+      announcement_bar: row.announcement_bar ?? null,
+      announcement_enabled: Boolean(row.announcement_enabled),
       whatsapp_phone: row.whatsapp_phone,
+      logo_url: row.logo_url ?? null,
       theme_color: row.theme_color,
+      accent_color: row.accent_color ?? '#10b981',
+      bg_color: row.bg_color ?? '#f5f7ff',
+      font_family: row.font_family ?? 'PLUS_JAKARTA',
+      layout_style: row.layout_style ?? 'GRID',
+      button_radius: row.button_radius ?? 'MD',
+      footer_text: row.footer_text ?? null,
+      instagram_url: row.instagram_url ?? null,
+      tiktok_url: row.tiktok_url ?? null,
+      facebook_url: row.facebook_url ?? null,
+      seo_title: row.seo_title ?? null,
+      seo_description: row.seo_description ?? null,
       accept_ai_agents: Boolean(row.accept_ai_agents),
       business_name: row.business_name,
       category: row.category,
@@ -815,8 +1129,11 @@ storeRouter.get('/public/:slug', async (req, res) => {
     },
     currency: 'PEN',
     payment_methods: ['KUOTA_PAYMENTS', 'KUOTA_BALANCE', 'YAPE_PLIN'],
-    products,
-    storefront_url: `${origin}/tienda/${row.slug}`,
+    products: enriched,
+    catalog: enriched,
+    collections,
+    storefront_url: `${origin}/t/${row.slug}`,
+    legacy_storefront_url: `${origin}/tienda/${row.slug}`,
     agent_manifest_url: `${origin}/api/v1/store/public/${row.slug}/agent-manifest.json`
   });
 });
@@ -834,9 +1151,7 @@ storeRouter.get('/public/:slug/agent-manifest.json', async (req, res) => {
 
   if (!row) return fail(res, 404, 'STORE_NOT_FOUND', 'Tienda no disponible.');
 
-  const products = (await db
-    .prepare('SELECT id, name, price_cents, is_frequent FROM products WHERE merchant_id = ? AND deleted_at IS NULL ORDER BY is_frequent DESC, sort_order ASC LIMIT 50')
-    .all(row.merchant_id)) as Array<Record<string, any>>;
+  const products = await getEnrichedStoreCatalog(String(row.merchant_id), { onlyVisible: true, forAgent: true });
 
   const origin = requestOrigin(req);
   res.setHeader('Cache-Control', 'public, max-age=60');
@@ -848,7 +1163,7 @@ storeRouter.get('/public/:slug/agent-manifest.json', async (req, res) => {
       title: row.title,
       tagline: row.tagline,
       accepts_ai_agents: Boolean(row.accept_ai_agents),
-      storefront_url: `${origin}/tienda/${row.slug}`
+      storefront_url: `${origin}/t/${row.slug}`
     },
     merchant: {
       business_name: row.business_name,
@@ -860,12 +1175,15 @@ storeRouter.get('/public/:slug/agent-manifest.json', async (req, res) => {
     },
     currency: 'PEN',
     catalog: products.map((p) => ({
-      id: p.id,
-      sku: `KUO-${String(p.id).slice(-6).toUpperCase()}`,
+      id: p.product_id,
+      sku: p.sku || `KUO-${String(p.product_id).slice(-6).toUpperCase()}`,
       name: p.name,
       price_cents: Number(p.price_cents),
+      compare_at_price_cents: p.compare_at_price_cents,
       price_pen: Number((Number(p.price_cents) / 100).toFixed(2)),
-      availability: 'IN_STOCK',
+      availability: p.available_stock === 0 ? 'OUT_OF_STOCK' : 'IN_STOCK',
+      collections: p.collections,
+      tags: p.tags,
       frequent: Boolean(p.is_frequent)
     })),
     checkout: {

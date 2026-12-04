@@ -44,6 +44,7 @@ seoRouter.get('/robots.txt', (req, res) => {
       'Allow: /.well-known/ucp',
       'Disallow: /api/',
       'Disallow: /ops',
+      'Disallow: /studio',
       'Disallow: /caja/',
       'Disallow: /pay/',
       `Sitemap: ${origin}/sitemap.xml`,

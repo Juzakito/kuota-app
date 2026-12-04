@@ -23,6 +23,7 @@ import { agentRouter } from './routes/agent.routes.js';
 import { buyerRouter } from './routes/buyer.routes.js';
 import { storeRouter } from './routes/store.routes.js';
 import { storePageRouter } from './routes/storePage.routes.js';
+import { studioPageRouter } from './routes/studioPage.routes.js';
 import { mcpRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
@@ -70,7 +71,7 @@ export async function createApp() {
   const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
   const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
   app.use((req, res, next) => {
-    if (req.path.endsWith('/avatar')) return mediaJson(req, res, next);
+    if (req.path.endsWith('/avatar') || req.path.startsWith('/api/v1/store/me')) return mediaJson(req, res, next);
     return strictJson(req, res, next);
   });
 
@@ -222,6 +223,8 @@ export async function createApp() {
   // Fase 3 · Tienda pública Agentic Commerce (/t/:slug oficial ACTPRD + /tienda/:slug compatible)
   app.use('/t', storePageRouter);
   app.use('/tienda', storePageRouter);
+  // v4.9 · Kuota Store Studio de escritorio (/studio · editor visual de web, catálogo, colecciones y canales)
+  app.use('/studio', studioPageRouter);
   // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp)
   app.use('/.well-known/ucp', wellKnownUcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)

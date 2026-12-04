@@ -1877,4 +1877,139 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const afterSum = await call('GET', '/merchants/me/sales/summary?period=month', undefined, merchantA.headers);
     assert.equal(Number(afterSum.body.total_revenue_cents), beforeTotal);
   });
+
+  test('v4.9 · Kuota Store Studio de escritorio (/studio): colecciones, editor enriquecido, producto oculto por enlace directo y variables visuales en /t/:slug', async () => {
+    // 1. La consola web de escritorio /studio responde 200 HTML con CSP same-origin
+    const studioRes = await fetch(`${origin}/studio`);
+    assert.equal(studioRes.status, 200);
+    const studioHtml = await studioRes.text();
+    assert.ok(studioHtml.includes('Kuota Studio'));
+    assert.ok(studioHtml.includes('/store/me'));
+
+    // 2. GET /robots.txt excluye /studio
+    const robots = await (await fetch(`${origin}/robots.txt`)).text();
+    assert.ok(robots.includes('Disallow: /studio'));
+
+    // 3. Crear colección desde Studio
+    const col = await call(
+      'POST',
+      '/store/me/collections',
+      { name: 'Invierno Lima', description: 'Prendas abrigadoras de temporada' },
+      merchantA.headers
+    );
+    assert.equal(col.status, 201);
+    assert.equal(col.body.collection.slug, 'invierno-lima');
+
+    // 4. Personalizar variables avanzadas de diseño y contenido de la web
+    const design = await call(
+      'PUT',
+      '/store/me',
+      {
+        hero_title: 'Colección Oficial Invierno 2026',
+        hero_subtitle: 'Envíos el mismo día en todo Lima Metropolitana',
+        announcement_bar: 'Envío gratis por compras mayores a S/ 150',
+        announcement_enabled: true,
+        font_family: 'PLAYFAIR',
+        layout_style: 'EDITORIAL',
+        button_radius: 'FULL',
+        accent_color: '#10b981',
+        bg_color: '#fafaf9',
+        footer_text: 'Modas Ana · Gamarra directo a tu puerta',
+        instagram_url: 'https://instagram.com/modasana',
+        seo_title: 'Modas Ana — Tienda Oficial Perú',
+        seo_description: 'Compra ropa peruana con boleta electrónica inmediata.'
+      },
+      merchantA.headers
+    );
+    assert.equal(design.status, 200);
+    assert.equal(design.body.store.hero_title, 'Colección Oficial Invierno 2026');
+    assert.equal(design.body.store.announcement_enabled, true);
+    assert.equal(design.body.store.font_family, 'PLAYFAIR');
+    assert.equal(design.body.store.layout_style, 'EDITORIAL');
+    assert.equal(design.body.store.button_radius, 'FULL');
+
+    // 5. Crear producto enriquecido + verificar sanitización XSS en rich_description_html
+    const createdProd = await call(
+      'POST',
+      '/store/me/products',
+      {
+        name: 'Abrigo Alpaca Edición Especial',
+        price_cents: 19_900,
+        compare_at_price_cents: 24_900,
+        description: 'Abrigo tejido en fibra peruana',
+        rich_description_html: '<h2>Detalles</h2><p>Hecho en <b>Perú</b></p><script>alert(1)</script><img src=x onerror=alert(2)>',
+        collections: ['invierno-lima'],
+        tags: ['alpaca', 'invierno', 'premium'],
+        weight_grams: 850,
+        weight_unit: 'g',
+        sku: 'ANA-ALP-01',
+        status: 'PUBLISHED',
+        hidden_from_storefront: false
+      },
+      merchantA.headers
+    );
+    assert.equal(createdProd.status, 201);
+    assert.equal(createdProd.body.product.compare_at_price_cents, 24_900);
+    assert.equal(createdProd.body.product.sku, 'ANA-ALP-01');
+    assert.equal(createdProd.body.product.weight_grams, 850);
+    assert.ok(String(createdProd.body.product.rich_description_html).includes('<b>Perú</b>'));
+    assert.ok(!String(createdProd.body.product.rich_description_html).includes('<script'));
+    assert.ok(!String(createdProd.body.product.rich_description_html).includes('onerror'));
+
+    // 6. Crear producto oculto solo accesible por enlace directo (?p=id)
+    const hiddenProd = await call(
+      'POST',
+      '/store/me/products',
+      {
+        name: 'Pack VIP Privado',
+        price_cents: 8_900,
+        status: 'PUBLISHED',
+        hidden_from_storefront: true,
+        tags: ['vip']
+      },
+      merchantA.headers
+    );
+    assert.equal(hiddenProd.status, 201);
+    const hiddenId = String(hiddenProd.body.product.product_id);
+
+    // El catálogo público oculta el producto privado, pero /t/:slug?p=hiddenId lo expone
+    const pubStore = await call('GET', `/store/public/${storeSlug}`);
+    assert.equal(pubStore.status, 200);
+    assert.ok(!pubStore.body.catalog.some((p: any) => p.product_id === hiddenId));
+
+    // 7. La tienda pública /t/:slug renderiza anuncio, hero personalizado, colecciones, footer, SEO y frame-ancestors 'self'
+    const pageRes = await fetch(`${origin}/t/${storeSlug}`);
+    assert.equal(pageRes.status, 200);
+    assert.ok(String(pageRes.headers.get('content-security-policy') || '').includes("frame-ancestors 'self'"));
+    const pageHtml = await pageRes.text();
+    assert.ok(pageHtml.includes('Colección Oficial Invierno 2026'));
+    assert.ok(pageHtml.includes('Envío gratis por compras mayores a S/ 150'));
+    assert.ok(pageHtml.includes('Modas Ana · Gamarra directo a tu puerta'));
+    assert.ok(pageHtml.includes('Invierno Lima'));
+    assert.ok(pageHtml.includes('ANA-ALP-01'));
+    assert.ok(!pageHtml.includes('Pack VIP Privado'));
+    // Validar que los bloques <script> de /studio y /t/:slug compilan sin SyntaxError
+    for (const [label, html] of [
+      ['/studio', studioHtml],
+      ['/t/:slug', pageHtml]
+    ] as const) {
+      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+      assert.ok(scripts.length >= 1, `${label} debe tener script`);
+      for (const m of scripts) {
+        assert.doesNotThrow(() => new Function(m[1]), `${label} script debe ser JS válido`);
+      }
+    }
+
+    // Enlace directo ?p=hiddenId sí incluye el producto oculto
+    const directRes = await fetch(`${origin}/t/${storeSlug}?p=${encodeURIComponent(hiddenId)}`);
+    assert.equal(directRes.status, 200);
+    const directHtml = await directRes.text();
+    assert.ok(directHtml.includes('Pack VIP Privado'));
+
+    // GET /store/me incluye studio_url y collections
+    const meStore = await call('GET', '/store/me', undefined, merchantA.headers);
+    assert.equal(meStore.status, 200);
+    assert.ok(String(meStore.body.studio_url).endsWith('/studio'));
+    assert.ok(Array.isArray(meStore.body.collections) && meStore.body.collections.length >= 1);
+  });
 });

@@ -21,6 +21,7 @@ import {
   ExternalLink,
   Eye,
   Lock,
+  Monitor,
   Package,
   PauseCircle,
   PlayCircle,
@@ -490,6 +491,46 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   </button>
                 ))}
               </div>
+
+              {/* Acceso a Kuota Store Studio de escritorio */}
+              <section className="p-4 rounded-2xl bg-gradient-to-br from-[#eef2ff] to-white border border-[#c7d2fe] space-y-2.5">
+                <div className="flex items-start gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-[#4f46e5] text-white flex items-center justify-center shrink-0 shadow-sm">
+                    <Monitor size={18} />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <p className="text-xs font-black text-[#0b2545]">Kuota Store Studio (PC)</p>
+                      <span className="px-1.5 py-0.5 rounded-full bg-[#e0e7ff] text-[#3730a3] text-[9px] font-black">NUEVO</span>
+                    </div>
+                    <p className="text-[11px] text-[#4a5f7e] leading-snug mt-0.5">
+                      Personaliza tu web desde computadora: portada, tipografía, paleta, barra de anuncios, colecciones, editor enriquecido de productos, precios tachados y vista previa en vivo.
+                    </p>
+                  </div>
+                </div>
+                {(() => {
+                  const studioUrl = data.studio_url || 'https://kuota-app-production.up.railway.app/studio';
+                  return (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => copyText(studioUrl, 'Enlace Kuota Studio')}
+                        className="flex-1 py-2 rounded-xl bg-white border border-[#c7d2fe] text-[#3730a3] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Copy size={12} /> Copiar enlace PC
+                      </button>
+                      <a
+                        href={studioUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 py-2 rounded-xl bg-[#4f46e5] text-white text-[11px] font-black flex items-center justify-center gap-1.5"
+                      >
+                        <ExternalLink size={12} /> Abrir Studio
+                      </a>
+                    </div>
+                  );
+                })()}
+              </section>
 
               {data.ucp_url && (
                 <section className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
