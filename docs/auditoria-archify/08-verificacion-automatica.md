@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-04 20:18 UTC  
+> **Generado:** 2026-12-04 20:49 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,24 +10,24 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **268** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 254 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **283** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 269 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **49** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **50** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **15** / **1** | n/d | |
 
 ### Endpoints por archivo de rutas
 
 | Archivo | Rutas |
 | :--- | ---: |
-| `buyer.routes.ts` | 32 |
+| `buyer.routes.ts` | 38 |
 | `internal.routes.ts` | 32 |
 | `store.routes.ts` | 28 |
 | `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
+| `agentProtocol.routes.ts` | 19 |
 | `paymentLink.routes.ts` | 15 |
 | `onboarding.routes.ts` | 14 |
-| `agentProtocol.routes.ts` | 12 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
 | `merchantErp.routes.ts` | 9 |
@@ -41,6 +41,7 @@
 | `public.routes.ts` | 4 |
 | `agentMetaSignup.routes.ts` | 3 |
 | `storePage.routes.ts` | 3 |
+| `agenticLandingPage.routes.ts` | 2 |
 | `payPage.routes.ts` | 2 |
 | `opsPage.routes.ts` | 1 |
 | `providerPayments.routes.ts` | 1 |
@@ -89,7 +90,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/openwa/recover` |
 | `POST` | `/whatsapp/test` |
 
-### `agentProtocol.routes.ts` (12)
+### `agentProtocol.routes.ts` (19)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -102,11 +103,25 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/orders` |
 | `GET` | `/orders/:id/payment` |
 | `GET` | `/orders/:id` |
+| `GET` | `/merchants/search` |
+| `GET` | `/catalog/search` |
+| `POST` | `/checkouts` |
+| `GET` | `/checkouts/:id` |
+| `PATCH` | `/checkouts/:id` |
+| `POST` | `/checkouts/:id/complete` |
+| `POST` | `/checkouts/:id/cancel` |
 | `POST` | `/orders/:id/cancel` |
 | `GET` | `/` |
 | `POST` | `/` |
 
-### `buyer.routes.ts` (32)
+### `agenticLandingPage.routes.ts` (2)
+
+| Método | Ruta |
+| :--- | :--- |
+| `POST` | `/agentic-leads` |
+| `GET` | `/` |
+
+### `buyer.routes.ts` (38)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -142,6 +157,12 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `DELETE` | `/learned-preferences` |
 | `PUT` | `/avatar` |
 | `DELETE` | `/avatar` |
+| `GET` | `/mcp-connectors` |
+| `POST` | `/mcp-connectors` |
+| `DELETE` | `/mcp-connectors/:id` |
+| `GET` | `/mandates` |
+| `POST` | `/mandates` |
+| `POST` | `/mandates/:id/revoke` |
 
 ### `cashierPage.routes.ts` (4)
 
