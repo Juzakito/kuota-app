@@ -75,14 +75,19 @@ export async function runReconciliation(opts: { businessDate?: string; providerR
     }[];
     const debit = entries.filter((e) => e.type === 'DEBIT').reduce((s, e) => s + e.amount_cents, 0);
     const credit = entries.filter((e) => e.type === 'CREDIT').reduce((s, e) => s + e.amount_cents, 0);
-    const wallet = entries.filter((e) => e.account === 'MERCHANT_WALLET').reduce((s, e) => s + e.amount_cents, 0);
-    const feeEntry = entries.filter((e) => e.account === 'KUOTA_FEE_REVENUE').reduce((s, e) => s + e.amount_cents, 0);
-    net += wallet;
-    fee += feeEntry;
+    const walletNet = entries
+      .filter((e) => e.account === 'MERCHANT_WALLET')
+      .reduce((s, e) => s + (e.type === 'CREDIT' ? e.amount_cents : -e.amount_cents), 0);
+    const feeNet = entries
+      .filter((e) => e.account === 'KUOTA_FEE_REVENUE')
+      .reduce((s, e) => s + (e.type === 'CREDIT' ? e.amount_cents : -e.amount_cents), 0);
+    const hasReversal = entries.some((e) => e.account === 'MERCHANT_WALLET' && e.type === 'DEBIT');
+    net += walletNet;
+    fee += feeNet;
     if (!entries.length) add('PAYMENT_WITHOUT_LEDGER', pay.id, 'Pago sin asientos contables');
-    else if (debit !== pay.amount_cents || credit !== pay.amount_cents) {
+    else if (debit !== credit || (!hasReversal && debit !== pay.amount_cents)) {
       add('LEDGER_UNBALANCED', pay.id, `Debe ${debit} / haber ${credit} / pago ${pay.amount_cents}`);
-    } else if (wallet !== link.net_cents || feeEntry !== link.fee_cents) {
+    } else if (!hasReversal && (walletNet !== link.net_cents || feeNet !== link.fee_cents)) {
       add('SPLIT_MISMATCH', pay.id, 'El abono neto o la comisión no coinciden con lo cotizado');
     }
   }

@@ -67,11 +67,17 @@ agentConfigRouter.get('/overview', async (req, res) => {
     .prepare('SELECT count(*) AS n FROM products WHERE merchant_id = ? AND deleted_at IS NULL')
     .get(merchant.id)) as { n: number };
 
-  const usedConvs = Math.max(Number(cfg.conversations_this_month || 0), Number(convStats?.total || 0));
+  const monthStart = new Date();
+  monthStart.setUTCDate(1);
+  monthStart.setUTCHours(0, 0, 0, 0);
+  const monthlyConvs = (await db
+    .prepare('SELECT count(*) AS n FROM agent_conversations WHERE merchant_id = ? AND created_at >= ?')
+    .get(merchant.id, monthStart.toISOString())) as { n: number };
+  const usedConvs = Number(monthlyConvs?.n || 0);
   const ownMeta = Boolean(cfg.meta_phone_number_id && cfg.meta_access_token_enc);
   const platformMeta = whatsappCloudEnabled();
   const metaMode = ownMeta ? 'MERCHANT_META_CLOUD' : platformMeta ? 'PLATFORM_META_CLOUD' : 'SANDBOX';
-  const verifyToken = process.env.WHATSAPP_VERIFY_TOKEN || (config.isProd ? 'Configurar WHATSAPP_VERIFY_TOKEN' : 'kuota_wa_verify');
+  const verifyTokenHint = process.env.WHATSAPP_VERIFY_TOKEN ? 'Configurado en servidor' : (config.isProd ? 'Pendiente configurar en servidor' : 'kuota_wa_verify');
 
   const openWaGw = resolveOpenWaGateway(cfg);
   const openWaLive = Boolean(openWaGw && cfg.openwa_session_id && cfg.openwa_status === 'ready');
@@ -118,7 +124,7 @@ agentConfigRouter.get('/overview', async (req, res) => {
       connected_at: cfg.meta_connected_at ?? null,
       has_custom_token: ownMeta,
       webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/whatsapp`,
-      verify_token_hint: verifyToken,
+      verify_token_hint: verifyTokenHint,
       webhook_secret_configured: Boolean((process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim())
     },
     config: {
@@ -316,13 +322,21 @@ agentConfigRouter.put('/config', async (req, res) => {
   const aiProvider = ['AUTO', 'GEMINI', 'OPENAI', 'SMART_LOCAL'].includes(String(b.ai_provider || '').toUpperCase())
     ? String(b.ai_provider).toUpperCase()
     : (cfg.ai_provider || 'AUTO');
-  const aiModel = typeof b.ai_model === 'string' ? (b.ai_model.trim().slice(0, 60) || null) : (cfg.ai_model ?? null);
   let aiApiKeyEnc: string | null = cfg.ai_api_key_enc ?? null;
   if (b.clear_ai_api_key === true) {
     aiApiKeyEnc = null;
   } else if (typeof b.ai_api_key === 'string' && b.ai_api_key.trim().length >= 16) {
     aiApiKeyEnc = encryptSecret(b.ai_api_key.trim().slice(0, 256));
   }
+  const ALLOWED_PLATFORM_AI_MODELS = new Set([
+    'gemini-2.5-flash',
+    'gemini-2.5-flash-lite',
+    'gemini-2.0-flash',
+    'gpt-4o-mini',
+    'gpt-4.1-mini'
+  ]);
+  const requestedModel = typeof b.ai_model === 'string' ? (b.ai_model.trim().slice(0, 60) || null) : (cfg.ai_model ?? null);
+  const aiModel = requestedModel && (aiApiKeyEnc || ALLOWED_PLATFORM_AI_MODELS.has(requestedModel)) ? requestedModel : null;
   const businessInstructions =
     typeof b.business_instructions === 'string'
       ? b.business_instructions.trim().slice(0, 1500)

@@ -123,27 +123,39 @@ export function setProviderId(id: string | null) {
   }
 }
 
-let refreshing: Promise<boolean> | null = null;
+type RefreshOutcome = 'REFRESHED' | 'INVALID' | 'NETWORK';
+let refreshing: Promise<RefreshOutcome> | null = null;
 
-/** Rota el refresh token y actualiza el identity token en vault. Thread-safe (una sola petición en vuelo). */
-async function tryRefreshMerchantToken(): Promise<boolean> {
+/** Rota el refresh token y actualiza el identity token en vault. Con timeout y diferenciación red vs revocado (P0-10). */
+async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   if (refreshing) return refreshing;
-  refreshing = (async () => {
+  refreshing = (async (): Promise<RefreshOutcome> => {
     const rt = getRefreshToken();
-    if (!rt) return false;
+    if (!rt) return 'INVALID';
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
     try {
-      const data = await fetch(`${API_BASE}/auth/token/refresh`, {
+      const res = await fetch(`${API_BASE}/auth/token/refresh`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refresh_token: rt }),
-      }).then(r => r.ok ? r.json() : null);
-      if (!data?.identity_token) return false;
+        headers: {
+          'Content-Type': 'application/json',
+          'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
+          'X-Device-Id': deviceId()
+        },
+        signal: controller.signal,
+        body: JSON.stringify({ refresh_token: rt })
+      });
+      if (res.status === 401 || res.status === 403) return 'INVALID';
+      if (!res.ok) return 'NETWORK';
+      const data = await res.json().catch(() => null);
+      if (!data?.identity_token) return 'INVALID';
       setMerchantToken(data.identity_token);
       if (data.refresh_token) setRefreshToken(data.refresh_token);
-      return true;
+      return 'REFRESHED';
     } catch {
-      return false;
+      return 'NETWORK';
     } finally {
+      window.clearTimeout(timer);
       refreshing = null;
     }
   })();
@@ -165,15 +177,16 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   const url = `${API_BASE}${endpoint}`;
   const merchantId = getMerchantId();
   const providerId = getProviderId();
-  const headers = {
-    'Content-Type': 'application/json',
+  const hasBody = options.body !== undefined && options.body !== null;
+  const headers: Record<string, string> = {
+    ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),
     ...(providerId ? { 'X-Provider-Id': providerId } : {}),
     ...(getProviderToken() ? { 'X-Provider-Token': getProviderToken() as string } : {}),
-    ...(options.headers || {})
+    ...((options.headers as Record<string, string>) || {})
   };
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
@@ -211,10 +224,12 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     // El token de identidad venció o fue revocado: volver al inicio de sesión.
     if (err instanceof ApiError && endpoint !== '/providers/logout' && (err.code === 'MERCHANT_AUTH_REQUIRED' || err.code === 'MERCHANT_NOT_FOUND')) {
       if (!_retried && err.code === 'MERCHANT_AUTH_REQUIRED') {
-        // Intentar renovar el identity token con el refresh token antes de forzar logout (un solo reintento).
-        const refreshed = await tryRefreshMerchantToken();
-        if (refreshed) {
+        const outcome = await tryRefreshMerchantToken();
+        if (outcome === 'REFRESHED') {
           return apiRequest<T>(endpoint, options, true);
+        }
+        if (outcome === 'NETWORK') {
+          throw new ApiError(0, 'NETWORK', 'Sin conexión al renovar tu sesión. Intenta nuevamente en unos segundos.');
         }
       }
       window.dispatchEvent(new CustomEvent('kuota:logout', { detail: { scope: 'ALL' } }));

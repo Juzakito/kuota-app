@@ -119,13 +119,28 @@ async function resolveIdempotent(
   }
 
   let notifyDone!: () => void;
+  let settled = false;
   inFlightIdem.set(mapKey, new Promise<void>((r) => { notifyDone = r; }));
+
+  // P2-05: Si la ruta falla o termina sin pasar por res.json() (ej. 204/error/socket close), liberar la clave.
+  res.on('close', () => {
+    if (settled) return;
+    settled = true;
+    void db
+      .run('DELETE FROM idempotency_keys WHERE merchant_id = ? AND idem_key = ? AND status_code = 0', owner, key)
+      .catch(() => {})
+      .finally(() => {
+        inFlightIdem.delete(mapKey);
+        notifyDone();
+      });
+  });
 
   // Se completa (o libera) la reserva antes de enviar la respuesta.
   const originalJson = res.json.bind(res);
   // res.json tiene que seguir siendo síncrono: la escritura se encadena y la
   // respuesta sale cuando terminó.
   res.json = (body: unknown) => {
+    settled = true;
     const ok = res.statusCode >= 200 && res.statusCode < 300;
     const settle = async (): Promise<unknown> =>
       ok

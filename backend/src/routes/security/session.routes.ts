@@ -19,7 +19,10 @@ import {
   issueRefreshToken,
   rotateRefreshToken,
   revokeAllRefreshTokens,
+  revokeBiometricKeys,
+  revokeDeviceIdentityToken,
   revokeDeviceRefreshTokens,
+  isMerchantAccountClosed,
   merchantTokenRequired,
   revokeIdentityTokens,
   revokeSessions,
@@ -232,6 +235,9 @@ sessionRouter.post('/sessions', authLimiter, async (req, res) => {
     if (await buyerLoginDirect(req, res)) return;
     return fail(res, 404, 'MERCHANT_NOT_FOUND', 'No encontramos una cuenta con ese número.');
   }
+  if (await isMerchantAccountClosed(merchant.id)) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
   const { device_id: deviceId } = req.body ?? {};
   if (!isValidDeviceId(deviceId)) return fail(res, 422, 'DEVICE_ID_INVALID', 'Identificador de dispositivo inválido.');
   const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
@@ -291,6 +297,7 @@ sessionRouter.post('/sessions/others/close', requireMerchant, async (req, res) =
 sessionRouter.delete('/sessions/current', requireMerchant, async (req, res) => {
   const auth = req.auth!;
   await db.prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL').run(nowIso(), auth.sessionId);
+  await revokeDeviceIdentityToken(auth.merchantId, auth.deviceId);
   await revokeDeviceRefreshTokens(auth.merchantId, auth.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'SESSION_CLOSE', target: auth.sessionId, result: 'OK', ip: clientIp(req), deviceId: auth.deviceId });
   res.status(204).end();

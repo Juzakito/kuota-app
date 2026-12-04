@@ -87,6 +87,10 @@ function outcomeOf(status: string): KycOutcome {
 export async function applyDecision(sessionId: string, status: string, decision: Partial<DiditDecision> | null) {
   const kyc = await db.get<KycRow>('SELECT * FROM kyc_requests WHERE provider_session_id = ?', sessionId);
   if (!kyc) return null;
+  // P0-09: No degradar un KYC ya aprobado por webhooks fuera de orden.
+  if (kyc.status === 'APPROVED') {
+    return { publicId: kyc.public_id, outcome: 'APPROVED' as KycOutcome, reason: kyc.decision_reason };
+  }
   const merchant = await db.get<{ id: string; dni: string | null }>('SELECT id, dni FROM merchant_profiles WHERE session_id = ?', kyc.session_id);
   // Proveedor: el documento esperado es el del representante legal.
   const provider = merchant
@@ -135,6 +139,7 @@ export async function applyDecision(sessionId: string, status: string, decision:
       kyc.id
     );
     if (merchant) await db.run('UPDATE merchant_profiles SET kyc_status = ?, updated_at = utc_now_text() WHERE id = ?', outcome, merchant.id);
+    if (provider) await db.run('UPDATE provider_profiles SET kyc_status = ?, updated_at = utc_now_text() WHERE id = ?', outcome, provider.id);
   });
   return { publicId: kyc.public_id, outcome, reason };
 }

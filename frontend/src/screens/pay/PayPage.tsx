@@ -88,6 +88,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
   useEffect(() => {
     if (!isReady) return;
     const poll = window.setInterval(() => {
+      if (document.visibilityState === 'hidden') return;
       setNowTick((t) => t + 1);
       paymentsApi
         .getPublicLink(code)
@@ -99,9 +100,11 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
         .catch((e) => {
           if (e instanceof ApiError && e.code === 'LINK_ALREADY_PAID') {
             setState((prev) => (prev.kind === 'ready' ? { kind: 'paid', link: prev.link } : prev));
+          } else if (e instanceof ApiError && ['LINK_NOT_FOUND', 'LINK_UNAVAILABLE', 'LINK_EXPIRED', 'LINK_CANCELLED'].includes(e.code)) {
+            setState(errorState(e));
           }
         });
-    }, 5000);
+    }, 6000);
     return () => clearInterval(poll);
   }, [isReady, code]);
 

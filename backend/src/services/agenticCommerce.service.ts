@@ -657,38 +657,81 @@ export async function confirmAgenticOrderPayment(
     .join(', ')
     .slice(0, 140);
   const totalCents = Number(order.total_cents);
+  const saleId = 'sale_' + uuidv4().substring(0, 10);
 
-  // Descontar stock definitivo y liberar la reserva
-  for (const it of items) {
-    if (it.product_id && Number(it.qty) > 0) {
-      await db
-        .prepare(
-          `UPDATE store_products
-           SET stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ?) END,
-               reserved_stock = GREATEST(0, reserved_stock - ?),
-               updated_at = ?
-           WHERE product_id = ?`
-        )
-        .run(Number(it.qty), Number(it.qty), ts, it.product_id);
+  // P0-03 / P0-07: Claim atómico + descuento de stock dentro de db.tx() para impedir doble confirmación/doble descuento.
+  const claimed = await db.tx(async () => {
+    const upd = await db
+      .prepare("UPDATE store_orders SET status = 'PAID', sale_id = ?, paid_at = ? WHERE id = ? AND status IN ('PENDING', 'PENDING_PAYMENT')")
+      .run(saleId, ts, orderId);
+    if (upd.changes !== 1) return false;
+    for (const it of items) {
+      if (it.product_id && Number(it.qty) > 0) {
+        await db
+          .prepare(
+            `UPDATE store_products
+             SET stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ?) END,
+                 reserved_stock = GREATEST(0, reserved_stock - ?),
+                 updated_at = ?
+             WHERE product_id = ?`
+          )
+          .run(Number(it.qty), Number(it.qty), ts, it.product_id);
+      }
     }
+    return true;
+  });
+
+  if (!claimed) {
+    const freshOrder = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any> | undefined;
+    return {
+      already_paid: true,
+      order: formatOrderRow(freshOrder ?? order),
+      payment: existingPay ?? null
+    };
   }
 
-  // Emitir boleta electrónica automática (comercio formal)
+  // Emitir boleta electrónica automática (comercio formal): reserva correlativo en tx corta y llama a OSE fuera del lock.
   const merchantRow = (await db
     .prepare('SELECT id, ruc, ruc_verified, business_name, address, billing_series, billing_enabled FROM merchant_profiles WHERE id = ?')
     .get(order.merchant_id)) as Record<string, any> | undefined;
 
-  const saleId = 'sale_' + uuidv4().substring(0, 10);
   let boletaNumber: string | null = null;
   if (merchantRow?.ruc_verified === true && merchantRow.ruc && merchantRow.billing_enabled !== false) {
     const series = String(merchantRow.billing_series || 'B001').toUpperCase().slice(0, 4);
-    await db.lock(`boleta:${order.merchant_id}:${series}`);
-    const seqRow = (await db
-      .prepare('SELECT coalesce(max(correlative), 0) + 1 AS next_num FROM electronic_receipts WHERE merchant_id = ? AND series = ?')
-      .get(order.merchant_id, series)) as { next_num: number } | undefined;
-    const correlative = Number(seqRow?.next_num || 1);
+    const { correlative, boletaId } = await db.tx(async () => {
+      await db.lock(`boleta:${order.merchant_id}:${series}`);
+      const seqRow = (await db
+        .prepare('SELECT coalesce(max(correlative), 0) + 1 AS next_num FROM electronic_receipts WHERE merchant_id = ? AND series = ?')
+        .get(order.merchant_id, series)) as { next_num: number } | undefined;
+      const nextNum = Number(seqRow?.next_num || 1);
+      const id = randomId('bol', 8);
+      const num = `${series}-${String(nextNum).padStart(6, '0')}`;
+      const igvCents = Math.round(totalCents - totalCents / 1.18);
+      await db
+        .prepare(
+          `INSERT INTO electronic_receipts
+           (id, merchant_id, payment_link_id, sale_id, receipt_type, series, correlative, number, customer_name, customer_phone, concept, amount_cents, igv_cents, currency, issuer_ruc, issuer_name, provider_status, sunat_hash, pdf_url, xml_url, ose_provider, sunat_accepted, sent_via_whatsapp, issued_at)
+           VALUES (?, ?, NULL, ?, 'BOLETA', ?, ?, ?, ?, ?, ?, ?, ?, 'PEN', ?, ?, 'PENDING_OSE', NULL, NULL, NULL, 'PENDING', FALSE, FALSE, ?)`
+        )
+        .run(
+          id,
+          order.merchant_id,
+          saleId,
+          series,
+          nextNum,
+          num,
+          String(order.buyer_name || 'Cliente Tienda Kuota'),
+          order.buyer_phone ?? null,
+          concept || 'Pedido Tienda Kuota',
+          totalCents,
+          igvCents,
+          String(merchantRow.ruc),
+          String(merchantRow.business_name || 'Comercio Kuota'),
+          ts
+        );
+      return { correlative: nextNum, boletaId: id };
+    });
     boletaNumber = `${series}-${String(correlative).padStart(6, '0')}`;
-    const igvCents = Math.round(totalCents - totalCents / 1.18);
     const emission = await emitElectronicBoleta({
       merchantRuc: String(merchantRow.ruc),
       merchantName: String(merchantRow.business_name || 'Comercio Kuota'),
@@ -702,31 +745,18 @@ export async function confirmAgenticOrderPayment(
     });
     await db
       .prepare(
-        `INSERT INTO electronic_receipts
-         (id, merchant_id, payment_link_id, sale_id, receipt_type, series, correlative, number, customer_name, customer_phone, concept, amount_cents, igv_cents, currency, issuer_ruc, issuer_name, provider_status, sunat_hash, pdf_url, xml_url, ose_provider, sunat_accepted, sent_via_whatsapp, issued_at)
-         VALUES (?, ?, NULL, ?, 'BOLETA', ?, ?, ?, ?, ?, ?, ?, ?, 'PEN', ?, ?, ?, ?, ?, ?, ?, ?, FALSE, ?)`
+        `UPDATE electronic_receipts
+         SET provider_status = ?, sunat_hash = ?, pdf_url = ?, xml_url = ?, ose_provider = ?, sunat_accepted = ?
+         WHERE id = ?`
       )
       .run(
-        randomId('bol', 8),
-        order.merchant_id,
-        saleId,
-        series,
-        correlative,
-        boletaNumber,
-        String(order.buyer_name || 'Cliente Tienda Kuota'),
-        order.buyer_phone ?? null,
-        concept || 'Pedido Tienda Kuota',
-        totalCents,
-        igvCents,
-        String(merchantRow.ruc),
-        String(merchantRow.business_name || 'Comercio Kuota'),
         emission.status,
         emission.sunat_hash,
         emission.pdf_url,
         emission.xml_url,
         emission.provider,
         emission.sunat_accepted,
-        ts
+        boletaId
       );
   }
 

@@ -72,11 +72,12 @@ export function httpCompression(minBytes = 1024) {
         return originalEnd(raw, cb);
       }
 
-      try {
-        const compressed = zlib.gzipSync(raw, { level: zlib.constants.Z_DEFAULT_COMPRESSION });
-        if (compressed.length >= raw.length) {
-          bypassed = true;
-          return originalEnd(raw, cb);
+      // P0-11: Compresión asíncrona en threadpool de libuv (no bloquea el event loop de Node).
+      bypassed = true;
+      zlib.gzip(raw, { level: zlib.constants.Z_DEFAULT_COMPRESSION }, (err, compressed) => {
+        if (err || !compressed || compressed.length >= raw.length || res.headersSent || res.writableEnded) {
+          if (!res.writableEnded) originalEnd(raw, cb);
+          return;
         }
         res.removeHeader('Content-Length');
         res.setHeader('Content-Encoding', 'gzip');
@@ -84,12 +85,9 @@ export function httpCompression(minBytes = 1024) {
         if (!/\baccept-encoding\b/i.test(vary)) {
           res.setHeader('Vary', vary ? `${vary}, Accept-Encoding` : 'Accept-Encoding');
         }
-        bypassed = true;
-        return originalEnd(compressed, cb);
-      } catch {
-        bypassed = true;
-        return originalEnd(raw, cb);
-      }
+        originalEnd(compressed, cb);
+      });
+      return res;
     }) as typeof res.end;
 
     next();

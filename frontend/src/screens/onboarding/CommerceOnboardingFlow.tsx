@@ -53,7 +53,9 @@ const DRAFT_KEY = 'kuota.v2.commerce_onboarding_draft';
 
 function readDraft(): Record<string, any> {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
+    // P0-13: Borrador en sessionStorage (no localStorage) y sin PII sensible (DNI/nombre/dirección/GPS).
+    localStorage.removeItem(DRAFT_KEY);
+    const raw = sessionStorage.getItem(DRAFT_KEY);
     return raw ? JSON.parse(raw) : {};
   } catch {
     return {};
@@ -112,22 +114,23 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // APK-057 · Autoguardado local del borrador para retomar si se cierra la app
+  // APK-057 / P0-13 · Autoguardado de sesión sin PII (ni DNI, ni nombre completo, ni dirección/GPS en disco)
   useEffect(() => {
     try {
+      localStorage.removeItem(DRAFT_KEY);
       if (step === 'R6') {
-        localStorage.removeItem(DRAFT_KEY);
+        sessionStorage.removeItem(DRAFT_KEY);
         track('commerce_onboarding_completed', { category, district });
       } else if (step !== 'A4' && step !== 'PIN') {
-        localStorage.setItem(
+        sessionStorage.setItem(
           DRAFT_KEY,
-          JSON.stringify({ sessionId: activeSessionId, step, phone, docType, dni, fullName, selfieConfirmed, businessName, category, seniority, zone, address, district, coords })
+          JSON.stringify({ sessionId: activeSessionId, step, docType, businessName, category, seniority, zone, district })
         );
       }
     } catch {
       /* sin almacenamiento */
     }
-  }, [activeSessionId, step, phone, docType, dni, fullName, selfieConfirmed, businessName, category, seniority, zone, address, district, coords]);
+  }, [activeSessionId, step, docType, businessName, category, seniority, zone, district]);
 
   const ensureServerSession = async (): Promise<string> => {
     if (activeSessionId && activeSessionId !== 'ses_v2_default') return activeSessionId;

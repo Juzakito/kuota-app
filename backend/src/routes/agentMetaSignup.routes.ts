@@ -33,7 +33,7 @@ agentMetaSignupRouter.get('/meta/embedded-signup/config', async (req, res) => {
     redirect_uri: redirectUri,
     oauth_url: oauthUrl,
     webhook_url: `${origin}/api/v1/agent/webhook/whatsapp`,
-    verify_token_hint: process.env.WHATSAPP_VERIFY_TOKEN || (config.isProd ? 'Configurar WHATSAPP_VERIFY_TOKEN' : 'kuota_wa_verify')
+    verify_token_hint: process.env.WHATSAPP_VERIFY_TOKEN ? 'Configurado en servidor' : (config.isProd ? 'Pendiente configurar en servidor' : 'kuota_wa_verify')
   });
 });
 

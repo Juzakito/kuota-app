@@ -9,7 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { config } from '../security/config.js';
 import { sha256Hex } from '../security/crypto.js';
-import { checkPin, revokeAllRefreshTokens, revokeIdentityTokens, revokeSessions } from '../security/auth.js';
+import { checkPin, revokeAllRefreshTokens, revokeBiometricKeys, revokeIdentityTokens, revokeSessions } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { checkCci } from '../security/cci.js';
 import { rateLimit } from '../security/guards.js';
@@ -1305,10 +1305,11 @@ merchantV2Router.post('/account/delete', v2SensitiveLimiter, async (req, res) =>
   if (merchant.user_id) {
     await db.prepare("UPDATE users SET status = 'DELETION_REQUESTED' WHERE id = ?").run(merchant.user_id);
   }
-  // H3: Revocar inmediatamente todas las sesiones, tokens de identidad y refresh tokens del comercio.
+  // H3 / P0-09: Revocar inmediatamente todas las sesiones, tokens de identidad, refresh tokens y llaves biométricas.
   await revokeSessions(merchant.id);
   await revokeIdentityTokens(merchant.id);
   await revokeAllRefreshTokens(merchant.id);
+  await revokeBiometricKeys(merchant.id);
   await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'ACCOUNT_DELETION_REQUESTED', result: 'OK', ip: clientIp(req), details: { request_id: id } });
   res.status(201).json({
     request_id: id,

@@ -34,22 +34,8 @@ export const biometricRouter = Router();
 // Registro de llave pública EC P-256 del Keystore de Android y reto firmado por acción.
 // La app pide un reto, lo firma con su clave biométrica y el servidor verifica la firma.
 
-biometricRouter.post('/biometric-key', requireMerchant, async (req, res) => {
-  const { merchantId, deviceId } = req.auth!;
-  const publicKey = typeof req.body?.publicKey === 'string' ? req.body.publicKey.trim() : '';
-  if (!publicKey) return fail(res, 422, 'BIOMETRIC_KEY_REQUIRED', 'Falta la llave pública biométrica.');
-  try {
-    createPublicKey({ key: Buffer.from(publicKey, 'base64'), format: 'der', type: 'spki' });
-  } catch {
-    return fail(res, 422, 'BIOMETRIC_KEY_INVALID', 'La llave pública no es válida (debe ser SPKI DER base64).');
-  }
-  const ip = clientIp(req);
-  await db.prepare("UPDATE biometric_keys SET revoked_at = ? WHERE merchant_id = ? AND device_id = ? AND revoked_at IS NULL").run(nowIso(), merchantId, deviceId);
-  await db.prepare('INSERT INTO biometric_keys (id, merchant_id, device_id, public_key_spki, registered_at) VALUES (?, ?, ?, ?, ?)').run(
-    randomId('bk', 8), merchantId, deviceId, publicKey, nowIso()
-  );
-  await audit({ actorType: 'MERCHANT', actorId: merchantId, action: 'BIOMETRIC_KEY_REGISTERED', result: 'OK', ip, deviceId });
-  res.json({ ok: true });
+biometricRouter.post('/biometric-key', requireMerchant, async (_req, res) => {
+  return fail(res, 410, 'ENDPOINT_DEPRECATED', 'Usa el flujo verificado /auth/biometric/enroll/start y /auth/biometric/enroll/complete.');
 });
 
 biometricRouter.get('/biometric-challenge', requireMerchant, async (req, res) => {
@@ -396,10 +382,13 @@ biometricRouter.post('/biometric/login/verify', biometricLimiter, async (req, re
   await revokeAllRefreshTokens(ch.merchant_id);
   const refreshToken = await issueRefreshToken(ch.merchant_id, deviceId);
 
-  const merchantUser = await coreDb.get<{ phone: string | null }>(
-    'SELECT u.phone FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
+  const merchantUser = await coreDb.get<{ phone: string | null; status: string | null }>(
+    'SELECT u.phone, u.status FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
     ch.merchant_id
   );
+  if (merchantUser?.status === 'DELETION_REQUESTED' || merchantUser?.status === 'CLOSED') {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
   let dualBuyer: { buyer_id: string; buyer_token: string; full_name: string; status: string } | null = null;
   const p9 = String(merchantUser?.phone || '').replace(/\D/g, '').slice(-9);
   if (p9.length === 9) {

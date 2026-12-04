@@ -487,8 +487,12 @@ providerRouter.post('/geo/reverse', async (req, res) => {
 // PRD 14: IP-based Geolocation Lookup (Garantiza acceso funcional inmediato aún si el navegador o desktop no tiene GPS nativo)
 providerRouter.get('/geo/ip-lookup', async (req, res) => {
   try {
-    const response = await fetch('https://ipwho.is/', {
-      headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pe)' }
+    const rawIp = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().replace(/^::ffff:/, '');
+    const isPrivateIp = !rawIp || rawIp === '127.0.0.1' || rawIp === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(rawIp);
+    const ipUrl = isPrivateIp ? 'https://ipwho.is/' : `https://ipwho.is/${encodeURIComponent(rawIp)}`;
+    const response = await fetch(ipUrl, {
+      headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pe)' },
+      signal: AbortSignal.timeout(5000)
     });
 
     if (response.ok) {
@@ -503,7 +507,8 @@ providerRouter.get('/geo/ip-lookup', async (req, res) => {
         try {
           const nomUrl = `https://nominatim.openstreetmap.org/reverse?format=json&lat=${lat}&lon=${lng}&zoom=18&addressdetails=1`;
           const nomRes = await fetch(nomUrl, {
-            headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pe)' }
+            headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pe)' },
+            signal: AbortSignal.timeout(5000)
           });
           if (nomRes.ok) {
             const nomData: any = await nomRes.json();

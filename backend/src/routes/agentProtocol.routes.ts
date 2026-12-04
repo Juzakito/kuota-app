@@ -70,7 +70,9 @@ async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Prom
 
 /** Verifica abuso: si el agente acumula >= 10 pedidos abiertos sin pagar, suspende o bloquea nuevos pedidos. */
 async function checkAgentOpenOrdersLimit(agentId: string): Promise<string | null> {
-  if (!agentId || agentId.startsWith('anon_')) return null;
+  if (!agentId || agentId.startsWith('anon_')) {
+    return 'Se requiere una credencial X-Kuota-Agent-Key válida para crear pedidos.';
+  }
   const open = (await db
     .prepare("SELECT count(*) AS cnt FROM store_orders WHERE agent_id = ? AND status IN ('PENDING', 'PENDING_PAYMENT')")
     .get(agentId)) as { cnt: number };
@@ -79,6 +81,12 @@ async function checkAgentOpenOrdersLimit(agentId: string): Promise<string | null
     return 'Agente suspendido por superar el límite de pedidos abiertos sin pagar.';
   }
   return null;
+}
+
+/** Oculta PII sensible y el código secreto de entrega al exponer pedidos a agentes externos (P0-07). */
+function sanitizeOrderForExternalAgent(order: Record<string, any>): Record<string, any> {
+  const { delivery_code: _dc, buyer_phone: _bp, delivery_address: _da, ...safe } = order;
+  return safe;
 }
 
 /** Ejecuta cualquiera de las 7 operaciones estándar del ACTPRD §9 (compartido entre UCP y MCP). */
@@ -154,6 +162,9 @@ async function runAgentOperation(
   }
 
   if (op === 'order.create') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para operar pedidos.' } } };
+    }
     const abuseErr = await checkAgentOpenOrdersLimit(agent.id);
     if (abuseErr) return { status: 403, body: { error: { code: 'AGENT_SUSPENDED', message: abuseErr } } };
 
@@ -201,7 +212,7 @@ async function runAgentOperation(
     return {
       status: 201,
       body: {
-        order: created.order,
+        order: sanitizeOrderForExternalAgent(created.order),
         payment: created.payment,
         tracking_url: `${origin}/t/${slug}?order=${created.order.id}`
       }
@@ -209,18 +220,25 @@ async function runAgentOperation(
   }
 
   if (op === 'order.payment') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para consultar pagos.' } } };
+    }
     const orderId = String(args.order_id || args.id || '').trim();
     if (!orderId) return { status: 422, body: { error: { code: 'ORDER_ID_REQUIRED', message: 'Indica el order_id.' } } };
     const ord = (await db
       .prepare(
-        `SELECT o.id, o.store_slug, o.status, o.total_cents, ms.title AS store_name
+        `SELECT o.id, o.store_slug, o.status, o.total_cents, o.agent_id, ms.title AS store_name
          FROM store_orders o
          LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
          WHERE o.id = ?`
       )
       .get(orderId)) as Record<string, any> | undefined;
+    if (!ord) return { status: 404, body: { error: { code: 'PAYMENT_NOT_FOUND', message: 'Instrucciones de pago no encontradas.' } } };
+    if (String(ord.agent_id || '') !== agent.id) {
+      return { status: 403, body: { error: { code: 'ORDER_FORBIDDEN', message: 'Este pedido pertenece a otro agente.' } } };
+    }
     const pay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
-    if (!ord || !pay) return { status: 404, body: { error: { code: 'PAYMENT_NOT_FOUND', message: 'Instrucciones de pago no encontradas.' } } };
+    if (!pay) return { status: 404, body: { error: { code: 'PAYMENT_NOT_FOUND', message: 'Instrucciones de pago no encontradas.' } } };
     return {
       status: 200,
       body: {
@@ -239,15 +257,21 @@ async function runAgentOperation(
   }
 
   if (op === 'order.status') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para consultar pedidos.' } } };
+    }
     const orderId = String(args.order_id || args.id || '').trim();
     if (!orderId) return { status: 422, body: { error: { code: 'ORDER_ID_REQUIRED', message: 'Indica el order_id.' } } };
     const ord = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any> | undefined;
     if (!ord) return { status: 404, body: { error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' } } };
+    if (String(ord.agent_id || '') !== agent.id) {
+      return { status: 403, body: { error: { code: 'ORDER_FORBIDDEN', message: 'Este pedido pertenece a otro agente.' } } };
+    }
     const pay = (await db.prepare('SELECT status, payment_code, expires_at, paid_at, settled_at FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
     return {
       status: 200,
       body: {
-        order: formatOrderRow(ord),
+        order: sanitizeOrderForExternalAgent(formatOrderRow(ord)),
         payment: pay ?? null,
         tracking_url: `${origin}/t/${ord.store_slug}?order=${ord.id}`
       }
@@ -255,11 +279,19 @@ async function runAgentOperation(
   }
 
   if (op === 'order.cancel') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para cancelar pedidos.' } } };
+    }
     const orderId = String(args.order_id || args.id || '').trim();
     if (!orderId) return { status: 422, body: { error: { code: 'ORDER_ID_REQUIRED', message: 'Indica el order_id.' } } };
+    const ownerRow = (await db.prepare('SELECT agent_id FROM store_orders WHERE id = ?').get(orderId)) as { agent_id: string | null } | undefined;
+    if (!ownerRow) return { status: 404, body: { error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' } } };
+    if (String(ownerRow.agent_id || '') !== agent.id) {
+      return { status: 403, body: { error: { code: 'ORDER_FORBIDDEN', message: 'Este pedido pertenece a otro agente.' } } };
+    }
     const res = await transitionAgenticOrder(orderId, 'cancel', { reason: typeof args.reason === 'string' ? args.reason : 'Cancelado por agente antes del pago' });
     if (!res.ok) return { status: res.status, body: { error: { code: res.code, message: res.message } } };
-    return { status: 200, body: { cancelled: true, order: res.order } };
+    return { status: 200, body: { cancelled: true, order: sanitizeOrderForExternalAgent(res.order) } };
   }
 
   return { status: 400, body: { error: { code: 'UNKNOWN_OPERATION', message: `Operación no soportada: ${op}` } } };

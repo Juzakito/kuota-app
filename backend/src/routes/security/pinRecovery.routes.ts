@@ -173,10 +173,19 @@ pinRecoveryRouter.post('/pin/recover/complete', authLimiter, async (req, res) =>
     await audit({ actorType: 'MERCHANT', actorId, action: 'PIN_RESET', result: 'DENIED', ip, deviceId, details: { reason: 'DIDIT_NOT_APPROVED', didit_status: decision.status } });
     return fail(res, 403, 'IDENTITY_NOT_VERIFIED', 'La verificación de identidad no fue aprobada. Inténtalo de nuevo.');
   }
-  // Exigir al menos una prueba de vida pasada
+  // Exigir al menos una prueba de vida pasada y validar DNI si Didit devolvió verificación de documento (P0-09)
   const livenessOk = decision.liveness_checks?.some(c => c.status === 'passed' || c.status === 'APPROVED');
   if (!livenessOk) {
     return fail(res, 403, 'LIVENESS_FAILED', 'No se pudo confirmar la prueba de vida. Inténtalo de nuevo con mejor iluminación.');
+  }
+  const idDocs = (decision.id_verifications ?? [])
+    .flatMap(d => [d.document_number, d.personal_number])
+    .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
+    .map(v => v.trim().toUpperCase());
+  if (pending.dni && idDocs.length > 0 && !idDocs.includes(pending.dni.trim().toUpperCase())) {
+    const actorId = pending.merchantId ?? pending.providerId ?? 'unknown';
+    await audit({ actorType: 'MERCHANT', actorId, action: 'PIN_RESET', result: 'DENIED', ip, deviceId, details: { reason: 'DIDIT_DNI_MISMATCH' } });
+    return fail(res, 403, 'IDENTITY_MISMATCH', 'El documento verificado no coincide con el titular de la cuenta.');
   }
 
   pending.used = true;
@@ -209,6 +218,7 @@ pinRecoveryRouter.post('/pin/recover/complete', authLimiter, async (req, res) =>
   await db.prepare('UPDATE merchant_credentials SET cooldown_until=? WHERE merchant_id=?').run(cooldownUntil, merchant.id);
   const closed = await revokeSessions(merchant.id);
   await revokeIdentityTokens(merchant.id);
+  await db.prepare('UPDATE biometric_keys SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(nowIso(), merchant.id);
   recoverFailures.delete(merchant.id);
 
   const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
@@ -354,6 +364,7 @@ pinRecoveryRouter.post('/pin/recover/otp/complete', authLimiter, async (req, res
       await db.prepare('UPDATE merchant_credentials SET cooldown_until = ? WHERE merchant_id = ?').run(cooldownUntil, merchant.id);
       const closed = await revokeSessions(merchant.id);
       await revokeIdentityTokens(merchant.id);
+      await db.prepare('UPDATE biometric_keys SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(nowIso(), merchant.id);
       const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
       const device = await linkDevice(merchant.id, deviceId, label, ip);
       const sess = await issueSession(merchant.id, deviceId);

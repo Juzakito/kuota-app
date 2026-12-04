@@ -2,7 +2,7 @@
 // cortas ligadas al dispositivo, vinculación de dispositivos con enfriamiento,
 // confirmación reforzada (step-up) por acción y registro de consentimiento.
 import type { NextFunction, Request, Response } from 'express';
-import { paymentsDb as db } from '../db/client.js';
+import { paymentsDb as db, db as coreDb } from '../db/client.js';
 import { config, secrets } from './config.js';
 import { canonicalJson, hmac, isPinHash, randomId, randomToken, safeEqual, sha256Hex, verifyPin } from './crypto.js';
 import { audit } from './audit.js';
@@ -409,6 +409,29 @@ export async function revokeIdentityTokens(merchantId: string, exceptDeviceId?: 
     .run(merchantId, exceptDeviceId ?? null);
 }
 
+/** Invalida el token de identidad de un dispositivo concreto (p. ej. al cerrar sesión). */
+export async function revokeDeviceIdentityToken(merchantId: string, deviceId: string) {
+  await db
+    .prepare('UPDATE merchant_devices SET identity_token_hash = NULL, identity_token_expires_at = NULL WHERE merchant_id = ? AND device_id = ?')
+    .run(merchantId, deviceId);
+}
+
+/** Revoca las llaves biométricas EC P-256 registradas del comercio. */
+export async function revokeBiometricKeys(merchantId: string, exceptDeviceId?: string) {
+  await db
+    .prepare('UPDATE biometric_keys SET revoked_at = ? WHERE merchant_id = ? AND device_id IS DISTINCT FROM ? AND revoked_at IS NULL')
+    .run(nowIso(), merchantId, exceptDeviceId ?? null);
+}
+
+/** Comprueba si la cuenta de usuario asociada al comercio está cerrada o en eliminación (ARCO). */
+export async function isMerchantAccountClosed(merchantId: string): Promise<boolean> {
+  const row = await coreDb.get<{ status: string | null }>(
+    'SELECT u.status FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
+    merchantId
+  );
+  return row?.status === 'DELETION_REQUESTED' || row?.status === 'CLOSED';
+}
+
 export function merchantTokenRequired(): boolean {
   const flag = process.env.KUOTA_REQUIRE_MERCHANT_TOKEN;
   return config.isProd ? flag !== '0' : flag === '1';
@@ -445,6 +468,9 @@ export async function requireMerchant(req: Request, res: Response, next: NextFun
   const device = await getDevice(payload.mid, payload.did);
   if (!session || session.revoked_at || new Date(session.expires_at) < new Date() || !device || device.revoked_at) {
     return fail(res, 401, 'SESSION_REVOKED', 'Tu sesión fue cerrada. Ingresa tu PIN otra vez.');
+  }
+  if (await isMerchantAccountClosed(payload.mid)) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
   }
   req.auth = { merchantId: payload.mid, sessionId: payload.sid, deviceId: payload.did };
   next();

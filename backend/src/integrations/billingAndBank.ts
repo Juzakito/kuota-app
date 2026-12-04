@@ -1,4 +1,5 @@
 // Adaptadores de verificación de titularidad bancaria (CCI vs RUC · APK-048) y facturación recurrente (V2-009 / APK-026).
+import { config } from '../security/config.js';
 
 export interface OwnershipCheckResult {
   verified: boolean;
@@ -15,6 +16,9 @@ export async function verifyBankAccountOwnership(params: {
 }): Promise<OwnershipCheckResult> {
   const url = process.env.KUOTA_CCI_VERIFY_URL;
   if (!url) {
+    if (config.isProd && !config.sandboxEnabled) {
+      return { verified: false, provider: 'EXTERNAL_CCE', reason: 'Verificación de titularidad bancaria (CCE) no configurada en producción.' };
+    }
     return { verified: true, provider: 'LOCAL_CCI_ONLY', holder_name: null };
   }
   try {
@@ -61,6 +65,14 @@ export async function chargeRecurringSubscription(params: {
   const url = process.env.KUOTA_BILLING_API_URL;
   const secret = process.env.KUOTA_BILLING_SECRET_KEY;
   if (!url || !secret) {
+    if (config.isProd && !config.sandboxEnabled) {
+      return {
+        provider: 'EXTERNAL_BILLING',
+        external_subscription_id: '',
+        status: 'FAILED',
+        error: 'Pasarela de facturación recurrente no configurada en producción.'
+      };
+    }
     return {
       provider: 'SIMULATED_SANDBOX',
       external_subscription_id: `sub_sbx_${Date.now()}`,

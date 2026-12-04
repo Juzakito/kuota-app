@@ -86,6 +86,9 @@ async function gracefulShutdown(signal: string) {
 
   await new Promise<void>((resolve) => {
     server.close(() => resolve());
+    if (typeof (server as any).closeIdleConnections === 'function') {
+      (server as any).closeIdleConnections();
+    }
   });
   await closeDatabases().catch(() => {});
   clearTimeout(forceTimer);
@@ -95,3 +98,10 @@ async function gracefulShutdown(signal: string) {
 
 process.on('SIGTERM', () => void gracefulShutdown('SIGTERM'));
 process.on('SIGINT', () => void gracefulShutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => {
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'unhandled_rejection', message: reason instanceof Error ? reason.message : String(reason) }));
+});
+process.on('uncaughtException', (err) => {
+  console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'uncaught_exception', message: err.message }));
+  void gracefulShutdown('uncaughtException');
+});

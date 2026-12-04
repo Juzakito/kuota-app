@@ -76,10 +76,15 @@ class KuotaBiometricPlugin : Plugin() {
         KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply { init(spec) }.generateKey()
     }
 
-    /** Borra la clave y el secreto cifrado: la biometría queda sin registrar. */
+    /** Borra ambas claves (AES legacy y firma EC P-256) y el secreto cifrado: la biometría queda sin registrar. */
     private fun wipe() {
         try {
             keyStore().deleteEntry(alias)
+        } catch (_: Exception) {
+            /* ya no estaba */
+        }
+        try {
+            keyStore().deleteEntry(signingAlias)
         } catch (_: Exception) {
             /* ya no estaba */
         }

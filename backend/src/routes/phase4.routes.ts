@@ -6,7 +6,7 @@ import { config } from '../security/config.js';
 import { checkPin } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { randomId } from '../security/crypto.js';
-import { rateLimit } from '../security/guards.js';
+import { optionalIdempotent, rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { addHours, formatSoles, nowIso } from '../security/time.js';
@@ -123,8 +123,14 @@ async function ensureCashbackWallet(merchantId: string) {
 
 async function computeBnplProfile(merchant: Record<string, any>) {
   const isFormal = merchant.ruc_verified === true;
+  // P0-05: Solo ventas confirmadas por pasarela (no notificaciones Android auto-reportadas ni efectivo manual) inflan el límite BNPL.
   const salesAgg = (await db
-    .prepare("SELECT count(*) AS cnt, coalesce(sum(amount_cents), 0) AS vol FROM sales WHERE merchant_id = ? AND verified = 1")
+    .prepare(
+      `SELECT count(*) AS cnt, coalesce(sum(amount_cents), 0) AS vol
+       FROM sales
+       WHERE merchant_id = ? AND verified = 1
+         AND (payment_link_id IS NOT NULL OR source IN ('PAYMENT_LINK', 'AGENT_POS', 'KUOTA_POS'))`
+    )
     .get(merchant.id)) as { cnt: number; vol: number };
 
   // Auto-convertir órdenes BNPL vencidas en gracia al esquema de crédito 5% bimensual (60 días)
@@ -209,7 +215,7 @@ phase4Router.get('/cashback', async (req, res) => {
   });
 });
 
-phase4Router.post('/cashback/withdraw', phase4Limiter, async (req, res) => {
+phase4Router.post('/cashback/withdraw', phase4Limiter, optionalIdempotent, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
   const pinCheck = await checkPin(merchant.id, pin, {
@@ -457,7 +463,7 @@ phase4Router.get('/bnpl', async (req, res) => {
   });
 });
 
-phase4Router.post('/bnpl/orders', phase4Limiter, async (req, res) => {
+phase4Router.post('/bnpl/orders', phase4Limiter, optionalIdempotent, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const b = (req.body ?? {}) as Record<string, any>;
 

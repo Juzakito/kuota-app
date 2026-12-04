@@ -57,6 +57,10 @@ export async function verifyDeviceBeforeCharge(): Promise<{ allowed: boolean; wa
     }
     return { allowed: true };
   } catch {
-    return { allowed: true };
+    if (import.meta.env.DEV) return { allowed: true };
+    return {
+      allowed: false,
+      warning: 'No pudimos verificar la integridad de tu dispositivo. Revisa tu conexión e intenta nuevamente.'
+    };
   }
 }

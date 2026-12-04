@@ -62,11 +62,9 @@ class KuotaNotificationService : NotificationListenerService() {
         @Volatile
         private var lastAuditAt: Long = 0L
 
-        // Lista blanca estricta de billeteras y bancos peruanos (APK-005 / APK-008 Google Play).
+        // Lista blanca estricta de billeteras y bancos oficiales en Perú (sin paquetes fantasma · P1-08).
         private val PAYMENT_APPS = setOf(
             "com.bcp.innovacxion.yapeapp",
-            "pe.com.yape.android",
-            "com.yape.android",
             "pe.com.interbank.mobilebanking",
             "pe.bhp.interbank.homebanking",
             "com.bbva.nxt_peru",
@@ -75,7 +73,6 @@ class KuotaNotificationService : NotificationListenerService() {
             "pe.com.scotiabank.blpm.android.client",
             "pe.com.scotiabank.banca_movil",
             "com.bbva.lukita",
-            "pe.com.billetera.lukita",
             "pe.com.banbif.app",
             "pe.com.cajaarequipa.movil"
         )

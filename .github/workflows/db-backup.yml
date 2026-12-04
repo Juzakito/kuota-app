@@ -50,13 +50,14 @@ jobs:
             echo "::error::El respaldo pesa menos de 10 KB: probablemente está vacío o incompleto."
             exit 1
           fi
-          if [ -n "$BACKUP_PASSPHRASE" ]; then
-            openssl enc -aes-256-cbc -pbkdf2 -salt -in "$OUT" -out "${OUT}.enc" -pass env:BACKUP_PASSPHRASE
+          if [ -z "$BACKUP_PASSPHRASE" ]; then
+            echo "::error::BACKUP_PASSPHRASE es obligatorio: se rechaza subir un respaldo de producción sin cifrar (P0-14)."
             rm -f "$OUT"
-            echo "Respaldo cifrado generado: ${OUT}.enc"
-          else
-            echo "::warning::Respaldo SIN cifrar: agrega el secreto BACKUP_PASSPHRASE para cifrado AES-256."
+            exit 1
           fi
+          openssl enc -aes-256-cbc -pbkdf2 -salt -in "$OUT" -out "${OUT}.enc" -pass env:BACKUP_PASSPHRASE
+          rm -f "$OUT"
+          echo "Respaldo cifrado generado: ${OUT}.enc"
           ls -lh backups/
 
       - name: Subir artefacto con retención de 30 días

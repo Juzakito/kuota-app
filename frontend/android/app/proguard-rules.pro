@@ -21,12 +21,16 @@
 #-renamesourcefileattribute SourceFile
 
 
-# --- Kuota: R8 en release ---
-# Capacitor llama a los plugins y a sus métodos por reflexión (nombre del plugin y @PluginMethod).
+# --- Kuota: R8 en release (P1-08: ofuscación real de pe.kuota.app, preservando solo entrypoints Android/Capacitor) ---
 -keep class com.getcapacitor.** { *; }
 -keep @com.getcapacitor.annotation.CapacitorPlugin public class * { *; }
 -keepclassmembers class * { @com.getcapacitor.PluginMethod public <methods>; }
--keep class pe.kuota.app.** { *; }
+-keep class pe.kuota.app.MainActivity { *; }
+-keep class pe.kuota.app.KuotaNotificationService { *; }
+-keep class pe.kuota.app.KuotaBootReceiver { *; }
+-keep class pe.kuota.app.KuotaWidgetProvider { *; }
+-keep class pe.kuota.app.KuotaBackgroundSyncWorker { *; }
+-keep class pe.kuota.app.KuotaInboxPollWorker { *; }
 # Puente JS <-> nativo del WebView.
 -keepclassmembers class * { @android.webkit.JavascriptInterface <methods>; }
 -keepattributes *Annotation*, Signature, InnerClasses, EnclosingMethod

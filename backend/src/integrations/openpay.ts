@@ -29,6 +29,9 @@ export async function createOpenpayCharge(params: {
   const { merchantId, privateKey, isSandbox } = config.openpay;
 
   if (!merchantId || !privateKey) {
+    if (config.isProd && !config.sandboxEnabled) {
+      throw new Error('Openpay no está configurado en producción (faltan OPENPAY_MERCHANT_ID / OPENPAY_PRIVATE_KEY).');
+    }
     return {
       id: mockChargeId(),
       status: 'in_progress',
@@ -51,6 +54,7 @@ export async function createOpenpayCharge(params: {
   const res = await fetch(`${base}/${merchantId}/charges`, {
     method: 'POST',
     headers: { 'Authorization': `Basic ${auth}`, 'Content-Type': 'application/json' },
+    signal: AbortSignal.timeout(10_000),
     body: JSON.stringify(body)
   });
   if (!res.ok) {

@@ -1,5 +1,5 @@
 // Cliente API tipado para Kuota App v2 (Comercio unificado, Agente WhatsApp, Boletas automáticas y Comprador).
-import { API_BASE, apiRequest, getMerchantId, getMerchantToken } from './client';
+import { API_BASE, apiRequest, CURRENT_APP_VERSION_CODE, getMerchantId, getMerchantToken } from './client';
 import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
 
@@ -360,7 +360,7 @@ export const v2Api = {
       const res = await fetch(`${API_BASE}/merchants/me/boletas/${encodeURIComponent(id)}/pdf`, {
         signal: controller.signal,
         headers: {
-          'X-App-Version-Code': '18',
+          'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
           ...(mid ? { 'X-Merchant-Id': mid } : {}),
           ...(tok ? { 'X-Merchant-Token': tok } : {}),
           'X-Device-Id': deviceId()

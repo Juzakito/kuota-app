@@ -27,29 +27,34 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
             reject(new ApiError(0, 'PIN_BUSY', 'Ya hay una confirmación con PIN en curso.'));
             return;
           }
-          void deviceHasRisk().then(({ safe, risks }) => {
-            const riskWarning = !safe && risks.length > 0
-              ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
-              : null;
-            busy.current = true;
-            const done = () => {
+          busy.current = true;
+          void deviceHasRisk()
+            .then(({ safe, risks }) => {
+              const riskWarning = !safe && risks.length > 0
+                ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
+                : null;
+              const done = () => {
+                busy.current = false;
+                setRequest(null);
+              };
+              setRequest({
+                id: nextId.current++,
+                opts,
+                riskWarning,
+                resolve: () => {
+                  done();
+                  resolve();
+                },
+                reject: (e) => {
+                  done();
+                  reject(e);
+                }
+              });
+            })
+            .catch((e) => {
               busy.current = false;
-              setRequest(null);
-            };
-            setRequest({
-              id: nextId.current++,
-              opts,
-              riskWarning,
-              resolve: () => {
-                done();
-                resolve();
-              },
-              reject: (e) => {
-                done();
-                reject(e);
-              }
+              reject(e);
             });
-          });
         })
     );
     return () => setPinHandler(null);
@@ -129,7 +134,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
   };
 
   const press = (key: string) => {
-    if (busy || ok) return;
+    if (busy || ok || locked) return;
     if (key === 'del') {
       setPin((p) => p.slice(0, -1));
       return;
@@ -142,7 +147,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
   };
 
   const confirmWithFinger = async () => {
-    if (busy || ok) return;
+    if (busy || ok || locked) return;
     setError(null);
     let value: string;
     try {

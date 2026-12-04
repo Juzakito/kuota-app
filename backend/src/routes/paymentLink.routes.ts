@@ -10,7 +10,8 @@ import { randomId, randomToken } from '../security/crypto.js';
 import { audit } from '../security/audit.js';
 import { consumeStepUp, getAvatarToken, getMerchant, requireMerchant, stepUpRequired } from '../security/auth.js';
 import { alertMerchant, paymentEvent, requireFeature } from '../security/events.js';
-import { idempotent, rateLimit } from '../security/guards.js';
+import { idempotent, optionalIdempotent, rateLimit } from '../security/guards.js';
+import { reverseCashbackForRefund } from '../services/cashback.service.js';
 import { clientIp, fail } from '../security/http.js';
 import { checkLinkLimits } from '../security/limits.js';
 import {
@@ -452,10 +453,10 @@ paymentLinkRouter.post('/:id/reminders', reminderLimiter, async (req, res) => {
   });
 });
 
-// APK-020 · Reembolso total o parcial con doble partida en ledger, bloqueo atómico anti-doble-reembolso y auditoría
-paymentLinkRouter.post('/:id/refund', async (req, res) => {
+// APK-020 · Reembolso total o parcial con doble partida en ledger, bloqueo atómico anti-doble-reembolso, reversa cashback y auditoría
+paymentLinkRouter.post('/:id/refund', optionalIdempotent, async (req, res) => {
   const auth = req.auth!;
-  const found = await ownedLink(req.params.id, auth.merchantId);
+  const found = await ownedLink(String(req.params.id), auth.merchantId);
   if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
   const link = await refreshStatus(found);
   if (link.status !== 'PAID') {
@@ -466,7 +467,7 @@ paymentLinkRouter.post('/:id/refund', async (req, res) => {
 
   type RefundOutcome =
     | { ok: false; status: number; code: string; message: string }
-    | { ok: true; id: string; reqAmount: number; kind: 'FULL' | 'PARTIAL'; remainingAfter: number; ledgerReversed: boolean };
+    | { ok: true; id: string; reqAmount: number; kind: 'FULL' | 'PARTIAL'; remainingAfter: number; ledgerReversed: boolean; cashbackReversedCents: number; refundStatus: string };
 
   // C6: Lock serializado por link + lectura y verificación de saldo DENTRO de db.tx() para impedir doble reembolso.
   const outcome: RefundOutcome = await db.tx(async () => {
@@ -492,12 +493,22 @@ paymentLinkRouter.post('/:id/refund', async (req, res) => {
       .get(link.id)) as { id: string } | undefined;
 
     let ledgerReversed = false;
+    const refundStatus = config.sandboxEnabled ? 'COMPLETED' : 'PENDING_DISBURSEMENT';
     await db
       .prepare(
         `INSERT INTO public.payment_refunds (id, merchant_id, link_id, amount_cents, kind, reason, status, mode, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, 'COMPLETED', ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
-      .run(id, auth.merchantId, link.id, reqAmount, kind, reason, config.sandboxEnabled ? 'SIMULATED_SANDBOX' : 'LIVE', nowIso());
+      .run(id, auth.merchantId, link.id, reqAmount, kind, reason, refundStatus, config.sandboxEnabled ? 'SIMULATED_SANDBOX' : 'LIVE', nowIso());
+
+    // P0-05: Revertir proporcionalmente el cashback 2.5% para impedir arbitraje de cashback infinito.
+    const cashbackReversedCents = await reverseCashbackForRefund(
+      db,
+      auth.merchantId,
+      id,
+      reqAmount,
+      Number(link.amount_cents)
+    );
 
     // Asiento de reversa en doble partida (DEBIT === CREDIT) para mantener balance contable del ledger.
     if (paymentRow) {
@@ -526,7 +537,7 @@ paymentLinkRouter.post('/:id/refund', async (req, res) => {
       details: { refund_id: id, amount_cents: reqAmount, kind, ledger_reversed: ledgerReversed }
     });
 
-    return { ok: true, id, reqAmount, kind, remainingAfter: remaining - reqAmount, ledgerReversed };
+    return { ok: true, id, reqAmount, kind, remainingAfter: remaining - reqAmount, ledgerReversed, cashbackReversedCents, refundStatus };
   });
 
   if (!outcome.ok) return fail(res, outcome.status, outcome.code, outcome.message);
@@ -538,7 +549,8 @@ paymentLinkRouter.post('/:id/refund', async (req, res) => {
     kind: outcome.kind,
     remaining_cents: outcome.remainingAfter,
     ledger_reversed: outcome.ledgerReversed,
-    status: 'COMPLETED',
+    cashback_reversed_cents: outcome.cashbackReversedCents,
+    status: outcome.refundStatus,
     mode: config.sandboxEnabled ? 'SIMULATED_SANDBOX' : 'LIVE'
   });
 });
@@ -546,7 +558,7 @@ paymentLinkRouter.post('/:id/refund', async (req, res) => {
 // APK-021 · Disputas y contracargos (plazo 7 días, evento inmutable, alerta y evidencia)
 paymentLinkRouter.post('/:id/dispute', async (req, res) => {
   const auth = req.auth!;
-  const found = await ownedLink(req.params.id, auth.merchantId);
+  const found = await ownedLink(String(req.params.id), auth.merchantId);
   if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
   const link = await refreshStatus(found);
   if (link.status !== 'PAID') {
@@ -639,7 +651,7 @@ paymentLinkRouter.patch('/:id/customer', async (req, res) => {
 // PRD 08: emitir (activar). Repetirlo sobre un link activo devuelve lo mismo.
 paymentLinkRouter.post('/:id/issue', async (req, res) => {
   const auth = req.auth!;
-  const found = await ownedLink(req.params.id, auth.merchantId);
+  const found = await ownedLink(String(req.params.id), auth.merchantId);
   if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
   if (!linkSignatureValid(found)) return fail(res, 409, 'LINK_INVALID', 'Este link no es válido. Genera uno nuevo.');
   const link = await refreshStatus(found);
@@ -670,7 +682,7 @@ paymentLinkRouter.post('/:id/issue', async (req, res) => {
 
 paymentLinkRouter.post('/:id/cancel', async (req, res) => {
   const auth = req.auth!;
-  const found = await ownedLink(req.params.id, auth.merchantId);
+  const found = await ownedLink(String(req.params.id), auth.merchantId);
   if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
   const link = await refreshStatus(found);
   if (link.status === 'CANCELLED') return res.json(await ownerView(link));

@@ -268,6 +268,17 @@ creditRouter.post('/purchases', async (req, res) => {
       line = await db.prepare('SELECT * FROM credit_lines WHERE merchant_id = ?').get(merchant.id) as any;
     }
 
+    // P0-12: Bloquear desembolsos si la línea está congelada o suspendida.
+    if (line.status && line.status !== 'ACTIVE') {
+      res.status(403).json({
+        error: {
+          code: 'CREDIT_LINE_FROZEN',
+          message: 'Tu línea de crédito está temporalmente congelada o restringida.'
+        }
+      });
+      return null;
+    }
+
     const levelInfo = await db.prepare('SELECT * FROM credit_levels WHERE level = ?').get(line.level || 1) as any;
     const downPaymentPct = levelInfo?.down_payment_pct ?? 50;
     const downPaymentCents = Math.round((total_cents * downPaymentPct) / 100);
@@ -309,7 +320,7 @@ creditRouter.post('/purchases', async (req, res) => {
     }
 
     const purchaseId = 'pur_' + uuidv4().substring(0, 10);
-    const receiptNumber = 'KT-' + Date.now().toString().slice(-6);
+    const receiptNumber = 'KT-' + Date.now().toString(36).slice(-4).toUpperCase() + uuidv4().replace(/-/g, '').slice(0, 4).toUpperCase();
 
     await db.prepare(`
       INSERT INTO credit_purchases (id, merchant_id, line_id, provider_id, plan_code, total_cents,

@@ -63,3 +63,49 @@ export async function creditCashbackForPosSale(
 
   return cashbackCents;
 }
+
+/**
+ * Revierte proporcionalmente (clawback P0-05) el Cashback 2.5% cuando un cobro es reembolsado o rechazado.
+ * Idempotente por refundId; reduce balance_cents (piso 0 en wallet y registro inmutable 'REVERSED' en ledger).
+ */
+export async function reverseCashbackForRefund(
+  dbHandle: Pick<typeof coreDb, 'prepare'>,
+  merchantId: string,
+  refundId: string,
+  refundedAmountCents: number,
+  originalAmountCents: number,
+  timestampIso = nowIso()
+): Promise<number> {
+  if (!Number.isFinite(refundedAmountCents) || refundedAmountCents <= 0 || originalAmountCents <= 0) return 0;
+  const fullCashback = computeCashbackCents(originalAmountCents);
+  if (fullCashback <= 0) return 0;
+  const clawbackCents = Math.min(fullCashback, Math.round((refundedAmountCents / originalAmountCents) * fullCashback));
+  if (clawbackCents <= 0) return 0;
+
+  const ins = await dbHandle
+    .prepare(
+      `INSERT INTO public.cashback_ledger (id, merchant_id, kind, amount_cents, discount_bonus_cents, ref_id, description, created_at)
+       VALUES (?, ?, 'REVERSED', ?, 0, ?, ?, ?)
+       ON CONFLICT DO NOTHING`
+    )
+    .run(
+      randomId('cbkr', 8),
+      merchantId,
+      -clawbackCents,
+      refundId,
+      `Reversa cashback por reembolso de ${formatSoles(refundedAmountCents)}`,
+      timestampIso
+    );
+  if (ins.changes === 0) return 0;
+
+  await dbHandle
+    .prepare(
+      `UPDATE public.merchant_cashback_wallets
+       SET balance_cents = GREATEST(0, balance_cents - ?),
+           updated_at = ?
+       WHERE merchant_id = ?`
+    )
+    .run(clawbackCents, timestampIso, merchantId);
+
+  return clawbackCents;
+}

@@ -76,6 +76,11 @@ export function validateCustomOpenWaUrl(raw: unknown): { ok: true; url: string }
     host === 'localhost' ||
     host === '0.0.0.0' ||
     host === '::1' ||
+    host === '[::1]' ||
+    host.startsWith('[::ffff:') ||
+    host.startsWith('[fc') ||
+    host.startsWith('[fd') ||
+    host.startsWith('[fe80:') ||
     host.endsWith('.local') ||
     host.endsWith('.internal') ||
     /^127\./.test(host) ||
@@ -112,14 +117,15 @@ export function platformOpenWaEnabled(): boolean {
 export function openWaWebhookSecret(): string {
   const configured = (process.env.OPENWA_WEBHOOK_SECRET || '').trim();
   if (configured.length >= 16) return configured;
-  const fallback = (process.env.WHATSAPP_VERIFY_TOKEN || 'kuota_openwa_webhook_secret_2026').trim();
-  return fallback.length >= 16 ? fallback : `${fallback}_kuota_openwa_sec`;
+  if (config.isProd && !config.sandboxEnabled) return '';
+  return 'kuota_openwa_dev_webhook_secret_2026';
 }
 
 /** Verifica la cabecera `X-OpenWA-Signature: sha256=<hex>` sobre los bytes crudos del webhook. */
 export function verifyOpenWaSignature(rawBody: string | Buffer, signatureHeader: string | undefined): boolean {
   const explicitSecret = (process.env.OPENWA_WEBHOOK_SECRET || '').trim();
   const secret = openWaWebhookSecret();
+  if (!secret) return false;
   if (!signatureHeader) {
     if (!explicitSecret && (!config.isProd || config.sandboxEnabled)) return true;
     return false;
@@ -180,6 +186,7 @@ async function openWaFetch(
         'X-API-Key': gw.apiKey,
         ...(init.body !== undefined ? { 'Content-Type': 'application/json' } : {})
       },
+      redirect: gw.source === 'MERCHANT' ? 'error' : 'follow',
       signal: AbortSignal.timeout(init.timeoutMs ?? 12_000),
       body: init.body !== undefined ? JSON.stringify(init.body) : undefined
     });

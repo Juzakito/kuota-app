@@ -61,6 +61,8 @@ export async function verifyPlayIntegrityToken(opts: {
   token?: string;
   rooted: boolean;
   emulator: boolean;
+  expectedNonce?: string;
+  maxAgeMs?: number;
 }): Promise<PlayIntegrityVerification> {
   if (opts.rooted) {
     return { mode: 'HEURISTIC_LOCAL', verdict: 'BLOCK', reason: 'ROOTED_DEVICE' };
@@ -69,9 +71,10 @@ export async function verifyPlayIntegrityToken(opts: {
   const saRaw = process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON;
   const pkg = process.env.GOOGLE_PLAY_PACKAGE_NAME || 'pe.kuota.app';
   const isProd = process.env.NODE_ENV === 'production';
+  const strict = process.env.KUOTA_PLAY_INTEGRITY_STRICT === '1';
 
-  // C7: En producción con Play Integrity configurado, omitir el token falla cerrado (BLOCK).
-  if (isProd && saRaw && !opts.token) {
+  // C7 / P0-08: En producción con Play Integrity configurado (o modo estricto), omitir el token falla cerrado (BLOCK).
+  if (isProd && (saRaw || strict) && !opts.token) {
     return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'INTEGRITY_TOKEN_MISSING' };
   }
   if (!saRaw || !opts.token) {
@@ -93,10 +96,26 @@ export async function verifyPlayIntegrityToken(opts: {
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, any>;
     if (!res.ok) {
-      // C7: Un 4xx de Google (token forjado/inválido) bloquea; un 5xx transitorio advierte.
-      return { mode: 'GOOGLE_API', verdict: res.status >= 400 && res.status < 500 ? 'BLOCK' : 'WARN', reason: `GOOGLE_HTTP_${res.status}` };
+      // P0-08: 4xx siempre bloquea; 5xx bloquea en modo estricto.
+      return {
+        mode: 'GOOGLE_API',
+        verdict: (res.status >= 400 && res.status < 500) || strict ? 'BLOCK' : 'WARN',
+        reason: `GOOGLE_HTTP_${res.status}`
+      };
     }
     const payload = json.tokenPayloadExternal ?? {};
+    const reqDetails = payload.requestDetails ?? {};
+    if (reqDetails.requestPackageName && reqDetails.requestPackageName !== pkg) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'PACKAGE_NAME_MISMATCH' };
+    }
+    if (opts.expectedNonce && reqDetails.nonce !== opts.expectedNonce) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'NONCE_MISMATCH' };
+    }
+    const tsMillis = Number(reqDetails.timestampMillis || 0);
+    const maxAgeMs = opts.maxAgeMs ?? 120_000;
+    if (tsMillis > 0 && Math.abs(Date.now() - tsMillis) > maxAgeMs) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'INTEGRITY_TOKEN_STALE' };
+    }
     const appVerdict: string = payload.appIntegrity?.appRecognitionVerdict ?? 'UNKNOWN';
     const deviceVerdicts: string[] = payload.deviceIntegrity?.deviceRecognitionVerdict ?? [];
     const deviceOk =
@@ -107,9 +126,10 @@ export async function verifyPlayIntegrityToken(opts: {
       mode: 'GOOGLE_API',
       verdict: deviceOk && appOk ? 'PASS' : 'BLOCK',
       app_verdict: appVerdict,
-      device_verdicts: deviceVerdicts
+      device_verdicts: deviceVerdicts,
+      reason: deviceOk && appOk ? undefined : `APP=${appVerdict};DEV=${deviceVerdicts.join(',')}`
     };
   } catch (e: any) {
-    return { mode: 'GOOGLE_API', verdict: 'WARN', reason: e?.message || 'INTEGRITY_CHECK_ERROR' };
+    return { mode: 'GOOGLE_API', verdict: strict ? 'BLOCK' : 'WARN', reason: e?.message || 'INTEGRITY_CHECK_ERROR' };
   }
 }

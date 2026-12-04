@@ -18,7 +18,7 @@ import { KuotaBiometric } from './plugins/kuotaBiometric';
 import { AppLockOverlay } from './components/AppLockOverlay';
 import { AppUpdateOverlay } from './components/AppUpdateOverlay';
 import { KuotaNotifications, type NotificationTapPayload } from './plugins/kuotaNotifications';
-import { loginWithBiometric } from './services/biometricPin';
+import { forgetBiometric, loginWithBiometric } from './services/biometricPin';
 import { verifyDeviceBeforeCharge } from './plugins/kuotaIntegrity';
 import { useSecureScreen } from './plugins/kuotaSecure';
 import {
@@ -235,9 +235,12 @@ function AppShell() {
     clearListenerState();
     clearAllSwr();
     vaultClearAll();
-    void KuotaBiometric.disable().catch(() => {});
+    void forgetBiometric().catch(() => {});
     try {
       localStorage.removeItem('kuota.recent_contacts');
+      localStorage.removeItem('kuota.v2.commerce_onboarding_draft');
+      localStorage.removeItem('kuota.notified_inbox_ids');
+      sessionStorage.removeItem('kuota.v2.commerce_onboarding_draft');
     } catch {
       /* sin almacenamiento */
     }
@@ -312,7 +315,7 @@ function AppShell() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
     const check = () => {
-      if (!getMerchantId()) return;
+      if (!getMerchantId() || document.visibilityState === 'hidden') return;
       apiRequest('/auth/me').catch((err: any) => {
         if (err?.status === 404 || err?.status === 401 || err?.code === 'SESSION_EXPIRED' || err?.code === 'NOT_AUTHENTICATED') {
           handleLogout();
@@ -320,7 +323,7 @@ function AppShell() {
       });
     };
     check();
-    const timer = window.setInterval(check, 45_000);
+    const timer = window.setInterval(check, 120_000);
     const sub = NativeApp.addListener('appStateChange', ({ isActive }) => {
       if (isActive) check();
     });
@@ -602,7 +605,7 @@ function AppShell() {
     };
 
     const pollInbox = async () => {
-      if (!getMerchantId() || appMode !== 'commerce') return;
+      if (!getMerchantId() || appMode !== 'commerce' || document.visibilityState === 'hidden') return;
       try {
         const res = await v2Api.getNotificationsInbox();
         const items = Array.isArray(res?.items) ? res.items : [];
@@ -644,7 +647,7 @@ function AppShell() {
     };
 
     void pollInbox();
-    const interval = window.setInterval(() => void pollInbox(), 15_000);
+    const interval = window.setInterval(() => void pollInbox(), 30_000);
     const sub = Capacitor.isNativePlatform()
       ? NativeApp.addListener('appStateChange', ({ isActive }) => {
           if (isActive) void pollInbox();
@@ -655,7 +658,7 @@ function AppShell() {
       window.clearInterval(interval);
       sub?.then((h) => h.remove());
     };
-  }, [appMode, currentScreen]);
+  }, [appMode]);
 
   const enterCommerce = () => {
     setAppMode('commerce');
@@ -1166,8 +1169,8 @@ function AppShell() {
         </PhoneSimulator>
       </div>
 
-      {/* Panel de vista previa desktop (no se muestra en Android/móvil) */}
-      {!device && (
+      {/* Panel de vista previa desktop: solo en desarrollo (tree-shaked en producción, P1-09) */}
+      {import.meta.env.DEV && !device && (
         <div className="w-full max-w-md bg-slate-800/90 backdrop-blur rounded-3xl p-5 border border-slate-700 text-white shadow-2xl space-y-4">
           <div className="flex items-center justify-between border-b border-slate-700 pb-3">
             <div className="flex items-center gap-2">

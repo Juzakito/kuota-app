@@ -59,8 +59,8 @@ object KuotaBackgroundAuth {
         }
     }
 
-    private fun encrypt(plain: String): String {
-        val key = getOrCreateKey() ?: return "plain:" + Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+    private fun encrypt(plain: String): String? {
+        val key = getOrCreateKey() ?: return null
         return try {
             val cipher = Cipher.getInstance("AES/GCM/NoPadding")
             cipher.init(Cipher.ENCRYPT_MODE, key)
@@ -71,15 +71,14 @@ object KuotaBackgroundAuth {
             System.arraycopy(ct, 0, combined, iv.size, ct.size)
             "gcm:" + Base64.encodeToString(combined, Base64.NO_WRAP)
         } catch (_: Exception) {
-            "plain:" + Base64.encodeToString(plain.toByteArray(Charsets.UTF_8), Base64.NO_WRAP)
+            null
         }
     }
 
     private fun decrypt(stored: String): String? {
         return try {
-            if (stored.startsWith("plain:")) {
-                String(Base64.decode(stored.removePrefix("plain:"), Base64.NO_WRAP), Charsets.UTF_8)
-            } else if (stored.startsWith("gcm:")) {
+            // P0-10: Rechazar formatos en texto plano ("plain:") y exigir cifrado AES-GCM en Keystore.
+            if (stored.startsWith("gcm:")) {
                 val key = getOrCreateKey() ?: return null
                 val raw = Base64.decode(stored.removePrefix("gcm:"), Base64.NO_WRAP)
                 if (raw.size <= 12) return null
@@ -106,9 +105,10 @@ object KuotaBackgroundAuth {
             put("deviceId", cfg.deviceId)
             put("appVersionCode", cfg.appVersionCode)
         }.toString()
+        val encrypted = encrypt(json) ?: return
         ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(KEY_PAYLOAD, encrypt(json))
+            .putString(KEY_PAYLOAD, encrypted)
             .apply()
     }
 
@@ -128,7 +128,7 @@ object KuotaBackgroundAuth {
                 merchantToken = merchantToken,
                 refreshToken = obj.optString("refreshToken", ""),
                 deviceId = obj.optString("deviceId", ""),
-                appVersionCode = obj.optString("appVersionCode", "18")
+                appVersionCode = obj.optString("appVersionCode", "28")
             )
         } catch (_: Exception) {
             null

@@ -255,10 +255,17 @@ internalRouter.post('/sessions/revoke', async (req, res, next) => {
 async function handleRevokeSessions(req: Request, res: import('express').Response) {
   const merchantId = req.body?.merchant_id;
   let closed: number;
+  const now = nowIso();
   if (typeof merchantId === 'string') {
     closed = await revokeSessions(merchantId);
+    await db.prepare('UPDATE merchant_devices SET identity_token_hash = NULL, identity_token_expires_at = NULL WHERE merchant_id = ?').run(merchantId);
+    await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(now, merchantId);
+    await db.prepare('UPDATE biometric_keys SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(now, merchantId);
   } else if (req.body?.all === true) {
-    closed = (await db.prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE revoked_at IS NULL').run(nowIso())).changes;
+    closed = (await db.prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE revoked_at IS NULL').run(now)).changes;
+    await db.prepare('UPDATE merchant_devices SET identity_token_hash = NULL, identity_token_expires_at = NULL WHERE identity_token_hash IS NOT NULL').run();
+    await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE revoked_at IS NULL').run(now);
+    await db.prepare('UPDATE biometric_keys SET revoked_at = ? WHERE revoked_at IS NULL').run(now);
   } else {
     return fail(res, 422, 'TARGET_REQUIRED', 'Indica merchant_id o all: true.');
   }
@@ -501,9 +508,9 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   ];
   const secretsInEnv = coreSecretsEnv.filter((k) => (process.env[k] || '').length >= 32).length;
   const diditReady = Boolean(process.env.DIDIT_API_KEY && process.env.DIDIT_WEBHOOK_SECRET && process.env.DIDIT_WORKFLOW_ID);
-  const playIntegrityReady = Boolean(process.env.KUOTA_PLAY_INTEGRITY_KEY);
-  const sunatOseReady = Boolean(process.env.KUOTA_SUNAT_TOKEN || process.env.NUBEFACT_TOKEN || process.env.KUOTA_OSE_TOKEN);
-  const openwaReady = Boolean(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL);
+  const playIntegrityReady = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON);
+  const sunatOseReady = Boolean(process.env.NUBEFACT_API_URL && process.env.NUBEFACT_API_TOKEN);
+  const openwaReady = Boolean(process.env.OPENWA_BASE_URL && process.env.OPENWA_API_KEY);
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
   const paymentsDbIsolated = Boolean(process.env.PAYMENTS_DATABASE_URL);
   const dualControlEnabled = Boolean(process.env.KUOTA_ADMIN_SECOND_TOKEN || process.env.KUOTA_REQUIRE_DUAL_CONTROL === '1');
