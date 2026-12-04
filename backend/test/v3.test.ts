@@ -2435,5 +2435,84 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       byoHeaders
     );
     assert.equal(deniedAfterRevoke.status, 401);
+
+    // ── Handshake completo MCP Streamable HTTP (Claude.ai / ChatGPT) en /mcp y /api/v1/mcp ──
+    const optRes = await fetch(`${origin}/mcp`, {
+      method: 'OPTIONS',
+      headers: { Origin: 'https://claude.ai', 'Access-Control-Request-Method': 'POST' }
+    });
+    assert.equal(optRes.status, 204);
+    assert.equal(optRes.headers.get('access-control-allow-origin'), 'https://claude.ai');
+    assert.ok(String(optRes.headers.get('access-control-expose-headers') || '').includes('Mcp-Session-Id'));
+
+    const initRes = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 0,
+        method: 'initialize',
+        params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
+      })
+    });
+    assert.equal(initRes.status, 200);
+    const mcpSessionId = initRes.headers.get('mcp-session-id') || '';
+    assert.ok(mcpSessionId.startsWith('mcp_'));
+    const initJson = (await initRes.json()) as Json;
+    assert.equal(initJson.id, 0);
+    assert.equal(initJson.result.protocolVersion, '2025-06-18');
+
+    // notifications/initialized debe responder 202 Accepted (nunca 400)
+    for (const mcpPath of ['/mcp', '/api/v1/mcp']) {
+      const notifRes = await fetch(`${origin}${mcpPath}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': mcpSessionId },
+        body: JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })
+      });
+      assert.equal(notifRes.status, 202, `${mcpPath} notifications/initialized debe devolver 202`);
+    }
+
+    // ping, resources/list, resources/read, prompts/list y lote JSON-RPC
+    const batchRes = await fetch(`${origin}/mcp`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'Mcp-Session-Id': mcpSessionId },
+      body: JSON.stringify([
+        { jsonrpc: '2.0', id: 1, method: 'ping' },
+        { jsonrpc: '2.0', id: 2, method: 'resources/list' },
+        { jsonrpc: '2.0', id: 3, method: 'resources/read', params: { uri: 'kuota://ucp' } },
+        { jsonrpc: '2.0', id: 4, method: 'prompts/list' },
+        { jsonrpc: '2.0', id: 5, method: 'tools/list' }
+      ])
+    });
+    assert.equal(batchRes.status, 200);
+    const batchJson = (await batchRes.json()) as Json[];
+    assert.equal(batchJson.length, 5);
+    assert.equal(batchJson[0].id, 1);
+    assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
+    assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
+    assert.ok(batchJson[3].result.prompts.length >= 1);
+    assert.equal(batchJson[4].result.tools.length, 14);
+
+    // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
+    const mcpSseAc = new AbortController();
+    try {
+      const sseMcp = await fetch(`${origin}/mcp`, {
+        headers: { Accept: 'text/event-stream', 'Mcp-Session-Id': mcpSessionId },
+        signal: mcpSseAc.signal
+      });
+      assert.equal(sseMcp.status, 200);
+      assert.ok(String(sseMcp.headers.get('content-type') || '').includes('text/event-stream'));
+      const reader = sseMcp.body!.getReader();
+      const first = await reader.read();
+      const chunkText = new TextDecoder().decode(first.value);
+      assert.ok(chunkText.includes('kuota-mcp-streamable-http-ready'));
+    } finally {
+      mcpSseAc.abort();
+      closeAllPaymentStreams();
+    }
+
+    // DELETE /mcp cierra sesión limpiamente con 204
+    const delMcp = await fetch(`${origin}/mcp`, { method: 'DELETE', headers: { 'Mcp-Session-Id': mcpSessionId } });
+    assert.equal(delMcp.status, 204);
   });
 });

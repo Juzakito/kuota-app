@@ -25,6 +25,7 @@ import {
   type DeliveryType
 } from '../services/agenticCommerce.service.js';
 import { validateAndDebitAp2Mandate } from '../services/ap2Mandate.service.js';
+import { onStreamShutdown } from '../services/paymentEventsBus.js';
 import { requestOrigin } from './store.routes.js';
 
 export const ucpRouter = Router();
@@ -746,7 +747,8 @@ wellKnownUcpRouter.get('/', (req, res) => {
       order_status: `${origin}/api/v1/ucp/orders/{id}`,
       order_cancel: `${origin}/api/v1/ucp/orders/{id}/cancel`,
       agent_register: `${origin}/api/v1/ucp/agents/register`,
-      mcp_server: `${origin}/api/v1/mcp`
+      mcp_server: `${origin}/api/v1/mcp`,
+      mcp_streamable_http: `${origin}/mcp`
     },
     operations: [
       'search_merchants',
@@ -1078,57 +1080,301 @@ const MCP_TOOLS = [
   }
 ];
 
-mcpRouter.get('/', (_req, res) => {
+const SUPPORTED_MCP_VERSIONS = new Set(['2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25']);
+
+// CORS y cabeceras estándar MCP Streamable HTTP (Claude.ai, ChatGPT, Grok, MCP Inspector)
+mcpRouter.use((req, res, next) => {
+  const reqOrigin = headerString(req, 'origin');
+  res.setHeader('Access-Control-Allow-Origin', reqOrigin || '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, Authorization, X-Kuota-Agent-Key, X-Agent-Name, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID'
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version');
+  res.setHeader('Vary', 'Origin, Accept');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+mcpRouter.get('/', (req, res) => {
+  const accept = (headerString(req, 'accept') || '').toLowerCase();
+  const wantsSse = accept.includes('text/event-stream') && !accept.includes('text/html');
+  if (wantsSse) {
+    const incomingSid = headerString(req, 'mcp-session-id');
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.setHeader('MCP-Protocol-Version', '2025-06-18');
+    if (incomingSid) res.setHeader('Mcp-Session-Id', incomingSid);
+    res.flushHeaders?.();
+    res.write(': kuota-mcp-streamable-http-ready\n\n');
+
+    const heartbeat = setInterval(() => {
+      if (!res.writableEnded) res.write(': ping\n\n');
+    }, 20_000);
+    heartbeat.unref?.();
+
+    let closed = false;
+    const cleanup = () => {
+      if (closed) return;
+      closed = true;
+      clearInterval(heartbeat);
+      unsubShut();
+      if (!res.writableEnded) res.end();
+    };
+    const unsubShut = onStreamShutdown(cleanup);
+    req.on('close', cleanup);
+    req.on('aborted', cleanup);
+    return;
+  }
+
+  res.setHeader('MCP-Protocol-Version', '2025-06-18');
   res.json({
     server: 'kuota-agentic-commerce-mcp',
+    version: '5.0.0',
     protocolVersion: '2025-06-18',
-    transport: 'http-jsonrpc',
+    transport: 'streamable-http',
+    endpoints: ['/api/v1/mcp', '/mcp'],
     tools: MCP_TOOLS.map((t) => t.name)
   });
 });
 
-mcpRouter.post('/', agentPublicLimiter, async (req, res) => {
-  const rpcId = req.body?.id ?? null;
-  const method = String(req.body?.method || '');
+mcpRouter.delete('/', (_req, res) => {
+  res.status(204).end();
+});
+
+async function handleMcpRpcItem(
+  msg: Record<string, any>,
+  req: Request
+): Promise<{ notification: true } | { notification: false; httpStatus?: number; sessionId?: string; protocolVersion?: string; payload: Record<string, unknown> }> {
+  const hasId = msg && Object.prototype.hasOwnProperty.call(msg, 'id') && msg.id !== undefined;
+  const rpcId = hasId ? msg.id : null;
+  const method = typeof msg?.method === 'string' ? msg.method : '';
+
+  // Notificaciones JSON-RPC 2.0 (ej. notifications/initialized, notifications/cancelled): 202 Accepted sin cuerpo
+  if (!hasId || method.startsWith('notifications/')) {
+    return { notification: true };
+  }
 
   if (method === 'initialize') {
-    return res.json({
-      jsonrpc: '2.0',
-      id: rpcId,
-      result: {
-        protocolVersion: '2025-06-18',
-        serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.0.0' },
-        capabilities: { tools: {} }
+    const requestedVer = typeof msg?.params?.protocolVersion === 'string' ? msg.params.protocolVersion : '';
+    const protocolVersion = SUPPORTED_MCP_VERSIONS.has(requestedVer) ? requestedVer : '2025-06-18';
+    const sessionId = headerString(req, 'mcp-session-id') || `mcp_${randomToken(16)}`;
+    return {
+      notification: false,
+      sessionId,
+      protocolVersion,
+      payload: {
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          protocolVersion,
+          capabilities: {
+            tools: { listChanged: false },
+            resources: { listChanged: false },
+            prompts: { listChanged: false }
+          },
+          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.0.0' },
+          instructions:
+            'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, abrir y completar checkouts con estado (360 Pay o mandatos delegados AP2) y consultar pedidos.'
+        }
       }
-    });
+    };
+  }
+
+  if (method === 'ping') {
+    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: {} } };
   }
 
   if (method === 'tools/list') {
-    return res.json({ jsonrpc: '2.0', id: rpcId, result: { tools: MCP_TOOLS } });
+    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: { tools: MCP_TOOLS } } };
+  }
+
+  if (method === 'resources/list') {
+    return {
+      notification: false,
+      payload: {
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          resources: [
+            {
+              uri: 'kuota://ucp',
+              name: 'Kuota UCP Discovery',
+              description: 'Manifiesto Universal Commerce Protocol v5.0 de Kuota Agentic Commerce Perú',
+              mimeType: 'application/json'
+            }
+          ]
+        }
+      }
+    };
+  }
+
+  if (method === 'resources/templates/list') {
+    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: { resourceTemplates: [] } } };
+  }
+
+  if (method === 'resources/read') {
+    const uri = String(msg?.params?.uri || '');
+    if (uri === 'kuota://ucp') {
+      const origin = requestOrigin(req);
+      return {
+        notification: false,
+        payload: {
+          jsonrpc: '2.0',
+          id: rpcId,
+          result: {
+            contents: [
+              {
+                uri: 'kuota://ucp',
+                mimeType: 'application/json',
+                text: JSON.stringify({
+                  protocol: 'ucp/2026-01',
+                  version: '5.0.0',
+                  platform: 'Kuota Agentic Commerce',
+                  country: 'PE',
+                  currency: 'PEN',
+                  mcp_endpoints: [`${origin}/api/v1/mcp`, `${origin}/mcp`],
+                  ucp_discovery: `${origin}/.well-known/ucp`,
+                  tools: MCP_TOOLS.map((t) => t.name)
+                })
+              }
+            ]
+          }
+        }
+      };
+    }
+    return {
+      notification: false,
+      payload: { jsonrpc: '2.0', id: rpcId, error: { code: -32002, message: `Recurso no encontrado: ${uri}` } }
+    };
+  }
+
+  if (method === 'prompts/list') {
+    return {
+      notification: false,
+      payload: {
+        jsonrpc: '2.0',
+        id: rpcId,
+        result: {
+          prompts: [
+            {
+              name: 'comprar_en_kuota',
+              description: 'Busca comercios y productos con stock real en Kuota Perú dentro de un presupuesto y crea un checkout.',
+              arguments: [{ name: 'pedido', description: 'Qué busca el comprador, presupuesto y distrito', required: true }]
+            }
+          ]
+        }
+      }
+    };
+  }
+
+  if (method === 'prompts/get') {
+    const promptName = String(msg?.params?.name || '');
+    if (promptName === 'comprar_en_kuota') {
+      const pedido = String(msg?.params?.arguments?.pedido || 'productos disponibles');
+      return {
+        notification: false,
+        payload: {
+          jsonrpc: '2.0',
+          id: rpcId,
+          result: {
+            description: 'Flujo guiado de compra agéntica en Kuota Perú',
+            messages: [
+              {
+                role: 'user',
+                content: {
+                  type: 'text',
+                  text: `Usa search_merchants y search_catalog para encontrar las mejores opciones verificadas en Kuota Perú para: "${pedido}". Luego cotiza con create_checkout antes de confirmar.`
+                }
+              }
+            ]
+          }
+        }
+      };
+    }
+    return {
+      notification: false,
+      payload: { jsonrpc: '2.0', id: rpcId, error: { code: -32602, message: `Prompt no encontrado: ${promptName}` } }
+    };
+  }
+
+  if (method === 'logging/setLevel') {
+    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: {} } };
   }
 
   if (method === 'tools/call') {
     const resolved = await resolveExternalAgent(req, 'MCP');
     if (!resolved.ok) {
-      return res.status(resolved.status).json({
+      return {
+        notification: false,
+        httpStatus: resolved.status,
+        payload: {
+          jsonrpc: '2.0',
+          id: rpcId,
+          error: { code: -32001, message: resolved.message, data: { code: resolved.code } }
+        }
+      };
+    }
+    const toolName = String(msg?.params?.name || '');
+    const toolArgs = (msg?.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Record<string, any>;
+    const r = await runAgentOperation(toolName, toolArgs, requestOrigin(req), resolved.agent);
+    return {
+      notification: false,
+      payload: {
         jsonrpc: '2.0',
         id: rpcId,
-        error: { code: -32001, message: resolved.message, data: { code: resolved.code } }
-      });
-    }
-    const toolName = String(req.body?.params?.name || '');
-    const toolArgs = (req.body?.params?.arguments && typeof req.body.params.arguments === 'object' ? req.body.params.arguments : {}) as Record<string, any>;
-    const r = await runAgentOperation(toolName, toolArgs, requestOrigin(req), resolved.agent);
-    return res.json({
-      jsonrpc: '2.0',
-      id: rpcId,
-      result: {
-        isError: r.status >= 400,
-        content: [{ type: 'text', text: JSON.stringify(r.body) }],
-        structuredContent: r.body
+        result: {
+          isError: r.status >= 400,
+          content: [{ type: 'text', text: JSON.stringify(r.body) }],
+          structuredContent: r.body
+        }
       }
-    });
+    };
   }
 
-  res.status(400).json({ jsonrpc: '2.0', id: rpcId, error: { code: -32601, message: `Método MCP no soportado: ${method}` } });
+  return {
+    notification: false,
+    payload: { jsonrpc: '2.0', id: rpcId, error: { code: -32601, message: `Método MCP no soportado: ${method}` } }
+  };
+}
+
+mcpRouter.post('/', agentPublicLimiter, async (req, res) => {
+  const body = req.body;
+  if (!body || typeof body !== 'object') {
+    return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Solicitud JSON-RPC 2.0 inválida.' } });
+  }
+
+  const incomingSid = headerString(req, 'mcp-session-id');
+  const incomingVer = headerString(req, 'mcp-protocol-version') || '';
+  if (incomingSid) res.setHeader('Mcp-Session-Id', incomingSid);
+  res.setHeader('MCP-Protocol-Version', SUPPORTED_MCP_VERSIONS.has(incomingVer) ? incomingVer : '2025-06-18');
+
+  if (Array.isArray(body)) {
+    if (body.length === 0) {
+      return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Lote JSON-RPC vacío.' } });
+    }
+    const responses: Array<Record<string, unknown>> = [];
+    for (const item of body) {
+      const out = await handleMcpRpcItem(item, req);
+      if (!out.notification) {
+        if (out.sessionId) res.setHeader('Mcp-Session-Id', out.sessionId);
+        if (out.protocolVersion) res.setHeader('MCP-Protocol-Version', out.protocolVersion);
+        responses.push(out.payload);
+      }
+    }
+    if (responses.length === 0) return res.status(202).end();
+    return res.status(200).json(responses);
+  }
+
+  const out = await handleMcpRpcItem(body as Record<string, any>, req);
+  if (out.notification) {
+    return res.status(202).end();
+  }
+  if (out.sessionId) res.setHeader('Mcp-Session-Id', out.sessionId);
+  if (out.protocolVersion) res.setHeader('MCP-Protocol-Version', out.protocolVersion);
+  return res.status(out.httpStatus ?? 200).json(out.payload);
 });

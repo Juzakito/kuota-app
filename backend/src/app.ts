@@ -229,8 +229,9 @@ export async function createApp() {
   app.use('/studio', studioPageRouter);
   // v5.0 · Kuota Agentic Commerce landing interactiva (/agentic · demo MCP/UCP/AP2 + alta de comercios)
   app.use('/agentic', agenticLandingRouter);
-  // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp)
+  // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp) y alias raíz Streamable HTTP MCP (/mcp)
   app.use('/.well-known/ucp', wellKnownUcpRouter);
+  app.use('/mcp', mcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
   app.use('/ops', opsPageRouter);
   // Privacidad, Términos y Libro de Reclamaciones (páginas públicas + POST /api/v1/complaints)

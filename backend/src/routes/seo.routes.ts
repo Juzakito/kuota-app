@@ -126,6 +126,7 @@ seoRouter.get('/robots.txt', (req, res) => {
       'Allow: /tienda/',
       'Allow: /agentic',
       'Allow: /brand/',
+      'Allow: /mcp',
       'Allow: /.well-known/ucp',
       'Disallow: /api/',
       'Disallow: /ops',
