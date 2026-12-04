@@ -22,6 +22,7 @@ import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 import { creditCashbackForPosSale } from './cashback.service.js';
 import { emitMerchantSync } from './paymentEventsBus.js';
+import { enqueueOutboxJob } from './resilience.service.js';
 
 export type OrderChannel = 'WEB' | 'WHATSAPP' | 'KUOTA_AGENT' | 'EXTERNAL_AGENT' | 'WEB_STORE' | 'BUYER_AGENT' | 'WHATSAPP_CATALOG';
 export type DeliveryType = 'PICKUP' | 'LOCAL' | 'PROVINCE';
@@ -871,13 +872,19 @@ export async function confirmAgenticOrderPayment(
       ts
     );
 
-  // Si hay teléfono del comprador, avisamos por WhatsApp con código de entrega y boleta
+  // Si hay teléfono del comprador, encolamos aviso WhatsApp durable (Outbox con reintentos exponenciales)
   if (order.buyer_phone) {
     const waMsg = `¡Pago confirmado en ${merchantRow?.business_name || 'Kuota'}! Pedido ${orderId} por ${formatSoles(totalCents)}.${boletaNumber ? ` Boleta: ${boletaNumber}.` : ''} Tu código de entrega es: ${order.delivery_code}.`;
-    await sendWhatsAppText(String(order.buyer_phone), waMsg).catch(() => {});
+    await enqueueOutboxJob({
+      jobType: 'WHATSAPP_BUYER_STATUS_ALERT',
+      dedupeKey: `wa_buyer_paid:${orderId}`,
+      merchantId: String(order.merchant_id),
+      payload: { phone: String(order.buyer_phone), message: waMsg, order_id: orderId },
+      runImmediately: true
+    }).catch(() => {});
   }
 
-  // Kuota v5.0 Naked Commerce · Aviso operativo al WhatsApp del comercio para aprobar/rechazar sin abrir la app
+  // Kuota v5.0/v5.1 Naked Commerce · Aviso operativo al WhatsApp del comercio vía cola Outbox durable
   const storeWaRow = (await db
     .prepare('SELECT whatsapp_phone, merchant_wa_approval_enabled FROM merchant_stores WHERE merchant_id = ? LIMIT 1')
     .get(order.merchant_id)) as { whatsapp_phone?: string | null; merchant_wa_approval_enabled?: boolean } | undefined;
@@ -887,7 +894,13 @@ export async function confirmAgenticOrderPayment(
   const ownerWaPhone = storeWaRow?.whatsapp_phone || merchantPhoneRow?.phone || null;
   if (ownerWaPhone && storeWaRow?.merchant_wa_approval_enabled !== false) {
     const ownerMsg = `Nuevo pedido Kuota ${orderId} (${channelLabel}) por ${formatSoles(totalCents)}. Cliente: ${order.buyer_name || 'Cliente'}. Ítems: ${concept}.${boletaNumber ? ` Boleta: ${boletaNumber}.` : ''} Responde "ACEPTAR ${orderId}" (o 1) para confirmar, o "RECHAZAR ${orderId} motivo" (o 2) para rechazar.`;
-    await sendWhatsAppText(String(ownerWaPhone), ownerMsg).catch(() => {});
+    await enqueueOutboxJob({
+      jobType: 'WHATSAPP_MERCHANT_ORDER_ALERT',
+      dedupeKey: `wa_merchant_order:${orderId}`,
+      merchantId: String(order.merchant_id),
+      payload: { phone: String(ownerWaPhone), message: ownerMsg, order_id: orderId },
+      runImmediately: true
+    }).catch(() => {});
     await db.prepare('UPDATE store_orders SET wa_approval_notified_at = ? WHERE id = ?').run(ts, orderId).catch(() => {});
   }
 

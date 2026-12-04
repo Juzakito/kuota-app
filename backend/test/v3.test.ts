@@ -21,7 +21,15 @@ const { useTestDatabase } = await import('./helpers.js');
 const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
+const { db } = await import('../src/db/database.js');
 const { closeAllPaymentStreams } = await import('../src/services/paymentEventsBus.js');
+const {
+  enqueueOutboxJob,
+  processPendingOutboxJobs,
+  reapExpiredAgenticCheckoutsAndOrders,
+  registerOutboxHandler,
+  withLeaderLock
+} = await import('../src/services/resilience.service.js');
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
 const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
 const { processIncomingWhatsAppMessage } = await import('../src/services/agentInbound.service.js');
@@ -835,9 +843,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 14);
+    assert.equal(wkJson.operations.length, 18);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 14 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 18 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -845,7 +853,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 14);
+    assert.equal(mcpList.body.result.tools.length, 18);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2178,11 +2186,13 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.0.0');
+    assert.equal(wkJson.version, '5.1.0');
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
-    assert.equal(wkJson.operations.length, 14);
+    assert.equal(wkJson.capabilities?.merchant_admin_mcp, true);
+    assert.equal(wkJson.capabilities?.mcp_idempotency, true);
+    assert.equal(wkJson.operations.length, 18);
 
     // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
     const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
@@ -2491,7 +2501,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
     assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
     assert.ok(batchJson[3].result.prompts.length >= 1);
-    assert.equal(batchJson[4].result.tools.length, 14);
+    assert.equal(batchJson[4].result.tools.length, 18);
 
     // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
     const mcpSseAc = new AbortController();
@@ -2514,5 +2524,170 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // DELETE /mcp cierra sesión limpiamente con 204
     const delMcp = await fetch(`${origin}/mcp`, { method: 'DELETE', headers: { 'Mcp-Session-Id': mcpSessionId } });
     assert.equal(delMcp.status, 204);
+  });
+
+  test('v5.1 Resiliencia, Escalabilidad y Admin MCP · Leader Lock, Cola Outbox/DLQ, Reaper stock expirado, Idempotencia MCP y Conector Comercio (kmc_)', async () => {
+    // 1. Leader Lock distribuido (pg_try_advisory_xact_lock)
+    const lk = await withLeaderLock('test:v5_1_leader', async () => 'acquired-ok');
+    assert.equal(lk.acquired, true);
+    assert.equal(lk.result, 'acquired-ok');
+
+    // 2. Cola Outbox durable: deduplicación, reintento exponencial y Dead Letter Queue
+    let flakyCalls = 0;
+    registerOutboxHandler('TEST_FLAKY_JOB', async () => {
+      flakyCalls++;
+      if (flakyCalls === 1) throw new Error('Gateway timeout transitorio');
+    });
+    registerOutboxHandler('TEST_ALWAYS_FAIL', async () => {
+      throw new Error('Error permanente de prueba');
+    });
+
+    const j1 = await enqueueOutboxJob({ jobType: 'TEST_FLAKY_JOB', dedupeKey: 'dedupe:flaky:1', payload: { ok: 1 }, maxAttempts: 3 });
+    assert.equal(j1.enqueued, true);
+    const j1Dup = await enqueueOutboxJob({ jobType: 'TEST_FLAKY_JOB', dedupeKey: 'dedupe:flaky:1', payload: { ok: 1 }, maxAttempts: 3 });
+    assert.equal(j1Dup.enqueued, false);
+
+    const run1 = await processPendingOutboxJobs(20);
+    assert.ok(run1.retried >= 1);
+    // Adelantar next_run_at del job en reintento y volver a procesar -> debe pasar a COMPLETED
+    await db.prepare("UPDATE async_outbox_jobs SET next_run_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(j1.id);
+    const run2 = await processPendingOutboxJobs(20);
+    assert.ok(run2.completed >= 1);
+    const j1Row = (await db.prepare('SELECT status, attempts FROM async_outbox_jobs WHERE id = ?').get(j1.id)) as Record<string, any>;
+    assert.equal(j1Row.status, 'COMPLETED');
+    assert.equal(Number(j1Row.attempts), 2);
+
+    const jDead = await enqueueOutboxJob({ jobType: 'TEST_ALWAYS_FAIL', dedupeKey: 'dedupe:dead:1', payload: {}, maxAttempts: 1 });
+    await processPendingOutboxJobs(20);
+    const deadRow = (await db.prepare('SELECT status, last_error FROM async_outbox_jobs WHERE id = ?').get(jDead.id)) as Record<string, any>;
+    assert.equal(deadRow.status, 'DEAD');
+    assert.ok(String(deadRow.last_error).includes('permanente'));
+
+    // 3. Reaper automático de pedidos abandonados: libera reserved_stock atómicamente
+    await call('PUT', `/store/me/products/${prodCasacaId}`, { stock: 10, visible: true, agent_excluded: false }, merchantA.headers);
+    const abandonedOrd = await call('POST', `/store/public/${storeSlug}/orders`, {
+      items: [{ product_id: prodCasacaId, qty: 3 }],
+      buyer_name: 'Cliente Abandonado',
+      buyer_phone: '911223344',
+      delivery_type: 'PICKUP',
+      payment_method: 'PAY360_COUPON',
+      channel: 'WEB'
+    });
+    assert.equal(abandonedOrd.status, 201);
+    const beforeReap = await call('GET', '/store/me/products', undefined, merchantA.headers);
+    const reservedBefore = Number(beforeReap.body.items.find((p: Json) => p.product_id === prodCasacaId)?.reserved_stock || 0);
+    assert.ok(reservedBefore >= 3);
+
+    // Simular vencimiento del pedido
+    await db.prepare("UPDATE store_orders SET expires_at = '2020-01-01T00:00:00.000Z' WHERE id = ?").run(abandonedOrd.body.id);
+    const reaped = await reapExpiredAgenticCheckoutsAndOrders();
+    assert.ok(reaped.expired_orders >= 1);
+    assert.ok(reaped.released_units >= 3);
+
+    const afterReap = await call('GET', '/store/me/products', undefined, merchantA.headers);
+    const reservedAfter = Number(afterReap.body.items.find((p: Json) => p.product_id === prodCasacaId)?.reserved_stock || 0);
+    assert.equal(reservedAfter, reservedBefore - 3);
+
+    // 4. Conector personal MCP de comercio (kmc_...) con PIN + 4 herramientas Admin MCP + Idempotencia persistente
+    const badMcpConn = await call('POST', '/store/me/mcp-connectors', { client_name: 'Claude Comercio', pin: '000000' }, merchantA.headers);
+    assert.equal(badMcpConn.status, 401);
+
+    const okMcpConn = await call('POST', '/store/me/mcp-connectors', { client_name: 'Claude Comercio', pin: PIN }, merchantA.headers);
+    assert.equal(okMcpConn.status, 201);
+    const kmcToken = String(okMcpConn.body.token || '');
+    const kmcId = String(okMcpConn.body.connector?.id || '');
+    assert.ok(kmcToken.startsWith('kmc_'));
+    const kmcHeaders = { Authorization: `Bearer ${kmcToken}` };
+
+    const getSt = await call('POST', '/mcp', { jsonrpc: '2.0', id: 201, method: 'tools/call', params: { name: 'merchant_get_store', arguments: {} } }, kmcHeaders);
+    assert.equal(getSt.status, 200);
+    assert.equal(getSt.body.result.isError, false);
+    assert.equal(getSt.body.result.structuredContent.store.slug, storeSlug);
+
+    const updSt = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 202, method: 'tools/call', params: { name: 'merchant_upsert_store', arguments: { tagline: 'Actualizado directo desde Claude MCP' } } },
+      kmcHeaders
+    );
+    assert.equal(updSt.status, 200);
+    assert.equal(updSt.body.result.structuredContent.synced_to_app_and_studio, true);
+
+    // Crear producto vía MCP con idempotency_key -> reintento devuelve idempotent_replayed: true con el mismo product_id
+    const mkProd1 = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 203,
+        method: 'tools/call',
+        params: {
+          name: 'merchant_create_product',
+          arguments: {
+            name: 'Polo Pima MCP',
+            price_soles: 59.9,
+            stock: 20,
+            category: 'Ropa y moda',
+            sku: 'MCP-PIMA-01',
+            idempotency_key: 'idem-mcp-pima-01'
+          }
+        }
+      },
+      kmcHeaders
+    );
+    assert.equal(mkProd1.status, 200);
+    assert.equal(mkProd1.body.result.isError, false);
+    const mcpProdId = String(mkProd1.body.result.structuredContent.product_id || '');
+    assert.ok(mcpProdId.startsWith('prod_'));
+    assert.equal(mkProd1.body.result.structuredContent.price_cents, 5990);
+
+    const mkProdReplay = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 204,
+        method: 'tools/call',
+        params: {
+          name: 'merchant_create_product',
+          arguments: { name: 'Polo Pima MCP', price_soles: 59.9, stock: 20, idempotency_key: 'idem-mcp-pima-01' }
+        }
+      },
+      kmcHeaders
+    );
+    assert.equal(mkProdReplay.body.result.structuredContent.idempotent_replayed, true);
+    assert.equal(mkProdReplay.body.result.structuredContent.product_id, mcpProdId);
+
+    // Actualizar stock/precio vía MCP -> refleja al instante en /merchants/me/products
+    const updProd = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 205,
+        method: 'tools/call',
+        params: { name: 'merchant_update_product', arguments: { product_id: mcpProdId, price_soles: 64.5, stock: 14 } }
+      },
+      kmcHeaders
+    );
+    assert.equal(updProd.body.result.structuredContent.price_cents, 6450);
+    const appProds = await call('GET', '/merchants/me/products', undefined, merchantA.headers);
+    const syncedInApp = (appProds.body as any[]).find((x) => x.id === mcpProdId);
+    assert.equal(Number(syncedInApp?.stock), 14);
+    assert.equal(Number(syncedInApp?.price_cents), 6450);
+
+    // Revocar conector de comercio -> bloquea inmediatamente con 401
+    const revKmc = await call('DELETE', `/store/me/mcp-connectors/${kmcId}`, undefined, merchantA.headers);
+    assert.equal(revKmc.status, 200);
+    const deniedKmc = await call('POST', '/mcp', { jsonrpc: '2.0', id: 206, method: 'tools/call', params: { name: 'merchant_get_store', arguments: {} } }, kmcHeaders);
+    assert.equal(deniedKmc.status, 401);
+
+    // 5. Telemetría profunda en /api/v1/health/deep
+    const deep = await call('GET', '/health/deep');
+    assert.equal(deep.status, 200);
+    assert.equal(deep.body.version, '5.1.0');
+    assert.ok(deep.body.checks?.realtime_bus?.mode);
+    assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
+    assert.equal(deep.body.checks?.mcp?.tools, 18);
   });
 });

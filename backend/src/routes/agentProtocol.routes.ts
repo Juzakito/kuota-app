@@ -17,6 +17,7 @@ import {
   buildPay360Instructions,
   createAgenticOrder,
   describeStorePublic,
+  ensureDefaultDeliveryMethods,
   formatOrderRow,
   getEnrichedStoreCatalog,
   getLiveStoreBySlug,
@@ -25,8 +26,8 @@ import {
   type DeliveryType
 } from '../services/agenticCommerce.service.js';
 import { validateAndDebitAp2Mandate } from '../services/ap2Mandate.service.js';
-import { onStreamShutdown } from '../services/paymentEventsBus.js';
-import { requestOrigin } from './store.routes.js';
+import { emitMerchantSync, onStreamShutdown } from '../services/paymentEventsBus.js';
+import { requestOrigin, slugifyStoreName } from './store.routes.js';
 
 export const ucpRouter = Router();
 export const mcpRouter = Router();
@@ -42,15 +43,47 @@ interface ResolvedAgent {
   buyerId?: string | null;
   buyerName?: string | null;
   buyerPhone?: string | null;
+  merchantId?: string | null;
+  merchantName?: string | null;
+  rucVerified?: boolean;
   connectorId?: string | null;
 }
 
-/** Identifica al agente externo (`kag_...`) o conector personal BYO-Agent del comprador (`kbm_...`). */
+/** Identifica al agente externo (`kag_...`), comprador BYO-Agent (`kbm_...`) o comercio MCP (`kmc_...`). */
 async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Promise<{ ok: true; agent: ResolvedAgent } | { ok: false; status: number; code: string; message: string }> {
   const auth = headerString(req, 'authorization') || '';
   const rawKey =
     headerString(req, 'x-kuota-agent-key') ||
-    (auth.startsWith('Bearer kag_') || auth.startsWith('Bearer kbm_') ? auth.slice(7).trim() : '');
+    (auth.startsWith('Bearer kag_') || auth.startsWith('Bearer kbm_') || auth.startsWith('Bearer kmc_') ? auth.slice(7).trim() : '');
+
+  if (rawKey.startsWith('kmc_')) {
+    const hash = sha256Hex(rawKey);
+    const conn = (await db
+      .prepare(
+        `SELECT c.id, c.merchant_id, c.client_name, c.status, m.business_name, m.ruc_verified
+         FROM merchant_mcp_connectors c
+         JOIN merchant_profiles m ON m.id = c.merchant_id
+         WHERE c.token_hash = ? LIMIT 1`
+      )
+      .get(hash)) as Record<string, any> | undefined;
+    if (!conn || conn.status !== 'ACTIVE') {
+      return { ok: false, status: 401, code: 'MERCHANT_CONNECTOR_INVALID', message: 'Conector MCP de comercio inválido o revocado.' };
+    }
+    await db.prepare('UPDATE merchant_mcp_connectors SET last_used_at = ? WHERE id = ?').run(nowIso(), conn.id);
+    return {
+      ok: true,
+      agent: {
+        id: `merchant_${conn.merchant_id}`,
+        name: `${conn.client_name} · ${conn.business_name || 'Comercio Kuota'}`.slice(0, 60),
+        type: 'KUOTA',
+        protocol,
+        merchantId: String(conn.merchant_id),
+        merchantName: String(conn.business_name || 'Comercio Kuota'),
+        rucVerified: conn.ruc_verified === true,
+        connectorId: String(conn.id)
+      }
+    };
+  }
 
   if (rawKey.startsWith('kbm_')) {
     const hash = sha256Hex(rawKey);
@@ -708,6 +741,235 @@ async function runAgentOperation(
     return { status: 200, body: { cancelled: true, order: sanitizeOrderForExternalAgent(res.order) } };
   }
 
+  // ── Kuota v5.1 · Herramientas de administración de tienda/catálogo vía MCP (requiere Bearer kmc_...) ──
+  if (op === 'merchant_get_store') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Requiere un token personal de comercio (Bearer kmc_...) emitido con PIN desde Kuota.' } }
+      };
+    }
+    const store = (await db.prepare('SELECT * FROM merchant_stores WHERE merchant_id = ?').get(agent.merchantId)) as Record<string, any> | undefined;
+    const products = await getEnrichedStoreCatalog(agent.merchantId, { onlyVisible: false, includeHidden: true, forAgent: false });
+    const orders = (await db
+      .prepare('SELECT id, status, total_cents, buyer_name, channel, created_at FROM store_orders WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 10')
+      .all(agent.merchantId)) as Array<Record<string, any>>;
+    return {
+      status: 200,
+      body: {
+        merchant_id: agent.merchantId,
+        merchant_name: agent.merchantName,
+        ruc_verified: Boolean(agent.rucVerified),
+        store: store
+          ? {
+              slug: store.slug,
+              title: store.title,
+              tagline: store.tagline,
+              status: store.status,
+              active: Boolean(store.active),
+              theme_color: store.theme_color,
+              agents_mode: store.agents_mode,
+              storefront_url: `${origin}/t/${store.slug}`
+            }
+          : null,
+        products_count: products.length,
+        products: products.slice(0, 30),
+        recent_orders: orders
+      }
+    };
+  }
+
+  if (op === 'merchant_upsert_store') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Requiere un token personal de comercio (Bearer kmc_...) para crear o editar tu tienda.' } }
+      };
+    }
+    if (!agent.rucVerified) {
+      return { status: 403, body: { error: { code: 'RUC_REQUIRED', message: 'Formaliza tu RUC 10/20 en Kuota antes de publicar tu Tienda Agéntica.' } } };
+    }
+    const existing = (await db.prepare('SELECT * FROM merchant_stores WHERE merchant_id = ?').get(agent.merchantId)) as Record<string, any> | undefined;
+    const title = typeof args.title === 'string' && args.title.trim().length >= 2
+      ? args.title.trim().slice(0, 80)
+      : String(existing?.title || agent.merchantName || 'Mi Tienda Kuota');
+    const rawSlug = slugifyStoreName(typeof args.slug === 'string' && args.slug.trim() ? args.slug : existing?.slug || title, agent.merchantId);
+    const conflict = (await db.prepare('SELECT merchant_id FROM merchant_stores WHERE slug = ? AND merchant_id <> ?').get(rawSlug, agent.merchantId)) as { merchant_id: string } | undefined;
+    if (conflict) {
+      return { status: 409, body: { error: { code: 'SLUG_TAKEN', message: `El enlace /t/${rawSlug} ya está en uso. Prueba con otro slug.` } } };
+    }
+    const tagline = typeof args.tagline === 'string' ? args.tagline.trim().slice(0, 160) : String(existing?.tagline || 'Catálogo oficial · Paga con Yape, Plin o tarjeta');
+    const heroTitle = typeof args.hero_title === 'string' ? args.hero_title.trim().slice(0, 120) : (existing?.hero_title ?? title);
+    const heroSubtitle = typeof args.hero_subtitle === 'string' ? args.hero_subtitle.trim().slice(0, 220) : (existing?.hero_subtitle ?? tagline);
+    const themeColor = typeof args.theme_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(args.theme_color) ? args.theme_color : String(existing?.theme_color || '#00248b');
+    const scheduleText = typeof args.schedule_text === 'string' ? args.schedule_text.trim().slice(0, 120) : String(existing?.schedule_text || 'Lunes a sábado 9:00 a.m. – 8:00 p.m.');
+    const whatsappPhone = typeof args.whatsapp_phone === 'string' && args.whatsapp_phone.trim() ? args.whatsapp_phone.trim().slice(0, 20) : (existing?.whatsapp_phone ?? null);
+    const agentsMode = ['ALL', 'KUOTA_ONLY', 'NONE'].includes(String(args.agents_mode || '').toUpperCase())
+      ? String(args.agents_mode).toUpperCase()
+      : String(existing?.agents_mode || 'ALL');
+    const publish = args.publish !== false;
+    const status = publish ? 'LIVE' : 'DRAFT';
+    const ts = nowIso();
+
+    await db
+      .prepare(
+        `INSERT INTO merchant_stores
+           (merchant_id, slug, title, tagline, whatsapp_phone, active, status, accept_ai_agents, agents_mode, schedule_text, theme_color, hero_title, hero_subtitle, published_at, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT (merchant_id) DO UPDATE SET
+           slug = excluded.slug, title = excluded.title, tagline = excluded.tagline,
+           whatsapp_phone = COALESCE(excluded.whatsapp_phone, merchant_stores.whatsapp_phone),
+           active = excluded.active, status = excluded.status, accept_ai_agents = excluded.accept_ai_agents,
+           agents_mode = excluded.agents_mode, schedule_text = excluded.schedule_text,
+           theme_color = excluded.theme_color, hero_title = excluded.hero_title, hero_subtitle = excluded.hero_subtitle,
+           published_at = COALESCE(merchant_stores.published_at, excluded.published_at), updated_at = excluded.updated_at`
+      )
+      .run(agent.merchantId, rawSlug, title, tagline, whatsappPhone, publish, status, agentsMode !== 'NONE', agentsMode, scheduleText, themeColor, heroTitle, heroSubtitle, publish ? ts : null, ts, ts);
+
+    await ensureDefaultDeliveryMethods(agent.merchantId);
+    emitMerchantSync(agent.merchantId, 'store', 'store.updated', rawSlug, 'agent');
+    return {
+      status: 200,
+      body: {
+        slug: rawSlug,
+        title,
+        tagline,
+        status,
+        agents_mode: agentsMode,
+        storefront_url: `${origin}/t/${rawSlug}`,
+        ucp_url: `${origin}/api/v1/ucp/stores/${rawSlug}`,
+        synced_to_app_and_studio: true
+      }
+    };
+  }
+
+  if (op === 'merchant_create_product') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Requiere un token personal de comercio (Bearer kmc_...) para crear productos.' } }
+      };
+    }
+    const name = typeof args.name === 'string' ? args.name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 90) : '';
+    if (name.length < 2) {
+      return { status: 422, body: { error: { code: 'PRODUCT_NAME_REQUIRED', message: 'Indica el nombre del producto (mín. 2 caracteres).' } } };
+    }
+    const priceCents = Number.isFinite(Number(args.price_cents)) && Number(args.price_cents) > 0
+      ? Math.round(Number(args.price_cents))
+      : Number.isFinite(Number(args.price_soles)) && Number(args.price_soles) > 0
+        ? Math.round(Number(args.price_soles) * 100)
+        : 0;
+    if (priceCents < 100) {
+      return { status: 422, body: { error: { code: 'PRICE_INVALID', message: 'Indica un precio válido mayor o igual a S/ 1.00 (price_soles o price_cents).' } } };
+    }
+    const stock = args.stock === null || args.stock === undefined ? null : Math.max(0, Math.min(100_000, Math.round(Number(args.stock))));
+    const category = typeof args.category === 'string' && args.category.trim() ? args.category.trim().slice(0, 40) : 'General';
+    const description = typeof args.description === 'string' ? args.description.trim().slice(0, 500) : '';
+    const sku = typeof args.sku === 'string' && args.sku.trim() ? args.sku.trim().slice(0, 40) : null;
+    const tags = Array.isArray(args.tags) ? args.tags.map((t: unknown) => String(t).trim().slice(0, 28)).filter(Boolean).slice(0, 10) : [];
+    const prodId = randomId('prod', 8);
+    const spId = randomId('sp', 8);
+    const ts = nowIso();
+
+    await db.tx(async () => {
+      await db
+        .prepare(
+          `INSERT INTO products (id, merchant_id, name, price_cents, stock, is_frequent, created_at, updated_at)
+           VALUES (?, ?, ?, ?, ?, 0, ?, ?)`
+        )
+        .run(prodId, agent.merchantId, name, priceCents, stock, ts, ts);
+      await db
+        .prepare(
+          `INSERT INTO store_products
+             (id, merchant_id, product_id, description, category, stock, reserved_stock, visible, status, hidden_from_storefront, agent_excluded, sku, tags_json, updated_at)
+           VALUES (?, ?, ?, ?, ?, ?, 0, TRUE, 'PUBLISHED', FALSE, FALSE, ?, ?, ?)`
+        )
+        .run(spId, agent.merchantId, prodId, description, category, stock, sku, JSON.stringify(tags), ts);
+    });
+
+    emitMerchantSync(agent.merchantId, 'catalog', 'product.created', prodId, 'agent');
+    return {
+      status: 201,
+      body: {
+        product_id: prodId,
+        name,
+        price_cents: priceCents,
+        price_soles: Number((priceCents / 100).toFixed(2)),
+        stock,
+        category,
+        sku,
+        tags,
+        status: 'PUBLISHED',
+        synced_to_app_and_studio: true
+      }
+    };
+  }
+
+  if (op === 'merchant_update_product') {
+    if (!agent.merchantId) {
+      return {
+        status: 401,
+        body: { error: { code: 'MERCHANT_CONNECTOR_REQUIRED', message: 'Requiere un token personal de comercio (Bearer kmc_...) para editar productos.' } }
+      };
+    }
+    const productId = String(args.product_id || '').trim();
+    const existing = (await db
+      .prepare('SELECT * FROM products WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
+      .get(productId, agent.merchantId)) as Record<string, any> | undefined;
+    if (!existing) {
+      return { status: 404, body: { error: { code: 'PRODUCT_NOT_FOUND', message: 'Producto no encontrado en tu catálogo.' } } };
+    }
+    const nextName = typeof args.name === 'string' && args.name.trim().length >= 2 ? args.name.trim().slice(0, 90) : String(existing.name);
+    const nextPrice = Number.isFinite(Number(args.price_cents)) && Number(args.price_cents) >= 100
+      ? Math.round(Number(args.price_cents))
+      : Number.isFinite(Number(args.price_soles)) && Number(args.price_soles) >= 1
+        ? Math.round(Number(args.price_soles) * 100)
+        : Number(existing.price_cents);
+    const hasStock = Object.prototype.hasOwnProperty.call(args, 'stock');
+    const nextStock = hasStock
+      ? (args.stock === null ? null : Math.max(0, Math.min(100_000, Math.round(Number(args.stock)))))
+      : (existing.stock === null || existing.stock === undefined ? null : Number(existing.stock));
+    const ts = nowIso();
+
+    await db.tx(async () => {
+      await db
+        .prepare('UPDATE products SET name = ?, price_cents = ?, stock = ?, updated_at = ? WHERE id = ? AND merchant_id = ?')
+        .run(nextName, nextPrice, nextStock, ts, productId, agent.merchantId);
+      await db
+        .prepare(
+          `UPDATE store_products
+           SET stock = ?,
+               description = COALESCE(?, description),
+               category = COALESCE(?, category),
+               visible = COALESCE(?, visible),
+               updated_at = ?
+           WHERE product_id = ? AND merchant_id = ?`
+        )
+        .run(
+          nextStock,
+          typeof args.description === 'string' ? args.description.trim().slice(0, 500) : null,
+          typeof args.category === 'string' && args.category.trim() ? args.category.trim().slice(0, 40) : null,
+          typeof args.visible === 'boolean' ? args.visible : null,
+          ts,
+          productId,
+          agent.merchantId
+        );
+    });
+
+    emitMerchantSync(agent.merchantId, 'catalog', 'product.updated', productId, 'agent');
+    return {
+      status: 200,
+      body: {
+        product_id: productId,
+        name: nextName,
+        price_cents: nextPrice,
+        price_soles: Number((nextPrice / 100).toFixed(2)),
+        stock: nextStock,
+        synced_to_app_and_studio: true
+      }
+    };
+  }
+
   return { status: 400, body: { error: { code: 'UNKNOWN_OPERATION', message: `Operación no soportada: ${op}` } } };
 }
 
@@ -716,7 +978,7 @@ wellKnownUcpRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   res.json({
     protocol: 'ucp/2026-01',
-    version: '5.0.0',
+    version: '5.1.0',
     platform: 'Kuota Agentic Commerce',
     country: 'PE',
     currency: 'PEN',
@@ -725,8 +987,12 @@ wellKnownUcpRouter.get('/', (req, res) => {
     capabilities: {
       stateful_checkouts: true,
       byo_agent_mcp: true,
+      merchant_admin_mcp: true,
+      mcp_idempotency: true,
       ap2_delegated_mandates: true,
       whatsapp_merchant_approval: true,
+      durable_outbox_queue: true,
+      auto_stock_reaper: true,
       auto_electronic_boleta_sunat: true
     },
     endpoints: {
@@ -764,7 +1030,11 @@ wellKnownUcpRouter.get('/', (req, res) => {
       'order.create',
       'order.payment',
       'order.status',
-      'order.cancel'
+      'order.cancel',
+      'merchant_get_store',
+      'merchant_upsert_store',
+      'merchant_create_product',
+      'merchant_update_product'
     ]
   });
 });
@@ -1077,6 +1347,69 @@ const MCP_TOOLS = [
     name: 'order.cancel',
     description: 'Cancela un pedido antes del pago, libera stock reservado y anula el cupón 360 Pay.',
     inputSchema: { type: 'object', properties: { order_id: { type: 'string' }, reason: { type: 'string' } }, required: ['order_id'] }
+  },
+  {
+    name: 'merchant_get_store',
+    description: 'Consulta la configuración de la Tienda Agéntica, catálogo y pedidos recientes del comercio autenticado (requiere Bearer kmc_...).',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'merchant_upsert_store',
+    description: 'Crea o actualiza la Tienda Agéntica del comercio (título, slug, colores, horario, WhatsApp, modo de agentes) sincronizando con la app y Studio.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string' },
+        slug: { type: 'string' },
+        tagline: { type: 'string' },
+        hero_title: { type: 'string' },
+        hero_subtitle: { type: 'string' },
+        whatsapp_phone: { type: 'string' },
+        theme_color: { type: 'string' },
+        schedule_text: { type: 'string' },
+        agents_mode: { type: 'string', enum: ['ALL', 'KUOTA_ONLY', 'NONE'] },
+        publish: { type: 'boolean' },
+        idempotency_key: { type: 'string' }
+      }
+    }
+  },
+  {
+    name: 'merchant_create_product',
+    description: 'Crea un producto publicado atómicamente en el catálogo móvil y la tienda web (/t/:slug) sincronizando por SSE. Soporta idempotency_key.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        name: { type: 'string' },
+        price_soles: { type: 'number' },
+        price_cents: { type: 'number' },
+        stock: { type: 'number' },
+        category: { type: 'string' },
+        description: { type: 'string' },
+        sku: { type: 'string' },
+        tags: { type: 'array', items: { type: 'string' } },
+        idempotency_key: { type: 'string' }
+      },
+      required: ['name']
+    }
+  },
+  {
+    name: 'merchant_update_product',
+    description: 'Actualiza precio, stock, descripción o visibilidad de un producto existente del comercio sincronizando al instante con la app y Studio.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        product_id: { type: 'string' },
+        name: { type: 'string' },
+        price_soles: { type: 'number' },
+        price_cents: { type: 'number' },
+        stock: { type: 'number' },
+        category: { type: 'string' },
+        description: { type: 'string' },
+        visible: { type: 'boolean' },
+        idempotency_key: { type: 'string' }
+      },
+      required: ['product_id']
+    }
   }
 ];
 
@@ -1321,7 +1654,56 @@ async function handleMcpRpcItem(
     }
     const toolName = String(msg?.params?.name || '');
     const toolArgs = (msg?.params?.arguments && typeof msg.params.arguments === 'object' ? msg.params.arguments : {}) as Record<string, any>;
+    const rawIdemKey =
+      (typeof toolArgs.idempotency_key === 'string' && toolArgs.idempotency_key.trim()) ||
+      (headerString(req, 'idempotency-key') || '').trim();
+    const idemKey = rawIdemKey ? rawIdemKey.slice(0, 96) : '';
+    const isMutatingTool = new Set([
+      'create_checkout',
+      'complete_checkout',
+      'order.create',
+      'merchant_upsert_store',
+      'merchant_create_product',
+      'merchant_update_product'
+    ]).has(toolName);
+
+    if (idemKey && isMutatingTool) {
+      const cached = (await db
+        .prepare(
+          'SELECT response_status, response_json FROM mcp_tool_idempotency WHERE agent_id = ? AND tool_name = ? AND idempotency_key = ? AND expires_at > ?'
+        )
+        .get(resolved.agent.id, toolName, idemKey, nowIso())) as { response_status: number; response_json: string } | undefined;
+      if (cached) {
+        const body = { ...JSON.parse(cached.response_json), idempotent_replayed: true };
+        return {
+          notification: false,
+          payload: {
+            jsonrpc: '2.0',
+            id: rpcId,
+            result: {
+              isError: cached.response_status >= 400,
+              content: [{ type: 'text', text: JSON.stringify(body) }],
+              structuredContent: body
+            }
+          }
+        };
+      }
+    }
+
     const r = await runAgentOperation(toolName, toolArgs, requestOrigin(req), resolved.agent);
+    if (idemKey && isMutatingTool && r.status < 500) {
+      const ts = nowIso();
+      const exp = addMinutes(new Date(ts), 24 * 60).toISOString();
+      await db
+        .prepare(
+          `INSERT INTO mcp_tool_idempotency (agent_id, tool_name, idempotency_key, response_status, response_json, created_at, expires_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
+           ON CONFLICT (agent_id, tool_name, idempotency_key) DO NOTHING`
+        )
+        .run(resolved.agent.id, toolName, idemKey, r.status, JSON.stringify(r.body), ts, exp)
+        .catch(() => {});
+    }
+
     return {
       notification: false,
       payload: {

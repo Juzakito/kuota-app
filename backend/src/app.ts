@@ -32,6 +32,8 @@ import { rateLimit } from './security/guards.js';
 import { httpCompression } from './security/compression.js';
 import { requestTracing } from './security/observability.js';
 import { serverErrorTracker } from './services/errorMonitor.service.js';
+import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
+import { getOutboxMetrics } from './services/resilience.service.js';
 
 export async function createApp() {
   assertProductionEnv(); // P0-9: falla antes de aceptar tráfico si faltan vars críticas
@@ -191,13 +193,17 @@ export async function createApp() {
       }
     }
     const allDbOk = dbOk && payDbOk;
+    const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '4.7.0',
+      version: '5.1.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
-        openwa_gateway: { status: openwa }
+        openwa_gateway: { status: openwa },
+        realtime_bus: getRealtimeBusStatus(),
+        outbox_queue: outbox,
+        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 18 }
       },
       uptime_sec: Math.round(process.uptime()),
       timestamp: new Date().toISOString()

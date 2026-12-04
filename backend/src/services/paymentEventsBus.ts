@@ -1,4 +1,7 @@
-// Bus pub/sub ligero en memoria para eventos de pago y sincronización Store Studio ↔ App en tiempo real (< 100 ms).
+// Bus pub/sub resiliente para eventos de pago y sincronización Store Studio ↔ App (< 100 ms).
+// v5.1: Puente horizontal multi-réplica vía PostgreSQL LISTEN/NOTIFY (sin requerir Redis),
+// con reconexión exponencial automática y respaldo local en memoria para desarrollo/pruebas.
+import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import type { CashierFeedItem } from './cashierLink.service.js';
 
@@ -14,6 +17,9 @@ export interface MerchantSyncEvent {
   ts: string;
 }
 
+const INSTANCE_ID = crypto.randomUUID().slice(0, 12);
+const PG_CHANNEL = 'kuota_realtime_events';
+
 const bus = new EventEmitter();
 bus.setMaxListeners(1000);
 
@@ -23,6 +29,124 @@ const MAX_SYNC_STATES = 5000;
 const paymentChannel = (merchantId: string) => `payment:${merchantId}`;
 const revokeChannel = (merchantId: string) => `cashier-revoke:${merchantId}`;
 const syncChannel = (merchantId: string) => `sync:${merchantId}`;
+
+type BridgeEnvelope =
+  | { origin: string; kind: 'sync'; merchantId: string; event: MerchantSyncEvent }
+  | { origin: string; kind: 'payment'; merchantId: string; item: CashierFeedItem }
+  | { origin: string; kind: 'revoke'; merchantId: string };
+
+let pgListenerClient: any = null;
+let pgBridgeActive = false;
+let pgBridgeStopped = true;
+let pgReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let pgReconnectDelayMs = 2000;
+
+function recordLocalSync(merchantId: string, ev: MerchantSyncEvent) {
+  if (!syncVersions.has(merchantId) && syncVersions.size >= MAX_SYNC_STATES) {
+    const oldestKey = syncVersions.keys().next().value;
+    if (oldestKey) syncVersions.delete(oldestKey);
+  }
+  const cur = syncVersions.get(merchantId)?.version ?? 0;
+  const nextEv = ev.version > cur ? ev : { ...ev, version: cur + 1 };
+  syncVersions.set(merchantId, { version: nextEv.version, lastEvent: nextEv });
+  bus.emit(syncChannel(merchantId), nextEv);
+  return nextEv;
+}
+
+function publishToPgBridge(env: BridgeEnvelope) {
+  if (!pgBridgeActive || !pgListenerClient) return;
+  const raw = JSON.stringify(env);
+  if (Buffer.byteLength(raw, 'utf8') > 7400) return; // límite NOTIFY PostgreSQL = 8000 bytes
+  pgListenerClient.query('SELECT pg_notify($1, $2)', [PG_CHANNEL, raw]).catch(() => {
+    /* el evento local ya fue entregado; la reconexión del listener se encarga si cayó */
+  });
+}
+
+async function connectPgListener(databaseUrl: string) {
+  if (pgBridgeStopped) return;
+  try {
+    const { default: pg } = await import('pg');
+    const client = new pg.Client({ connectionString: databaseUrl });
+    client.on('error', (err: Error) => {
+      console.error('[realtime-bus] pg listener error:', err.message);
+      scheduleReconnect(databaseUrl);
+    });
+    client.on('end', () => {
+      pgBridgeActive = false;
+      if (!pgBridgeStopped) scheduleReconnect(databaseUrl);
+    });
+    client.on('notification', (msg: { channel?: string; payload?: string }) => {
+      if (msg.channel !== PG_CHANNEL || !msg.payload) return;
+      try {
+        const env = JSON.parse(msg.payload) as BridgeEnvelope;
+        if (!env || env.origin === INSTANCE_ID || !env.merchantId) return;
+        if (env.kind === 'sync' && env.event) {
+          recordLocalSync(env.merchantId, env.event);
+        } else if (env.kind === 'payment' && env.item) {
+          bus.emit(paymentChannel(env.merchantId), env.item);
+        } else if (env.kind === 'revoke') {
+          bus.emit(revokeChannel(env.merchantId));
+        }
+      } catch {
+        /* payload malformado ignorado */
+      }
+    });
+    await client.connect();
+    await client.query(`LISTEN ${PG_CHANNEL}`);
+    pgListenerClient = client;
+    pgBridgeActive = true;
+    pgReconnectDelayMs = 2000;
+  } catch (err) {
+    pgBridgeActive = false;
+    console.error('[realtime-bus] connect failed:', err instanceof Error ? err.message : err);
+    scheduleReconnect(databaseUrl);
+  }
+}
+
+function scheduleReconnect(databaseUrl: string) {
+  if (pgBridgeStopped || pgReconnectTimer) return;
+  pgBridgeActive = false;
+  const old = pgListenerClient;
+  pgListenerClient = null;
+  if (old) old.end().catch(() => {});
+  const delay = pgReconnectDelayMs;
+  pgReconnectDelayMs = Math.min(30_000, pgReconnectDelayMs * 2);
+  pgReconnectTimer = setTimeout(() => {
+    pgReconnectTimer = null;
+    void connectPgListener(databaseUrl);
+  }, delay);
+  pgReconnectTimer.unref?.();
+}
+
+/** Inicia el puente multi-réplica PG LISTEN/NOTIFY si DATABASE_URL está configurado (producción/staging). */
+export async function startRealtimeEventBridge(): Promise<void> {
+  const url = (process.env.DATABASE_URL || '').trim();
+  if (!url || process.env.NODE_ENV === 'test' || process.env.KUOTA_DISABLE_PG_LISTEN === '1') return;
+  pgBridgeStopped = false;
+  await connectPgListener(url);
+}
+
+export async function stopRealtimeEventBridge(): Promise<void> {
+  pgBridgeStopped = true;
+  pgBridgeActive = false;
+  if (pgReconnectTimer) {
+    clearTimeout(pgReconnectTimer);
+    pgReconnectTimer = null;
+  }
+  const client = pgListenerClient;
+  pgListenerClient = null;
+  if (client) {
+    await client.end().catch(() => {});
+  }
+}
+
+export function getRealtimeBusStatus(): { mode: 'pg_listen' | 'local'; instance_id: string; channel: string } {
+  return {
+    mode: pgBridgeActive ? 'pg_listen' : 'local',
+    instance_id: INSTANCE_ID,
+    channel: PG_CHANNEL
+  };
+}
 
 export function getMerchantSyncState(merchantId: string): { version: number; last_event: MerchantSyncEvent | null } {
   const st = syncVersions.get(merchantId);
@@ -37,10 +161,6 @@ export function emitMerchantSync(
   source: MerchantSyncSource = 'system'
 ): MerchantSyncEvent | null {
   if (!merchantId) return null;
-  if (!syncVersions.has(merchantId) && syncVersions.size >= MAX_SYNC_STATES) {
-    const oldestKey = syncVersions.keys().next().value;
-    if (oldestKey) syncVersions.delete(oldestKey);
-  }
   const prev = syncVersions.get(merchantId)?.version ?? 0;
   const ev: MerchantSyncEvent = {
     version: prev + 1,
@@ -50,9 +170,9 @@ export function emitMerchantSync(
     source,
     ts: new Date().toISOString()
   };
-  syncVersions.set(merchantId, { version: ev.version, lastEvent: ev });
-  bus.emit(syncChannel(merchantId), ev);
-  return ev;
+  const finalEv = recordLocalSync(merchantId, ev);
+  publishToPgBridge({ origin: INSTANCE_ID, kind: 'sync', merchantId, event: finalEv });
+  return finalEv;
 }
 
 export function subscribeMerchantSync(
@@ -69,6 +189,7 @@ export function subscribeMerchantSync(
 export function emitMerchantPayment(merchantId: string, item: CashierFeedItem) {
   if (!merchantId) return;
   bus.emit(paymentChannel(merchantId), item);
+  publishToPgBridge({ origin: INSTANCE_ID, kind: 'payment', merchantId, item });
   emitMerchantSync(merchantId, 'sales', 'payment.received', item.id ?? null, 'system');
 }
 
@@ -86,6 +207,7 @@ export function subscribeMerchantPayments(
 export function emitCashierRevoked(merchantId: string) {
   if (!merchantId) return;
   bus.emit(revokeChannel(merchantId));
+  publishToPgBridge({ origin: INSTANCE_ID, kind: 'revoke', merchantId });
 }
 
 export function subscribeCashierRevoked(merchantId: string, handler: () => void): () => void {
