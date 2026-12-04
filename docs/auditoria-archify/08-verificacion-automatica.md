@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-04 18:52 UTC  
+> **Generado:** 2026-12-04 19:54 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **263** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 249 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **266** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 252 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **49** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -22,9 +22,9 @@
 | :--- | ---: |
 | `buyer.routes.ts` | 32 |
 | `internal.routes.ts` | 32 |
-| `store.routes.ts` | 27 |
+| `store.routes.ts` | 28 |
+| `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
-| `merchant.routes.ts` | 23 |
 | `paymentLink.routes.ts` | 15 |
 | `onboarding.routes.ts` | 14 |
 | `agentProtocol.routes.ts` | 12 |
@@ -253,7 +253,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/legal/eliminar-cuenta` |
 | `POST` | `/api/v1/legal/eliminar-cuenta` |
 
-### `merchant.routes.ts` (23)
+### `merchant.routes.ts` (25)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -272,6 +272,8 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/welcome-summary` |
 | `GET` | `/products` |
 | `POST` | `/products` |
+| `GET` | `/sync/version` |
+| `GET` | `/sync/stream` |
 | `GET` | `/sales/summary` |
 | `GET` | `/sales` |
 | `POST` | `/sales` |
@@ -400,7 +402,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/robots.txt` |
 | `GET` | `/sitemap.xml` |
 
-### `store.routes.ts` (27)
+### `store.routes.ts` (28)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -411,6 +413,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/me/products` |
 | `POST` | `/me/products` |
 | `PUT` | `/me/products/:productId` |
+| `DELETE` | `/me/products/:productId` |
 | `GET` | `/me/collections` |
 | `POST` | `/me/collections` |
 | `DELETE` | `/me/collections/:id` |
