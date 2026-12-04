@@ -435,13 +435,13 @@ storeRouter.put('/me', async (req, res) => {
 
   const themeColor = typeof b.theme_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.theme_color.trim())
     ? b.theme_color.trim()
-    : existing?.theme_color || '#001391';
+    : existing?.theme_color || '#00248b';
   const accentColor = typeof b.accent_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.accent_color.trim())
     ? b.accent_color.trim()
-    : existing?.accent_color || '#0C6DFF';
+    : existing?.accent_color || '#10b981';
   const bgColor = typeof b.bg_color === 'string' && /^#[0-9a-fA-F]{6}$/.test(b.bg_color.trim())
     ? b.bg_color.trim()
-    : existing?.bg_color || '#F7F8F8';
+    : existing?.bg_color || '#f9f9ff';
   const fontFamily = typeof b.font_family === 'string' && ['PLUS_JAKARTA', 'INTER', 'PLAYFAIR', 'SPACE_GROTESK', 'SYSTEM'].includes(b.font_family)
     ? b.font_family
     : existing?.font_family || 'PLUS_JAKARTA';

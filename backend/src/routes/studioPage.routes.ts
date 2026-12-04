@@ -10,7 +10,7 @@ studioPageRouter.get('/', (_req, res) => {
   res.setHeader('Referrer-Policy', 'no-referrer');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'"
+    "default-src 'self'; font-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'"
   );
 
   res.send(`<!doctype html>
@@ -20,173 +20,278 @@ studioPageRouter.get('/', (_req, res) => {
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <title>Kuota Studio · Editor Web de Escritorio</title>
   <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
   <style>
     :root {
-      --bg: #F7F8F8;
-      --surface: #FFFFFF;
-      --border: #E2E6EA;
-      --border-strong: #CAD1D8;
-      --text: #070E46;
-      --muted: #46536D;
-      --primary: #001391;
-      --primary-hover: #070E46;
-      --primary-soft: #D6E9F8;
-      --positive: #0C6DFF;
-      --sky: #85C8FF;
-      --green: #024700;
-      --green-check: #42A64C;
-      --green-soft: #EBFFF0;
-      --amber: #906401;
-      --amber-soft: #FFF5E5;
-      --red: #C30A0A;
-      --red-soft: #FFE9E5;
-      --blue-soft: #D6E9F8;
-      --blue-border: #85C8FF;
+      --bg: #f9f9ff;
+      --surface: #ffffff;
+      --surface-tint: #f7f9ff;
+      --border: #e1e8f8;
+      --border-strong: #c5d3f2;
+      --text: #0b2545;
+      --muted: #4a5f7e;
+      --primary: #00248b;
+      --primary-mid: #1a3bb0;
+      --primary-bright: #254bdb;
+      --primary-hover: #001a66;
+      --primary-soft: #eff3ff;
+      --green: #047857;
+      --green-check: #10b981;
+      --green-soft: #ecfdf5;
+      --amber: #b45309;
+      --amber-soft: #fffbeb;
+      --red: #dc2626;
+      --red-soft: #fef2f2;
+      --blue-soft: #eff3ff;
+      --blue-border: #c7d7fe;
+      --ease-out-expo: cubic-bezier(.16, 1, .3, 1);
+      --ease-kuota: cubic-bezier(.22, 1, .36, 1);
     }
     * { box-sizing: border-box; }
-    html, body { height: 100%; margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif; background: var(--bg); color: var(--text); font-size: 14px; -webkit-font-smoothing: antialiased; }
-    button, input, select, textarea { font-family: inherit; }
+    html, body {
+      height: 100%;
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      text-rendering: optimizeLegibility;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+    p, td, input, select, textarea, .help-text, .check-desc { font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif; }
+    button { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif; }
+
+    /* Keyframes — GPU-accelerated Kuota & Alter-grade choreography */
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(14px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes fadeScaleIn {
+      from { opacity: 0; transform: scale(.965) translateY(10px); }
+      to { opacity: 1; transform: scale(1) translateY(0); }
+    }
+    @keyframes popSpring {
+      0% { transform: scale(.7); opacity: 0; }
+      70% { transform: scale(1.08); opacity: 1; }
+      100% { transform: scale(1); opacity: 1; }
+    }
+    @keyframes pingRing {
+      0% { transform: scale(1); opacity: .75; }
+      75%, 100% { transform: scale(2.4); opacity: 0; }
+    }
+    @keyframes barShimmer {
+      0% { transform: translateX(-100%); }
+      100% { transform: translateX(220%); }
+    }
+    @keyframes flowDash {
+      to { stroke-dashoffset: -48; }
+    }
+    @keyframes drawStroke {
+      from { stroke-dashoffset: 280; }
+      to { stroke-dashoffset: 0; }
+    }
+    @keyframes typingBounce {
+      0%, 60%, 100% { transform: translateY(0); opacity: .45; }
+      30% { transform: translateY(-4px); opacity: 1; }
+    }
+    @keyframes arriveMsg {
+      from { opacity: 0; transform: translateY(10px) scale(.98); }
+      to { opacity: 1; transform: translateY(0) scale(1); }
+    }
+    @keyframes gentleFloat {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
 
     /* Auth Gate */
-    .auth-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); }
-    .auth-card { width: 100%; max-width: 420px; background: #FFFFFF; border: 1px solid var(--border); border-radius: 16px; padding: 32px; box-shadow: 0 4px 18px rgba(7, 14, 70, .06); }
+    .auth-shell { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: radial-gradient(circle at 18% 15%, #e4ecff 0%, #f9f9ff 52%, #eff3ff 100%); }
+    .auth-card { width: 100%; max-width: 430px; background: #ffffff; border: 1px solid var(--border); border-radius: 22px; padding: 34px; box-shadow: 0 22px 54px rgba(0, 36, 139, .10); animation: fadeScaleIn .46s var(--ease-out-expo) both; }
     .brand-row { display: flex; align-items: center; gap: 10px; margin-bottom: 20px; }
-    .brand-badge { width: 34px; height: 34px; border-radius: 8px; background: var(--primary); color: #FFFFFF; font-weight: 800; display: grid; place-items: center; font-size: 16px; letter-spacing: -.03em; }
-    .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -.02em; color: var(--primary); }
-    .brand-sub { font-size: 11px; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 6px; }
+    .brand-badge { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--primary), var(--primary-mid)); color: #ffffff; font-weight: 800; display: grid; place-items: center; font-size: 16px; letter-spacing: -.03em; box-shadow: 0 6px 14px rgba(0, 36, 139, .24); animation: gentleFloat 5s ease-in-out infinite; }
+    .brand-name { font-size: 19px; font-weight: 800; letter-spacing: -.025em; color: var(--primary); }
+    .brand-sub { font-size: 11px; font-weight: 700; color: var(--primary-mid); background: var(--primary-soft); padding: 2px 9px; border-radius: 999px; border: 1px solid #d4e0ff; }
 
-    /* Desktop Shell (Clean Institutional Fintech) */
+    /* Desktop Shell */
     .app { display: flex; min-height: 100vh; }
-    .sidebar { width: 252px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; }
-    .sb-head { height: 60px; padding: 0 18px; display: flex; align-items: center; gap: 9px; border-bottom: 1px solid var(--border); }
+    .sidebar { width: 256px; flex-shrink: 0; background: var(--surface); border-right: 1px solid var(--border); display: flex; flex-direction: column; position: fixed; top: 0; bottom: 0; left: 0; z-index: 30; }
+    .sb-head { height: 62px; padding: 0 18px; display: flex; align-items: center; gap: 9px; border-bottom: 1px solid var(--border); }
     .sb-store-wrap { padding: 14px 14px 8px; }
-    .sb-store { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px; border: 1px solid var(--border); border-radius: 8px; background: var(--bg); cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text); }
-    .sb-store:hover { border-color: var(--primary); background: #FFFFFF; }
+    .sb-store { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface-tint); cursor: pointer; font-size: 13px; font-weight: 700; color: var(--text); transition: border-color .18s var(--ease-kuota), background .18s, transform .18s; }
+    .sb-store:hover { border-color: var(--primary-mid); background: #ffffff; transform: translateY(-1px); box-shadow: 0 4px 12px rgba(0, 36, 139, .08); }
+    .sb-store:active { transform: scale(.985); }
     .sb-store-left { display: flex; align-items: center; gap: 8px; min-width: 0; }
     .sb-store-slug { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .status-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--green-check); }
+    .status-dot { width: 8px; height: 8px; border-radius: 999px; flex-shrink: 0; background: var(--green-check); position: relative; }
+    .status-dot::after { content: ''; position: absolute; inset: 0; border-radius: 999px; background: var(--green-check); animation: pingRing 2.2s cubic-bezier(0,0,.2,1) infinite; }
     .status-dot.draft { background: var(--amber); }
+    .status-dot.draft::after { display: none; }
 
     .sb-nav { flex: 1; overflow-y: auto; padding: 6px 10px 16px; }
-    .nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 11px; border: 0; background: transparent; border-radius: 8px; color: var(--muted); font-size: 13.5px; font-weight: 500; cursor: pointer; text-align: left; transition: background .12s, color .12s; }
-    .nav-item:hover { background: var(--bg); color: var(--text); }
+    .nav-item { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 12px; border: 0; background: transparent; border-radius: 11px; color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer; text-align: left; transition: background .16s, color .16s, transform .16s var(--ease-kuota); }
+    .nav-item:hover { background: var(--surface-tint); color: var(--primary); transform: translateX(2px); }
+    .nav-item:active { transform: scale(.985); }
     .nav-item.active { background: var(--primary-soft); color: var(--primary); font-weight: 700; }
     .nav-left { display: flex; align-items: center; gap: 10px; min-width: 0; }
-    .nav-ico { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-    .nav-sub { padding-left: 26px; margin: 2px 0 6px; display: flex; flex-direction: column; gap: 2px; }
+    .nav-ico { width: 16px; height: 16px; flex-shrink: 0; stroke: currentColor; fill: none; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s var(--ease-kuota); }
+    .nav-item:hover .nav-ico { transform: scale(1.08); }
+    .nav-sub { padding-left: 26px; margin: 2px 0 6px; display: flex; flex-direction: column; gap: 2px; animation: fadeSlideUp .22s var(--ease-out-expo) both; }
     .nav-sub .nav-item { padding: 7px 10px; font-size: 13px; position: relative; }
-    .nav-sub .nav-item.active::before { content: ''; width: 5px; height: 5px; border-radius: 99px; background: var(--primary); position: absolute; left: -6px; }
-    .sb-sec { font-size: 11px; font-weight: 700; color: var(--muted); padding: 16px 12px 6px; letter-spacing: .04em; text-transform: uppercase; }
-    .eye-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 3px 5px; border-radius: 6px; display: inline-flex; align-items: center; }
-    .eye-btn:hover { color: var(--primary); background: var(--primary-soft); }
+    .nav-sub .nav-item.active::before { content: ''; width: 5px; height: 5px; border-radius: 99px; background: var(--primary-mid); position: absolute; left: -6px; animation: popSpring .25s var(--ease-out-expo) both; }
+    .sb-sec { font-size: 10.5px; font-weight: 800; color: #7a8fb0; padding: 16px 12px 6px; letter-spacing: .06em; text-transform: uppercase; }
+    .eye-btn { border: 0; background: transparent; color: var(--muted); cursor: pointer; padding: 4px 5px; border-radius: 7px; display: inline-flex; align-items: center; transition: background .15s, color .15s, transform .15s; }
+    .eye-btn:hover { color: var(--primary); background: #dce6ff; transform: scale(1.08); }
     .sb-foot { padding: 10px; border-top: 1px solid var(--border); }
 
-    .main { margin-left: 252px; flex: 1; display: flex; flex-direction: column; min-width: 0; }
-    .topbar { height: 60px; background: var(--surface); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 20; box-shadow: 0 1px 10px rgba(7, 14, 70, .05); }
+    .main { margin-left: 256px; flex: 1; display: flex; flex-direction: column; min-width: 0; }
+    .topbar { height: 62px; background: rgba(255,255,255,.92); backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); padding: 0 28px; display: flex; align-items: center; justify-content: space-between; gap: 16px; position: sticky; top: 0; z-index: 20; }
     .topbar-left { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
     .topbar-right { display: flex; align-items: center; gap: 10px; }
-    .sync-badge { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--muted); background: var(--bg); border: 1px solid var(--border); padding: 4px 10px; border-radius: 8px; }
-    .sync-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green-check); }
-    .sync-dot.wait { background: #ADB8C2; }
-    .avatar-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px 4px 5px; border-radius: 8px; border: 1px solid var(--border); background: #FFFFFF; font-size: 13px; font-weight: 600; color: var(--text); }
-    .avatar-sq { width: 26px; height: 26px; border-radius: 6px; background: var(--primary); color: #FFFFFF; font-size: 11px; font-weight: 700; display: grid; place-items: center; }
-    .content { padding: 28px 36px 64px; max-width: 1240px; width: 100%; margin: 0 auto; }
+    .sync-badge { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 700; color: var(--muted); background: var(--surface-tint); border: 1px solid var(--border); padding: 5px 11px; border-radius: 999px; }
+    .sync-dot { width: 7px; height: 7px; border-radius: 99px; background: var(--green-check); position: relative; }
+    .sync-dot::after { content: ''; position: absolute; inset: 0; border-radius: 99px; background: var(--green-check); animation: pingRing 2s cubic-bezier(0,0,.2,1) infinite; }
+    .sync-dot.wait { background: #94a3b8; }
+    .sync-dot.wait::after { display: none; }
+    .avatar-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 5px; border-radius: 999px; border: 1px solid var(--border); background: #ffffff; font-size: 13px; font-weight: 700; color: var(--text); }
+    .avatar-sq { width: 28px; height: 28px; border-radius: 999px; background: linear-gradient(135deg, var(--primary), var(--primary-mid)); color: #ffffff; font-size: 11px; font-weight: 800; display: grid; place-items: center; }
+    .content { padding: 28px 36px 68px; max-width: 1240px; width: 100%; margin: 0 auto; animation: fadeSlideUp .34s var(--ease-out-expo) both; }
 
-    /* Typography & Buttons (BBVA Spherica Editorial) */
+    /* Typography & Buttons — 100% Kuota App Identity */
     .page-head { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 24px; flex-wrap: wrap; }
-    .page-title { font-family: Georgia, 'Times New Roman', serif; font-size: 28px; font-weight: 700; letter-spacing: -.015em; margin: 0; color: var(--primary); }
-    .page-sub { font-size: 14px; color: var(--muted); margin: 5px 0 0; }
-    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 18px; border-radius: 8px; font-size: 13px; font-weight: 700; border: 1px solid transparent; cursor: pointer; transition: background .14s, border-color .14s, color .14s; text-decoration: none; }
-    .btn-primary { background: var(--primary); color: #FFFFFF; }
-    .btn-primary:hover { background: var(--primary-hover); }
-    .btn-primary:disabled { opacity: .48; cursor: not-allowed; }
-    .btn-outline { background: #FFFFFF; color: var(--primary); border-color: var(--border-strong); }
-    .btn-outline:hover { background: var(--bg); border-color: var(--primary); }
-    .btn-danger { background: var(--red-soft); color: var(--red); border-color: #F7C2BC; }
-    .btn-sm { padding: 6px 12px; font-size: 12px; }
+    .page-title { font-family: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif; font-size: 26px; font-weight: 800; letter-spacing: -.025em; margin: 0; color: var(--text); }
+    .title-accent { color: var(--primary-mid); position: relative; display: inline-block; }
+    .title-underline { position: absolute; left: 0; bottom: -5px; width: 100%; height: 8px; overflow: visible; }
+    .title-underline path { stroke: var(--green-check); stroke-width: 3.2; stroke-linecap: round; fill: none; stroke-dasharray: 280; stroke-dashoffset: 0; animation: drawStroke 1.1s var(--ease-out-expo) .15s both; }
+    .page-sub { font-size: 13.5px; color: var(--muted); margin: 5px 0 0; line-height: 1.5; }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 10px 18px; border-radius: 12px; font-size: 13px; font-weight: 700; border: 1px solid transparent; cursor: pointer; transition: transform .18s var(--ease-kuota), box-shadow .18s var(--ease-kuota), background .15s, border-color .15s; text-decoration: none; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: translateY(0) scale(.97); }
+    .btn-primary { background: linear-gradient(135deg, var(--primary), var(--primary-mid)); color: #ffffff; box-shadow: 0 6px 16px rgba(0, 36, 139, .18); }
+    .btn-primary:hover { background: linear-gradient(135deg, var(--primary-hover), var(--primary)); box-shadow: 0 10px 22px rgba(0, 36, 139, .26); }
+    .btn-primary:disabled { opacity: .48; cursor: not-allowed; transform: none; box-shadow: none; }
+    .btn-outline { background: #ffffff; color: var(--primary); border-color: var(--border-strong); }
+    .btn-outline:hover { background: var(--primary-soft); border-color: var(--primary-mid); box-shadow: 0 4px 12px rgba(0, 36, 139, .08); }
+    .btn-danger { background: var(--red-soft); color: var(--red); border-color: #fecaca; }
+    .btn-sm { padding: 7px 12px; font-size: 12px; border-radius: 10px; }
 
-    /* Cards & Checklist */
-    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 16px; }
+    /* Cards, Stagger & Checklist */
+    .card { background: var(--surface); border: 1px solid var(--border); border-radius: 20px; box-shadow: 0 2px 10px rgba(11, 37, 69, .035); transition: transform .22s var(--ease-kuota), box-shadow .22s var(--ease-kuota), border-color .2s; animation: fadeSlideUp .38s var(--ease-out-expo) both; }
+    .card-lift:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(0, 36, 139, .09); border-color: #b6ccfd; }
+    .stagger-1 { animation-delay: .04s; }
+    .stagger-2 { animation-delay: .09s; }
+    .stagger-3 { animation-delay: .14s; }
+    .stagger-4 { animation-delay: .19s; }
     .card-pad { padding: 22px; }
-    .card-label { font-size: 11px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 14px; }
-    .progress-bar { height: 4px; background: var(--border); width: 100%; overflow: hidden; }
-    .progress-fill { height: 100%; background: var(--green-check); transition: width .25s ease; }
-    .check-row { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--border); cursor: pointer; transition: background .12s; }
-    .check-row:hover { background: var(--bg); }
-    .check-row.done { background: #FAFDFB; }
-    .check-icon { width: 38px; height: 38px; border-radius: 8px; background: var(--bg); display: grid; place-items: center; flex-shrink: 0; color: var(--muted); font-size: 15px; font-weight: 700; }
-    .check-row.done .check-icon { background: var(--green-soft); color: var(--green); }
+    .card-label { font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin-bottom: 14px; }
+    .progress-bar { height: 5px; background: var(--primary-soft); width: 100%; overflow: hidden; position: relative; }
+    .progress-fill { height: 100%; background: linear-gradient(90deg, var(--primary-mid), var(--green-check)); transition: width .55s var(--ease-out-expo); position: relative; overflow: hidden; }
+    .progress-fill::after { content: ''; position: absolute; inset: 0; width: 45%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.45), transparent); animation: barShimmer 2.4s ease-in-out infinite; }
+    .check-row { display: flex; align-items: center; gap: 14px; padding: 16px 20px; border-top: 1px solid var(--border); cursor: pointer; transition: background .16s, padding-left .2s var(--ease-kuota); }
+    .check-row:hover { background: var(--surface-tint); padding-left: 25px; }
+    .check-row.done { background: #f8fefb; }
+    .check-icon { width: 38px; height: 38px; border-radius: 12px; background: var(--primary-soft); display: grid; place-items: center; flex-shrink: 0; color: var(--primary-mid); font-size: 13px; font-weight: 800; transition: transform .2s var(--ease-kuota); }
+    .check-row:hover .check-icon { transform: scale(1.06); }
+    .check-row.done .check-icon { background: var(--green-soft); color: var(--green); animation: popSpring .35s var(--ease-out-expo) both; }
     .check-title { font-weight: 700; font-size: 14px; color: var(--text); }
     .check-row.done .check-title { color: var(--muted); }
     .check-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
-    .info-banner { margin-top: 18px; background: var(--blue-soft); border: 1px solid var(--blue-border); border-radius: 12px; padding: 14px 18px; display: flex; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--text); }
+    .info-banner { margin-top: 18px; background: var(--primary-soft); border: 1px solid var(--blue-border); border-radius: 16px; padding: 15px 18px; display: flex; align-items: flex-start; gap: 12px; font-size: 13px; color: var(--text); animation: fadeSlideUp .42s var(--ease-out-expo) .12s both; }
+
+    /* Live Protocol Flow Diagram (Alter-inspired animated SVG wires in Kuota palette) */
+    .flow-card { margin-top: 18px; background: linear-gradient(135deg, #00248b 0%, #1a3bb0 60%, #254bdb 100%); color: #ffffff; border-radius: 20px; padding: 20px 22px; box-shadow: 0 14px 32px rgba(0, 36, 139, .18); animation: fadeSlideUp .44s var(--ease-out-expo) .14s both; }
+    .flow-nodes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; align-items: center; margin-top: 14px; }
+    .flow-node { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.2); border-radius: 14px; padding: 12px; transition: transform .2s var(--ease-kuota), background .2s; }
+    .flow-node:hover { transform: translateY(-2px); background: rgba(255,255,255,.18); }
+    .flow-wire { width: 100%; height: 18px; display: block; margin: 10px 0 4px; }
+    .flow-wire line { stroke: rgba(255,255,255,.45); stroke-width: 2; stroke-dasharray: 6 6; animation: flowDash 1.8s linear infinite; }
+
+    /* Interactive Agentic Simulator (Alter-inspired live conversation card) */
+    .sim-box { background: var(--surface-tint); border: 1px solid var(--border); border-radius: 16px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-height: 250px; }
+    .sim-msg { max-width: 86%; padding: 10px 13px; border-radius: 14px; font-size: 12.5px; line-height: 1.45; animation: arriveMsg .36s var(--ease-out-expo) both; }
+    .sim-msg.user { align-self: flex-end; background: var(--primary); color: #ffffff; border-bottom-right-radius: 4px; }
+    .sim-msg.agent { align-self: flex-start; background: #ffffff; color: var(--text); border: 1px solid var(--border); border-bottom-left-radius: 4px; box-shadow: 0 2px 8px rgba(11,37,69,.05); }
+    .sim-msg.sys { align-self: center; background: var(--green-soft); color: var(--green); border: 1px solid #a7f3d0; font-weight: 700; font-size: 11.5px; padding: 6px 12px; border-radius: 999px; }
+    .typing-dots { display: inline-flex; gap: 4px; align-items: center; padding: 6px 10px; background: #ffffff; border: 1px solid var(--border); border-radius: 12px; align-self: flex-start; }
+    .typing-dots span { width: 6px; height: 6px; border-radius: 99px; background: var(--primary-mid); animation: typingBounce 1s infinite; }
+    .typing-dots span:nth-child(2) { animation-delay: .15s; }
+    .typing-dots span:nth-child(3) { animation-delay: .3s; }
+    .code-box { background: #0b2545; color: #dbeafe; border-radius: 12px; padding: 12px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-x: auto; line-height: 1.5; }
 
     /* 2-Column Product Editor */
     .editor-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(280px, .95fr); gap: 24px; align-items: start; }
     .field { margin-bottom: 16px; }
-    .field label { display: block; font-size: 12.5px; font-weight: 600; color: var(--text); margin-bottom: 6px; }
-    .input, .select, .textarea { width: 100%; padding: 9px 12px; border: 1px solid var(--border-strong); border-radius: 8px; font-size: 13.5px; background: #FFFFFF; color: var(--text); outline: none; transition: border-color .12s, box-shadow .12s; }
-    .input:focus, .select:focus, .textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(0, 19, 145, .10); }
+    .field label { display: block; font-size: 12.5px; font-weight: 700; color: var(--text); margin-bottom: 6px; }
+    .input, .select, .textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border-strong); border-radius: 11px; font-size: 13.5px; background: #ffffff; color: var(--text); outline: none; transition: border-color .16s, box-shadow .16s; }
+    .input:focus, .select:focus, .textarea:focus { border-color: var(--primary-mid); box-shadow: 0 0 0 3px rgba(26, 59, 176, .12); }
     .help-text { font-size: 12px; color: var(--muted); line-height: 1.45; margin-top: 6px; }
 
     /* Rich Text Toolbar */
-    .rt-wrap { border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; background: #FFFFFF; }
-    .rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--bg); }
-    .rt-btn { border: 0; background: transparent; min-width: 30px; height: 28px; padding: 0 7px; border-radius: 6px; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
-    .rt-btn:hover { background: var(--border); }
+    .rt-wrap { border: 1px solid var(--border-strong); border-radius: 11px; overflow: hidden; background: #ffffff; }
+    .rt-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface-tint); }
+    .rt-btn { border: 0; background: transparent; min-width: 30px; height: 28px; padding: 0 7px; border-radius: 7px; font-size: 13px; font-weight: 700; color: var(--text); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; transition: background .12s, color .12s; }
+    .rt-btn:hover { background: #dce6ff; color: var(--primary); }
     .rt-editor { min-height: 118px; padding: 12px; font-size: 13.5px; line-height: 1.55; outline: none; }
-    .rt-editor:empty::before { content: attr(data-placeholder); color: #7C889C; }
+    .rt-editor:empty::before { content: attr(data-placeholder); color: #8395b2; }
 
     /* Media Gallery Dropzone */
-    .media-box { border: 1.5px dashed var(--border-strong); border-radius: 12px; padding: 14px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: var(--bg); }
-    .media-thumb { width: 112px; height: 112px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); position: relative; background: #FFFFFF; }
-    .media-thumb img { width: 100%; height: 100%; object-fit: cover; }
-    .media-rm { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 99px; border: 0; background: rgba(7, 14, 70, .82); color: #FFFFFF; font-size: 12px; cursor: pointer; }
-    .media-add { width: 112px; height: 112px; border-radius: 10px; border: 1px solid var(--border-strong); background: #FFFFFF; display: grid; place-items: center; cursor: pointer; color: var(--primary); font-size: 26px; font-weight: 300; }
-    .media-add:hover { border-color: var(--primary); background: var(--primary-soft); }
+    .media-box { border: 1.5px dashed var(--border-strong); border-radius: 14px; padding: 14px; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; background: var(--surface-tint); }
+    .media-thumb { width: 112px; height: 112px; border-radius: 12px; overflow: hidden; border: 1px solid var(--border); position: relative; background: #ffffff; animation: fadeScaleIn .24s var(--ease-out-expo) both; }
+    .media-thumb img { width: 100%; height: 100%; object-fit: cover; transition: transform .3s var(--ease-kuota); }
+    .media-thumb:hover img { transform: scale(1.06); }
+    .media-rm { position: absolute; top: 5px; right: 5px; width: 22px; height: 22px; border-radius: 99px; border: 0; background: rgba(11, 37, 69, .82); color: #ffffff; font-size: 12px; cursor: pointer; transition: transform .15s; }
+    .media-rm:hover { transform: scale(1.12); background: var(--red); }
+    .media-add { width: 112px; height: 112px; border-radius: 12px; border: 1px solid var(--border-strong); background: #ffffff; display: grid; place-items: center; cursor: pointer; color: var(--primary-mid); font-size: 26px; font-weight: 300; transition: border-color .16s, background .16s, transform .18s var(--ease-kuota); }
+    .media-add:hover { border-color: var(--primary-mid); background: var(--primary-soft); transform: scale(1.03); }
 
     /* Tags chips & Weight row */
     .tag-input-row { display: flex; gap: 6px; }
     .chips-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
-    .tag-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--primary-soft); color: var(--primary); padding: 4px 9px; border-radius: 6px; font-size: 12px; font-weight: 600; }
+    .tag-chip { display: inline-flex; align-items: center; gap: 5px; background: var(--primary-soft); color: var(--primary); padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 700; animation: popSpring .22s var(--ease-out-expo) both; }
     .tag-chip button { border: 0; background: transparent; color: var(--primary); cursor: pointer; font-weight: 800; padding: 0; }
     .weight-row { display: grid; grid-template-columns: 1fr 78px; gap: 8px; }
 
     /* Tables & Badges */
     .table-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; font-size: 13px; }
-    th { text-align: left; font-size: 11.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--bg); }
-    td { padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    th { text-align: left; font-size: 11px; font-weight: 800; color: var(--muted); text-transform: uppercase; letter-spacing: .05em; padding: 12px 14px; border-bottom: 1px solid var(--border); background: var(--surface-tint); }
+    td { padding: 13px 14px; border-bottom: 1px solid var(--border); vertical-align: middle; transition: background .14s; }
+    tbody tr { transition: background .14s; }
+    tbody tr:hover td { background: #f5f8ff; }
+    tbody tr:hover img { transform: scale(1.07); }
+    tbody tr img { transition: transform .24s var(--ease-kuota); }
     tr:last-child td { border-bottom: 0; }
-    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 6px; font-size: 11.5px; font-weight: 700; }
+    .pill { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; }
     .pill-green { background: var(--green-soft); color: var(--green); }
     .pill-amber { background: var(--amber-soft); color: var(--amber); }
-    .pill-gray { background: var(--bg); color: var(--muted); border: 1px solid var(--border); }
+    .pill-gray { background: var(--surface-tint); color: var(--muted); border: 1px solid var(--border); }
     .pill-purple { background: var(--primary-soft); color: var(--primary); }
 
     /* Theme Customizer Split View */
     .customizer { display: grid; grid-template-columns: 380px minmax(0, 1fr); gap: 20px; align-items: start; }
-    .preview-shell { background: var(--border); border: 1px solid var(--border-strong); border-radius: 16px; overflow: hidden; display: flex; flex-direction: column; position: sticky; top: 76px; }
-    .preview-bar { background: #FFFFFF; border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-    .preview-frame-wrap { padding: 14px; display: flex; justify-content: center; background: var(--bg); min-height: 620px; }
-    .preview-frame { width: 100%; height: 640px; border: 1px solid var(--border-strong); border-radius: 12px; background: #FFFFFF; transition: width .2s ease; }
-    .preview-frame.mobile { width: 390px; border-radius: 26px; border: 8px solid #070E46; }
+    .preview-shell { background: #e8eefc; border: 1px solid var(--border-strong); border-radius: 20px; overflow: hidden; display: flex; flex-direction: column; position: sticky; top: 78px; }
+    .preview-bar { background: #ffffff; border-bottom: 1px solid var(--border); padding: 10px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .preview-frame-wrap { padding: 16px; display: flex; justify-content: center; background: var(--bg); min-height: 620px; }
+    .preview-frame { width: 100%; height: 640px; border: 1px solid var(--border-strong); border-radius: 14px; background: #ffffff; transition: width .35s var(--ease-out-expo), border-radius .35s var(--ease-out-expo), border-width .25s; box-shadow: 0 12px 30px rgba(0, 36, 139, .08); }
+    .preview-frame.mobile { width: 390px; border-radius: 30px; border: 8px solid #0b2545; }
     .color-row { display: flex; align-items: center; gap: 8px; }
-    .color-row input[type="color"] { width: 38px; height: 34px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 2px; background: #FFFFFF; cursor: pointer; }
+    .color-row input[type="color"] { width: 38px; height: 34px; border: 1px solid var(--border-strong); border-radius: 9px; padding: 2px; background: #ffffff; cursor: pointer; }
     .kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-bottom: 20px; }
-    .kpi-val { font-size: 22px; font-weight: 800; color: var(--primary); margin-top: 6px; }
-    .toast { position: fixed; right: 24px; bottom: 24px; background: var(--text); color: #FFFFFF; padding: 11px 16px; border-radius: 8px; font-size: 13px; font-weight: 600; box-shadow: 0 12px 30px rgba(7, 14, 70, .22); z-index: 99; display: none; }
-    .toast.show { display: block; }
+    .kpi-val { font-size: 23px; font-weight: 800; color: var(--primary); margin-top: 6px; font-variant-numeric: tabular-nums; letter-spacing: -.02em; }
+    .toast { position: fixed; right: 24px; bottom: 24px; background: var(--text); color: #ffffff; padding: 12px 18px; border-radius: 12px; font-size: 13px; font-weight: 700; box-shadow: 0 14px 32px rgba(11, 37, 69, .26); z-index: 99; opacity: 0; pointer-events: none; transform: translateY(14px) scale(.96); transition: opacity .22s var(--ease-out-expo), transform .26s var(--ease-out-expo); }
+    .toast.show { opacity: 1; transform: translateY(0) scale(1); }
     .divider { height: 1px; background: var(--border); margin: 16px 0; }
     .row-between { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-    .check-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 500; cursor: pointer; }
+    .check-inline { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer; }
     @media (max-width: 1024px) {
       .sidebar { position: static; width: 100%; border-right: 0; border-bottom: 1px solid var(--border); }
       .app { flex-direction: column; }
       .main { margin-left: 0; }
       .content { padding: 18px; }
       .editor-grid, .customizer { grid-template-columns: 1fr; }
-      .kpi-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .kpi-grid, .flow-nodes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
     }
   </style>
 </head>
@@ -488,8 +593,8 @@ studioPageRouter.get('/', (_req, res) => {
       return \`
         <div class="page-head">
           <div>
-            <h1 class="page-title">Bienvenido a Kuota Studio</h1>
-            <p class="page-sub">Configura tu tienda online desde computadora. Todo cambio se refleja al instante en tu app móvil.</p>
+            <h1 class="page-title">Bienvenido a <span class="title-accent">Kuota Studio<svg class="title-underline" viewBox="0 0 220 10" preserveAspectRatio="none"><path d="M2 7 C 65 2, 155 2, 218 6"/></svg></span></h1>
+            <p class="page-sub">Configura tu tienda online desde computadora. Todo cambio se refleja al instante en tu app móvil Kuota.</p>
           </div>
           \${sd?.storefront_url ? \`<a class="btn btn-outline" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener">Ver tienda en vivo ↗</a>\` : ''}
         </div>
@@ -501,7 +606,7 @@ studioPageRouter.get('/', (_req, res) => {
         <div class="card">
           <div style="padding:16px 20px;display:flex;justify-content:space-between;align-items:center">
             <strong style="font-size:14.5px;color:var(--text)">Configuración inicial</strong>
-            <span style="font-size:12px;color:var(--muted);font-weight:600">\${pct}% completado</span>
+            <span style="font-size:12px;color:var(--muted);font-weight:700">\${pct}% completado</span>
           </div>
           <div class="progress-bar"><div class="progress-fill" style="width:\${pct}%"></div></div>
           \${steps.map((s, idx) => \`
@@ -511,14 +616,24 @@ studioPageRouter.get('/', (_req, res) => {
                 <div class="check-title">\${esc(s.title)}</div>
                 <div class="check-desc">\${esc(s.desc)}</div>
               </div>
-              <span style="color:var(--primary);font-size:15px;font-weight:700">→</span>
+              <span style="color:var(--primary-mid);font-size:15px;font-weight:800">→</span>
             </div>
           \`).join('')}
         </div>
-        <div class="info-banner">
-          <div>
-            <div style="font-weight:700;color:var(--text)">Canales conectados: Web, WhatsApp y protocolos UCP / MCP</div>
-            <a href="#" data-nav="marketing" style="color:var(--primary);font-weight:700;text-decoration:none;display:inline-block;margin-top:4px">Administrar SEO y canales automáticos →</a>
+        <div class="flow-card">
+          <div class="row-between">
+            <div>
+              <div style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;opacity:.8">Ecosistema conectado en tiempo real</div>
+              <div style="font-size:16px;font-weight:800;margin-top:3px">Un solo catálogo, ventas por Web, WhatsApp y Agentes IA</div>
+            </div>
+            <button type="button" class="btn btn-sm" style="background:#ffffff;color:var(--primary)" data-nav="marketing">Simular compra agéntica →</button>
+          </div>
+          <svg class="flow-wire" viewBox="0 0 800 18" preserveAspectRatio="none"><line x1="20" y1="9" x2="780" y2="9"/></svg>
+          <div class="flow-nodes">
+            <div class="flow-node"><div style="font-size:10.5px;opacity:.78;font-weight:700">ORIGEN</div><div style="font-weight:800;margin-top:2px">App Kuota Android</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">POS, Yape/Plin y Stock</div></div>
+            <div class="flow-node"><div style="font-size:10.5px;opacity:.78;font-weight:700">EDICIÓN PC</div><div style="font-weight:800;margin-top:2px">Kuota Studio</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">Diseño, colecciones y SKU</div></div>
+            <div class="flow-node"><div style="font-size:10.5px;opacity:.78;font-weight:700">TIENDA WEB</div><div style="font-weight:800;margin-top:2px">/t/\${esc(sd?.store?.slug || 'tu-tienda')}</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">Checkout 360 Pay + Boleta</div></div>
+            <div class="flow-node"><div style="font-size:10.5px;opacity:.78;font-weight:700">AGENTIC COMMERCE</div><div style="font-weight:800;margin-top:2px">UCP · MCP · WhatsApp</div><div style="font-size:11.5px;opacity:.85;margin-top:2px">Claude, ChatGPT y Gemini</div></div>
           </div>
         </div>
       \`;
@@ -894,13 +1009,13 @@ studioPageRouter.get('/', (_req, res) => {
             <div class="card card-pad">
               <div class="row-between" style="margin-bottom:14px">
                 <div class="card-label" style="margin:0">2. Colores, Tipografía y Layout</div>
-                <button type="button" class="btn btn-outline btn-sm" id="btnPresetBbva">Aplicar paleta institucional</button>
+                <button type="button" class="btn btn-outline btn-sm" id="btnPresetKuota">Paleta oficial Kuota</button>
               </div>
               <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-                <div class="field"><label>Color principal</label><div class="color-row"><input type="color" id="thColor" value="\${esc(st.theme_color || '#001391')}" /><span style="font-size:12px;font-family:monospace" id="thColorVal">\${esc(st.theme_color || '#001391')}</span></div></div>
-                <div class="field"><label>Color acento CTA</label><div class="color-row"><input type="color" id="thAccent" value="\${esc(st.accent_color || '#0C6DFF')}" /><span style="font-size:12px;font-family:monospace" id="thAccentVal">\${esc(st.accent_color || '#0C6DFF')}</span></div></div>
+                <div class="field"><label>Color principal</label><div class="color-row"><input type="color" id="thColor" value="\${esc(st.theme_color || '#00248b')}" /><span style="font-size:12px;font-family:monospace" id="thColorVal">\${esc(st.theme_color || '#00248b')}</span></div></div>
+                <div class="field"><label>Color acento CTA</label><div class="color-row"><input type="color" id="thAccent" value="\${esc(st.accent_color || '#10b981')}" /><span style="font-size:12px;font-family:monospace" id="thAccentVal">\${esc(st.accent_color || '#10b981')}</span></div></div>
               </div>
-              <div class="field"><label>Color de fondo página</label><div class="color-row"><input type="color" id="thBg" value="\${esc(st.bg_color || '#F7F8F8')}" /><span style="font-size:12px;font-family:monospace" id="thBgVal">\${esc(st.bg_color || '#F7F8F8')}</span></div></div>
+              <div class="field"><label>Color de fondo página</label><div class="color-row"><input type="color" id="thBg" value="\${esc(st.bg_color || '#f9f9ff')}" /><span style="font-size:12px;font-family:monospace" id="thBgVal">\${esc(st.bg_color || '#f9f9ff')}</span></div></div>
               <div class="field">
                 <label>Tipografía</label>
                 <select class="select" id="thFont">
@@ -965,10 +1080,10 @@ studioPageRouter.get('/', (_req, res) => {
       return \`
         <div class="page-head"><div><h1 class="page-title">Finanzas de Tienda</h1><p class="page-sub">Resumen de ventas online por canal y liquidaciones 360 Pay (48 h hábiles).</p></div></div>
         <div class="kpi-grid">
-          <div class="card card-pad"><div class="card-label" style="margin:0">Ingresos totales</div><div class="kpi-val">\${fmt(s.revenue_cents)}</div></div>
-          <div class="card card-pad"><div class="card-label" style="margin:0">Pedidos pagados</div><div class="kpi-val">\${Number(s.paid_orders || 0)}</div></div>
-          <div class="card card-pad"><div class="card-label" style="margin:0">Tienda Web</div><div class="kpi-val">\${fmt(ch.web_cents)}</div></div>
-          <div class="card card-pad"><div class="card-label" style="margin:0">WhatsApp + Agentes IA</div><div class="kpi-val">\${fmt(Number(ch.whatsapp_cents || 0) + Number(ch.kuota_agent_cents || 0) + Number(ch.external_agent_cents || 0))}</div></div>
+          <div class="card card-pad card-lift stagger-1"><div class="card-label" style="margin:0">Ingresos totales</div><div class="kpi-val" data-count-pen="\${Number(s.revenue_cents || 0)}">\${fmt(s.revenue_cents)}</div></div>
+          <div class="card card-pad card-lift stagger-2"><div class="card-label" style="margin:0">Pedidos pagados</div><div class="kpi-val" data-count-int="\${Number(s.paid_orders || 0)}">\${Number(s.paid_orders || 0)}</div></div>
+          <div class="card card-pad card-lift stagger-3"><div class="card-label" style="margin:0">Tienda Web</div><div class="kpi-val" data-count-pen="\${Number(ch.web_cents || 0)}">\${fmt(ch.web_cents)}</div></div>
+          <div class="card card-pad card-lift stagger-4"><div class="card-label" style="margin:0">WhatsApp + Agentes IA</div><div class="kpi-val" data-count-pen="\${Number(ch.whatsapp_cents || 0) + Number(ch.kuota_agent_cents || 0) + Number(ch.external_agent_cents || 0)}">\${fmt(Number(ch.whatsapp_cents || 0) + Number(ch.kuota_agent_cents || 0) + Number(ch.external_agent_cents || 0))}</div></div>
         </div>
         <div class="card card-pad">
           <div class="card-label">Desglose por canal Agentic Commerce</div>
@@ -1016,26 +1131,45 @@ studioPageRouter.get('/', (_req, res) => {
           <button class="btn btn-primary" id="btnSaveMarketing">Guardar cambios</button>
         </div>
         <div class="editor-grid">
-          <div class="card card-pad">
-            <div class="card-label">Posicionamiento SEO (Google y Redes)</div>
-            <div class="field"><label>Título SEO (meta title)</label><input class="input" id="mkSeoTitle" placeholder="\${esc(st.title || '')} · Tienda oficial" value="\${esc(st.seo_title || '')}" /></div>
-            <div class="field" style="margin-bottom:0"><label>Descripción SEO (meta description)</label><textarea class="textarea" id="mkSeoDesc" rows="3" placeholder="Compra online con Yape, Plin o tarjeta y boleta automática…">\${esc(st.seo_description || '')}</textarea></div>
-          </div>
-          <div class="card card-pad">
-            <div class="card-label">Protocolo Agentic Commerce (UCP + MCP)</div>
-            <div class="field">
-              <label>Acceso de agentes IA</label>
-              <select class="select" id="mkAgentsMode">
-                <option value="ALL" \${(st.agents_mode || 'ALL') === 'ALL' ? 'selected' : ''}>Todos (Agente Kuota + ChatGPT / Gemini UCP &amp; MCP)</option>
-                <option value="KUOTA_ONLY" \${st.agents_mode === 'KUOTA_ONLY' ? 'selected' : ''}>Solo Agente Kuota</option>
-                <option value="NONE" \${st.agents_mode === 'NONE' ? 'selected' : ''}>Desactivado (solo compras directas web)</option>
-              </select>
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="card card-pad stagger-1">
+              <div class="card-label">Posicionamiento SEO (Google y Redes)</div>
+              <div class="field"><label>Título SEO (meta title)</label><input class="input" id="mkSeoTitle" placeholder="\${esc(st.title || '')} · Tienda oficial" value="\${esc(st.seo_title || '')}" /></div>
+              <div class="field" style="margin-bottom:0"><label>Descripción SEO (meta description)</label><textarea class="textarea" id="mkSeoDesc" rows="3" placeholder="Compra online con Yape, Plin o tarjeta y boleta automática…">\${esc(st.seo_description || '')}</textarea></div>
             </div>
-            <div class="field"><label>Monto máximo por pedido de agente (S/)</label><input class="input" id="mkMaxOrder" type="number" min="10" max="50000" value="\${Math.round(Number(st.agent_max_order_cents || 200000) / 100)}" /></div>
-            <div class="divider"></div>
-            <div class="help-text">
-              <strong>UCP:</strong> <code>\${esc(sd?.ucp_url || '—')}</code><br/>
-              <strong>MCP:</strong> <code>\${esc(sd?.mcp_url || '—')}</code>
+
+            <div class="card card-pad stagger-2">
+              <div class="row-between" style="margin-bottom:12px">
+                <div>
+                  <div class="card-label" style="margin:0">Simulador en vivo · Comercio Agéntico (UCP + MCP)</div>
+                  <div style="font-size:12.5px;color:var(--muted);margin-top:3px">Así compra un cliente con tu catálogo real desde WhatsApp, Claude o ChatGPT</div>
+                </div>
+                <button type="button" class="btn btn-outline btn-sm" id="btnReplaySim">Volver a probar</button>
+              </div>
+              <div class="sim-box" id="agentSimBox"></div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:20px">
+            <div class="card card-pad stagger-2">
+              <div class="card-label">Protocolo Agentic Commerce (UCP + MCP)</div>
+              <div class="field">
+                <label>Acceso de agentes IA</label>
+                <select class="select" id="mkAgentsMode">
+                  <option value="ALL" \${(st.agents_mode || 'ALL') === 'ALL' ? 'selected' : ''}>Todos (Agente Kuota + Claude / ChatGPT / Gemini MCP &amp; UCP)</option>
+                  <option value="KUOTA_ONLY" \${st.agents_mode === 'KUOTA_ONLY' ? 'selected' : ''}>Solo Agente Kuota</option>
+                  <option value="NONE" \${st.agents_mode === 'NONE' ? 'selected' : ''}>Desactivado (solo compras directas web)</option>
+                </select>
+              </div>
+              <div class="field"><label>Monto máximo por pedido de agente (S/)</label><input class="input" id="mkMaxOrder" type="number" min="10" max="50000" value="\${Math.round(Number(st.agent_max_order_cents || 200000) / 100)}" /></div>
+              <div class="divider"></div>
+              <div class="card-label" style="margin-bottom:8px">Conectar tu propio agente (Claude / ChatGPT / Grok)</div>
+              <div class="code-box" style="margin-bottom:10px">MCP URL: \${esc(sd?.mcp_url || '—')}<br/>UCP Manifest: \${esc(sd?.ucp_url || '—')}</div>
+              <div style="display:flex;gap:8px;flex-wrap:wrap">
+                <button type="button" class="btn btn-outline btn-sm" data-copy="\${esc(sd?.mcp_url || '')}">Copiar servidor MCP</button>
+                <button type="button" class="btn btn-outline btn-sm" data-copy="\${esc(sd?.ucp_url || '')}">Copiar UCP JSON</button>
+              </div>
+              <p class="help-text">En Claude (Personalizar → Conectores → Añadir conector personalizado) o ChatGPT (Apps / MCP) pega tu URL MCP para consultar stock real y crear pedidos 360 Pay sin custodia.</p>
             </div>
           </div>
         </div>
@@ -1460,17 +1594,79 @@ studioPageRouter.get('/', (_req, res) => {
         });
       });
 
+      // Animación suave de contadores KPI (60fps, igual que AnimatedAmount de la app móvil)
+      if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        document.querySelectorAll('[data-count-pen], [data-count-int]').forEach((el) => {
+          const isPen = el.hasAttribute('data-count-pen');
+          const target = Number(el.getAttribute(isPen ? 'data-count-pen' : 'data-count-int') || 0);
+          if (!Number.isFinite(target) || target <= 0) return;
+          const start = performance.now();
+          const dur = 480;
+          const tick = (now) => {
+            const p = Math.min(1, (now - start) / dur);
+            const eased = 1 - Math.pow(1 - p, 3);
+            const v = Math.round(target * eased);
+            el.textContent = isPen ? fmt(v) : String(v);
+            if (p < 1) requestAnimationFrame(tick);
+          };
+          requestAnimationFrame(tick);
+        });
+      }
+
+      // Simulador animado paso a paso de Comercio Agéntico (estilo Alter con tu catálogo real)
+      const simBox = document.getElementById('agentSimBox');
+      let simTimers = [];
+      function runAgentSim() {
+        simTimers.forEach(clearTimeout);
+        simTimers = [];
+        if (!simBox) return;
+        const firstProd = (state.storeData?.catalog || [])[0];
+        const pName = firstProd ? firstProd.name : 'Producto de tu catálogo';
+        const pPrice = firstProd ? fmt(firstProd.price_cents) : 'S/ 89.00';
+        const stName = state.storeData?.store?.title || state.storeData?.merchant_name || 'Tu tienda Kuota';
+        simBox.innerHTML = '';
+        const steps = [
+          { delay: 120, cls: 'user', html: 'Hola, busco <strong>' + esc(pName) + '</strong> para entrega hoy en Lima.' },
+          { delay: 750, typing: true },
+          { delay: 1450, cls: 'agent', html: '<strong>' + esc(stName) + '</strong> tiene disponible <strong>' + esc(pName) + '</strong> a <strong>' + esc(pPrice) + '</strong> (stock verificado vía MCP). ¿Confirmas el pedido?' },
+          { delay: 2350, cls: 'user', html: 'Sí, confirmar pedido y pagar con Yape / 360 Pay.' },
+          { delay: 3000, cls: 'sys', html: 'Pedido confirmado · Código 360 Pay generado · Boleta electrónica automática · Stock actualizado en tu app Kuota' }
+        ];
+        steps.forEach((st) => {
+          simTimers.push(setTimeout(() => {
+            if (!document.getElementById('agentSimBox')) return;
+            simBox.querySelectorAll('.typing-dots').forEach((n) => n.remove());
+            if (st.typing) {
+              const t = document.createElement('div');
+              t.className = 'typing-dots';
+              t.innerHTML = '<span></span><span></span><span></span>';
+              simBox.appendChild(t);
+            } else {
+              const d = document.createElement('div');
+              d.className = 'sim-msg ' + st.cls;
+              d.innerHTML = st.html;
+              simBox.appendChild(d);
+            }
+          }, st.delay));
+        });
+      }
+      if (simBox) {
+        runAgentSim();
+        const replay = document.getElementById('btnReplaySim');
+        if (replay) replay.addEventListener('click', runAgentSim);
+      }
+
       // Theme Customizer
-      const presetBbva = document.getElementById('btnPresetBbva');
-      if (presetBbva) presetBbva.addEventListener('click', () => {
-        const map = { thColor: '#001391', thAccent: '#0C6DFF', thBg: '#F7F8F8' };
+      const presetKuota = document.getElementById('btnPresetKuota');
+      if (presetKuota) presetKuota.addEventListener('click', () => {
+        const map = { thColor: '#00248b', thAccent: '#10b981', thBg: '#f9f9ff' };
         Object.keys(map).forEach((k) => {
           const inp = document.getElementById(k);
           const lbl = document.getElementById(k + 'Val');
           if (inp) inp.value = map[k];
           if (lbl) lbl.textContent = map[k];
         });
-        showToast('Paleta institucional aplicada. Haz clic en Guardar para publicar.');
+        showToast('Paleta oficial Kuota aplicada. Haz clic en Guardar para publicar.');
       });
       ['thColor', 'thAccent', 'thBg'].forEach((id) => {
         const el = document.getElementById(id);

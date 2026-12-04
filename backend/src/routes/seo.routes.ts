@@ -1,9 +1,52 @@
-// Kuota v4.3 · SEO público para tiendas Agentic Commerce: /robots.txt y /sitemap.xml dinámico.
+// Kuota v4.3 · SEO público para tiendas Agentic Commerce: /robots.txt, /sitemap.xml dinámico y fuentes oficiales Kuota.
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Router } from 'express';
 import { db } from '../db/database.js';
 import { requestOrigin } from './store.routes.js';
 
 export const seoRouter = Router();
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const FONTS_DIR = path.resolve(__dirname, '../../assets/fonts');
+const ALLOWED_FONTS = new Set([
+  'plus-jakarta-sans-latin-500-normal.woff2',
+  'plus-jakarta-sans-latin-600-normal.woff2',
+  'plus-jakarta-sans-latin-700-normal.woff2',
+  'plus-jakarta-sans-latin-800-normal.woff2',
+  'inter-latin-400-normal.woff2',
+  'inter-latin-500-normal.woff2',
+  'inter-latin-600-normal.woff2',
+  'inter-latin-700-normal.woff2'
+]);
+
+const KUOTA_FONTS_CSS = [
+  "@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:500;font-display:swap;src:url('/fonts/plus-jakarta-sans-latin-500-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:600;font-display:swap;src:url('/fonts/plus-jakarta-sans-latin-600-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:700;font-display:swap;src:url('/fonts/plus-jakarta-sans-latin-700-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Plus Jakarta Sans';font-style:normal;font-weight:800;font-display:swap;src:url('/fonts/plus-jakarta-sans-latin-800-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Inter';font-style:normal;font-weight:400;font-display:swap;src:url('/fonts/inter-latin-400-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Inter';font-style:normal;font-weight:500;font-display:swap;src:url('/fonts/inter-latin-500-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Inter';font-style:normal;font-weight:600;font-display:swap;src:url('/fonts/inter-latin-600-normal.woff2') format('woff2');}",
+  "@font-face{font-family:'Inter';font-style:normal;font-weight:700;font-display:swap;src:url('/fonts/inter-latin-700-normal.woff2') format('woff2');}"
+].join('\n');
+
+seoRouter.get('/fonts/kuota-fonts.css', (_req, res) => {
+  res.setHeader('Content-Type', 'text/css; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  res.send(KUOTA_FONTS_CSS);
+});
+
+seoRouter.get('/fonts/:file', (req, res) => {
+  const file = path.basename(String(req.params.file || ''));
+  if (!ALLOWED_FONTS.has(file)) return res.status(404).end();
+  const fullPath = path.join(FONTS_DIR, file);
+  if (!fs.existsSync(fullPath)) return res.status(404).end();
+  res.setHeader('Content-Type', 'font/woff2');
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.sendFile(fullPath);
+});
 
 const KUOTA_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
   <defs>

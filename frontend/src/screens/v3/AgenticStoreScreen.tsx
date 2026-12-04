@@ -6,6 +6,7 @@
 //   T5 Vista previa móvil y Publicar / Pausar
 //   T6 Mi tienda (link, QR imprimible, ventas por canal, plan Agente + Tienda S/ 337, UCP/MCP y pedidos O1–O3)
 import React, { useCallback, useEffect, useState } from 'react';
+import { m, useReducedMotion } from 'framer-motion';
 import { v3Api, type DeliveryMethodItem, type MyStoreResponse, type StoreProductItem } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
@@ -40,7 +41,7 @@ interface AgenticStoreScreenProps {
 }
 
 type StoreTab = 'T6' | 'T1' | 'T2' | 'T3' | 'T4' | 'T5' | 'O1';
-const SWATCHES = ['#001391', '#070E46', '#0C6DFF', '#024700', '#59AEB7', '#906401'];
+const SWATCHES = ['#00248b', '#1a3bb0', '#0b2545', '#047857', '#254bdb', '#b45309'];
 const CATEGORIES = ['General', 'Ropa y moda', 'Calzado', 'Bodega y alimentos', 'Restaurantes', 'Tecnología', 'Hogar', 'Belleza'];
 const soles = (cents: number) => `S/ ${(Number(cents || 0) / 100).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
@@ -50,6 +51,15 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   onOpenCatalog
 }) => {
   const toast = useToast();
+  const reduced = useReducedMotion();
+  const cardEnter = (delay = 0) =>
+    reduced
+      ? {}
+      : {
+          initial: { opacity: 0, y: 12 },
+          animate: { opacity: 1, y: 0 },
+          transition: { duration: 0.28, delay, ease: [0.22, 1, 0.36, 1] as const }
+        };
   const [data, setData] = useState<MyStoreResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -62,7 +72,7 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   const [tagline, setTagline] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
   const [whatsapp, setWhatsapp] = useState('');
-  const [themeColor, setThemeColor] = useState('#001391');
+  const [themeColor, setThemeColor] = useState('#00248b');
   const [scheduleText, setScheduleText] = useState('Lunes a sábado 9:00 a.m. – 8:00 p.m.');
   const syncStatus = useMerchantSyncStatus();
 
@@ -99,7 +109,7 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         setTagline(st.store?.tagline || '');
         setLogoUrl(st.store?.logo_url || '');
         setWhatsapp(st.store?.whatsapp_phone || '');
-        setThemeColor(st.store?.theme_color || '#001391');
+        setThemeColor(st.store?.theme_color || '#00248b');
         setScheduleText(st.store?.schedule_text || 'Lunes a sábado 9:00 a.m. – 8:00 p.m.');
         setReturnPolicy(st.store?.return_policy_text || 'Cambios y devoluciones dentro de los 7 días calendario presentando tu boleta y el producto sin uso.');
         setReturnDays(String(st.store?.return_window_days || 7));
@@ -302,7 +312,7 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-[#F7F8F8] pb-10">
+    <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-10">
       {photoPickerTarget && (
         <PhotoSourceSheet
           hasPhoto={photoPickerTarget === 'logo' ? Boolean(logoUrl) : Boolean(pPhoto)}
@@ -321,33 +331,37 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         />
       )}
 
-      <div className="sticky top-0 z-20 bg-white border-b border-[#E2E6EA] px-4 py-3 space-y-2.5 shadow-[0_1px_10px_rgba(7,14,70,0.06)]">
+      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
-            <button
+            <m.button
               type="button"
+              whileTap={reduced ? undefined : { scale: 0.92 }}
               aria-label="Volver"
               onClick={onBack}
-              className="w-9 h-9 rounded-lg bg-[#F7F8F8] border border-[#E2E6EA] flex items-center justify-center text-[#001391] hover:bg-[#D6E9F8]/50 cursor-pointer shrink-0"
+              className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer shrink-0 shadow-xs"
             >
               <ArrowLeft size={18} />
-            </button>
+            </m.button>
             <div className="min-w-0">
-              <h1 className="text-base font-bold text-[#001391] truncate">Mi tienda online</h1>
-              <p className="text-[11px] text-[#46536D] truncate flex items-center gap-1.5">
-                <span className={`inline-block w-1.5 h-1.5 rounded-full ${syncStatus === 'live' ? 'bg-[#42A64C]' : 'bg-[#ADB8C2]'}`} />
+              <h1 className="text-base font-black text-[#0b2545] truncate">Mi tienda online</h1>
+              <p className="text-[11px] text-[#4a5f7e] truncate flex items-center gap-1.5">
+                <span className="relative flex h-2 w-2 shrink-0">
+                  {syncStatus === 'live' && <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />}
+                  <span className={`relative inline-flex rounded-full h-2 w-2 ${syncStatus === 'live' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                </span>
                 {syncStatus === 'live' ? 'Sincronizada en tiempo real · 360 Pay' : 'Web, WhatsApp y 360 Pay'}
               </p>
             </div>
           </div>
           {data?.store && (
-            <span className={`px-2.5 py-1 rounded-md text-[10px] font-bold tracking-wide shrink-0 ${data.store.active ? 'bg-[#EBFFF0] text-[#024700]' : 'bg-[#F7F8F8] text-[#46536D] border border-[#E2E6EA]'}`}>
+            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${data.store.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'}`}>
               {data.store.active ? 'EN LÍNEA' : 'PAUSADA'}
             </span>
           )}
         </div>
 
-        {/* Navegación institucional limpia */}
+        {/* Navegación fiel al estilo Kuota */}
         {data?.is_formal && (
           <div className="flex gap-1.5 overflow-x-auto pb-0.5">
             {(
@@ -361,18 +375,19 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                 { id: 'O1', label: `Pedidos${data.stats.awaiting_accept_count ? ` (${data.stats.awaiting_accept_count})` : ''}` }
               ] as const
             ).map((item) => (
-              <button
+              <m.button
                 key={item.id}
                 type="button"
+                whileTap={reduced ? undefined : { scale: 0.95 }}
                 onClick={() => setTab(item.id)}
-                className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap cursor-pointer border transition-colors ${
+                className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer border transition-colors ${
                   tab === item.id
-                    ? 'bg-[#001391] text-white border-[#001391]'
-                    : 'bg-[#F7F8F8] text-[#070E46] border-transparent hover:border-[#CAD1D8]'
+                    ? 'bg-[#00248b] text-white border-[#00248b]'
+                    : 'bg-white text-[#4a5f7e] border-[#dbe3f6] hover:border-[#1a3bb0]'
                 }`}
               >
                 {item.label}
-              </button>
+              </m.button>
             ))}
           </div>
         )}
@@ -399,13 +414,13 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         </div>
       ) : (
         <div className="p-4 space-y-4">
-          {/* ── T6 · Mi tienda (Dashboard principal · paleta institucional BBVA) ─── */}
+          {/* ── T6 · Mi tienda (Dashboard principal · identidad oficial Kuota + animaciones) ─── */}
           {tab === 'T6' && (
             <>
-              <section className="rounded-2xl bg-white border border-[#E2E6EA] overflow-hidden">
-                <div className="px-4 py-2.5 bg-[#D6E9F8] flex items-center justify-between gap-2 text-[#070E46]">
-                  <span className="text-[11px] font-bold">UCP · MCP · Liquidación directa 360 Pay</span>
-                  <span className="text-[11px] font-bold text-[#001391]">S/ 337 / mes</span>
+              <m.section {...cardEnter(0.02)} className="rounded-3xl bg-white border border-[#e1e8f8] shadow-sm overflow-hidden">
+                <div className="px-4 py-2.5 bg-[#eff3ff] border-b border-[#e1e8f8] flex items-center justify-between gap-2 text-[#0b2545]">
+                  <span className="text-[11px] font-black">UCP · MCP · Liquidación directa 360 Pay</span>
+                  <span className="text-[11px] font-black text-[#00248b]">S/ 337 / mes</span>
                 </div>
 
                 <div className="p-4 space-y-4">
@@ -413,36 +428,36 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                     <>
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 space-y-1">
-                          <p className="text-[11px] font-semibold text-[#46536D]">
+                          <p className="text-[11px] font-semibold text-[#4a5f7e]">
                             {data.store.active ? 'Tienda publicada en línea' : 'Tienda pausada temporalmente'}
                           </p>
-                          <h2 className="text-lg font-bold text-[#001391] leading-tight truncate">
+                          <h2 className="text-lg font-black text-[#00248b] leading-tight truncate">
                             {data.store.hero_title || data.store.title}
                           </h2>
-                          <p className="text-xs font-medium text-[#070E46] truncate">
+                          <p className="text-xs font-semibold text-[#0b2545] truncate">
                             {data.storefront_url.replace(/^https?:\/\//, '')}
                           </p>
                           {data.collections && data.collections.length > 0 && (
-                            <p className="text-[11px] text-[#46536D]">
+                            <p className="text-[11px] text-[#4a5f7e]">
                               {data.collections.length} {data.collections.length === 1 ? 'colección activa' : 'colecciones activas'} · {data.catalog_count} productos
                             </p>
                           )}
                         </div>
-                        <div className="p-1.5 rounded-xl bg-[#F7F8F8] border border-[#E2E6EA] shrink-0">
+                        <div className="p-1.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] shrink-0">
                           <QrCode value={data.storefront_url} size={60} label={`Código QR de ${data.store.title}`} />
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-4 gap-2 pt-3 border-t border-[#E2E6EA] text-center">
+                      <div className="grid grid-cols-4 gap-2 pt-3 border-t border-[#e1e8f8] text-center">
                         {[
                           { label: 'Web', val: data.stats.by_channel?.web_cents ?? 0 },
                           { label: 'WhatsApp', val: data.stats.by_channel?.whatsapp_cents ?? 0 },
                           { label: 'Ag. Kuota', val: data.stats.by_channel?.kuota_agent_cents ?? 0 },
                           { label: 'Externos', val: data.stats.by_channel?.external_agent_cents ?? 0 }
                         ].map((ch) => (
-                          <div key={ch.label} className="bg-[#F7F8F8] rounded-xl py-2 px-1">
-                            <p className="text-[10px] text-[#46536D] font-medium">{ch.label}</p>
-                            <p className="text-[11px] font-bold text-[#070E46] truncate mt-0.5">{soles(ch.val)}</p>
+                          <div key={ch.label} className="bg-[#f7f9ff] rounded-xl py-2 px-1 border border-[#eff3ff]">
+                            <p className="text-[10px] text-[#4a5f7e] font-semibold">{ch.label}</p>
+                            <p className="text-[11px] font-black text-[#0b2545] truncate mt-0.5 tabular-nums">{soles(ch.val)}</p>
                           </div>
                         ))}
                       </div>
@@ -452,50 +467,53 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                           href={data.storefront_url}
                           target="_blank"
                           rel="noopener noreferrer"
-                          className="py-2.5 rounded-lg bg-[#001391] hover:bg-[#070E46] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                          className="py-2.5 rounded-xl bg-[#00248b] hover:bg-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors"
                         >
                           <ExternalLink size={13} /> Abrir tienda
                         </a>
-                        <button
+                        <m.button
                           type="button"
+                          whileTap={reduced ? undefined : { scale: 0.97 }}
                           onClick={() => copyText(data.storefront_url!, 'Enlace /t/')}
-                          className="py-2.5 rounded-lg bg-[#F7F8F8] border border-[#CAD1D8] text-[#001391] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="py-2.5 rounded-xl bg-[#eff3ff] border border-[#d4e0ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Copy size={13} /> Copiar enlace
-                        </button>
+                        </m.button>
                       </div>
                       <div className="grid grid-cols-2 gap-2">
-                        <button
+                        <m.button
                           type="button"
+                          whileTap={reduced ? undefined : { scale: 0.97 }}
                           onClick={() => {
                             const msg = `Compra en ${data.store!.title}. Catálogo actualizado con boleta electrónica: ${data.storefront_url}`;
                             window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
                           }}
-                          className="py-2 rounded-lg bg-[#EBFFF0] text-[#024700] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           <Share2 size={13} /> Compartir WhatsApp
-                        </button>
-                        <button
+                        </m.button>
+                        <m.button
                           type="button"
+                          whileTap={reduced ? undefined : { scale: 0.97 }}
                           disabled={saving}
                           onClick={() => void togglePublishPause()}
-                          className="py-2 rounded-lg bg-white border border-[#E2E6EA] text-[#070E46] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                          className="py-2 rounded-xl bg-white border border-[#dbe3f6] text-[#0b2545] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
                         >
                           {data.store.active ? <><PauseCircle size={13} /> Pausar tienda</> : <><PlayCircle size={13} /> Publicar tienda</>}
-                        </button>
+                        </m.button>
                       </div>
                     </>
                   ) : (
                     <div className="space-y-3">
-                      <h2 className="text-base font-bold text-[#001391]">Activa tu tienda online</h2>
-                      <p className="text-xs text-[#46536D] leading-relaxed">Se genera a partir de tu catálogo, cobra directo a tu cuenta con 360 Pay y emite boletas automáticas.</p>
-                      <button type="button" onClick={() => setTab('T1')} className="w-full py-3 rounded-lg bg-[#001391] text-white font-bold text-sm cursor-pointer">
+                      <h2 className="text-base font-black text-[#00248b]">Activa tu tienda online</h2>
+                      <p className="text-xs text-[#4a5f7e] leading-relaxed">Se genera a partir de tu catálogo, cobra directo a tu cuenta con 360 Pay y emite boletas automáticas.</p>
+                      <m.button type="button" whileTap={reduced ? undefined : { scale: 0.98 }} onClick={() => setTab('T1')} className="w-full py-3 rounded-xl bg-[#00248b] text-white font-black text-sm cursor-pointer">
                         Configurar mi tienda
-                      </button>
+                      </m.button>
                     </div>
                   )}
                 </div>
-              </section>
+              </m.section>
 
               {/* Accesos rápidos */}
               <div className="grid grid-cols-2 gap-2.5">
@@ -504,29 +522,31 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   { id: 'T3' as StoreTab, icon: Truck, title: 'Entrega', sub: `${deliveryMethods.filter((d) => d.active).length} métodos activos` },
                   { id: 'T4' as StoreTab, icon: Bot, title: 'Canales IA', sub: agentsMode === 'ALL' ? 'Todos activos' : agentsMode === 'KUOTA_ONLY' ? 'Solo Kuota' : 'Solo personas' },
                   { id: 'O1' as StoreTab, icon: ShoppingBag, title: 'Pedidos', sub: `${data.stats.total_orders} totales · ${data.pending_refunds_count || 0} dev.` }
-                ].map((c) => (
-                  <button
+                ].map((c, idx) => (
+                  <m.button
                     key={c.id}
                     type="button"
+                    {...cardEnter(0.05 + idx * 0.03)}
+                    whileTap={reduced ? undefined : { scale: 0.97 }}
                     onClick={() => setTab(c.id)}
-                    className="p-3.5 rounded-2xl bg-white border border-[#E2E6EA] text-left cursor-pointer hover:border-[#001391] transition-colors space-y-1.5"
+                    className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] text-left cursor-pointer hover:border-[#1a3bb0] transition-colors space-y-1.5"
                   >
-                    <c.icon size={18} className="text-[#001391]" />
-                    <p className="text-xs font-bold text-[#070E46]">{c.title}</p>
-                    <p className="text-[11px] text-[#46536D]">{c.sub}</p>
-                  </button>
+                    <c.icon size={18} className="text-[#1a3bb0]" />
+                    <p className="text-xs font-black text-[#0b2545]">{c.title}</p>
+                    <p className="text-[11px] text-[#4a5f7e]">{c.sub}</p>
+                  </m.button>
                 ))}
               </div>
 
               {/* Acceso a Kuota Store Studio de escritorio */}
-              <section className="p-4 rounded-2xl bg-white border border-[#E2E6EA] space-y-3">
+              <m.section {...cardEnter(0.16)} className="p-4 rounded-2xl bg-white border border-[#e1e8f8] space-y-3">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-lg bg-[#D6E9F8] text-[#001391] flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#00248b] flex items-center justify-center shrink-0">
                     <Monitor size={18} />
                   </div>
                   <div className="min-w-0 flex-1">
-                    <p className="text-xs font-bold text-[#070E46]">Kuota Store Studio (Computadora)</p>
-                    <p className="text-[11px] text-[#46536D] leading-relaxed mt-0.5">
+                    <p className="text-xs font-black text-[#0b2545]">Kuota Store Studio (Computadora)</p>
+                    <p className="text-[11px] text-[#4a5f7e] leading-relaxed mt-0.5">
                       Edita portada, colores, tipografía, colecciones, descripciones enriquecidas y stock desde tu PC. Todo cambio se refleja al instante en esta app.
                     </p>
                   </div>
@@ -539,34 +559,35 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                         href={studioUrl}
                         target="_blank"
                         rel="noopener noreferrer"
-                        className="flex-1 py-2.5 rounded-lg bg-[#001391] hover:bg-[#070E46] text-white text-[11px] font-bold flex items-center justify-center gap-1.5"
+                        className="flex-1 py-2.5 rounded-xl bg-[#00248b] hover:bg-[#1a3bb0] text-white text-[11px] font-black flex items-center justify-center gap-1.5"
                       >
                         <ExternalLink size={12} /> Abrir en PC
                       </a>
-                      <button
+                      <m.button
                         type="button"
+                        whileTap={reduced ? undefined : { scale: 0.97 }}
                         onClick={() => copyText(studioUrl, 'Enlace Kuota Studio')}
-                        className="flex-1 py-2.5 rounded-lg bg-[#F7F8F8] border border-[#CAD1D8] text-[#001391] text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                        className="flex-1 py-2.5 rounded-xl bg-[#eff3ff] border border-[#d4e0ff] text-[#00248b] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         <Copy size={12} /> Copiar enlace
-                      </button>
+                      </m.button>
                     </div>
                   );
                 })()}
-              </section>
+              </m.section>
 
               {data.ucp_url && (
-                <section className="p-3.5 rounded-2xl bg-white border border-[#E2E6EA] space-y-2">
-                  <p className="text-[11px] font-bold text-[#46536D]">Integraciones UCP y MCP</p>
+                <m.section {...cardEnter(0.2)} className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
+                  <p className="text-[11px] font-black text-[#4a5f7e]">Integraciones UCP y MCP</p>
                   <div className="flex gap-2">
-                    <button type="button" onClick={() => copyText(data.ucp_url!, 'Endpoint UCP')} className="flex-1 py-2 rounded-lg bg-[#F7F8F8] border border-[#E2E6EA] text-[#001391] text-[11px] font-bold cursor-pointer">
+                    <button type="button" onClick={() => copyText(data.ucp_url!, 'Endpoint UCP')} className="flex-1 py-2 rounded-xl bg-[#eff3ff] border border-[#e1e8f8] text-[#00248b] text-[11px] font-black cursor-pointer">
                       Copiar UCP
                     </button>
-                    <button type="button" onClick={() => copyText(data.mcp_url!, 'Servidor MCP')} className="flex-1 py-2 rounded-lg bg-[#F7F8F8] border border-[#E2E6EA] text-[#001391] text-[11px] font-bold cursor-pointer">
+                    <button type="button" onClick={() => copyText(data.mcp_url!, 'Servidor MCP')} className="flex-1 py-2 rounded-xl bg-[#eff3ff] border border-[#e1e8f8] text-[#00248b] text-[11px] font-black cursor-pointer">
                       Copiar MCP Server
                     </button>
                   </div>
-                </section>
+                </m.section>
               )}
             </>
           )}
@@ -687,8 +708,8 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
 
                   <div>
                     <div className="flex justify-between items-center">
-                      <label className="text-[11px] font-bold text-[#46536D]">Descripción corta</label>
-                      <button type="button" onClick={() => void suggestDescription()} className="text-[11px] font-bold text-[#001391] cursor-pointer">
+                      <label className="text-[11px] font-bold text-[#4a5f7e]">Descripción corta</label>
+                      <button type="button" onClick={() => void suggestDescription()} className="text-[11px] font-black text-[#1a3bb0] cursor-pointer">
                         Sugerir texto
                       </button>
                     </div>
@@ -732,25 +753,25 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   </button>
                 </div>
               ) : (
-                data.catalog.map((p) => (
-                  <div key={p.product_id} className="p-3 rounded-2xl bg-white border border-[#E2E6EA] flex items-center justify-between gap-2.5">
+                data.catalog.map((p, idx) => (
+                  <m.div key={p.product_id} {...cardEnter(Math.min(idx * 0.03, 0.25))} className="p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2.5">
                     <div className="flex items-center gap-2.5 min-w-0">
-                      <div className="w-11 h-11 rounded-lg bg-[#F7F8F8] border border-[#E2E6EA] overflow-hidden flex items-center justify-center shrink-0">
+                      <div className="w-11 h-11 rounded-xl bg-[#eff3ff] overflow-hidden flex items-center justify-center shrink-0">
                         {p.photos?.[0] ? (
                           <img src={p.photos[0]} alt={p.name} className="w-full h-full object-cover" />
                         ) : (
-                          <Package size={16} className="text-[#001391]" />
+                          <Package size={16} className="text-[#1a3bb0]" />
                         )}
                       </div>
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 min-w-0">
-                          <p className="text-xs font-bold text-[#070E46] truncate">{p.name}</p>
-                          <span className="text-xs font-bold text-[#001391] shrink-0">{soles(p.price_cents)}</span>
+                          <p className="text-xs font-black text-[#0b2545] truncate">{p.name}</p>
+                          <span className="text-xs font-black text-[#00248b] shrink-0">{soles(p.price_cents)}</span>
                           {p.compare_at_price_cents && p.compare_at_price_cents > p.price_cents && (
-                            <span className="text-[10px] text-[#46536D] line-through shrink-0">{soles(p.compare_at_price_cents)}</span>
+                            <span className="text-[10px] text-[#4a5f7e] line-through shrink-0">{soles(p.compare_at_price_cents)}</span>
                           )}
                         </div>
-                        <p className="text-[10px] text-[#46536D] truncate">
+                        <p className="text-[10px] text-[#4a5f7e] truncate">
                           {p.category} · {p.available_stock === null ? 'Siempre disp.' : `Stock: ${p.available_stock}`}
                           {p.sku ? ` · SKU ${p.sku}` : ''}
                           {p.status === 'DRAFT' ? ' · Borrador' : p.status === 'ARCHIVED' ? ' · Archivado' : ''}
@@ -758,10 +779,10 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                         </p>
                       </div>
                     </div>
-                    <button type="button" onClick={() => openEditProd(p)} className="px-3 py-1.5 rounded-lg bg-[#F7F8F8] border border-[#CAD1D8] text-[#001391] text-[11px] font-bold shrink-0 cursor-pointer">
+                    <m.button type="button" whileTap={reduced ? undefined : { scale: 0.95 }} onClick={() => openEditProd(p)} className="px-3 py-1.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black shrink-0 cursor-pointer">
                       Editar
-                    </button>
-                  </div>
+                    </m.button>
+                  </m.div>
                 ))
               )}
             </section>

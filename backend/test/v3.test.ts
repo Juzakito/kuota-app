@@ -2015,11 +2015,21 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(String(meStore.body.studio_url).endsWith('/studio'));
     assert.ok(Array.isArray(meStore.body.collections) && meStore.body.collections.length >= 1);
 
-    // 8. Paleta institucional BBVA y sin emojis en /studio
-    assert.ok(studioHtml.includes('#001391'));
-    assert.ok(studioHtml.includes('#F7F8F8'));
+    // 8. Tipografía oficial Kuota (Plus Jakarta Sans + Inter servidas desde /fonts), paleta oficial Kuota (#00248b / #f9f9ff), animaciones y sin emojis en /studio
+    assert.ok(studioHtml.includes('/fonts/kuota-fonts.css'));
+    assert.ok(studioHtml.includes('#00248b'));
+    assert.ok(studioHtml.includes('#f9f9ff'));
+    assert.ok(studioHtml.includes('Plus Jakarta Sans'));
+    assert.ok(studioHtml.includes('fadeSlideUp'));
     assert.ok(!studioHtml.includes('#5b46f6'));
     assert.ok(!studioHtml.includes('👋'));
+
+    // Verificar que las fuentes oficiales de Kuota se sirven con HTTP 200 y font/woff2
+    const fontCss = await fetch(`${origin}/fonts/kuota-fonts.css`);
+    assert.equal(fontCss.status, 200);
+    const fontBin = await fetch(`${origin}/fonts/plus-jakarta-sans-latin-700-normal.woff2`);
+    assert.equal(fontBin.status, 200);
+    assert.ok(String(fontBin.headers.get('content-type') || '').includes('font/woff2'));
 
     // 9. Sincronización bidireccional en tiempo real (SSE /merchants/me/sync/stream + stock atómico products ↔ store_products)
     const verBefore = await call('GET', '/merchants/me/sync/version', undefined, merchantA.headers);
