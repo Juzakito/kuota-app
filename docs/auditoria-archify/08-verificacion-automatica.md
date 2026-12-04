@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-04 21:51 UTC  
+> **Generado:** 2026-12-04 22:35 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,10 +10,10 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **290** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 276 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **304** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 290 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **51** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **52** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **15** / **1** | n/d | |
 
 ### Endpoints por archivo de rutas
@@ -27,6 +27,7 @@
 | `provider.routes.ts` | 25 |
 | `agentProtocol.routes.ts` | 20 |
 | `paymentLink.routes.ts` | 15 |
+| `mcpOAuth.routes.ts` | 14 |
 | `onboarding.routes.ts` | 14 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
@@ -274,6 +275,25 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/api/v1/complaints` |
 | `GET` | `/legal/eliminar-cuenta` |
 | `POST` | `/api/v1/legal/eliminar-cuenta` |
+
+### `mcpOAuth.routes.ts` (14)
+
+| Método | Ruta |
+| :--- | :--- |
+| `GET` | `/oauth-protected-resource` |
+| `GET` | `/oauth-protected-resource/mcp/store` |
+| `GET` | `/oauth-protected-resource/mcp/merchant` |
+| `GET` | `/oauth-protected-resource/mcp` |
+| `GET` | `/oauth-protected-resource/api/v1/mcp` |
+| `GET` | `/oauth-authorization-server` |
+| `GET` | `/oauth-authorization-server/mcp/store` |
+| `GET` | `/oauth-authorization-server/mcp/merchant` |
+| `GET` | `/openid-configuration` |
+| `POST` | `/register` |
+| `GET` | `/authorize` |
+| `POST` | `/authorize` |
+| `POST` | `/token` |
+| `POST` | `/revoke` |
 
 ### `merchant.routes.ts` (25)
 
