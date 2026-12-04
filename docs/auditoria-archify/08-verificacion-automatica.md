@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-04 20:49 UTC  
+> **Generado:** 2026-12-04 21:06 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **283** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 269 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **286** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 272 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **50** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -32,11 +32,11 @@
 | `credit.routes.ts` | 9 |
 | `merchantErp.routes.ts` | 9 |
 | `fiadoExpenses.routes.ts` | 8 |
+| `seo.routes.ts` | 8 |
 | `agentOpenWa.routes.ts` | 7 |
 | `legal.routes.ts` | 7 |
 | `webhook.routes.ts` | 6 |
 | `dev.routes.ts` | 5 |
-| `seo.routes.ts` | 5 |
 | `cashierPage.routes.ts` | 4 |
 | `public.routes.ts` | 4 |
 | `agentMetaSignup.routes.ts` | 3 |
@@ -415,13 +415,16 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/avatar/:token` |
 | `GET` | `/faq` |
 
-### `seo.routes.ts` (5)
+### `seo.routes.ts` (8)
 
 | Método | Ruta |
 | :--- | :--- |
 | `GET` | `/fonts/kuota-fonts.css` |
 | `GET` | `/fonts/:file` |
+| `GET` | `/brand/:file` |
 | `GET` | `/kuota-icon.svg` |
+| `GET` | `/apple-touch-icon.png` |
+| `GET` | `/favicon.ico` |
 | `GET` | `/robots.txt` |
 | `GET` | `/sitemap.xml` |
 
