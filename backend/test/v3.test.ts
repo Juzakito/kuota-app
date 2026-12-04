@@ -843,9 +843,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 21);
+    assert.equal(wkJson.operations.length, 23);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 21 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 23 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -853,7 +853,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 21);
+    assert.equal(mcpList.body.result.tools.length, 23);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2186,14 +2186,16 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.2.0');
+    assert.equal(wkJson.version, '5.3.0');
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
     assert.equal(wkJson.capabilities?.merchant_admin_mcp, true);
     assert.equal(wkJson.capabilities?.mcp_oauth21_login, true);
+    assert.equal(wkJson.capabilities?.mcp_bulk_catalog, true);
+    assert.equal(wkJson.capabilities?.mcp_media_upload, true);
     assert.equal(wkJson.capabilities?.mcp_idempotency, true);
-    assert.equal(wkJson.operations.length, 21);
+    assert.equal(wkJson.operations.length, 23);
 
     // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
     const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
@@ -2502,7 +2504,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
     assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
     assert.ok(batchJson[3].result.prompts.length >= 1);
-    assert.equal(batchJson[4].result.tools.length, 21);
+    assert.equal(batchJson[4].result.tools.length, 23);
 
     // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
     const mcpSseAc = new AbortController();
@@ -2686,10 +2688,10 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 5. Telemetría profunda en /api/v1/health/deep
     const deep = await call('GET', '/health/deep');
     assert.equal(deep.status, 200);
-    assert.equal(deep.body.version, '5.2.0');
+    assert.equal(deep.body.version, '5.3.0');
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
-    assert.equal(deep.body.checks?.mcp?.tools, 21);
+    assert.equal(deep.body.checks?.mcp?.tools, 23);
     assert.equal(deep.body.checks?.mcp?.oauth21, true);
   });
 
@@ -2866,14 +2868,14 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
     });
     assert.equal(initStore.status, 200);
-    assert.equal(initStore.body.result.serverInfo.version, '5.2.0');
+    assert.equal(initStore.body.result.serverInfo.version, '5.3.0');
 
     const notifStore = await oauthMcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
     assert.equal(notifStore.status, 202);
 
     const listTools = await oauthMcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.equal(listTools.status, 200);
-    assert.equal(listTools.body.result.tools.length, 21);
+    assert.equal(listTools.body.result.tools.length, 23);
 
     // 7. Agregar producto a la tienda desde cualquier LLM vía OAuth + foto + variantes -> aparece en App y Tienda web
     const addItem = await oauthMcpCall({
@@ -2985,5 +2987,205 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const afterRevokeDenied = await oauthMcpCall({ jsonrpc: '2.0', id: 10, method: 'ping' }, newAccessToken);
     assert.equal(afterRevokeDenied.status, 401);
+  });
+
+  test('v5.3 Centro de Control MCP + Carga Masiva (merchant_bulk_upsert_products) + Fotos alojadas (merchant_upload_product_photo) + Revocación en cascada de refresh_token', async () => {
+    // 1. Iniciar sesión OAuth 2.1 fresca para probar bulk upsert, subida de foto y revocación en cascada
+    const dcr = await fetch(`${origin}/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'ChatGPT Bulk Test',
+        redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+        token_endpoint_auth_method: 'none'
+      })
+    });
+    assert.equal(dcr.status, 201);
+    const { client_id: clientId } = (await dcr.json()) as Json;
+    const redirectUri = 'https://chatgpt.com/connector_platform_oauth_redirect';
+    const verifier = crypto.randomBytes(32).toString('base64url');
+    const challenge = crypto.createHash('sha256').update(verifier, 'utf8').digest('base64url');
+
+    const authPage = await fetch(
+      `${origin}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(clientId)}&redirect_uri=${encodeURIComponent(redirectUri)}&state=st_v53&code_challenge=${encodeURIComponent(challenge)}&code_challenge_method=S256`
+    );
+    assert.equal(authPage.status, 200);
+    const csrfMatch = (await authPage.text()).match(/name="csrf_token"\s+value="([^"]+)"/);
+    assert.ok(csrfMatch && csrfMatch[1]);
+
+    const authPost = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ csrf_token: csrfMatch[1], phone: '987111222', pin: PIN, decision: 'allow' }),
+      redirect: 'manual'
+    });
+    assert.equal(authPost.status, 302);
+    const authCode = new URL(authPost.headers.get('location') || '').searchParams.get('code') || '';
+    assert.ok(authCode.startsWith('kmac_'));
+
+    const tokRes = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: clientId,
+        code: authCode,
+        redirect_uri: redirectUri,
+        code_verifier: verifier
+      })
+    });
+    assert.equal(tokRes.status, 200);
+    const tokJson = (await tokRes.json()) as Json;
+    const accessToken = String(tokJson.access_token);
+    const refreshToken = String(tokJson.refresh_token);
+
+    const mcpCall = async (payload: unknown, token = accessToken) => {
+      const r = await fetch(`${origin}/mcp/store`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify(payload)
+      });
+      const text = await r.text();
+      return { status: r.status, body: (text ? JSON.parse(text) : {}) as Json };
+    };
+
+    // 2. Carga masiva transaccional (merchant_bulk_upsert_products): crea 3 válidos y reporta 1 inválido sin abortar el lote
+    const bulk1 = await mcpCall({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: {
+        name: 'merchant_bulk_upsert_products',
+        arguments: {
+          mode: 'upsert',
+          idempotency_key: 'idem-bulk-v53-01',
+          items: [
+            { name: 'Jean Slim Azul', price_soles: 89.9, stock: 15, sku: 'BULK-JEAN-01', category: 'Ropa y moda' },
+            { name: 'Camisa Lino Blanca', price_soles: 79.0, stock: 10, sku: 'BULK-CAM-02', category: 'Ropa y moda' },
+            { name: 'Gorra Algodón Negra', price_soles: 35.0, stock: 25, category: 'Accesorios' },
+            { name: 'X', price_soles: 0.2 } // inválido: nombre muy corto y precio < S/ 1
+          ]
+        }
+      }
+    });
+    assert.equal(bulk1.status, 200);
+    assert.equal(bulk1.body.result.isError, false);
+    const b1 = bulk1.body.result.structuredContent;
+    assert.equal(b1.created_count, 3);
+    assert.equal(b1.updated_count, 0);
+    assert.equal(b1.error_count, 1);
+    const jeanProdId = String(b1.items[0].product_id);
+    assert.ok(jeanProdId.startsWith('prod_'));
+
+    // Re-ejecutar upsert por SKU y por nombre actualiza sin duplicar
+    const bulk2 = await mcpCall({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'tools/call',
+      params: {
+        name: 'merchant_bulk_upsert_products',
+        arguments: {
+          mode: 'upsert',
+          items: [
+            { name: 'Jean Slim Azul Indigo', price_soles: 95.0, stock: 12, sku: 'BULK-JEAN-01', category: 'Ropa y moda' },
+            { name: 'Gorra Algodón Negra', price_soles: 39.0, stock: 30, category: 'Accesorios' }
+          ]
+        }
+      }
+    });
+    assert.equal(bulk2.status, 200);
+    assert.equal(bulk2.body.result.structuredContent.created_count, 0);
+    assert.equal(bulk2.body.result.structuredContent.updated_count, 2);
+    assert.equal(bulk2.body.result.structuredContent.items[0].product_id, jeanProdId);
+    assert.equal(bulk2.body.result.structuredContent.items[0].price_cents, 9500);
+
+    // 3. Alojamiento propio de fotos (merchant_upload_product_photo): rechaza bytes falsos y aloja PNG real adjuntándolo al producto
+    const fakeImg = await mcpCall({
+      jsonrpc: '2.0',
+      id: 3,
+      method: 'tools/call',
+      params: {
+        name: 'merchant_upload_product_photo',
+        arguments: { image_base64: Buffer.from('not-an-image-payload-definitely-text-1234567890').toString('base64') }
+      }
+    });
+    assert.equal(fakeImg.status, 200);
+    assert.equal(fakeImg.body.result.isError, true);
+    assert.equal(fakeImg.body.result.structuredContent.error.code, 'IMAGE_FORMAT_UNSUPPORTED');
+
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const validPngB64 = Buffer.concat([pngHeader, Buffer.alloc(640, 0x33)]).toString('base64');
+    const upPhoto = await mcpCall({
+      jsonrpc: '2.0',
+      id: 4,
+      method: 'tools/call',
+      params: {
+        name: 'merchant_upload_product_photo',
+        arguments: { image_base64: `data:image/png;base64,${validPngB64}`, product_id: jeanProdId }
+      }
+    });
+    assert.equal(upPhoto.status, 200);
+    assert.equal(upPhoto.body.result.isError, false);
+    const hostedUrl = String(upPhoto.body.result.structuredContent.media_url);
+    assert.ok(hostedUrl.includes('/api/v1/public/product-media/'));
+    assert.equal(upPhoto.body.result.structuredContent.attached_product_id, jeanProdId);
+
+    // Verificar descarga pública con MIME e inmutabilidad + presencia en catálogo público /store/public/:slug
+    const mediaFetch = await fetch(hostedUrl);
+    assert.equal(mediaFetch.status, 200);
+    assert.equal(mediaFetch.headers.get('content-type'), 'image/png');
+    assert.ok((mediaFetch.headers.get('cache-control') || '').includes('immutable'));
+
+    const pubStore = await call('GET', `/store/public/${storeSlug}`);
+    const jeanInWeb = (pubStore.body.products as Json[]).find((p) => p.product_id === jeanProdId);
+    assert.ok(jeanInWeb && Array.isArray(jeanInWeb.photos) && jeanInWeb.photos.includes(hostedUrl));
+
+    // Endpoint REST /store/me/media para Studio y App móvil
+    const restMedia = await call('POST', '/store/me/media', { image_base64: validPngB64 }, merchantA.headers);
+    assert.equal(restMedia.status, 201);
+    assert.ok(String(restMedia.body.media_url).includes('/api/v1/public/product-media/'));
+
+    // 4. Centro de Control MCP (/store/me/mcp-connectors): lista sesiones OAuth 2.1 + bitácora reciente
+    const ctrl = await call('GET', '/store/me/mcp-connectors', undefined, merchantA.headers);
+    assert.equal(ctrl.status, 200);
+    assert.equal(ctrl.body.tools_count, 23);
+    assert.equal(ctrl.body.mcp_store_oauth_url, `${origin}/mcp/store`);
+    const oauthConn = (ctrl.body.connectors as Json[]).find((c) => c.client_name.includes('ChatGPT Bulk Test') && c.status === 'ACTIVE');
+    assert.ok(oauthConn, 'Sesión OAuth activa debe listarse en el Centro de Control');
+    assert.equal(oauthConn.auth_method, 'OAUTH_2_1');
+    assert.ok(oauthConn.active_refresh_tokens >= 1);
+    assert.ok((ctrl.body.recent_activity as Json[]).some((a) => a.tool_name === 'merchant_bulk_upsert_products'));
+    assert.ok((ctrl.body.recent_activity as Json[]).some((a) => a.tool_name === 'merchant_upload_product_photo'));
+
+    // 5. Revocación en cascada: DELETE /store/me/mcp-connectors/:id revoca TANTO el access_token como su refresh_token OAuth 2.1
+    const delOauth = await call('DELETE', `/store/me/mcp-connectors/${oauthConn.id}`, undefined, merchantA.headers);
+    assert.equal(delOauth.status, 200);
+    assert.equal(delOauth.body.revoked_refresh_tokens, 1);
+
+    const deniedAccess = await mcpCall({ jsonrpc: '2.0', id: 5, method: 'ping' }, accessToken);
+    assert.equal(deniedAccess.status, 401);
+
+    const deniedRefresh = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: clientId, refresh_token: refreshToken })
+    });
+    assert.equal(deniedRefresh.status, 400);
+    assert.equal(((await deniedRefresh.json()) as Json).error, 'invalid_grant');
+
+    // 6. Revocación total de emergencia (POST /store/me/mcp-connectors/revoke-all) exige PIN válido
+    const manualC = await call('POST', '/store/me/mcp-connectors', { client_name: 'Script Emergencia', pin: PIN }, merchantA.headers);
+    assert.equal(manualC.status, 201);
+    const badRevAll = await call('POST', '/store/me/mcp-connectors/revoke-all', { pin: '000000' }, merchantA.headers);
+    assert.equal(badRevAll.status, 401);
+    const okRevAll = await call('POST', '/store/me/mcp-connectors/revoke-all', { pin: PIN }, merchantA.headers);
+    assert.equal(okRevAll.status, 200);
+    assert.ok(okRevAll.body.revoked_count >= 1);
+
+    // 7. Kuota Studio (/studio) incluye el Centro de Control Agentes IA · MCP
+    const studioHtml = await (await fetch(`${origin}/studio`)).text();
+    assert.ok(studioHtml.includes('data-nav="mcp_agents"'));
+    assert.ok(studioHtml.includes('merchant_bulk_upsert_products'));
+    assert.ok(studioHtml.includes('btnRevokeAllMcp'));
   });
 });

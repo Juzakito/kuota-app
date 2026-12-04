@@ -348,7 +348,7 @@ studioPageRouter.get('/', (_req, res) => {
       const res = await fetch('/api/v1' + path, { ...opts, headers });
       const data = res.status === 204 ? null : await res.json().catch(() => ({}));
       if (!res.ok) {
-        if (res.status === 401 && path !== '/auth/sessions') {
+        if (res.status === 401 && path !== '/auth/sessions' && data?.error?.code !== 'PIN_INVALID') {
           saveSession(null);
           render();
         }
@@ -359,11 +359,13 @@ studioPageRouter.get('/', (_req, res) => {
 
     // Global State
     const state = {
-      view: 'home', // home | products | product_editor | collections | inventory | orders | finances | customers | marketing | online_store | sell_link | settings
+      view: 'home', // home | products | product_editor | collections | inventory | orders | finances | customers | marketing | online_store | mcp_agents | sell_link | settings
       catalogOpen: true,
       loading: false,
       storeData: null,
       orders: [],
+      mcpData: null,
+      lastCreatedMcpToken: null,
       editingProduct: null, // null = new product
       draftPhotos: [],
       draftTags: [],
@@ -394,12 +396,14 @@ studioPageRouter.get('/', (_req, res) => {
     async function refreshSilent(reasonMsg) {
       if (!getSession()) return;
       try {
-        const [storeRes, ordRes] = await Promise.all([
+        const [storeRes, ordRes, mcpRes] = await Promise.all([
           api('/store/me'),
-          api('/store/me/orders').catch(() => ({ items: [] }))
+          api('/store/me/orders').catch(() => ({ items: [] })),
+          api('/store/me/mcp-connectors').catch(() => null)
         ]);
         state.storeData = storeRes;
         state.orders = Array.isArray(ordRes?.items) ? ordRes.items : [];
+        if (mcpRes) state.mcpData = mcpRes;
         state.previewBump = Date.now();
         // No sobreescribir el formulario si el usuario está escribiendo dentro de product_editor u online_store
         if (state.view !== 'product_editor' && state.view !== 'online_store') {
@@ -500,12 +504,14 @@ studioPageRouter.get('/', (_req, res) => {
       state.loading = true;
       render();
       try {
-        const [storeRes, ordRes] = await Promise.all([
+        const [storeRes, ordRes, mcpRes] = await Promise.all([
           api('/store/me'),
-          api('/store/me/orders').catch(() => ({ items: [] }))
+          api('/store/me/orders').catch(() => ({ items: [] })),
+          api('/store/me/mcp-connectors').catch(() => null)
         ]);
         state.storeData = storeRes;
         state.orders = Array.isArray(ordRes?.items) ? ordRes.items : [];
+        state.mcpData = mcpRes;
         if (!syncAbort && !syncTimer) startSyncStream();
       } catch (e) {
         showToast(e.message);
@@ -1177,6 +1183,110 @@ studioPageRouter.get('/', (_req, res) => {
       \`;
     }
 
+    function renderMcpAgents() {
+      const mcp = state.mcpData || {};
+      const oauthUrl = mcp.mcp_store_oauth_url || (window.location.origin + '/mcp/store');
+      const connectors = Array.isArray(mcp.connectors) ? mcp.connectors : [];
+      const activeConns = connectors.filter((c) => c.status === 'ACTIVE');
+      const activity = Array.isArray(mcp.recent_activity) ? mcp.recent_activity : [];
+      const latest = state.lastCreatedMcpToken;
+
+      return \`
+        <div class="page-head">
+          <div>
+            <h1 class="page-title">Agentes IA · Centro de Control MCP</h1>
+            <p class="page-sub">Conecta tu tienda a Claude.ai, ChatGPT o Cursor con OAuth 2.1 (Celular + PIN), audita qué productos suben tus agentes y revoca accesos en un clic.</p>
+          </div>
+          <span class="pill pill-purple">\${activeConns.length} \${activeConns.length === 1 ? 'LLM activo' : 'LLMs activos'} · \${mcp.tools_count || 23} herramientas</span>
+        </div>
+
+        <div class="editor-grid">
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card card-pad">
+              <div class="card-label">Conexión directa con Login OAuth 2.1 (Recomendado)</div>
+              <p class="help-text" style="margin:0 0 12px">Pega esta URL como servidor MCP remoto en <strong>Claude.ai</strong>, <strong>ChatGPT</strong> o <strong>Cursor</strong>. Al conectar se abrirá la pantalla oficial de Kuota para autorizar con tu Celular y PIN.</p>
+              <div style="display:flex;gap:8px;margin-bottom:12px">
+                <input class="input" readonly value="\${esc(oauthUrl)}" style="font-family:ui-monospace,Consolas,monospace;font-size:12.5px" />
+                <button class="btn btn-primary btn-sm" data-copy="\${esc(oauthUrl)}">Copiar URL</button>
+              </div>
+              <div style="background:var(--surface-tint);border:1px solid var(--border);border-radius:12px;padding:12px;font-size:12.5px;color:var(--text);line-height:1.6">
+                <strong>Qué puede hacer tu LLM al iniciar sesión:</strong><br/>
+                • Crear, editar y eliminar productos individuales o subir <strong>hasta 100 productos en lote</strong> (<code>merchant_bulk_upsert_products</code>).<br/>
+                • Subir y alojar fotos de producto directamente en Kuota (<code>merchant_upload_product_photo</code>).<br/>
+                • Consultar pedidos y avanzar estados (<code>accept</code>, <code>ship</code>, <code>reject</code>) sincronizados al instante con tu app móvil.
+              </div>
+            </div>
+
+            <div class="card card-pad">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:10px">
+                <div class="card-label" style="margin:0">LLMs y sesiones conectadas (\${connectors.length})</div>
+                <button class="btn btn-outline btn-sm" id="btnRefreshMcp">Actualizar</button>
+              </div>
+              <div class="table-wrap"><table>
+                <thead><tr><th>Cliente IA</th><th>Método</th><th>Estado</th><th>Último uso</th><th style="text-align:right">Acción</th></tr></thead>
+                <tbody>
+                  \${!connectors.length ? '<tr><td colspan="5" style="color:var(--muted);padding:24px;text-align:center">Aún no has conectado ningún LLM. Pega la URL de arriba en Claude.ai o ChatGPT para empezar.</td></tr>' : connectors.map((c) => \`
+                    <tr>
+                      <td><strong>\${esc(c.client_name)}</strong><div style="font-size:11px;color:var(--muted);font-family:ui-monospace,Consolas,monospace">\${esc(c.token_prefix)}</div></td>
+                      <td><span class="pill \${c.auth_method === 'OAUTH_2_1' ? 'pill-purple' : ''}">\${c.auth_method === 'OAUTH_2_1' ? 'OAuth 2.1' : 'Token manual'}</span></td>
+                      <td><span class="pill \${c.status === 'ACTIVE' ? 'pill-green' : 'pill-amber'}">\${c.status === 'ACTIVE' ? 'Activo' : 'Revocado'}</span></td>
+                      <td style="font-size:12px;color:var(--muted)">\${c.last_used_at ? esc(new Date(c.last_used_at).toLocaleString('es-PE')) : 'Sin uso aún'}</td>
+                      <td style="text-align:right">
+                        \${c.status === 'ACTIVE' ? \`<button class="btn btn-outline btn-sm" style="color:var(--red);border-color:#fecaca" data-revoke-mcp="\${esc(c.id)}" data-revoke-name="\${esc(c.client_name)}">Revocar</button>\` : '<span style="font-size:12px;color:var(--muted)">Inactivo</span>'}
+                      </td>
+                    </tr>
+                  \`).join('')}
+                </tbody>
+              </table></div>
+            </div>
+
+            <div class="card card-pad">
+              <div class="card-label">Bitácora de actividad de Agentes IA</div>
+              <div class="table-wrap"><table>
+                <thead><tr><th>Herramienta</th><th>Resumen</th><th>Agente</th><th>Fecha</th></tr></thead>
+                <tbody>
+                  \${!activity.length ? '<tr><td colspan="4" style="color:var(--muted);padding:20px;text-align:center">Aquí aparecerá cada producto, carga masiva, foto o pedido gestionado desde tus LLMs.</td></tr>' : activity.map((a) => \`
+                    <tr>
+                      <td><code style="font-size:11.5px">\${esc(a.tool_name)}</code></td>
+                      <td style="font-size:12.5px">\${esc(a.summary)}</td>
+                      <td style="font-size:12px;color:var(--muted)">\${esc(a.client_name)}</td>
+                      <td style="font-size:11.5px;color:var(--muted)">\${esc(new Date(a.created_at).toLocaleString('es-PE'))}</td>
+                    </tr>
+                  \`).join('')}
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:16px">
+            <div class="card card-pad">
+              <div class="card-label">Token manual (CLI / scripts sin OAuth)</div>
+              <p class="help-text" style="margin:0 0 12px">Si prefieres conectar un script o agente propio con encabezado <code>Authorization: Bearer kmc_...</code>, genera una llave firmada con tu PIN.</p>
+              <div class="field"><label>Nombre del cliente</label><input class="input" id="mcpClientName" placeholder="Ej. Script Catálogo / Cursor" maxlength="40" /></div>
+              <div class="field"><label>PIN de seguridad (6 dígitos)</label><input class="input" id="mcpCreatePin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••" /></div>
+              <button class="btn btn-primary" id="btnCreateMcpToken" style="width:100%">Generar llave kmc_</button>
+              \${latest ? \`
+                <div style="margin-top:14px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:12px;padding:12px">
+                  <div style="font-size:12px;font-weight:800;color:#047857;margin-bottom:6px">Llave creada (guárdala ahora, no volverá a mostrarse):</div>
+                  <div style="display:flex;gap:6px">
+                    <input class="input" readonly value="\${esc(latest.token)}" style="font-family:ui-monospace,Consolas,monospace;font-size:11.5px" />
+                    <button class="btn btn-outline btn-sm" data-copy="\${esc(latest.token)}">Copiar</button>
+                  </div>
+                </div>
+              \` : ''}
+            </div>
+
+            <div class="card card-pad" style="border-color:#fecaca">
+              <div class="card-label" style="color:var(--red)">Revocación de emergencia</div>
+              <p class="help-text" style="margin:0 0 12px">Desconecta al instante todos los LLMs activos y sus <code>refresh_token</code> OAuth 2.1.</p>
+              <div class="field"><label>Confirma con tu PIN (6 dígitos)</label><input class="input" id="mcpRevokeAllPin" type="password" inputmode="numeric" maxlength="6" placeholder="••••••" /></div>
+              <button class="btn btn-outline" id="btnRevokeAllMcp" style="width:100%;color:var(--red);border-color:#fecaca" \${activeConns.length === 0 ? 'disabled' : ''}>Revocar todos (\${activeConns.length})</button>
+            </div>
+          </div>
+        </div>
+      \`;
+    }
+
     function renderSellLink(sd) {
       return \`
         <div class="page-head"><div><h1 class="page-title">Cobrar con Link (360 Pay)</h1><p class="page-sub">Usa tu app móvil Kuota para emitir links de cobro con confirmación PIN / biometría o comparte el enlace directo de cualquier producto.</p></div></div>
@@ -1252,6 +1362,7 @@ studioPageRouter.get('/', (_req, res) => {
         else if (state.view === 'customers') mainHtml = renderCustomers();
         else if (state.view === 'marketing') mainHtml = renderMarketing(sd);
         else if (state.view === 'online_store') mainHtml = renderOnlineStore(sd);
+        else if (state.view === 'mcp_agents') mainHtml = renderMcpAgents();
         else if (state.view === 'sell_link') mainHtml = renderSellLink(sd);
         else if (state.view === 'settings') mainHtml = renderSettings(sd);
       }
@@ -1294,6 +1405,10 @@ studioPageRouter.get('/', (_req, res) => {
               <div class="nav-item \${state.view === 'online_store' ? 'active' : ''}" data-nav="online_store">
                 <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>Tienda Online</span>
                 \${sd?.storefront_url ? \`<a class="eye-btn" href="\${esc(sd.storefront_url)}" target="_blank" rel="noopener" title="Abrir tienda en vivo" onclick="event.stopPropagation()"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg></a>\` : ''}
+              </div>
+              <div class="nav-item \${state.view === 'mcp_agents' ? 'active' : ''}" data-nav="mcp_agents">
+                <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="3"/><path d="M9 20h6M12 16v4M9 10h.01M15 10h.01"/></svg>Agentes IA · MCP</span>
+                \${((state.mcpData?.connectors || []).filter((c) => c.status === 'ACTIVE').length) ? '<span class="pill pill-purple">' + (state.mcpData.connectors.filter((c) => c.status === 'ACTIVE').length) + '</span>' : ''}
               </div>
               <div class="nav-item \${state.view === 'sell_link' ? 'active' : ''}" data-nav="sell_link">
                 <span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 1 0 7.1 7.1L13 19.1"/></svg>Cobrar con Link</span>
@@ -1757,6 +1872,59 @@ studioPageRouter.get('/', (_req, res) => {
       const btnPub = document.getElementById('btnPublishStore');
       if (btnPub) btnPub.addEventListener('click', async () => {
         try { await api('/store/me/publish', { method: 'POST' }); showToast('¡Tienda publicada en vivo!'); await loadStudioData(); } catch (ex) { showToast(ex.message); }
+      });
+
+      // Centro de Control MCP / OAuth 2.1
+      const btnRefMcp = document.getElementById('btnRefreshMcp');
+      if (btnRefMcp) btnRefMcp.addEventListener('click', async () => {
+        try { state.mcpData = await api('/store/me/mcp-connectors'); render(); showToast('Sesiones MCP actualizadas'); } catch (ex) { showToast(ex.message); }
+      });
+      document.querySelectorAll('[data-revoke-mcp]').forEach((b) => {
+        b.addEventListener('click', async () => {
+          const cid = b.getAttribute('data-revoke-mcp');
+          const cname = b.getAttribute('data-revoke-name') || 'este agente';
+          if (!confirm('¿Revocar acceso de "' + cname + '"? Sus tokens OAuth 2.1 dejarán de funcionar de inmediato.')) return;
+          try {
+            await api('/store/me/mcp-connectors/' + encodeURIComponent(cid), { method: 'DELETE' });
+            showToast('Acceso revocado para ' + cname);
+            state.mcpData = await api('/store/me/mcp-connectors');
+            render();
+          } catch (ex) { showToast(ex.message); }
+        });
+      });
+      const btnCreateMcp = document.getElementById('btnCreateMcpToken');
+      if (btnCreateMcp) btnCreateMcp.addEventListener('click', async () => {
+        const clientName = (document.getElementById('mcpClientName')?.value || '').trim() || 'Cliente MCP Studio';
+        const pin = (document.getElementById('mcpCreatePin')?.value || '').trim();
+        if (!/^\\d{6}$/.test(pin)) { showToast('Ingresa tu PIN de 6 dígitos'); return; }
+        btnCreateMcp.disabled = true;
+        try {
+          const created = await api('/store/me/mcp-connectors', {
+            method: 'POST',
+            body: JSON.stringify({ client_name: clientName, pin })
+          });
+          state.lastCreatedMcpToken = created;
+          state.mcpData = await api('/store/me/mcp-connectors');
+          showToast('Llave kmc_ creada. Cópiala ahora.');
+          render();
+        } catch (ex) { showToast(ex.message); btnCreateMcp.disabled = false; }
+      });
+      const btnRevokeAll = document.getElementById('btnRevokeAllMcp');
+      if (btnRevokeAll) btnRevokeAll.addEventListener('click', async () => {
+        const pin = (document.getElementById('mcpRevokeAllPin')?.value || '').trim();
+        if (!/^\\d{6}$/.test(pin)) { showToast('Ingresa tu PIN de 6 dígitos'); return; }
+        if (!confirm('¿Revocar todos los LLMs conectados a tu tienda?')) return;
+        btnRevokeAll.disabled = true;
+        try {
+          const res = await api('/store/me/mcp-connectors/revoke-all', {
+            method: 'POST',
+            body: JSON.stringify({ pin })
+          });
+          state.lastCreatedMcpToken = null;
+          state.mcpData = await api('/store/me/mcp-connectors');
+          showToast('Se revocaron ' + (res.revoked_count || 0) + ' accesos MCP');
+          render();
+        } catch (ex) { showToast(ex.message); btnRevokeAll.disabled = false; }
       });
     }
 

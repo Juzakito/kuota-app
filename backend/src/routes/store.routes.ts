@@ -16,6 +16,7 @@ import { formatSoles, nowIso } from '../security/time.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { creditCashbackForPosSale } from '../services/cashback.service.js';
 import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
+import { saveValidatedProductMedia } from './agent/merchantTools.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
@@ -1365,25 +1366,65 @@ storeRouter.get('/public/:slug/orders/:orderId', async (req, res) => {
   });
 });
 
-// Kuota v5.1 · Conectores MCP personales del comercio (kmc_...) para gestionar tienda y productos desde Claude / ChatGPT
+// Kuota v5.3 · Alojamiento propio de fotos de producto para Studio y App móvil
+storeRouter.post('/me/media', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const saved = await saveValidatedProductMedia(String(merchant.id), req.body?.image_base64 ?? req.body?.image, requestOrigin(req));
+  if (!saved.ok) return fail(res, saved.status, saved.code, saved.message);
+  res.status(201).json({
+    media_id: saved.media_id,
+    media_url: saved.media_url,
+    mime_type: saved.mime_type,
+    bytes: saved.bytes
+  });
+});
+
+// Kuota v5.1 / v5.3 · Centro de Control MCP y OAuth 2.1 del comercio (Claude, ChatGPT, Cursor, tokens kmc_...)
 storeRouter.get('/me/mcp-connectors', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const rows = (await db
-    .prepare('SELECT id, client_name, token_prefix, scopes_json, status, last_used_at, created_at, revoked_at FROM merchant_mcp_connectors WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 20')
+    .prepare(
+      `SELECT c.id, c.client_name, c.token_prefix, c.scopes_json, c.status, c.last_used_at, c.created_at, c.revoked_at,
+              (SELECT count(*)::int FROM mcp_oauth_refresh_tokens rt WHERE rt.connector_id = c.id AND rt.revoked_at IS NULL) AS active_refresh_tokens,
+              (SELECT count(*)::int FROM mcp_oauth_refresh_tokens rt WHERE rt.connector_id = c.id) AS total_refresh_tokens
+       FROM merchant_mcp_connectors c
+       WHERE c.merchant_id = ?
+       ORDER BY c.created_at DESC
+       LIMIT 30`
+    )
     .all(merchant.id)) as Array<Record<string, any>>;
+
+  const activity = (await db
+    .prepare(
+      `SELECT id, connector_id, client_name, tool_name, summary, status_code, created_at
+       FROM merchant_mcp_activity
+       WHERE merchant_id = ?
+       ORDER BY created_at DESC
+       LIMIT 20`
+    )
+    .all(merchant.id)) as Array<Record<string, any>>;
+
   const origin = requestOrigin(req);
   res.json({
-    mcp_endpoints: [`${origin}/mcp`, `${origin}/api/v1/mcp`],
+    mcp_store_oauth_url: `${origin}/mcp/store`,
+    mcp_merchant_oauth_url: `${origin}/mcp/merchant`,
+    mcp_public_url: `${origin}/mcp`,
+    oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`,
+    mcp_endpoints: [`${origin}/mcp/store`, `${origin}/mcp`, `${origin}/api/v1/mcp`],
+    tools_count: 23,
     connectors: rows.map((r) => ({
       id: r.id,
       client_name: r.client_name,
       token_prefix: r.token_prefix,
+      auth_method: Number(r.total_refresh_tokens || 0) > 0 || String(r.client_name || '').includes('(OAuth)') ? 'OAUTH_2_1' : 'MANUAL_TOKEN',
       scopes: JSON.parse(String(r.scopes_json || '[]')),
       status: r.status,
+      active_refresh_tokens: Number(r.active_refresh_tokens || 0),
       last_used_at: r.last_used_at ?? null,
       created_at: r.created_at,
       revoked_at: r.revoked_at ?? null
-    }))
+    })),
+    recent_activity: activity
   });
 });
 
@@ -1429,28 +1470,74 @@ storeRouter.post('/me/mcp-connectors', publicOrderLimiter, async (req, res) => {
 
   const origin = requestOrigin(req);
   res.status(201).json({
-    connector: { id, client_name: clientName, token_prefix: prefix, scopes, status: 'ACTIVE', created_at: ts },
+    connector: { id, client_name: clientName, token_prefix: prefix, auth_method: 'MANUAL_TOKEN', scopes, status: 'ACTIVE', created_at: ts },
     token: rawToken,
-    mcp_server_url: `${origin}/mcp`,
+    mcp_server_url: `${origin}/mcp/store`,
     header: `Authorization: Bearer ${rawToken}`,
     note: 'Guarda este token ahora: por seguridad no volverá a mostrarse.'
   });
 });
 
+storeRouter.post('/me/mcp-connectors/revoke-all', publicOrderLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
+  const pinCheck = await checkPin(String(merchant.id), pin, {
+    ip: clientIp(req),
+    deviceId: headerString(req, 'x-device-id') || undefined,
+    purpose: 'MERCHANT_MCP_REVOKE_ALL'
+  });
+  if (!pinCheck.ok) {
+    return fail(res, pinCheck.status, pinCheck.code, pinCheck.message, pinCheck.extra);
+  }
+  const ts = nowIso();
+  let revokedCount = 0;
+  await db.tx(async () => {
+    const upd = await db
+      .prepare("UPDATE merchant_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE merchant_id = ? AND status = 'ACTIVE'")
+      .run(ts, merchant.id);
+    revokedCount = upd.changes;
+    await db
+      .prepare('UPDATE mcp_oauth_refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL')
+      .run(ts, merchant.id);
+  });
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: String(merchant.id),
+    action: 'MERCHANT_MCP_CONNECTORS_REVOKED_ALL',
+    target: String(merchant.id),
+    result: 'OK',
+    ip: clientIp(req),
+    details: { revoked_count: revokedCount }
+  });
+  res.json({ revoked_count: revokedCount, revoked_at: ts });
+});
+
 storeRouter.delete('/me/mcp-connectors/:id', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const ts = nowIso();
-  const upd = await db
-    .prepare("UPDATE merchant_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE id = ? AND merchant_id = ? AND status = 'ACTIVE'")
-    .run(ts, req.params.id, merchant.id);
-  if (upd.changes === 0) return fail(res, 404, 'CONNECTOR_NOT_FOUND', 'Conector MCP de comercio no encontrado o ya revocado.');
+  let changes = 0;
+  let revokedRefresh = 0;
+  await db.tx(async () => {
+    const upd = await db
+      .prepare("UPDATE merchant_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE id = ? AND merchant_id = ? AND status = 'ACTIVE'")
+      .run(ts, req.params.id, merchant.id);
+    changes = upd.changes;
+    if (changes > 0) {
+      const rt = await db
+        .prepare('UPDATE mcp_oauth_refresh_tokens SET revoked_at = ? WHERE connector_id = ? AND merchant_id = ? AND revoked_at IS NULL')
+        .run(ts, req.params.id, merchant.id);
+      revokedRefresh = rt.changes;
+    }
+  });
+  if (changes === 0) return fail(res, 404, 'CONNECTOR_NOT_FOUND', 'Conector MCP de comercio no encontrado o ya revocado.');
   await audit({
     actorType: 'MERCHANT',
     actorId: String(merchant.id),
     action: 'MERCHANT_MCP_CONNECTOR_REVOKED',
     target: String(req.params.id),
     result: 'OK',
-    ip: clientIp(req)
+    ip: clientIp(req),
+    details: { revoked_refresh_tokens: revokedRefresh }
   });
-  res.json({ id: req.params.id, status: 'REVOKED', revoked_at: ts });
+  res.json({ id: req.params.id, status: 'REVOKED', revoked_refresh_tokens: revokedRefresh, revoked_at: ts });
 });

@@ -91,6 +91,21 @@ publicRouter.get('/avatar/:token', rateLimit({ name: 'public-avatar', windowMs: 
   res.end(Buffer.from(row.image_b64, 'base64'));
 });
 
+// Kuota v5.3 · Fotos de productos alojadas en Kuota (subidas desde Claude/ChatGPT MCP o Kuota Studio).
+publicRouter.get('/product-media/:token', rateLimit({ name: 'public-product-media', windowMs: 60_000, max: 240 }), async (req, res) => {
+  const token = String(req.params.token);
+  if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return res.status(404).end();
+  const row = (await db
+    .prepare('SELECT image_b64, mime_type FROM store_product_media WHERE token = ? LIMIT 1')
+    .get(token)) as { image_b64: string; mime_type?: string | null } | undefined;
+  if (!row) return res.status(404).end();
+  const mime = row.mime_type && ['image/jpeg', 'image/png', 'image/webp'].includes(row.mime_type) ? row.mime_type : 'image/jpeg';
+  res.setHeader('Content-Type', mime);
+  res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+  res.end(Buffer.from(row.image_b64, 'base64'));
+});
+
 // APK-066 · FAQ remota editable sin republicar APK (sin copy de crédito activo)
 publicRouter.get('/faq', (_req, res) => {
   res.json({

@@ -364,6 +364,40 @@ export interface Phase4Summary {
   store: { active: boolean; slug: string | null };
 }
 
+export interface MerchantMcpConnector {
+  id: string;
+  client_name: string;
+  token_prefix: string;
+  auth_method: 'OAUTH_2_1' | 'MANUAL_TOKEN' | string;
+  scopes: string[];
+  status: 'ACTIVE' | 'REVOKED' | string;
+  active_refresh_tokens?: number;
+  last_used_at: string | null;
+  created_at: string;
+  revoked_at: string | null;
+}
+
+export interface MerchantMcpActivityItem {
+  id: string;
+  connector_id: string | null;
+  client_name: string;
+  tool_name: string;
+  summary: string;
+  status_code: number;
+  created_at: string;
+}
+
+export interface MerchantMcpConnectorsResponse {
+  mcp_store_oauth_url: string;
+  mcp_merchant_oauth_url: string;
+  mcp_public_url: string;
+  oauth_authorization_server: string;
+  mcp_endpoints: string[];
+  tools_count: number;
+  connectors: MerchantMcpConnector[];
+  recent_activity: MerchantMcpActivityItem[];
+}
+
 export const v3Api = {
   // Fase 3 · Tienda Agentic Commerce (Comercio T1–T6 & Pedidos O1–O3)
   getMyStore: () => apiRequest<MyStoreResponse>('/store/me'),
@@ -602,6 +636,35 @@ export const v3Api = {
     buyerRequest<{ id: string; status: string; revoked_at: string }>(`/buyer/mandates/${encodeURIComponent(id)}/revoke`, {
       method: 'POST',
       body: '{}'
+    }),
+
+  // Kuota v5.3 · Centro de Control MCP / OAuth 2.1 y alojamiento de fotos de producto para comercios
+  getMerchantMcpConnectors: () => apiRequest<MerchantMcpConnectorsResponse>('/store/me/mcp-connectors'),
+  createMerchantMcpConnector: (data: { client_name: string; pin: string }) =>
+    apiRequest<{
+      connector: MerchantMcpConnector;
+      token: string;
+      mcp_server_url: string;
+      header: string;
+      note: string;
+    }>('/store/me/mcp-connectors', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  revokeMerchantMcpConnector: (id: string) =>
+    apiRequest<{ id: string; status: string; revoked_refresh_tokens: number; revoked_at: string }>(
+      `/store/me/mcp-connectors/${encodeURIComponent(id)}`,
+      { method: 'DELETE' }
+    ),
+  revokeAllMerchantMcpConnectors: (pin: string) =>
+    apiRequest<{ revoked_count: number; revoked_at: string }>('/store/me/mcp-connectors/revoke-all', {
+      method: 'POST',
+      body: JSON.stringify({ pin })
+    }),
+  uploadStoreProductMedia: (image_base64: string) =>
+    apiRequest<{ media_id: string; media_url: string; mime_type: string; bytes: number }>('/store/me/media', {
+      method: 'POST',
+      body: JSON.stringify({ image_base64 })
     }),
 
   // Fase 4 · Cashback 2.5%

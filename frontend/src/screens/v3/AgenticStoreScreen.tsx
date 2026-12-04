@@ -13,6 +13,7 @@ import { LoadState } from '../../components/LoadState';
 import { QrCode } from '../../components/QrCode';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { StoreOrdersPanel } from './StoreOrdersPanel';
+import { MerchantMcpPanel } from '../../components/v3/MerchantMcpPanel';
 import { useMerchantSync, useMerchantSyncStatus } from '../../lib/merchantSync';
 import {
   ArrowLeft,
@@ -867,8 +868,10 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
 
           {/* ── Agentes de IA ──────────────────────────────── */}
           {tab === 'T4' && (
-            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-              <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Bot size={16} className="text-[#1a3bb0]" /> Compradores con IA</h2>
+            <div className="space-y-3">
+              <MerchantMcpPanel />
+              <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+                <h2 className="text-sm font-black text-[#0b2545] flex items-center gap-2"><Bot size={16} className="text-[#1a3bb0]" /> Compradores con IA</h2>
               <p className="text-[11px] text-[#4a5f7e] leading-relaxed">
                 Permite que asistentes como ChatGPT, Gemini o el Agente Kuota compren tus productos a precio fijo con 360 Pay.
               </p>
@@ -916,10 +919,11 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   })}
                 </div>
               )}
-              <button type="button" disabled={saving} onClick={() => void saveAgentsControls()} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
-                {saving ? 'Guardando…' : 'Guardar configuración de agentes'}
-              </button>
-            </section>
+                <button type="button" disabled={saving} onClick={() => void saveAgentsControls()} className="w-full py-3 rounded-2xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer">
+                  {saving ? 'Guardando…' : 'Guardar configuración de agentes'}
+                </button>
+              </section>
+            </div>
           )}
 
           {/* ── T5 · Vista previa móvil y Publicar ─────────────────────────── */}

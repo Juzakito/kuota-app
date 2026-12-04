@@ -15,6 +15,12 @@ import { buildDailyCloseTicket58mmHtml, buildThermalTicket58mmHtml, formatReceip
 import { CATALOG_CSV_TEMPLATE, parseCatalogCsv, serializeCatalogCsv } from '../src/lib/catalogCsv.ts';
 import { calculateCashChange, cashBillSuggestions } from '../src/lib/cashChange.ts';
 import {
+  buildMcpConnectGuide,
+  formatMcpAuthMethod,
+  summarizeMcpConnectors,
+  validateBulkCatalogBatch
+} from '../src/lib/mcpCatalogHelper.ts';
+import {
   getAutoLockMinutes,
   getThemePreference,
   isBiometricEnabled,
@@ -267,5 +273,33 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.ok(html.includes('S/ 305.00'));
     assert.ok(!html.includes('<img src=x'));
     assert.ok(html.includes('&lt;Prueba&gt;'));
+  });
+
+  test('13. Centro de Control MCP resume sesiones OAuth 2.1 vs manuales y construye guías por LLM', () => {
+    assert.equal(formatMcpAuthMethod('OAUTH_2_1'), 'OAuth 2.1');
+    assert.equal(formatMcpAuthMethod('MANUAL_TOKEN'), 'Token manual');
+    const summary = summarizeMcpConnectors([
+      { id: 'c1', client_name: 'Claude.ai (OAuth)', auth_method: 'OAUTH_2_1', status: 'ACTIVE' },
+      { id: 'c2', client_name: 'Script CLI', auth_method: 'MANUAL_TOKEN', status: 'ACTIVE' },
+      { id: 'c3', client_name: 'ChatGPT (OAuth)', auth_method: 'OAUTH_2_1', status: 'REVOKED' }
+    ]);
+    assert.deepEqual(summary, { activeCount: 2, oauthCount: 1, manualCount: 1, revokedCount: 1 });
+    assert.ok(buildMcpConnectGuide('https://kuota.pe/mcp/store', 'claude').includes('https://kuota.pe/mcp/store'));
+    assert.ok(buildMcpConnectGuide('https://kuota.pe/mcp/store', 'chatgpt').includes('OAuth 2.1'));
+    assert.ok(buildMcpConnectGuide('https://kuota.pe/mcp/store', 'cursor').includes('Cursor'));
+  });
+
+  test('14. Validador de carga masiva MCP filtra ítems inválidos y aplica tope de 100 productos por lote', () => {
+    const batch = Array.from({ length: 105 }, (_, i) => ({
+      name: i === 2 ? 'A' : `Producto Lote ${i + 1}`,
+      price_soles: i === 5 ? 0.5 : 19.9 + i,
+      stock: 10,
+      sku: `SKU-${i + 1}`
+    }));
+    const res = validateBulkCatalogBatch(batch);
+    assert.equal(res.truncated, true);
+    assert.equal(res.errors.length, 2);
+    assert.equal(res.valid.length, 98);
+    assert.equal(res.valid[0].price_soles, 19.9);
   });
 });

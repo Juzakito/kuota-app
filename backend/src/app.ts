@@ -75,7 +75,16 @@ export async function createApp() {
   const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
   const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
   app.use((req, res, next) => {
-    if (req.path.endsWith('/avatar') || req.path.startsWith('/api/v1/store/me')) return mediaJson(req, res, next);
+    if (
+      req.path.endsWith('/avatar') ||
+      req.path.startsWith('/api/v1/store/me') ||
+      req.path === '/mcp/store' ||
+      req.path === '/mcp/merchant' ||
+      req.path === '/mcp' ||
+      req.path === '/api/v1/mcp'
+    ) {
+      return mediaJson(req, res, next);
+    }
     return strictJson(req, res, next);
   });
 
@@ -197,14 +206,14 @@ export async function createApp() {
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '5.2.0',
+      version: '5.3.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,
-        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 21, oauth21: true }
+        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 23, oauth21: true }
       },
       uptime_sec: Math.round(process.uptime()),
       timestamp: new Date().toISOString()
