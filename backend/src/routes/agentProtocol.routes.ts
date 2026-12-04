@@ -12,7 +12,7 @@ import { db } from '../db/database.js';
 import { randomId, randomToken, sha256Hex } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { fail, headerString } from '../security/http.js';
-import { nowIso } from '../security/time.js';
+import { addMinutes, nowIso } from '../security/time.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
@@ -24,6 +24,7 @@ import {
   transitionAgenticOrder,
   type DeliveryType
 } from '../services/agenticCommerce.service.js';
+import { validateAndDebitAp2Mandate } from '../services/ap2Mandate.service.js';
 import { requestOrigin } from './store.routes.js';
 
 export const ucpRouter = Router();
@@ -37,14 +38,47 @@ interface ResolvedAgent {
   name: string;
   type: 'KUOTA' | 'EXTERNAL';
   protocol: string;
+  buyerId?: string | null;
+  buyerName?: string | null;
+  buyerPhone?: string | null;
+  connectorId?: string | null;
 }
 
-/** Identifica al agente externo si envía credencial (`X-Kuota-Agent-Key` o `Bearer kag_...`) y bloquea agentes suspendidos. */
+/** Identifica al agente externo (`kag_...`) o conector personal BYO-Agent del comprador (`kbm_...`). */
 async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Promise<{ ok: true; agent: ResolvedAgent } | { ok: false; status: number; code: string; message: string }> {
   const auth = headerString(req, 'authorization') || '';
   const rawKey =
     headerString(req, 'x-kuota-agent-key') ||
-    (auth.startsWith('Bearer kag_') ? auth.slice(7).trim() : '');
+    (auth.startsWith('Bearer kag_') || auth.startsWith('Bearer kbm_') ? auth.slice(7).trim() : '');
+
+  if (rawKey.startsWith('kbm_')) {
+    const hash = sha256Hex(rawKey);
+    const conn = (await db
+      .prepare(
+        `SELECT c.id, c.buyer_id, c.client_name, c.status, b.full_name, b.phone, b.status AS buyer_status
+         FROM buyer_mcp_connectors c
+         JOIN buyer_profiles b ON b.id = c.buyer_id
+         WHERE c.token_hash = ? LIMIT 1`
+      )
+      .get(hash)) as Record<string, any> | undefined;
+    if (!conn || conn.status !== 'ACTIVE' || conn.buyer_status === 'CLOSED') {
+      return { ok: false, status: 401, code: 'CONNECTOR_INVALID', message: 'Conector MCP personal inválido o revocado.' };
+    }
+    await db.prepare('UPDATE buyer_mcp_connectors SET last_used_at = ? WHERE id = ?').run(nowIso(), conn.id);
+    return {
+      ok: true,
+      agent: {
+        id: `buyer_${conn.buyer_id}`,
+        name: `${conn.client_name} · ${conn.full_name}`.slice(0, 60),
+        type: 'KUOTA',
+        protocol,
+        buyerId: String(conn.buyer_id),
+        buyerName: String(conn.full_name || 'Comprador Kuota'),
+        buyerPhone: conn.phone ? String(conn.phone) : null,
+        connectorId: String(conn.id)
+      }
+    };
+  }
 
   if (rawKey) {
     const hash = sha256Hex(rawKey);
@@ -104,10 +138,74 @@ async function runAgentOperation(
     return { status: 200, body: desc };
   }
 
-  if (op === 'catalog.search') {
+  if (op === 'search_merchants') {
+    const q = String(args.q || args.texto || '').trim().toLowerCase();
+    const category = String(args.category || args.categoria || '').trim().toLowerCase();
+    const district = String(args.district || args.distrito || args.zone || args.zona || '').trim().toLowerCase();
+    const rows = (await db
+      .prepare(
+        `SELECT ms.merchant_id, ms.slug, ms.title, ms.tagline, ms.theme_color, ms.schedule_text, ms.agents_mode,
+                mp.category, mp.zone, mp.district, mp.ruc_verified,
+                (SELECT count(*) FROM products p WHERE p.merchant_id = ms.merchant_id AND p.deleted_at IS NULL) AS product_count
+         FROM merchant_stores ms
+         JOIN merchant_profiles mp ON mp.id = ms.merchant_id
+         WHERE (ms.status = 'LIVE' OR (ms.active = TRUE AND ms.status <> 'PAUSED'))
+           AND (ms.agents_mode = 'ALL' OR (ms.agents_mode IS NULL AND ms.accept_ai_agents = TRUE) OR (? = 'KUOTA' AND ms.agents_mode = 'KUOTA_ONLY'))
+         ORDER BY ms.updated_at DESC
+         LIMIT 60`
+      )
+      .all(agent.type)) as Array<Record<string, any>>;
+
+    const filtered = rows.filter((r) => {
+      if (category && !String(r.category || '').toLowerCase().includes(category)) return false;
+      if (district && !`${r.zone || ''} ${r.district || ''}`.toLowerCase().includes(district)) return false;
+      if (q) {
+        const hay = `${r.title || ''} ${r.tagline || ''} ${r.category || ''} ${r.zone || ''} ${r.district || ''}`.toLowerCase();
+        if (!q.split(/\s+/).filter(Boolean).every((t) => hay.includes(t))) return false;
+      }
+      return true;
+    });
+
+    return {
+      status: 200,
+      body: {
+        protocol: 'ucp/2026-01',
+        count: filtered.length,
+        merchants: filtered.slice(0, 30).map((r) => ({
+          slug: r.slug,
+          name: r.title,
+          tagline: r.tagline || '',
+          category: r.category || 'General',
+          zone: r.zone || null,
+          district: r.district || null,
+          schedule_text: r.schedule_text || null,
+          ruc_verified: Boolean(r.ruc_verified),
+          product_count: Number(r.product_count || 0),
+          storefront_url: `${origin}/t/${r.slug}`,
+          describe_url: `${origin}/api/v1/ucp/stores/${r.slug}`
+        }))
+      }
+    };
+  }
+
+  if (op === 'catalog.search' || op === 'search_catalog') {
     const slug = String(args.slug || '').trim().toLowerCase();
     const q = typeof args.texto === 'string' ? args.texto : typeof args.q === 'string' ? args.q : '';
     const category = typeof args.categoria === 'string' ? args.categoria : typeof args.category === 'string' ? args.category : '';
+    const collection = typeof args.collection === 'string' ? args.collection : typeof args.coleccion === 'string' ? args.coleccion : '';
+    const maxPriceCents = Number.isFinite(Number(args.max_price_cents)) && Number(args.max_price_cents) > 0
+      ? Math.round(Number(args.max_price_cents))
+      : Number.isFinite(Number(args.presupuesto_max_soles)) && Number(args.presupuesto_max_soles) > 0
+        ? Math.round(Number(args.presupuesto_max_soles) * 100)
+        : null;
+    const inStockOnly = args.in_stock_only !== false;
+
+    const filterBudgetStock = (list: any[]) =>
+      list.filter((p) => {
+        if (maxPriceCents !== null && Number(p.price_cents) > maxPriceCents) return false;
+        if (inStockOnly && p.available_stock !== null && Number(p.available_stock) <= 0) return false;
+        return true;
+      });
 
     if (slug) {
       const store = await getLiveStoreBySlug(slug);
@@ -116,32 +214,347 @@ async function runAgentOperation(
       if (agent.type === 'EXTERNAL' && agentsMode !== 'ALL') {
         return { status: 403, body: { error: { code: 'AGENTS_DISABLED', message: 'Esta tienda no expone su catálogo a agentes externos.' } } };
       }
-      const products = await getEnrichedStoreCatalog(String(store.merchant_id), { onlyVisible: true, forAgent: true, q, category });
+      const products = filterBudgetStock(
+        await getEnrichedStoreCatalog(String(store.merchant_id), { onlyVisible: true, forAgent: true, q, category, collection })
+      );
       return { status: 200, body: { store_slug: store.slug, store_name: store.title, currency: 'PEN', prices_include_igv: true, products } };
     }
 
-    // Búsqueda abierta en todas las tiendas LIVE que aceptan agentes externos
+    // Búsqueda abierta en todas las tiendas LIVE que aceptan agentes
     const stores = (await db
       .prepare(
-        `SELECT ms.merchant_id, ms.slug, ms.title, mp.zone, mp.district
+        `SELECT ms.merchant_id, ms.slug, ms.title, mp.zone, mp.district, mp.category AS merchant_category
          FROM merchant_stores ms
          JOIN merchant_profiles mp ON mp.id = ms.merchant_id
          WHERE (ms.status = 'LIVE' OR (ms.active = TRUE AND ms.status <> 'PAUSED'))
-           AND (ms.agents_mode = 'ALL' OR (ms.agents_mode IS NULL AND ms.accept_ai_agents = TRUE))
-         LIMIT 30`
+           AND (ms.agents_mode = 'ALL' OR (ms.agents_mode IS NULL AND ms.accept_ai_agents = TRUE) OR (? = 'KUOTA' AND ms.agents_mode = 'KUOTA_ONLY'))
+         LIMIT 40`
       )
-      .all()) as Array<Record<string, any>>;
+      .all(agent.type)) as Array<Record<string, any>>;
 
-    const zoneFilter = String(args.zona || args.zone || '').trim().toLowerCase();
+    const zoneFilter = String(args.zona || args.zone || args.district || args.distrito || '').trim().toLowerCase();
     const results: Array<Record<string, any>> = [];
     for (const st of stores) {
       if (zoneFilter && !`${st.zone || ''} ${st.district || ''}`.toLowerCase().includes(zoneFilter)) continue;
-      const products = await getEnrichedStoreCatalog(String(st.merchant_id), { onlyVisible: true, forAgent: true, q, category });
+      const products = filterBudgetStock(
+        await getEnrichedStoreCatalog(String(st.merchant_id), { onlyVisible: true, forAgent: true, q, category, collection })
+      );
       for (const p of products) {
-        results.push({ store_slug: st.slug, store_name: st.title, zone: st.zone, district: st.district, ...p });
+        results.push({ store_slug: st.slug, store_name: st.title, merchant_category: st.merchant_category, zone: st.zone, district: st.district, ...p });
       }
     }
     return { status: 200, body: { currency: 'PEN', prices_include_igv: true, count: results.length, products: results.slice(0, 50) } };
+  }
+
+  // ── Grafo con estado multi-turno (UCP / Alter-style Checkout Sessions) ────
+  if (op === 'create_checkout') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía X-Kuota-Agent-Key (kag_... o kbm_...) para abrir un checkout con estado.' } } };
+    }
+    const slug = String(args.slug || '').trim().toLowerCase();
+    const items = Array.isArray(args.items) ? args.items : Array.isArray(args.productos) ? args.productos : [];
+    const deliveryType = (['PICKUP', 'LOCAL', 'PROVINCE'].includes(String(args.delivery_type || '').toUpperCase())
+      ? String(args.delivery_type).toUpperCase()
+      : 'LOCAL') as DeliveryType;
+    const district = typeof args.district === 'string' ? args.district.trim() : typeof args.distrito === 'string' ? args.distrito.trim() : undefined;
+    const address = typeof args.delivery_address === 'string' ? args.delivery_address.trim().slice(0, 200) : null;
+
+    const qRes = await quoteStoreCart({ slug, items, deliveryType, district, agentType: agent.type, agentId: agent.id });
+    if (!qRes.ok) return { status: qRes.status, body: { error: { code: qRes.code, message: qRes.message } } };
+
+    const sessionId = randomId('cses', 10);
+    const ts = nowIso();
+    const expiresAt = addMinutes(new Date(ts), 30).toISOString();
+    const buyerName = String(args.buyer_name || agent.buyerName || 'Cliente Agente IA').trim().slice(0, 80);
+    const buyerPhone = typeof args.buyer_phone === 'string' && args.buyer_phone.trim()
+      ? args.buyer_phone.replace(/\D/g, '').slice(-11)
+      : agent.buyerPhone ?? null;
+    const mandateId = typeof args.mandate_id === 'string' && args.mandate_id.trim() ? args.mandate_id.trim() : null;
+    const ctx = args.context && typeof args.context === 'object' ? args.context : {};
+
+    await db
+      .prepare(
+        `INSERT INTO agent_checkout_sessions (
+           id, agent_id, buyer_id, merchant_id, store_slug, channel, status, items_json,
+           delivery_type, delivery_district, delivery_address, buyer_name, buyer_phone,
+           subtotal_cents, shipping_cents, total_cents, quote_id, mandate_id, context_json,
+           expires_at, created_at, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, 'QUOTED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        sessionId,
+        agent.id,
+        agent.buyerId ?? null,
+        qRes.quote.merchant_id,
+        qRes.quote.store_slug,
+        agent.protocol,
+        JSON.stringify(qRes.quote.items),
+        deliveryType,
+        district ?? null,
+        address,
+        buyerName,
+        buyerPhone,
+        qRes.quote.subtotal_cents,
+        qRes.quote.shipping_cents,
+        qRes.quote.total_cents,
+        qRes.quote.quote_id,
+        mandateId,
+        JSON.stringify(ctx).slice(0, 2000),
+        expiresAt,
+        ts,
+        ts
+      );
+
+    return {
+      status: 201,
+      body: {
+        checkout_id: sessionId,
+        status: 'QUOTED',
+        store_slug: qRes.quote.store_slug,
+        store_name: qRes.quote.store_name,
+        buyer_linked: Boolean(agent.buyerId),
+        items: qRes.quote.items,
+        subtotal_cents: qRes.quote.subtotal_cents,
+        shipping_cents: qRes.quote.shipping_cents,
+        total_cents: qRes.quote.total_cents,
+        delivery_type: deliveryType,
+        delivery_district: district ?? null,
+        delivery_eta: qRes.quote.eta_text,
+        quote_id: qRes.quote.quote_id,
+        mandate_id: mandateId,
+        payment_rails: agent.buyerId ? ['AP2_KUOTA_BALANCE', 'PAY360_COUPON', 'YAPE_PLIN'] : ['PAY360_COUPON', 'YAPE_PLIN'],
+        expires_at: expiresAt
+      }
+    };
+  }
+
+  if (op === 'get_checkout') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Credencial requerida.' } } };
+    }
+    const checkoutId = String(args.checkout_id || args.id || '').trim();
+    const sess = (await db.prepare('SELECT * FROM agent_checkout_sessions WHERE id = ?').get(checkoutId)) as Record<string, any> | undefined;
+    if (!sess) return { status: 404, body: { error: { code: 'CHECKOUT_NOT_FOUND', message: 'Sesión de checkout no encontrada.' } } };
+    const owns = String(sess.agent_id) === agent.id || (agent.buyerId && String(sess.buyer_id || '') === agent.buyerId);
+    if (!owns) return { status: 403, body: { error: { code: 'CHECKOUT_FORBIDDEN', message: 'Esta sesión pertenece a otro agente.' } } };
+
+    let orderSummary: Record<string, any> | null = null;
+    if (sess.order_id) {
+      const ord = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(sess.order_id)) as Record<string, any> | undefined;
+      if (ord) orderSummary = sanitizeOrderForExternalAgent(formatOrderRow(ord));
+    }
+    return {
+      status: 200,
+      body: {
+        checkout_id: sess.id,
+        status: orderSummary ? (['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(String(orderSummary.status)) ? 'COMPLETED' : sess.status) : sess.status,
+        store_slug: sess.store_slug,
+        items: JSON.parse(String(sess.items_json || '[]')),
+        delivery_type: sess.delivery_type,
+        delivery_district: sess.delivery_district,
+        delivery_address: sess.delivery_address,
+        subtotal_cents: Number(sess.subtotal_cents),
+        shipping_cents: Number(sess.shipping_cents),
+        total_cents: Number(sess.total_cents),
+        quote_id: sess.quote_id,
+        order_id: sess.order_id,
+        mandate_id: sess.mandate_id,
+        payment_proof_ref: sess.payment_proof_ref,
+        order: orderSummary,
+        expires_at: sess.expires_at,
+        updated_at: sess.updated_at
+      }
+    };
+  }
+
+  if (op === 'update_checkout') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Credencial requerida.' } } };
+    }
+    const checkoutId = String(args.checkout_id || args.id || '').trim();
+    const sess = (await db.prepare('SELECT * FROM agent_checkout_sessions WHERE id = ?').get(checkoutId)) as Record<string, any> | undefined;
+    if (!sess) return { status: 404, body: { error: { code: 'CHECKOUT_NOT_FOUND', message: 'Sesión de checkout no encontrada.' } } };
+    const owns = String(sess.agent_id) === agent.id || (agent.buyerId && String(sess.buyer_id || '') === agent.buyerId);
+    if (!owns) return { status: 403, body: { error: { code: 'CHECKOUT_FORBIDDEN', message: 'Esta sesión pertenece a otro agente.' } } };
+    if (['COMPLETED', 'CANCELLED'].includes(String(sess.status))) {
+      return { status: 409, body: { error: { code: 'CHECKOUT_FINALIZED', message: 'Esta sesión de checkout ya fue cerrada.' } } };
+    }
+
+    const nextItems = Array.isArray(args.items) ? args.items : JSON.parse(String(sess.items_json || '[]'));
+    const nextDelivery = (['PICKUP', 'LOCAL', 'PROVINCE'].includes(String(args.delivery_type || '').toUpperCase())
+      ? String(args.delivery_type).toUpperCase()
+      : sess.delivery_type) as DeliveryType;
+    const nextDistrict = args.delivery_district !== undefined || args.district !== undefined
+      ? String(args.delivery_district ?? args.district ?? '').trim() || null
+      : sess.delivery_district;
+    const nextAddress = args.delivery_address !== undefined ? String(args.delivery_address || '').trim().slice(0, 200) || null : sess.delivery_address;
+    const nextBuyerName = typeof args.buyer_name === 'string' && args.buyer_name.trim() ? args.buyer_name.trim().slice(0, 80) : sess.buyer_name;
+    const nextBuyerPhone = typeof args.buyer_phone === 'string' && args.buyer_phone.trim() ? args.buyer_phone.replace(/\D/g, '').slice(-11) : sess.buyer_phone;
+    const nextMandateId = args.mandate_id !== undefined ? (typeof args.mandate_id === 'string' && args.mandate_id.trim() ? args.mandate_id.trim() : null) : sess.mandate_id;
+    const nextProof = typeof args.payment_proof_ref === 'string' && args.payment_proof_ref.trim() ? args.payment_proof_ref.trim().slice(0, 120) : sess.payment_proof_ref;
+
+    const qRes = await quoteStoreCart({
+      slug: String(sess.store_slug),
+      items: nextItems,
+      deliveryType: nextDelivery,
+      district: nextDistrict ?? undefined,
+      agentType: agent.type,
+      agentId: agent.id
+    });
+    if (!qRes.ok) return { status: qRes.status, body: { error: { code: qRes.code, message: qRes.message } } };
+
+    const ts = nowIso();
+    await db
+      .prepare(
+        `UPDATE agent_checkout_sessions
+         SET items_json = ?, delivery_type = ?, delivery_district = ?, delivery_address = ?,
+             buyer_name = ?, buyer_phone = ?, subtotal_cents = ?, shipping_cents = ?, total_cents = ?,
+             quote_id = ?, mandate_id = ?, payment_proof_ref = ?, updated_at = ?
+         WHERE id = ?`
+      )
+      .run(
+        JSON.stringify(qRes.quote.items),
+        nextDelivery,
+        nextDistrict,
+        nextAddress,
+        nextBuyerName,
+        nextBuyerPhone,
+        qRes.quote.subtotal_cents,
+        qRes.quote.shipping_cents,
+        qRes.quote.total_cents,
+        qRes.quote.quote_id,
+        nextMandateId,
+        nextProof,
+        ts,
+        sess.id
+      );
+
+    return {
+      status: 200,
+      body: {
+        checkout_id: sess.id,
+        status: sess.status,
+        store_slug: qRes.quote.store_slug,
+        items: qRes.quote.items,
+        subtotal_cents: qRes.quote.subtotal_cents,
+        shipping_cents: qRes.quote.shipping_cents,
+        total_cents: qRes.quote.total_cents,
+        delivery_type: nextDelivery,
+        delivery_district: nextDistrict,
+        quote_id: qRes.quote.quote_id,
+        mandate_id: nextMandateId,
+        payment_proof_ref: nextProof,
+        updated_at: ts
+      }
+    };
+  }
+
+  if (op === 'complete_checkout') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Credencial requerida para confirmar el checkout.' } } };
+    }
+    const checkoutId = String(args.checkout_id || args.id || '').trim();
+    const sess = (await db.prepare('SELECT * FROM agent_checkout_sessions WHERE id = ?').get(checkoutId)) as Record<string, any> | undefined;
+    if (!sess) return { status: 404, body: { error: { code: 'CHECKOUT_NOT_FOUND', message: 'Sesión de checkout no encontrada.' } } };
+    const owns = String(sess.agent_id) === agent.id || (agent.buyerId && String(sess.buyer_id || '') === agent.buyerId);
+    if (!owns) return { status: 403, body: { error: { code: 'CHECKOUT_FORBIDDEN', message: 'Esta sesión pertenece a otro agente.' } } };
+    if (sess.order_id) {
+      const existingOrd = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(sess.order_id)) as Record<string, any> | undefined;
+      return {
+        status: 200,
+        body: {
+          checkout_id: sess.id,
+          status: sess.status,
+          already_completed: true,
+          order: existingOrd ? sanitizeOrderForExternalAgent(formatOrderRow(existingOrd)) : null
+        }
+      };
+    }
+
+    const abuseErr = await checkAgentOpenOrdersLimit(agent.id);
+    if (abuseErr && !agent.buyerId) return { status: 403, body: { error: { code: 'AGENT_SUSPENDED', message: abuseErr } } };
+
+    const mandateId = typeof args.mandate_id === 'string' && args.mandate_id.trim()
+      ? args.mandate_id.trim()
+      : sess.mandate_id ? String(sess.mandate_id) : null;
+
+    let autoPaidViaAp2 = false;
+    let walletBalanceAfter: number | null = null;
+    if (mandateId) {
+      if (!agent.buyerId) {
+        return { status: 401, body: { error: { code: 'BUYER_CONNECTOR_REQUIRED', message: 'Ejecutar un mandato AP2 requiere un conector personal de comprador (Bearer kbm_...).' } } };
+      }
+      const merchantRow = (await db.prepare('SELECT category FROM merchant_profiles WHERE id = ?').get(sess.merchant_id)) as { category?: string } | undefined;
+      const ap2 = await validateAndDebitAp2Mandate({
+        mandateId,
+        buyerId: agent.buyerId,
+        connectorId: agent.connectorId ?? null,
+        storeSlug: String(sess.store_slug),
+        merchantCategory: merchantRow?.category ?? null,
+        amountCents: Number(sess.total_cents)
+      });
+      if (!ap2.ok) return { status: ap2.status, body: { error: { code: ap2.code, message: ap2.message } } };
+      autoPaidViaAp2 = ap2.mandate.payment_rail === 'KUOTA_BALANCE';
+      walletBalanceAfter = ap2.walletBalanceAfterCents;
+    }
+
+    const parsedItems = JSON.parse(String(sess.items_json || '[]'));
+    const created = await createAgenticOrder({
+      slug: String(sess.store_slug),
+      items: parsedItems,
+      buyerId: agent.buyerId ?? null,
+      buyerName: String(args.buyer_name || sess.buyer_name || agent.buyerName || 'Cliente Agente IA'),
+      buyerPhone: sess.buyer_phone ?? agent.buyerPhone ?? null,
+      channel: agent.type === 'KUOTA' ? 'KUOTA_AGENT' : 'EXTERNAL_AGENT',
+      paymentMethod: autoPaidViaAp2 ? 'KUOTA_BALANCE' : 'PAY360_COUPON',
+      deliveryType: (sess.delivery_type || 'LOCAL') as DeliveryType,
+      deliveryAddress: sess.delivery_address ?? null,
+      deliveryDistrict: sess.delivery_district ?? null,
+      agentId: agent.id,
+      agentName: agent.name,
+      quoteId: sess.quote_id ?? null,
+      autoMarkPaid: autoPaidViaAp2
+    });
+    if (!created.ok) return { status: created.status, body: { error: { code: created.code, message: created.message } } };
+
+    const nextStatus = autoPaidViaAp2 ? 'COMPLETED' : 'AWAITING_PAYMENT';
+    await db
+      .prepare('UPDATE agent_checkout_sessions SET status = ?, order_id = ?, mandate_id = ?, updated_at = ? WHERE id = ?')
+      .run(nextStatus, created.order.id, mandateId, nowIso(), sess.id);
+
+    return {
+      status: 201,
+      body: {
+        checkout_id: sess.id,
+        status: nextStatus,
+        paid_via_ap2_mandate: autoPaidViaAp2,
+        mandate_id: mandateId,
+        wallet_balance_cents: walletBalanceAfter,
+        order: sanitizeOrderForExternalAgent(created.order),
+        payment: created.payment,
+        tracking_url: `${origin}/t/${sess.store_slug}?order=${created.order.id}`
+      }
+    };
+  }
+
+  if (op === 'cancel_checkout') {
+    if (agent.id.startsWith('anon_')) {
+      return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Credencial requerida.' } } };
+    }
+    const checkoutId = String(args.checkout_id || args.id || '').trim();
+    const sess = (await db.prepare('SELECT * FROM agent_checkout_sessions WHERE id = ?').get(checkoutId)) as Record<string, any> | undefined;
+    if (!sess) return { status: 404, body: { error: { code: 'CHECKOUT_NOT_FOUND', message: 'Sesión de checkout no encontrada.' } } };
+    const owns = String(sess.agent_id) === agent.id || (agent.buyerId && String(sess.buyer_id || '') === agent.buyerId);
+    if (!owns) return { status: 403, body: { error: { code: 'CHECKOUT_FORBIDDEN', message: 'Esta sesión pertenece a otro agente.' } } };
+
+    if (sess.order_id) {
+      const cRes = await transitionAgenticOrder(String(sess.order_id), 'cancel', {
+        reason: typeof args.reason === 'string' ? args.reason : 'Checkout cancelado por agente'
+      });
+      if (!cRes.ok) return { status: cRes.status, body: { error: { code: cRes.code, message: cRes.message } } };
+    }
+    await db.prepare("UPDATE agent_checkout_sessions SET status = 'CANCELLED', updated_at = ? WHERE id = ?").run(nowIso(), sess.id);
+    return { status: 200, body: { checkout_id: sess.id, status: 'CANCELLED', cancelled: true } };
   }
 
   if (op === 'cart.quote') {
@@ -302,16 +715,32 @@ wellKnownUcpRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   res.json({
     protocol: 'ucp/2026-01',
+    version: '5.0.0',
     platform: 'Kuota Agentic Commerce',
     country: 'PE',
     currency: 'PEN',
-    payment_mode: 'MODE_A_360PAY_APPROVE_IN_BANK',
+    payment_mode: 'MODE_A_360PAY_AND_AP2_MANDATES',
     custody: false,
+    capabilities: {
+      stateful_checkouts: true,
+      byo_agent_mcp: true,
+      ap2_delegated_mandates: true,
+      whatsapp_merchant_approval: true,
+      auto_electronic_boleta_sunat: true
+    },
     endpoints: {
+      landing: `${origin}/agentic`,
       stores_directory: `${origin}/api/v1/ucp/stores`,
+      merchants_search: `${origin}/api/v1/ucp/merchants/search`,
+      catalog_global_search: `${origin}/api/v1/ucp/catalog/search`,
       store_describe: `${origin}/api/v1/ucp/stores/{slug}`,
       catalog_search: `${origin}/api/v1/ucp/stores/{slug}/catalog`,
       cart_quote: `${origin}/api/v1/ucp/stores/{slug}/quote`,
+      checkout_create: `${origin}/api/v1/ucp/checkouts`,
+      checkout_get: `${origin}/api/v1/ucp/checkouts/{id}`,
+      checkout_update: `${origin}/api/v1/ucp/checkouts/{id}`,
+      checkout_complete: `${origin}/api/v1/ucp/checkouts/{id}/complete`,
+      checkout_cancel: `${origin}/api/v1/ucp/checkouts/{id}/cancel`,
       order_create: `${origin}/api/v1/ucp/orders`,
       order_payment: `${origin}/api/v1/ucp/orders/{id}/payment`,
       order_status: `${origin}/api/v1/ucp/orders/{id}`,
@@ -319,7 +748,22 @@ wellKnownUcpRouter.get('/', (req, res) => {
       agent_register: `${origin}/api/v1/ucp/agents/register`,
       mcp_server: `${origin}/api/v1/mcp`
     },
-    operations: ['store.describe', 'catalog.search', 'cart.quote', 'order.create', 'order.payment', 'order.status', 'order.cancel']
+    operations: [
+      'search_merchants',
+      'search_catalog',
+      'create_checkout',
+      'get_checkout',
+      'update_checkout',
+      'complete_checkout',
+      'cancel_checkout',
+      'store.describe',
+      'catalog.search',
+      'cart.quote',
+      'order.create',
+      'order.payment',
+      'order.status',
+      'order.cancel'
+    ]
   });
 });
 
@@ -420,6 +864,72 @@ ucpRouter.get('/orders/:id', agentPublicLimiter, async (req, res) => {
   res.status(r.status).json(r.body);
 });
 
+ucpRouter.get('/merchants/search', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation(
+    'search_merchants',
+    { q: req.query.q, category: req.query.category, district: req.query.district || req.query.zone },
+    requestOrigin(req),
+    resolved.agent
+  );
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.get('/catalog/search', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation(
+    'search_catalog',
+    {
+      q: req.query.q || req.query.texto,
+      category: req.query.category || req.query.categoria,
+      district: req.query.district || req.query.zona,
+      max_price_cents: req.query.max_price_cents,
+      presupuesto_max_soles: req.query.presupuesto_max_soles,
+      collection: req.query.collection
+    },
+    requestOrigin(req),
+    resolved.agent
+  );
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.post('/checkouts', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation('create_checkout', req.body ?? {}, requestOrigin(req), resolved.agent);
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.get('/checkouts/:id', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation('get_checkout', { checkout_id: req.params.id }, requestOrigin(req), resolved.agent);
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.patch('/checkouts/:id', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation('update_checkout', { ...(req.body ?? {}), checkout_id: req.params.id }, requestOrigin(req), resolved.agent);
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.post('/checkouts/:id/complete', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation('complete_checkout', { ...(req.body ?? {}), checkout_id: req.params.id }, requestOrigin(req), resolved.agent);
+  res.status(r.status).json(r.body);
+});
+
+ucpRouter.post('/checkouts/:id/cancel', agentPublicLimiter, async (req, res) => {
+  const resolved = await resolveExternalAgent(req, 'UCP');
+  if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
+  const r = await runAgentOperation('cancel_checkout', { checkout_id: req.params.id, reason: req.body?.reason }, requestOrigin(req), resolved.agent);
+  res.status(r.status).json(r.body);
+});
+
 ucpRouter.post('/orders/:id/cancel', agentPublicLimiter, async (req, res) => {
   const resolved = await resolveExternalAgent(req, 'UCP');
   if (!resolved.ok) return fail(res, resolved.status, resolved.code, resolved.message);
@@ -429,6 +939,86 @@ ucpRouter.post('/orders/:id/cancel', agentPublicLimiter, async (req, res) => {
 
 // ── MCP JSON-RPC 2.0 Server (/api/v1/mcp) ────────────────────────────────────
 const MCP_TOOLS = [
+  {
+    name: 'search_merchants',
+    description: 'Descubre comercios verificados en Perú dentro de la red Kuota filtrando por texto, categoría, distrito o zona.',
+    inputSchema: { type: 'object', properties: { q: { type: 'string' }, category: { type: 'string' }, district: { type: 'string' } } }
+  },
+  {
+    name: 'search_catalog',
+    description: 'Búsqueda multi-comercio en tiempo real con precio en soles (IGV incluido), stock disponible, presupuesto máximo y distrito.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        q: { type: 'string' },
+        slug: { type: 'string' },
+        category: { type: 'string' },
+        collection: { type: 'string' },
+        district: { type: 'string' },
+        presupuesto_max_soles: { type: 'number' },
+        max_price_cents: { type: 'integer' },
+        in_stock_only: { type: 'boolean' }
+      }
+    }
+  },
+  {
+    name: 'create_checkout',
+    description: 'Abre una sesión de checkout con estado persistente (Persona ↔ Comercio ↔ Cotización) con reserva de precios por 30 minutos.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        slug: { type: 'string' },
+        items: { type: 'array', items: { type: 'object', properties: { product_id: { type: 'string' }, qty: { type: 'integer' } }, required: ['product_id', 'qty'] } },
+        delivery_type: { type: 'string', enum: ['PICKUP', 'LOCAL', 'PROVINCE'] },
+        district: { type: 'string' },
+        delivery_address: { type: 'string' },
+        buyer_name: { type: 'string' },
+        buyer_phone: { type: 'string' },
+        mandate_id: { type: 'string' }
+      },
+      required: ['slug', 'items']
+    }
+  },
+  {
+    name: 'get_checkout',
+    description: 'Consulta el estado actualizado de una sesión de checkout reconciliada con el pedido real del comercio.',
+    inputSchema: { type: 'object', properties: { checkout_id: { type: 'string' } }, required: ['checkout_id'] }
+  },
+  {
+    name: 'update_checkout',
+    description: 'Actualiza productos, dirección, método de entrega, comprobante o mandato AP2 dentro de una sesión de checkout abierta.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        checkout_id: { type: 'string' },
+        items: { type: 'array' },
+        delivery_type: { type: 'string', enum: ['PICKUP', 'LOCAL', 'PROVINCE'] },
+        delivery_district: { type: 'string' },
+        delivery_address: { type: 'string' },
+        mandate_id: { type: 'string' },
+        payment_proof_ref: { type: 'string' }
+      },
+      required: ['checkout_id']
+    }
+  },
+  {
+    name: 'complete_checkout',
+    description: 'Confirma y cierra la sesión de checkout: ejecuta pago delegado si incluye mandato AP2 válido del comprador o genera cupón 360 Pay (Yape/Plin/bancos) con boleta SUNAT.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        checkout_id: { type: 'string' },
+        mandate_id: { type: 'string' },
+        buyer_name: { type: 'string' }
+      },
+      required: ['checkout_id']
+    }
+  },
+  {
+    name: 'cancel_checkout',
+    description: 'Cancela una sesión de checkout abierta o pedido antes del pago y libera el stock reservado.',
+    inputSchema: { type: 'object', properties: { checkout_id: { type: 'string' }, reason: { type: 'string' } }, required: ['checkout_id'] }
+  },
   {
     name: 'store.describe',
     description: 'Devuelve ficha pública, métodos de entrega, políticas y capacidades de una tienda Kuota por slug.',
@@ -507,7 +1097,7 @@ mcpRouter.post('/', agentPublicLimiter, async (req, res) => {
       id: rpcId,
       result: {
         protocolVersion: '2025-06-18',
-        serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '3.2.0' },
+        serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.0.0' },
         capabilities: { tools: {} }
       }
     });

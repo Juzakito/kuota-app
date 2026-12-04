@@ -24,6 +24,7 @@ import { buyerRouter } from './routes/buyer.routes.js';
 import { storeRouter } from './routes/store.routes.js';
 import { storePageRouter } from './routes/storePage.routes.js';
 import { studioPageRouter } from './routes/studioPage.routes.js';
+import { agenticLandingRouter, agenticLeadsPublicRouter } from './routes/agenticLandingPage.routes.js';
 import { mcpRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
@@ -102,6 +103,7 @@ export async function createApp() {
   });
 
   app.use('/api/v1/public/cashier', cashierPublicApiRouter);
+  app.use('/api/v1/public', agenticLeadsPublicRouter);
   app.use('/api/v1', publicRouter);
   app.use('/api/v1/public', publicRouter);
   app.use('/api/v1/catalogs', publicRouter);
@@ -225,6 +227,8 @@ export async function createApp() {
   app.use('/tienda', storePageRouter);
   // v4.9 · Kuota Store Studio de escritorio (/studio · editor visual de web, catálogo, colecciones y canales)
   app.use('/studio', studioPageRouter);
+  // v5.0 · Kuota Agentic Commerce landing interactiva (/agentic · demo MCP/UCP/AP2 + alta de comercios)
+  app.use('/agentic', agenticLandingRouter);
   // Descubrimiento estándar Universal Commerce Protocol (/.well-known/ucp)
   app.use('/.well-known/ucp', wellKnownUcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)

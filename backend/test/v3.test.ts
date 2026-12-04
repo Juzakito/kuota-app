@@ -24,6 +24,7 @@ const { closeDatabases } = await import('../src/db/database.js');
 const { closeAllPaymentStreams } = await import('../src/services/paymentEventsBus.js');
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
 const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
+const { processIncomingWhatsAppMessage } = await import('../src/services/agentInbound.service.js');
 
 let base = '';
 let origin = '';
@@ -834,9 +835,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 7);
+    assert.equal(wkJson.operations.length, 14);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 7 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 14 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -844,7 +845,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 7);
+    assert.equal(mcpList.body.result.tools.length, 14);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2113,5 +2114,310 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       sseAc.abort();
       closeAllPaymentStreams();
     }
+  });
+
+  test('v5.0 Agentic Commerce · 5 pilares (MCP 14 tools, checkout stateful, BYO-Agent kbm_, mandatos AP2 firmados, Naked Commerce WhatsApp y /agentic)', async () => {
+    // Asegurar stock disponible de prodCasacaId (S/ 120.00) para el flujo completo v5.0
+    const restock = await call('PUT', `/store/me/products/${prodCasacaId}`, { stock: 6, visible: true, agent_excluded: false }, merchantA.headers);
+    assert.equal(restock.status, 200);
+
+    // ── Pilar 5 · Landing interactiva /agentic + SEO + Lead Capture ──────────
+    const landingRes = await fetch(`${origin}/agentic`);
+    assert.equal(landingRes.status, 200);
+    const landingHtml = await landingRes.text();
+    assert.ok(landingHtml.includes('/fonts/kuota-fonts.css'));
+    assert.ok(landingHtml.includes('#00248b'));
+    assert.ok(landingHtml.includes('Plus Jakarta Sans'));
+    assert.ok(landingHtml.includes('ap2/2026-01'));
+    assert.ok(!landingHtml.includes('👋'));
+    const landingScripts = [...landingHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.ok(landingScripts.length >= 1, '/agentic debe incluir bloque script');
+    for (const m of landingScripts) {
+      assert.doesNotThrow(() => new Function(m[1]), '/agentic script debe compilar sin SyntaxError');
+    }
+
+    const robotsRes = await fetch(`${origin}/robots.txt`);
+    assert.equal(robotsRes.status, 200);
+    assert.ok((await robotsRes.text()).includes('Allow: /agentic'));
+
+    const sitemapRes = await fetch(`${origin}/sitemap.xml`);
+    assert.equal(sitemapRes.status, 200);
+    assert.ok((await sitemapRes.text()).includes('/agentic</loc>'));
+
+    const leadBad = await call('POST', '/public/agentic-leads', { business_name: 'X', whatsapp_phone: '123' });
+    assert.equal(leadBad.status, 422);
+
+    const leadOk = await call('POST', '/public/agentic-leads', {
+      business_name: 'Bodega San Miguel Express',
+      vertical: 'BODEGAS',
+      whatsapp_phone: '988776655',
+      city: 'Lima',
+      catalog_channel: 'KUOTA_APP',
+      notes: '100-500 pedidos/mes'
+    });
+    assert.equal(leadOk.status, 201);
+    assert.ok(String(leadOk.body.id).startsWith('lead_'));
+
+    // ── Pilar 1 · Descubrimiento UCP v5.0 + 14 herramientas MCP ──────────────
+    const wk = await fetch(`${origin}/.well-known/ucp`);
+    assert.equal(wk.status, 200);
+    const wkJson = (await wk.json()) as Json;
+    assert.equal(wkJson.version, '5.0.0');
+    assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
+    assert.equal(wkJson.capabilities?.stateful_checkouts, true);
+    assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
+    assert.equal(wkJson.operations.length, 14);
+
+    // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
+    const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
+    assert.equal(badConn.status, 401);
+
+    const okConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: PIN }, buyerHeaders);
+    assert.equal(okConn.status, 201);
+    const kbmToken = String(okConn.body.token || '');
+    const connectorId = String(okConn.body.connector?.id || '');
+    assert.ok(kbmToken.startsWith('kbm_'));
+    assert.ok(connectorId.startsWith('bmcp_'));
+
+    const listConn = await call('GET', '/buyer/mcp-connectors', undefined, buyerHeaders);
+    assert.equal(listConn.status, 200);
+    assert.ok(listConn.body.connectors.some((c: Json) => c.id === connectorId && c.status === 'ACTIVE'));
+
+    const byoHeaders = { Authorization: `Bearer ${kbmToken}` };
+
+    // ── Pilar 4 · Saldo + Mandato Delegado AP2 firmado criptográficamente ────
+    const topup = await call('POST', '/buyer/wallet/topup', { amount_cents: 50_000, method: 'YAPE' }, buyerHeaders);
+    assert.equal(topup.status, 201);
+    const walletBefore = Number(topup.body.balance_cents);
+
+    const badMandate = await call(
+      'POST',
+      '/buyer/mandates',
+      { label: 'Almuerzos', max_per_order_cents: 15_000, monthly_limit_cents: 30_000, pin: '000000' },
+      buyerHeaders
+    );
+    assert.equal(badMandate.status, 401);
+
+    const okMandate = await call(
+      'POST',
+      '/buyer/mandates',
+      {
+        label: 'Compras moda con Claude',
+        connector_id: connectorId,
+        max_per_order_cents: 15_000,
+        monthly_limit_cents: 30_000,
+        payment_rail: 'KUOTA_BALANCE',
+        pin: PIN
+      },
+      buyerHeaders
+    );
+    assert.equal(okMandate.status, 201);
+    const mandateId = String(okMandate.body.mandate?.id || '');
+    assert.ok(mandateId.length >= 6);
+    assert.equal(String(okMandate.body.mandate?.signature_fingerprint || '').length, 16);
+
+    // ── Pilar 1 + 2 + 4 · Flujo completo MCP con Bearer kbm_... y AP2 ────────
+    const mcpSearchMerchants = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 101, method: 'tools/call', params: { name: 'search_merchants', arguments: { q: 'Modas Ana' } } },
+      byoHeaders
+    );
+    assert.equal(mcpSearchMerchants.status, 200);
+    assert.equal(mcpSearchMerchants.body.result.isError, false);
+    assert.ok(mcpSearchMerchants.body.result.structuredContent.merchants.some((m: Json) => m.slug === storeSlug));
+
+    const mcpSearchCatalog = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 102,
+        method: 'tools/call',
+        params: { name: 'search_catalog', arguments: { q: 'Casaca', presupuesto_max_soles: 200 } }
+      },
+      byoHeaders
+    );
+    assert.equal(mcpSearchCatalog.status, 200);
+    assert.equal(mcpSearchCatalog.body.result.isError, false);
+    assert.ok(mcpSearchCatalog.body.result.structuredContent.products.some((i: Json) => i.product_id === prodCasacaId));
+
+    const mcpCreateChk = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 103,
+        method: 'tools/call',
+        params: {
+          name: 'create_checkout',
+          arguments: {
+            slug: storeSlug,
+            items: [{ product_id: prodCasacaId, qty: 1 }],
+            delivery_type: 'PICKUP',
+            buyer_name: 'Comprador Claude MCP',
+            buyer_phone: '944556677'
+          }
+        }
+      },
+      byoHeaders
+    );
+    assert.equal(mcpCreateChk.status, 200);
+    assert.equal(mcpCreateChk.body.result.isError, false);
+    const checkoutId = String(mcpCreateChk.body.result.structuredContent.checkout_id || '');
+    assert.ok(checkoutId.startsWith('cses_'));
+    assert.equal(mcpCreateChk.body.result.structuredContent.status, 'QUOTED');
+
+    const mcpUpdChk = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 104,
+        method: 'tools/call',
+        params: {
+          name: 'update_checkout',
+          arguments: {
+            checkout_id: checkoutId,
+            delivery_address: 'Tienda Gamarra Puesto 12'
+          }
+        }
+      },
+      byoHeaders
+    );
+    assert.equal(mcpUpdChk.status, 200);
+    assert.equal(mcpUpdChk.body.result.isError, false);
+
+    const mcpGetChk = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 105, method: 'tools/call', params: { name: 'get_checkout', arguments: { checkout_id: checkoutId } } },
+      byoHeaders
+    );
+    assert.equal(mcpGetChk.status, 200);
+    assert.equal(mcpGetChk.body.result.structuredContent.checkout_id, checkoutId);
+    assert.equal(mcpGetChk.body.result.structuredContent.delivery_address, 'Tienda Gamarra Puesto 12');
+
+    // Completar checkout usando el Mandato Delegado AP2 firmado -> paga atómicamente, emite boleta SUNAT y notifica por WhatsApp
+    const mcpComplete = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 106,
+        method: 'tools/call',
+        params: { name: 'complete_checkout', arguments: { checkout_id: checkoutId, mandate_id: mandateId } }
+      },
+      byoHeaders
+    );
+    assert.equal(mcpComplete.status, 200);
+    assert.equal(mcpComplete.body.result.isError, false);
+    const ap2Res = mcpComplete.body.result.structuredContent;
+    assert.equal(ap2Res.paid_via_ap2_mandate, true);
+    assert.equal(ap2Res.order.status, 'PAID');
+    assert.ok(ap2Res.order.boleta_number);
+    const ap2OrderId = String(ap2Res.order.id);
+
+    // Verificar débito atómico en billetera y gasto mensual actualizado en el mandato AP2
+    const walletAfterRes = await call('GET', '/buyer/wallet/txns', undefined, buyerHeaders);
+    assert.equal(walletAfterRes.status, 200);
+    assert.equal(Number(walletAfterRes.body.wallet.balance_cents), walletBefore - Number(ap2Res.order.total_cents));
+
+    const mandatesAfter = await call('GET', '/buyer/mandates', undefined, buyerHeaders);
+    assert.equal(mandatesAfter.status, 200);
+    const mAfter = mandatesAfter.body.items.find((x: Json) => x.id === mandateId);
+    assert.equal(Number(mAfter.spent_this_month_cents), Number(ap2Res.order.total_cents));
+
+    // Guardrail AP2: intentar comprar 2 casacas (S/ 240 > tope S/ 150) debe fallar con MANDATE_PER_ORDER_LIMIT
+    const chkOver = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 107,
+        method: 'tools/call',
+        params: {
+          name: 'create_checkout',
+          arguments: { slug: storeSlug, items: [{ product_id: prodCasacaId, qty: 2 }], delivery_type: 'PICKUP' }
+        }
+      },
+      byoHeaders
+    );
+    const overChkId = String(chkOver.body.result.structuredContent.checkout_id);
+    const failOver = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 108,
+        method: 'tools/call',
+        params: { name: 'complete_checkout', arguments: { checkout_id: overChkId, mandate_id: mandateId } }
+      },
+      byoHeaders
+    );
+    assert.equal(failOver.status, 200);
+    assert.equal(failOver.body.result.isError, true);
+    assert.equal(failOver.body.result.structuredContent?.error?.code, 'MANDATE_PER_ORDER_LIMIT');
+
+    // Cancelar el checkout excedido
+    const cancelChk = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 109, method: 'tools/call', params: { name: 'cancel_checkout', arguments: { checkout_id: overChkId } } },
+      byoHeaders
+    );
+    assert.equal(cancelChk.body.result.structuredContent.status, 'CANCELLED');
+
+    // ── Pilar 3 · Naked Commerce: Comercio aprueba y despacha el pedido desde su WhatsApp ──
+    const connWa = await call('POST', '/agent/connect', { whatsapp_phone: '987111222' }, merchantA.headers);
+    assert.equal(connWa.status, 200);
+
+    const waAccept = await processIncomingWhatsAppMessage(
+      {
+        businessPhone: '987111222',
+        merchantIdHint: merchantA.id,
+        customerPhone: '987111222',
+        customerName: 'Ana Dueña',
+        text: '1'
+      },
+      origin
+    );
+    assert.equal(waAccept.status, 'MERCHANT_ORDER_COMMAND');
+    assert.equal(waAccept.action, 'accept');
+    assert.equal(waAccept.ok, true);
+    assert.equal(waAccept.order_id, ap2OrderId);
+    assert.equal(waAccept.order_status, 'ACCEPTED');
+
+    const waShip = await processIncomingWhatsAppMessage(
+      {
+        businessPhone: '987111222',
+        merchantIdHint: merchantA.id,
+        customerPhone: '987111222',
+        customerName: 'Ana Dueña',
+        text: `DESPACHAR ${ap2OrderId}`
+      },
+      origin
+    );
+    assert.equal(waShip.status, 'MERCHANT_ORDER_COMMAND');
+    assert.equal(waShip.action, 'ship');
+    assert.equal(waShip.ok, true);
+    assert.equal(waShip.order_status, 'SHIPPED');
+
+    // ── Revocación instantánea de Mandato AP2 y Conector BYO-Agent MCP ───────
+    const revMandate = await call('POST', `/buyer/mandates/${mandateId}/revoke`, {}, buyerHeaders);
+    assert.equal(revMandate.status, 200);
+    assert.equal(revMandate.body.status, 'REVOKED');
+
+    const revConn = await call('DELETE', `/buyer/mcp-connectors/${connectorId}`, undefined, buyerHeaders);
+    assert.equal(revConn.status, 200);
+    assert.equal(revConn.body.status, 'REVOKED');
+
+    const deniedAfterRevoke = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 110, method: 'tools/call', params: { name: 'search_merchants', arguments: {} } },
+      byoHeaders
+    );
+    assert.equal(deniedAfterRevoke.status, 401);
   });
 });

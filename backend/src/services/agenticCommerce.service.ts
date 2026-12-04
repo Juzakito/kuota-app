@@ -877,6 +877,20 @@ export async function confirmAgenticOrderPayment(
     await sendWhatsAppText(String(order.buyer_phone), waMsg).catch(() => {});
   }
 
+  // Kuota v5.0 Naked Commerce · Aviso operativo al WhatsApp del comercio para aprobar/rechazar sin abrir la app
+  const storeWaRow = (await db
+    .prepare('SELECT whatsapp_phone, merchant_wa_approval_enabled FROM merchant_stores WHERE merchant_id = ? LIMIT 1')
+    .get(order.merchant_id)) as { whatsapp_phone?: string | null; merchant_wa_approval_enabled?: boolean } | undefined;
+  const merchantPhoneRow = (await db
+    .prepare('SELECT phone FROM merchant_profiles WHERE id = ?')
+    .get(order.merchant_id)) as { phone?: string | null } | undefined;
+  const ownerWaPhone = storeWaRow?.whatsapp_phone || merchantPhoneRow?.phone || null;
+  if (ownerWaPhone && storeWaRow?.merchant_wa_approval_enabled !== false) {
+    const ownerMsg = `Nuevo pedido Kuota ${orderId} (${channelLabel}) por ${formatSoles(totalCents)}. Cliente: ${order.buyer_name || 'Cliente'}. Ítems: ${concept}.${boletaNumber ? ` Boleta: ${boletaNumber}.` : ''} Responde "ACEPTAR ${orderId}" (o 1) para confirmar, o "RECHAZAR ${orderId} motivo" (o 2) para rechazar.`;
+    await sendWhatsAppText(String(ownerWaPhone), ownerMsg).catch(() => {});
+    await db.prepare('UPDATE store_orders SET wa_approval_notified_at = ? WHERE id = ?').run(ts, orderId).catch(() => {});
+  }
+
   const refreshedOrder = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any>;
   const refreshedPay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
   emitMerchantSync(String(order.merchant_id), 'orders', 'order.paid', orderId, 'storefront');

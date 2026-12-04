@@ -10,8 +10,9 @@ import { audit } from '../security/audit.js';
 import { rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { addHours, addMinutes, formatSoles, nowIso } from '../security/time.js';
-import { createStoreOrderAndReconcile } from './store.routes.js';
+import { createStoreOrderAndReconcile, requestOrigin } from './store.routes.js';
 import { parseAvatar } from './merchant.routes.js';
+import { createSignedAp2Mandate } from '../services/ap2Mandate.service.js';
 import { avatarUrl } from '../security/links.js';
 import {
   buildPay360Instructions,
@@ -1475,4 +1476,198 @@ buyerRouter.delete('/avatar', async (req, res) => {
   if (!buyer) return;
   await db.prepare('DELETE FROM buyer_avatars WHERE buyer_id = ?').run(buyer.id);
   res.json({ avatar_url: null });
+});
+
+// ── Kuota v5.0 · Conector BYO-Agent MCP (Claude / ChatGPT / Grok) ────────────
+buyerRouter.get('/mcp-connectors', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const rows = (await db
+    .prepare(
+      `SELECT id, client_name, token_prefix, scopes_json, status, last_used_at, created_at, revoked_at
+       FROM buyer_mcp_connectors
+       WHERE buyer_id = ?
+       ORDER BY created_at DESC LIMIT 20`
+    )
+    .all(buyer.id)) as Array<Record<string, any>>;
+
+  const origin = requestOrigin(req);
+  const mcpUrl = `${origin}/api/v1/mcp`;
+  res.json({
+    mcp_server_url: mcpUrl,
+    ucp_manifest_url: `${origin}/.well-known/ucp`,
+    setup_guides: {
+      claude: `Personalizar → Conectores → Añadir conector personalizado → URL: ${mcpUrl} con cabecera Authorization: Bearer <tu_token_kbm>`,
+      chatgpt: `Configuración → Aplicaciones y conectores (MCP) → Nuevo servidor remoto HTTP → URL: ${mcpUrl}`,
+      grok: `Herramientas MCP remotas → URL: ${mcpUrl} con cabecera X-Kuota-Agent-Key: <tu_token_kbm>`
+    },
+    connectors: rows.map((r) => ({
+      id: r.id,
+      client_name: r.client_name,
+      token_prefix: r.token_prefix,
+      scopes: JSON.parse(String(r.scopes_json || '[]')),
+      status: r.status,
+      last_used_at: r.last_used_at ?? null,
+      created_at: r.created_at,
+      revoked_at: r.revoked_at ?? null
+    }))
+  });
+});
+
+buyerRouter.post('/mcp-connectors', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const pin = String(req.body?.pin || '').trim();
+  if (!/^\d{6}$/.test(pin) || !(await verifyPin(pin, buyer.pin_hash))) {
+    return fail(res, 401, 'PIN_INVALID', 'Ingresa tu PIN de comprador para emitir un conector MCP.');
+  }
+  const clientName = typeof req.body?.client_name === 'string' && req.body.client_name.trim().length >= 2
+    ? req.body.client_name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40)
+    : 'Claude / ChatGPT MCP';
+
+  const id = randomId('bmcp', 8);
+  const rawToken = `kbm_${randomToken(24)}`;
+  const hash = sha256Hex(rawToken);
+  const prefix = `${rawToken.slice(0, 10)}...`;
+  const ts = nowIso();
+  const scopes = ['discover', 'quote', 'checkout', 'mandate_pay'];
+
+  await db
+    .prepare(
+      `INSERT INTO buyer_mcp_connectors (id, buyer_id, client_name, token_hash, token_prefix, scopes_json, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'ACTIVE', ?)`
+    )
+    .run(id, buyer.id, clientName, hash, prefix, JSON.stringify(scopes), ts);
+
+  await audit({
+    actorType: 'PAYER',
+    actorId: buyer.id,
+    action: 'BUYER_MCP_CONNECTOR_CREATED',
+    target: id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: { client_name: clientName }
+  });
+
+  const origin = requestOrigin(req);
+  res.status(201).json({
+    connector: { id, client_name: clientName, token_prefix: prefix, scopes, status: 'ACTIVE', created_at: ts },
+    token: rawToken,
+    mcp_server_url: `${origin}/api/v1/mcp`,
+    header: 'Authorization: Bearer ' + rawToken,
+    note: 'Guarda este token ahora: por seguridad no volverá a mostrarse.'
+  });
+});
+
+buyerRouter.delete('/mcp-connectors/:id', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const ts = nowIso();
+  const upd = await db
+    .prepare("UPDATE buyer_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE id = ? AND buyer_id = ? AND status = 'ACTIVE'")
+    .run(ts, req.params.id, buyer.id);
+  if (upd.changes === 0) return fail(res, 404, 'CONNECTOR_NOT_FOUND', 'Conector MCP no encontrado o ya revocado.');
+  await audit({
+    actorType: 'PAYER',
+    actorId: buyer.id,
+    action: 'BUYER_MCP_CONNECTOR_REVOKED',
+    target: String(req.params.id),
+    result: 'OK',
+    ip: clientIp(req)
+  });
+  res.json({ id: req.params.id, status: 'REVOKED', revoked_at: ts });
+});
+
+// ── Kuota v5.0 · Mandatos Delegados AP2 firmados criptográficamente ─────────
+buyerRouter.get('/mandates', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const rows = (await db
+    .prepare('SELECT * FROM buyer_payment_mandates WHERE buyer_id = ? ORDER BY created_at DESC LIMIT 30')
+    .all(buyer.id)) as Array<Record<string, any>>;
+
+  res.json({
+    protocol: 'ap2/2026-01',
+    items: rows.map((r) => ({
+      id: r.id,
+      label: r.label,
+      connector_id: r.connector_id ?? null,
+      max_per_order_cents: Number(r.max_per_order_cents),
+      monthly_limit_cents: Number(r.monthly_limit_cents),
+      spent_this_month_cents: Number(r.spent_this_month_cents || 0),
+      remaining_monthly_cents: Math.max(0, Number(r.monthly_limit_cents) - Number(r.spent_this_month_cents || 0)),
+      allowed_categories: JSON.parse(String(r.allowed_categories_json || '[]')),
+      allowed_merchants: JSON.parse(String(r.allowed_merchants_json || '[]')),
+      payment_rail: r.payment_rail,
+      signature_fingerprint: String(r.signature_hmac || '').slice(0, 16),
+      status: r.status,
+      expires_at: r.expires_at,
+      last_used_at: r.last_used_at ?? null,
+      created_at: r.created_at,
+      revoked_at: r.revoked_at ?? null
+    }))
+  });
+});
+
+buyerRouter.post('/mandates', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const pin = String(req.body?.pin || '').trim();
+  if (!/^\d{6}$/.test(pin) || !(await verifyPin(pin, buyer.pin_hash))) {
+    return fail(res, 401, 'PIN_INVALID', 'Confirma con tu PIN de comprador para firmar un mandato delegado AP2.');
+  }
+  const b = (req.body ?? {}) as Record<string, any>;
+  const label = typeof b.label === 'string' && b.label.trim().length >= 2 ? b.label.trim() : 'Compras diarias con mi Agente IA';
+  const maxPerOrderCents = Number(b.max_per_order_cents || 15000);
+  const monthlyLimitCents = Number(b.monthly_limit_cents || 60000);
+  const connectorId = typeof b.connector_id === 'string' && b.connector_id.trim() ? b.connector_id.trim() : null;
+  if (connectorId) {
+    const conn = await db
+      .prepare("SELECT id FROM buyer_mcp_connectors WHERE id = ? AND buyer_id = ? AND status = 'ACTIVE'")
+      .get(connectorId, buyer.id);
+    if (!conn) return fail(res, 404, 'CONNECTOR_NOT_FOUND', 'Conector MCP no encontrado o revocado.');
+  }
+
+  const mandate = await createSignedAp2Mandate({
+    buyerId: buyer.id,
+    connectorId,
+    label,
+    maxPerOrderCents,
+    monthlyLimitCents,
+    allowedCategories: Array.isArray(b.allowed_categories) ? b.allowed_categories : [],
+    allowedMerchants: Array.isArray(b.allowed_merchants) ? b.allowed_merchants : [],
+    paymentRail: b.payment_rail === 'PAY360_COUPON' ? 'PAY360_COUPON' : 'KUOTA_BALANCE',
+    validDays: Number(b.valid_days || 90)
+  });
+
+  await audit({
+    actorType: 'PAYER',
+    actorId: buyer.id,
+    action: 'AP2_MANDATE_CREATED',
+    target: mandate.id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: { max_per_order_cents: mandate.max_per_order_cents, monthly_limit_cents: mandate.monthly_limit_cents }
+  });
+
+  res.status(201).json({ mandate });
+});
+
+buyerRouter.post('/mandates/:id/revoke', async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const ts = nowIso();
+  const upd = await db
+    .prepare("UPDATE buyer_payment_mandates SET status = 'REVOKED', revoked_at = ? WHERE id = ? AND buyer_id = ? AND status = 'ACTIVE'")
+    .run(ts, req.params.id, buyer.id);
+  if (upd.changes === 0) return fail(res, 404, 'MANDATE_NOT_FOUND', 'Mandato AP2 no encontrado o ya revocado.');
+  await audit({
+    actorType: 'PAYER',
+    actorId: buyer.id,
+    action: 'AP2_MANDATE_REVOKED',
+    target: String(req.params.id),
+    result: 'OK',
+    ip: clientIp(req)
+  });
+  res.json({ id: req.params.id, status: 'REVOKED', revoked_at: ts });
 });

@@ -520,6 +520,90 @@ export const v3Api = {
       body: '{}'
     }),
 
+  // Kuota v5.0 · Conectores BYO-Agent MCP (Claude / ChatGPT / Grok) y Mandatos Delegados AP2
+  getBuyerMcpConnectors: () =>
+    buyerRequest<{
+      mcp_server_url: string;
+      ucp_discovery_url: string;
+      instructions: { claude: string; chatgpt: string; grok: string };
+      connectors: Array<{
+        id: string;
+        client_name: string;
+        token_prefix: string;
+        scopes: string[];
+        status: 'ACTIVE' | 'REVOKED' | string;
+        last_used_at: string | null;
+        created_at: string;
+        revoked_at: string | null;
+      }>;
+    }>('/buyer/mcp-connectors'),
+  createBuyerMcpConnector: (data: { client_name: string; pin: string }) =>
+    buyerRequest<{
+      connector: { id: string; client_name: string; token_prefix: string; scopes: string[]; status: string; created_at: string };
+      token: string;
+      mcp_server_url: string;
+      header: string;
+      note: string;
+    }>('/buyer/mcp-connectors', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  revokeBuyerMcpConnector: (id: string) =>
+    buyerRequest<{ id: string; status: string; revoked_at: string }>(`/buyer/mcp-connectors/${encodeURIComponent(id)}`, {
+      method: 'DELETE'
+    }),
+  getBuyerMandates: () =>
+    buyerRequest<{
+      protocol: string;
+      items: Array<{
+        id: string;
+        label: string;
+        connector_id: string | null;
+        max_per_order_cents: number;
+        monthly_limit_cents: number;
+        spent_this_month_cents: number;
+        remaining_monthly_cents: number;
+        allowed_categories: string[];
+        allowed_merchants: string[];
+        payment_rail: 'KUOTA_BALANCE' | 'PAY360_COUPON' | string;
+        signature_fingerprint: string;
+        status: 'ACTIVE' | 'REVOKED' | 'EXPIRED' | string;
+        expires_at: string;
+        last_used_at: string | null;
+        created_at: string;
+        revoked_at: string | null;
+      }>;
+    }>('/buyer/mandates'),
+  createBuyerMandate: (data: {
+    label: string;
+    max_per_order_cents: number;
+    monthly_limit_cents: number;
+    connector_id?: string | null;
+    payment_rail?: 'KUOTA_BALANCE' | 'PAY360_COUPON';
+    valid_days?: number;
+    pin: string;
+  }) =>
+    buyerRequest<{
+      mandate: {
+        id: string;
+        label: string;
+        max_per_order_cents: number;
+        monthly_limit_cents: number;
+        payment_rail: string;
+        signature_fingerprint: string;
+        status: string;
+        expires_at: string;
+      };
+    }>('/buyer/mandates', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  revokeBuyerMandate: (id: string) =>
+    buyerRequest<{ id: string; status: string; revoked_at: string }>(`/buyer/mandates/${encodeURIComponent(id)}/revoke`, {
+      method: 'POST',
+      body: '{}'
+    }),
+
   // Fase 4 · Cashback 2.5%
   getCashback: () => apiRequest<CashbackResponse>('/merchants/me/cashback'),
   withdrawCashback: (amount_cents: number, pin: string) =>

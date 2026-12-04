@@ -5,7 +5,7 @@ import { db } from '../db/database.js';
 import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
-import { createAgenticOrder, getEnrichedStoreCatalog } from '../services/agenticCommerce.service.js';
+import { createAgenticOrder, getEnrichedStoreCatalog, transitionAgenticOrder } from '../services/agenticCommerce.service.js';
 import { evaluateBusinessHours, evaluateContactPolicy, generateAgentDecision } from '../services/agentBrain.service.js';
 import {
   merchantMetaCreds,
@@ -91,6 +91,63 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
 
   const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
+
+  // Kuota v5.0 Naked Commerce · Aprobación/rechazo/despacho de pedidos directo desde el WhatsApp del dueño (sin consumir cuota de cliente)
+  const norm9 = (raw: unknown) => String(raw ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '').slice(-9);
+  const storeWaPhoneRow = (await db
+    .prepare('SELECT whatsapp_phone FROM merchant_stores WHERE merchant_id = ? LIMIT 1')
+    .get(merchant.id)) as { whatsapp_phone?: string | null } | undefined;
+  const ownerPhones = new Set(
+    [merchant.phone, storeWaPhoneRow?.whatsapp_phone, cfg.whatsapp_phone].map(norm9).filter((p) => p.length === 9)
+  );
+  const sender9 = norm9(msg.customerPhone);
+  const trimmedCmd = String(msg.text || '').trim();
+  const cmdMatch =
+    ownerPhones.has(sender9) &&
+    trimmedCmd.match(/^(1|2|3|aceptar|rechazar|despachar|listo|enviado)(?:\s+(ord_[a-z0-9_-]+))?(?:\s+(.+))?$/i);
+
+  if (cmdMatch) {
+    const verb = cmdMatch[1].toLowerCase();
+    const explicitOrderId = cmdMatch[2] ? cmdMatch[2].trim() : null;
+    const extraReason = cmdMatch[3] ? cmdMatch[3].trim().slice(0, 180) : undefined;
+    const action: 'accept' | 'reject' | 'ship' =
+      verb === '1' || verb === 'aceptar'
+        ? 'accept'
+        : verb === '2' || verb === 'rechazar'
+          ? 'reject'
+          : 'ship';
+    const targetStatus = action === 'ship' ? 'ACCEPTED' : 'PAID';
+
+    const targetOrder = explicitOrderId
+      ? ((await db.prepare('SELECT * FROM store_orders WHERE id = ? AND merchant_id = ?').get(explicitOrderId, merchant.id)) as Record<string, any> | undefined)
+      : ((await db
+          .prepare('SELECT * FROM store_orders WHERE merchant_id = ? AND status = ? ORDER BY created_at DESC LIMIT 1')
+          .get(merchant.id, targetStatus)) as Record<string, any> | undefined);
+
+    if (targetOrder) {
+      const tr = await transitionAgenticOrder(String(targetOrder.id), action, {
+        merchantId: String(merchant.id),
+        reason: extraReason || (action === 'reject' ? 'Rechazado por el comercio vía WhatsApp' : undefined)
+      });
+      const reply = tr.ok
+        ? action === 'accept'
+          ? `Pedido ${targetOrder.id} ACEPTADO. Ya notificamos al cliente (${targetOrder.buyer_name || 'Cliente'}) y sincronizamos tu app Kuota y Studio.`
+          : action === 'ship'
+            ? `Pedido ${targetOrder.id} marcado EN CAMINO / LISTO. Enviamos el código de entrega al cliente.`
+            : `Pedido ${targetOrder.id} RECHAZADO. Se registró la devolución pendiente en tu app Kuota.`
+        : `No pudimos actualizar el pedido ${targetOrder.id}: ${tr.message}`;
+      await sendMerchantWhatsAppText(cfg, customerE164, reply).catch(() => {});
+      return {
+        status: 'MERCHANT_ORDER_COMMAND',
+        action,
+        order_id: targetOrder.id,
+        ok: tr.ok,
+        order_status: tr.ok ? tr.order.status : targetOrder.status,
+        reply
+      };
+    }
+  }
+
   const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
 
   // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos)

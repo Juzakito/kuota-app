@@ -84,6 +84,7 @@ seoRouter.get('/robots.txt', (req, res) => {
       'User-agent: *',
       'Allow: /t/',
       'Allow: /tienda/',
+      'Allow: /agentic',
       'Allow: /.well-known/ucp',
       'Disallow: /api/',
       'Disallow: /ops',
@@ -113,17 +114,20 @@ seoRouter.get('/sitemap.xml', async (req, res) => {
     rows = [];
   }
 
-  const urls = rows
-    .filter((r) => r.slug)
-    .map((r) => {
-      const loc = xmlEscape(`${origin}/t/${encodeURIComponent(r.slug)}`);
-      const lastmod =
-        r.updated_at && !Number.isNaN(Date.parse(String(r.updated_at)))
-          ? `<lastmod>${new Date(String(r.updated_at)).toISOString().slice(0, 10)}</lastmod>`
-          : '';
-      return `<url><loc>${loc}</loc>${lastmod}<changefreq>daily</changefreq></url>`;
-    })
-    .join('');
+  const agenticUrl = `<url><loc>${xmlEscape(`${origin}/agentic`)}</loc><changefreq>weekly</changefreq></url>`;
+  const urls =
+    agenticUrl +
+    rows
+      .filter((r) => r.slug)
+      .map((r) => {
+        const loc = xmlEscape(`${origin}/t/${encodeURIComponent(r.slug)}`);
+        const lastmod =
+          r.updated_at && !Number.isNaN(Date.parse(String(r.updated_at)))
+            ? `<lastmod>${new Date(String(r.updated_at)).toISOString().slice(0, 10)}</lastmod>`
+            : '';
+        return `<url><loc>${loc}</loc>${lastmod}<changefreq>daily</changefreq></url>`;
+      })
+      .join('');
 
   res.setHeader('Content-Type', 'application/xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=600');

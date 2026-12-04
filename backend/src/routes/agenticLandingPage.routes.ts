@@ -1,0 +1,726 @@
+// Kuota v5.0 · Landing Interactiva de Kuota Agentic Commerce (/agentic) + Captura de comercios (POST /api/v1/public/agentic-leads).
+// 100% fiel a la tipografía oficial de Kuota (Plus Jakarta Sans + Inter) y su paleta (#00248b, #1a3bb0, #0b2545, #f9f9ff, #10b981)
+// con simulador interactivo en vivo multi-rubro, conector MCP (Claude/ChatGPT/Grok) y registro real en PostgreSQL.
+import { Router } from 'express';
+import { db } from '../db/database.js';
+import { randomId } from '../security/crypto.js';
+import { rateLimit } from '../security/guards.js';
+import { fail } from '../security/http.js';
+import { nowIso } from '../security/time.js';
+import { requestOrigin } from './store.routes.js';
+
+export const agenticLandingRouter = Router();
+export const agenticLeadsPublicRouter = Router();
+
+const leadLimiter = rateLimit({ name: 'agentic-leads', windowMs: 10 * 60_000, max: 15 });
+
+agenticLeadsPublicRouter.post('/agentic-leads', leadLimiter, async (req, res) => {
+  const b = (req.body ?? {}) as Record<string, any>;
+  const businessName = typeof b.business_name === 'string' ? b.business_name.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 90) : '';
+  const vertical = ['RESTAURANTES', 'TIENDAS', 'BODEGAS', 'BELLEZA', 'GIMNASIOS', 'SALUD', 'OTRO'].includes(String(b.vertical || '').toUpperCase())
+    ? String(b.vertical).toUpperCase()
+    : 'OTRO';
+  const rawPhone = String(b.whatsapp_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
+  const city = typeof b.city === 'string' ? b.city.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 60) || 'Lima' : 'Lima';
+  const catalogChannel = ['SIN_WEB', 'WHATSAPP', 'SHOPIFY_WOO', 'KUOTA_APP'].includes(String(b.catalog_channel || '').toUpperCase())
+    ? String(b.catalog_channel).toUpperCase()
+    : 'WHATSAPP';
+  const notes = typeof b.notes === 'string' ? b.notes.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 300) || null : null;
+
+  if (businessName.length < 2) {
+    return fail(res, 422, 'BUSINESS_NAME_REQUIRED', 'Ingresa el nombre de tu negocio.');
+  }
+  if (!/^9\d{8}$/.test(rawPhone)) {
+    return fail(res, 422, 'PHONE_INVALID', 'Ingresa un celular WhatsApp peruano válido de 9 dígitos.');
+  }
+
+  const id = randomId('lead', 8);
+  const ts = nowIso();
+  await db
+    .prepare(
+      `INSERT INTO agentic_merchant_leads (id, business_name, vertical, whatsapp_phone, city, catalog_channel, notes, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, 'NEW', ?)`
+    )
+    .run(id, businessName, vertical, `+51${rawPhone}`, city, catalogChannel, notes, ts);
+
+  res.status(201).json({
+    id,
+    business_name: businessName,
+    vertical,
+    status: 'NEW',
+    message: 'Solicitud recibida. Nuestro equipo de Kuota Agentic Commerce te contactará por WhatsApp en menos de 24 horas.'
+  });
+});
+
+agenticLandingRouter.get('/', (req, res) => {
+  const origin = requestOrigin(req);
+  const mcpUrl = `${origin}/api/v1/mcp`;
+  const ucpUrl = `${origin}/.well-known/ucp`;
+
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; font-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+  );
+
+  res.send(`<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Kuota Agentic Commerce · Convierte conversaciones con agentes en ventas reales</title>
+  <meta name="description" content="Infraestructura peruana de comercio agéntico sobre UCP, MCP y mandatos AP2. Conecta tu catálogo a Claude, ChatGPT, Gemini y WhatsApp con cobro directo 360 Pay y boleta SUNAT." />
+  <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
+  <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
+  <style>
+    :root {
+      --bg: #f9f9ff;
+      --surface: #ffffff;
+      --surface-tint: #f7f9ff;
+      --navy: #00248b;
+      --royal: #1a3bb0;
+      --bright: #254bdb;
+      --ink: #0b2545;
+      --muted: #4a5f7e;
+      --line: #e1e8f8;
+      --line-strong: #c5d3f2;
+      --soft: #eff3ff;
+      --emerald: #10b981;
+      --emerald-dark: #047857;
+      --emerald-soft: #ecfdf5;
+      --ease: cubic-bezier(.16, 1, .3, 1);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: 'Plus Jakarta Sans', 'Inter', system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    p, input, select, textarea, li { font-family: 'Inter', 'Plus Jakarta Sans', system-ui, sans-serif; }
+    a { color: inherit; }
+
+    @keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: translateY(0); } }
+    @keyframes drawLine { from { stroke-dashoffset: 340; } to { stroke-dashoffset: 0; } }
+    @keyframes flowDash { to { stroke-dashoffset: -48; } }
+    @keyframes ping { 0% { transform: scale(1); opacity: .75; } 80%, 100% { transform: scale(2.4); opacity: 0; } }
+    @keyframes arrive { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+    @keyframes typing { 0%, 60%, 100% { transform: translateY(0); opacity: .4; } 30% { transform: translateY(-4px); opacity: 1; } }
+    @keyframes marquee { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+    @keyframes modalIn { from { opacity: 0; transform: scale(.96) translateY(14px); } to { opacity: 1; transform: scale(1) translateY(0); } }
+
+    .wrap { max-width: 1140px; margin: 0 auto; padding: 0 22px; }
+
+    /* Floating Kuota Navbar */
+    .nav-outer { position: sticky; top: 14px; z-index: 40; padding: 0 18px; }
+    .nav {
+      max-width: 1140px; margin: 0 auto;
+      background: rgba(255,255,255,.92); backdrop-filter: blur(12px);
+      border: 1px solid var(--line); border-radius: 18px;
+      padding: 12px 20px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
+      box-shadow: 0 10px 28px rgba(0, 36, 139, .07);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; }
+    .brand-mark { width: 34px; height: 34px; border-radius: 10px; background: linear-gradient(135deg, var(--navy), var(--royal)); color: #fff; font-weight: 800; display: grid; place-items: center; font-size: 16px; }
+    .brand-text { font-weight: 800; font-size: 18px; letter-spacing: -.025em; color: var(--navy); }
+    .brand-tag { font-size: 11px; font-weight: 800; color: var(--royal); background: var(--soft); border: 1px solid #d4e0ff; padding: 3px 9px; border-radius: 999px; }
+    .nav-links { display: flex; align-items: center; gap: 22px; font-size: 13.5px; font-weight: 700; color: var(--muted); }
+    .nav-links a { text-decoration: none; transition: color .16s; }
+    .nav-links a:hover { color: var(--navy); }
+    .nav-cta { display: flex; align-items: center; gap: 10px; }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; padding: 11px 20px; border-radius: 12px; font-size: 13.5px; font-weight: 800; border: 1px solid transparent; cursor: pointer; text-decoration: none; transition: transform .18s var(--ease), box-shadow .18s var(--ease), background .15s, border-color .15s; }
+    .btn:hover { transform: translateY(-2px); }
+    .btn:active { transform: scale(.97); }
+    .btn-primary { background: linear-gradient(135deg, var(--navy), var(--royal)); color: #fff; box-shadow: 0 8px 20px rgba(0, 36, 139, .22); }
+    .btn-primary:hover { box-shadow: 0 12px 26px rgba(0, 36, 139, .30); }
+    .btn-outline { background: #fff; color: var(--navy); border-color: var(--line-strong); }
+    .btn-outline:hover { background: var(--soft); border-color: var(--royal); }
+    .btn-emerald { background: var(--emerald); color: #fff; box-shadow: 0 8px 20px rgba(16, 185, 129, .24); }
+    .btn-sm { padding: 8px 14px; font-size: 12.5px; border-radius: 10px; }
+
+    /* Hero */
+    .hero { padding: 62px 0 46px; text-align: center; animation: fadeUp .52s var(--ease) both; }
+    .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; background: #fff; border: 1px solid var(--line); font-size: 12px; font-weight: 800; color: var(--navy); letter-spacing: .02em; box-shadow: 0 4px 12px rgba(0,36,139,.05); }
+    .live-dot { width: 8px; height: 8px; border-radius: 99px; background: var(--emerald); position: relative; display: inline-block; }
+    .live-dot::after { content: ''; position: absolute; inset: 0; border-radius: 99px; background: var(--emerald); animation: ping 2s cubic-bezier(0,0,.2,1) infinite; }
+    h1 { font-size: clamp(34px, 5.2vw, 58px); font-weight: 800; letter-spacing: -.035em; line-height: 1.08; margin: 20px auto 16px; max-width: 860px; color: var(--ink); }
+    .hl { color: var(--royal); position: relative; display: inline-block; }
+    .hl svg { position: absolute; left: 0; bottom: -8px; width: 100%; height: 12px; overflow: visible; }
+    .hl path { stroke: var(--emerald); stroke-width: 4; stroke-linecap: round; fill: none; stroke-dasharray: 340; stroke-dashoffset: 0; animation: drawLine 1.4s var(--ease) .2s both; }
+    .hero-sub { max-width: 680px; margin: 0 auto 28px; font-size: 16.5px; color: var(--muted); line-height: 1.6; }
+    .hero-actions { display: flex; justify-content: center; gap: 12px; flex-wrap: wrap; }
+    .hero-note { margin-top: 16px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+
+    /* Interactive Demo Split (Alter-inspired, 100% Kuota Peru) */
+    .demo-section { padding: 26px 0 64px; }
+    .demo-shell {
+      background: #fff; border: 1px solid var(--line); border-radius: 26px; padding: 26px;
+      box-shadow: 0 20px 54px rgba(0, 36, 139, .08); animation: fadeUp .55s var(--ease) .1s both;
+    }
+    .demo-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--line); }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+    .tab-btn { border: 1px solid var(--line-strong); background: var(--surface-tint); color: var(--muted); padding: 8px 15px; border-radius: 999px; font-size: 12.5px; font-weight: 800; cursor: pointer; transition: all .18s var(--ease); }
+    .tab-btn.on { background: var(--navy); color: #fff; border-color: var(--navy); box-shadow: 0 6px 14px rgba(0,36,139,.18); }
+    .demo-grid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 22px; align-items: stretch; }
+    .chat-pane { background: var(--surface-tint); border: 1px solid var(--line); border-radius: 20px; padding: 18px; display: flex; flex-direction: column; justify-content: space-between; min-height: 390px; }
+    .chat-head { display: flex; align-items: center; justify-content: space-between; padding-bottom: 12px; margin-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 12.5px; font-weight: 800; color: var(--navy); }
+    .chat-feed { display: flex; flex-direction: column; gap: 10px; flex: 1; }
+    .bubble { max-width: 88%; padding: 11px 14px; border-radius: 16px; font-size: 13px; line-height: 1.48; animation: arrive .36s var(--ease) both; }
+    .bubble.user { align-self: flex-end; background: var(--navy); color: #fff; border-bottom-right-radius: 4px; }
+    .bubble.agent { align-self: flex-start; background: #fff; color: var(--ink); border: 1px solid var(--line); border-bottom-left-radius: 4px; box-shadow: 0 3px 10px rgba(11,37,69,.05); }
+    .bubble.confirm { align-self: center; background: var(--emerald-soft); color: var(--emerald-dark); border: 1px solid #a7f3d0; font-weight: 800; font-size: 12px; padding: 7px 14px; border-radius: 999px; }
+    .quote-card { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: var(--soft); border: 1px solid #d4e0ff; }
+    .rail-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 10px; }
+    .rail-btn { border: 1px solid var(--line-strong); background: #fff; color: var(--navy); padding: 6px 11px; border-radius: 9px; font-size: 11.5px; font-weight: 800; cursor: pointer; transition: all .15s; }
+    .rail-btn:hover, .rail-btn.picked { background: var(--navy); color: #fff; border-color: var(--navy); }
+    .dots { display: inline-flex; gap: 4px; padding: 8px 12px; background: #fff; border: 1px solid var(--line); border-radius: 14px; align-self: flex-start; }
+    .dots span { width: 6px; height: 6px; border-radius: 99px; background: var(--royal); animation: typing 1s infinite; }
+    .dots span:nth-child(2) { animation-delay: .15s; }
+    .dots span:nth-child(3) { animation-delay: .3s; }
+
+    /* Live Merchant Side Pane */
+    .merchant-pane {
+      background: linear-gradient(155deg, #00248b 0%, #0b2545 85%);
+      color: #fff; border-radius: 20px; padding: 20px; display: flex; flex-direction: column; justify-content: space-between;
+    }
+    .m-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+    .m-pill { font-size: 11px; font-weight: 800; background: rgba(16,185,129,.22); color: #6ee7b7; border: 1px solid rgba(110,231,183,.35); padding: 4px 10px; border-radius: 999px; }
+    .m-order { background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.16); border-radius: 16px; padding: 16px; margin-top: 14px; }
+    .m-steps { display: grid; gap: 8px; margin-top: 14px; }
+    .m-step { display: flex; align-items: center; justify-content: space-between; padding: 10px 12px; border-radius: 12px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.10); font-size: 12.5px; font-weight: 700; opacity: .55; transition: all .3s var(--ease); }
+    .m-step.active { opacity: 1; background: rgba(16,185,129,.18); border-color: rgba(110,231,183,.45); }
+    .m-meta { margin-top: 14px; font-size: 12px; color: #bfdbfe; line-height: 1.5; }
+
+    /* Payment Rails Marquee */
+    .marquee-wrap { overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 8%, #000 92%, transparent); padding: 18px 0 42px; }
+    .marquee-track { display: flex; gap: 14px; width: max-content; animation: marquee 32s linear infinite; }
+    .marquee-wrap:hover .marquee-track { animation-play-state: paused; }
+    .rail-tile { background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 14px 22px; min-width: 168px; text-align: center; font-weight: 800; font-size: 13.5px; color: var(--navy); box-shadow: 0 3px 10px rgba(0,36,139,.04); }
+    .rail-tile small { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-top: 3px; }
+
+    /* Protocol 4-Step Section */
+    .section { padding: 52px 0; }
+    .sec-head { text-align: center; max-width: 700px; margin: 0 auto 36px; }
+    .sec-tag { font-size: 11.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .07em; color: var(--royal); }
+    h2 { font-size: clamp(26px, 3.6vw, 38px); font-weight: 800; letter-spacing: -.03em; margin: 8px 0 10px; color: var(--ink); }
+    .sec-head p { font-size: 15px; color: var(--muted); margin: 0; line-height: 1.6; }
+
+    .proto-wire { width: 100%; height: 22px; display: block; margin-bottom: 12px; }
+    .proto-wire line { stroke: var(--royal); stroke-width: 2.2; stroke-dasharray: 7 7; opacity: .55; animation: flowDash 2s linear infinite; }
+    .steps-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+    .step-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 22px; transition: transform .22s var(--ease), box-shadow .22s var(--ease), border-color .2s; }
+    .step-card:hover { transform: translateY(-4px); box-shadow: 0 16px 34px rgba(0,36,139,.09); border-color: #b6ccfd; }
+    .step-num { font-size: 12px; font-weight: 800; color: var(--royal); background: var(--soft); display: inline-block; padding: 4px 10px; border-radius: 999px; margin-bottom: 12px; }
+    .step-card h3 { margin: 0 0 8px; font-size: 17px; font-weight: 800; color: var(--ink); }
+    .step-card p { margin: 0 0 12px; font-size: 13px; color: var(--muted); line-height: 1.55; }
+    .tools-list { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tool-tag { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; font-weight: 700; color: var(--navy); background: var(--surface-tint); border: 1px solid var(--line); padding: 3px 7px; border-radius: 7px; }
+
+    /* Adapters + AP2 */
+    .adapters-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
+    .adapter-card { background: #fff; border: 1px solid var(--line); border-radius: 20px; padding: 24px; transition: transform .22s var(--ease), box-shadow .22s var(--ease); }
+    .adapter-card:hover { transform: translateY(-3px); box-shadow: 0 14px 30px rgba(0,36,139,.08); }
+    .adapter-card h3 { margin: 8px 0 8px; font-size: 18px; font-weight: 800; }
+    .adapter-card p { margin: 0; font-size: 13.5px; color: var(--muted); line-height: 1.6; }
+
+    /* Dark CTA Footer */
+    .cta-box {
+      margin: 24px 0 56px;
+      background: linear-gradient(135deg, #00248b 0%, #1a3bb0 60%, #254bdb 100%);
+      color: #fff; border-radius: 26px; padding: 44px 32px; text-align: center;
+      box-shadow: 0 22px 54px rgba(0, 36, 139, .24);
+    }
+    .cta-box h2 { color: #fff; margin-bottom: 12px; }
+    .cta-box p { color: #dbeafe; max-width: 620px; margin: 0 auto 24px; font-size: 15px; line-height: 1.6; }
+    .code-strip { display: inline-flex; align-items: center; gap: 10px; background: rgba(11,37,69,.55); border: 1px solid rgba(255,255,255,.22); border-radius: 12px; padding: 10px 14px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12.5px; margin-bottom: 22px; flex-wrap: wrap; justify-content: center; }
+
+    /* Modal */
+    .modal-bg { position: fixed; inset: 0; background: rgba(11,37,69,.56); backdrop-filter: blur(5px); display: none; align-items: center; justify-content: center; padding: 18px; z-index: 80; }
+    .modal-bg.open { display: flex; }
+    .modal { background: #fff; border: 1px solid var(--line); border-radius: 22px; width: 100%; max-width: 500px; padding: 26px; box-shadow: 0 26px 70px rgba(0,0,0,.22); animation: modalIn .28s var(--ease) both; max-height: 92vh; overflow-y: auto; }
+    .modal h3 { margin: 0 0 6px; font-size: 20px; font-weight: 800; color: var(--ink); }
+    .field { margin-bottom: 13px; }
+    .field label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 5px; }
+    .input, .select, .textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 11px; font-size: 13.5px; color: var(--ink); background: #fff; }
+    .input:focus, .select:focus, .textarea:focus { outline: none; border-color: var(--royal); box-shadow: 0 0 0 3px rgba(26,59,176,.12); }
+
+    @media (max-width: 960px) {
+      .nav-links { display: none; }
+      .demo-grid, .steps-4, .adapters-grid { grid-template-columns: 1fr; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+    }
+  </style>
+</head>
+<body>
+  <div class="nav-outer">
+    <nav class="nav">
+      <a class="brand" href="/agentic">
+        <span class="brand-mark">K</span>
+        <span class="brand-text">kuota</span>
+        <span class="brand-tag">Agentic Commerce</span>
+      </a>
+      <div class="nav-links">
+        <a href="#demo">Demostración</a>
+        <a href="#protocolo">Protocolo UCP / MCP</a>
+        <a href="#adaptadores">Comercios y AP2</a>
+        <a href="/studio">Kuota Studio PC</a>
+      </div>
+      <div class="nav-cta">
+        <button type="button" class="btn btn-outline btn-sm" id="btnOpenMcp">Conectar agente MCP</button>
+        <button type="button" class="btn btn-primary btn-sm" id="btnOpenLead">Abrir mi canal</button>
+      </div>
+    </nav>
+  </div>
+
+  <section class="hero wrap">
+    <div class="eyebrow"><span class="live-dot"></span> KUOTA AGENTIC COMMERCE · PERÚ (UCP + MCP + AP2)</div>
+    <h1>Convierte conversaciones con agentes en <span class="hl">ventas reales.<svg viewBox="0 0 320 14" preserveAspectRatio="none"><path d="M3 10 C 90 2, 230 2, 317 9"/></svg></span></h1>
+    <p class="hero-sub">
+      Haz que tu negocio reciba compras directas desde WhatsApp, Claude, ChatGPT, Gemini y el Agente Kuota. Un solo catálogo con stock atómico, cobro directo 360 Pay (Yape, Plin y bancos) y boleta electrónica SUNAT automática.
+    </p>
+    <div class="hero-actions">
+      <button type="button" class="btn btn-primary" id="btnHeroLead">Abrir mi canal de agentes</button>
+      <a class="btn btn-outline" href="#demo">Ver demostración interactiva ↓</a>
+      <a class="btn btn-outline" href="/studio">Entrar a Kuota Studio</a>
+    </div>
+    <p class="hero-note">El comercio siempre vende y cobra directo en 48 h hábiles. Kuota nunca custodia tu dinero.</p>
+  </section>
+
+  <section id="demo" class="demo-section wrap">
+    <div class="demo-shell">
+      <div class="demo-top">
+        <div class="tabs">
+          <button type="button" class="tab-btn on" data-sc="almuerzo">Almuerzo Miraflores</button>
+          <button type="button" class="tab-btn" data-sc="moda">Moda Gamarra</button>
+          <button type="button" class="tab-btn" data-sc="bodega">Bodega de barrio</button>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button type="button" class="btn btn-outline btn-sm" id="btnTogglePause">Pausar</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btnReplayDemo">Volver a probar</button>
+        </div>
+      </div>
+
+      <div class="demo-grid">
+        <div class="chat-pane">
+          <div class="chat-head">
+            <span id="chatChannelLabel">Agente Kuota · WhatsApp / MCP</span>
+            <span style="font-size:11px;color:var(--emerald-dark);background:var(--emerald-soft);padding:3px 9px;border-radius:999px">Stock en vivo</span>
+          </div>
+          <div class="chat-feed" id="chatFeed"></div>
+        </div>
+
+        <div class="merchant-pane">
+          <div>
+            <div class="m-head">
+              <strong style="font-size:15px">Mi negocio en Kuota</strong>
+              <span class="m-pill">Comercio conectado</span>
+            </div>
+            <div class="m-order">
+              <div style="font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:#93c5fd;font-weight:800" id="mStoreName">Cocina Miraflores</div>
+              <div style="font-size:18px;font-weight:800;margin-top:4px" id="mOrderTitle">Esperando solicitud del agente…</div>
+              <div style="font-size:13px;color:#dbeafe;margin-top:4px" id="mOrderMeta">Catálogo sincronizado por SSE y MCP</div>
+            </div>
+            <div class="m-steps">
+              <div class="m-step" id="ms1"><span>1. Descubrimiento y stock real (MCP)</span><span>UCP</span></div>
+              <div class="m-step" id="ms2"><span>2. Confirmación del comprador + pago</span><span id="ms2Rail">Yape / 360 Pay</span></div>
+              <div class="m-step" id="ms3"><span>3. Aprobación por WhatsApp (responde "1")</span><span>Naked Commerce</span></div>
+              <div class="m-step" id="ms4"><span>4. Boleta SUNAT + sync App y Studio</span><span>Listo</span></div>
+            </div>
+          </div>
+          <div class="m-meta">
+            Trazabilidad completa: intención inicial, aprobación humana o mandato AP2 firmado, comprobante y confirmación del comercio en un solo registro.
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <div class="marquee-wrap">
+    <div class="marquee-track">
+      <div class="rail-tile">Yape<small>Validación instantánea</small></div>
+      <div class="rail-tile">Plin<small>Interbank · BBVA · Scotiabank</small></div>
+      <div class="rail-tile">360 Pay<small>Liquidación 48 h sin custodia</small></div>
+      <div class="rail-tile">Mandatos AP2<small>Pago delegado firmado HMAC</small></div>
+      <div class="rail-tile">Boleta SUNAT<small>Emisión automática por pedido</small></div>
+      <div class="rail-tile">Claude · ChatGPT · Grok<small>Conector HTTP MCP nativo</small></div>
+      <div class="rail-tile">Yape<small>Validación instantánea</small></div>
+      <div class="rail-tile">Plin<small>Interbank · BBVA · Scotiabank</small></div>
+      <div class="rail-tile">360 Pay<small>Liquidación 48 h sin custodia</small></div>
+      <div class="rail-tile">Mandatos AP2<small>Pago delegado firmado HMAC</small></div>
+      <div class="rail-tile">Boleta SUNAT<small>Emisión automática por pedido</small></div>
+      <div class="rail-tile">Claude · ChatGPT · Grok<small>Conector HTTP MCP nativo</small></div>
+    </div>
+  </div>
+
+  <section id="protocolo" class="section wrap">
+    <div class="sec-head">
+      <span class="sec-tag">Arquitectura abierta · Estándar UCP + MCP + AP2</span>
+      <h2>Un flujo con estado de principio a fin</h2>
+      <p>Porque las llamadas MCP no tienen estado por sí solas, Kuota mantiene el grafo relacional completo: <strong>Persona ↔ Comercio ↔ Checkout ↔ Pedido ↔ Boleta</strong>.</p>
+    </div>
+    <svg class="proto-wire" viewBox="0 0 1000 22" preserveAspectRatio="none"><line x1="40" y1="11" x2="960" y2="11"/></svg>
+    <div class="steps-4">
+      <div class="step-card">
+        <span class="step-num">01 · Descubrir</span>
+        <h3>Red multi-comercio</h3>
+        <p>Los agentes buscan comercios verificados y productos con stock real filtrando por distrito, categoría y presupuesto en soles.</p>
+        <div class="tools-list"><span class="tool-tag">search_merchants</span><span class="tool-tag">search_catalog</span><span class="tool-tag">/.well-known/ucp</span></div>
+      </div>
+      <div class="step-card">
+        <span class="step-num">02 · Checkout</span>
+        <h3>Sesión persistente</h3>
+        <p>Mantiene ítems, dirección, delivery y cotización vigente por 30 minutos a través de múltiples turnos de conversación.</p>
+        <div class="tools-list"><span class="tool-tag">create_checkout</span><span class="tool-tag">get_checkout</span><span class="tool-tag">update_checkout</span></div>
+      </div>
+      <div class="step-card">
+        <span class="step-num">03 · Pagar / AP2</span>
+        <h3>Rieles peruanos + AP2</h3>
+        <p>Cobra con cupón 360 Pay (Yape, Plin, bancos) o ejecuta un mandato delegado AP2 firmado con PIN y topes estrictos.</p>
+        <div class="tools-list"><span class="tool-tag">complete_checkout</span><span class="tool-tag">ap2/2026-01</span><span class="tool-tag">360 Pay</span></div>
+      </div>
+      <div class="step-card">
+        <span class="step-num">04 · Orden</span>
+        <h3>Operación y boleta</h3>
+        <p>El comercio aprueba desde la app, Studio o respondiendo "1" en WhatsApp. Stock y boleta SUNAT se concilian al instante.</p>
+        <div class="tools-list"><span class="tool-tag">order.status</span><span class="tool-tag">cancel_checkout</span><span class="tool-tag">WhatsApp "1/2"</span></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="adaptadores" class="section wrap">
+    <div class="sec-head">
+      <span class="sec-tag">Conectividad para cada tipo de comercio</span>
+      <h2>Desde una bodega en WhatsApp hasta marcas con catálogo completo</h2>
+      <p>Tu operación no tiene que cambiar: Kuota se adapta a cómo vendes hoy.</p>
+    </div>
+    <div class="adapters-grid">
+      <div class="adapter-card">
+        <span class="step-num">Nivel 1 · Naked Commerce</span>
+        <h3>Opera todo desde tu WhatsApp</h3>
+        <p>Sin necesidad de web propia. Recibes el pedido pagado directo en tu WhatsApp y respondes <strong>1</strong> para aceptar, <strong>2</strong> para rechazar o <strong>3</strong> cuando salga a entrega.</p>
+      </div>
+      <div class="adapter-card">
+        <span class="step-num">Nivel 2 · Kuota Store Studio PC</span>
+        <h3>Editor visual + sincronización SSE</h3>
+        <p>Personaliza tu tienda <code>/t/tu-negocio</code> desde computadora con colecciones, fotos HD y precios de oferta, sincronizada en menos de 100 ms con tu app Android.</p>
+      </div>
+      <div class="adapter-card">
+        <span class="step-num">Nivel 3 · Conector BYO-Agent</span>
+        <h3>Trae tu propio Claude, ChatGPT o Grok</h3>
+        <p>Los compradores Kuota generan su token personal <code>kbm_...</code> desde la app para que su asistente favorito busque, cotice y pague con su saldo y controles.</p>
+      </div>
+      <div class="adapter-card">
+        <span class="step-num">Nivel 4 · Mandatos Delegados AP2</span>
+        <h3>Autorización criptográfica revocable</h3>
+        <p>Firmados con PIN y HMAC-SHA256: defines tope por pedido, tope mensual, rubros permitidos y revocas en un toque sin ceder el control de tu dinero.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="wrap">
+    <div class="cta-box">
+      <h2>Conecta tu comercio o tu agente hoy mismo</h2>
+      <p>Servidor HTTP MCP remoto y descubrimiento UCP ya activos en producción para comercios verificados de todo el Perú.</p>
+      <div class="code-strip">
+        <span>MCP: <strong>${mcpUrl}</strong></span>
+        <button type="button" class="btn btn-sm" style="background:#fff;color:var(--navy)" id="btnCopyMcpFoot">Copiar URL MCP</button>
+      </div>
+      <div class="hero-actions">
+        <button type="button" class="btn btn-emerald" id="btnFootLead">Conectar mi negocio</button>
+        <a class="btn btn-outline" style="background:#fff;color:var(--navy)" href="/studio">Abrir Kuota Studio PC</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- Modal Conectar Agente MCP (Claude / ChatGPT / Grok) -->
+  <div class="modal-bg" id="mcpModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3>Conectar tu agente por MCP</h3>
+        <button type="button" class="btn btn-outline btn-sm" data-close>Cerrar</button>
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 14px;line-height:1.5">
+        Conecta Claude, ChatGPT, Grok o cualquier cliente MCP remoto al servidor oficial de Kuota Agentic Commerce.
+      </p>
+      <div class="field">
+        <label>Servidor MCP remoto (HTTP JSON-RPC 2.0)</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" readonly value="${mcpUrl}" />
+          <button type="button" class="btn btn-primary btn-sm" data-copy="${mcpUrl}">Copiar</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>Manifiesto UCP</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" readonly value="${ucpUrl}" />
+          <button type="button" class="btn btn-outline btn-sm" data-copy="${ucpUrl}">Copiar</button>
+        </div>
+      </div>
+      <div style="background:var(--surface-tint);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12.5px;color:var(--ink);line-height:1.6">
+        <strong>Claude:</strong> Personalizar → Conectores → Añadir conector personalizado → pega la URL MCP y tu cabecera <code>Authorization: Bearer kbm_...</code> (generada en tu app Kuota Comprador).<br/>
+        <strong>ChatGPT / Grok:</strong> Aplicaciones / Herramientas MCP → servidor remoto HTTP → pega la URL MCP.<br/>
+        <strong>Herramientas activas (14):</strong> <code>search_merchants</code>, <code>search_catalog</code>, <code>create_checkout</code>, <code>get_checkout</code>, <code>update_checkout</code>, <code>complete_checkout</code>, <code>cancel_checkout</code> y el set completo UCP.
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Onboarding Comercio -->
+  <div class="modal-bg" id="leadModal">
+    <div class="modal">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+        <h3>Cuéntanos qué vendes y cómo operas</h3>
+        <button type="button" class="btn btn-outline btn-sm" data-close>Cerrar</button>
+      </div>
+      <p style="font-size:13px;color:var(--muted);margin:0 0 16px;line-height:1.5">
+        Activamos tu catálogo en Kuota Agentic Commerce con cobro directo 360 Pay y boleta SUNAT.
+      </p>
+      <form id="leadForm">
+        <div class="field"><label>Nombre de tu negocio</label><input class="input" id="ldName" required placeholder="Ej. Modas Ana Gamarra" /></div>
+        <div class="field">
+          <label>Rubro</label>
+          <select class="select" id="ldVert">
+            <option value="RESTAURANTES">Restaurantes y comida</option>
+            <option value="TIENDAS">Moda, calzado y tiendas</option>
+            <option value="BODEGAS">Bodegas y mercado</option>
+            <option value="BELLEZA">Peluquerías y belleza</option>
+            <option value="GIMNASIOS">Gimnasios y estudios</option>
+            <option value="SALUD">Salud y consultorios</option>
+            <option value="OTRO">Otro rubro</option>
+          </select>
+        </div>
+        <div class="field"><label>Celular WhatsApp (9 dígitos)</label><input class="input" id="ldPhone" required inputmode="numeric" maxlength="9" placeholder="987654321" /></div>
+        <div class="field">
+          <label>¿Cómo recibes pedidos hoy?</label>
+          <select class="select" id="ldChan">
+            <option value="WHATSAPP">Solo por WhatsApp (Naked Commerce)</option>
+            <option value="KUOTA_APP">Ya uso la app Kuota</option>
+            <option value="SHOPIFY_WOO">Tengo tienda Shopify / WooCommerce</option>
+            <option value="SIN_WEB">Venta física en tienda</option>
+          </select>
+        </div>
+        <div class="field"><label>Distrito / Ciudad</label><input class="input" id="ldCity" value="Lima" /></div>
+        <div id="ldMsg" style="font-size:12.5px;font-weight:700;margin-bottom:10px;display:none"></div>
+        <button type="submit" class="btn btn-primary" style="width:100%" id="ldSubmit">Solicitar activación</button>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    const SCENARIOS = {
+      almuerzo: {
+        channel: 'WhatsApp · Agente Kuota',
+        store: 'Cocina Miraflores · RUC verificado',
+        prompt: 'Quiero dos bowls vegetarianos para recoger hoy a la 1:00 p.m. en Miraflores.',
+        quoteTitle: '2x Bowl Andino Vegetariano',
+        quotePrice: 'S/ 48.00 (IGV incl.)',
+        quoteSub: 'Recojo en tienda · Listo en 25 min · Stock verificado',
+        orderTitle: 'Pedido #ord_88a4 · S/ 48.00',
+        orderMeta: '2x Bowl Andino · Recojo 1:00 p.m. · Boleta B001-00412'
+      },
+      moda: {
+        channel: 'Claude MCP · Conector personal kbm_',
+        store: 'Modas Ana Gamarra · RUC verificado',
+        prompt: 'Busco una casaca denim talla M hasta S/ 130 con delivery hoy a San Isidro.',
+        quoteTitle: 'Casaca Denim Premium · Talla M',
+        quotePrice: 'S/ 120.00 + S/ 10.00 envío',
+        quoteSub: 'Delivery local 2–4 h · 6 unidades en stock real',
+        orderTitle: 'Pedido #ord_91c2 · S/ 130.00',
+        orderMeta: 'Casaca Denim M · Delivery San Isidro · Boleta B001-00891'
+      },
+      bodega: {
+        channel: 'ChatGPT MCP · Mandato AP2 activo',
+        store: 'Bodega San Borja · Naked Commerce',
+        prompt: 'Necesito café pasado, leche y fruta para esta semana. Usa mi mandato diario AP2.',
+        quoteTitle: 'Canasta Semanal Café + Fruta',
+        quotePrice: 'S/ 64.50 (Mandato AP2 verificado)',
+        quoteSub: 'Autorizado dentro de tu tope diario S/ 150 · Envío gratis',
+        orderTitle: 'Pedido #ord_74f9 · S/ 64.50',
+        orderMeta: 'Canasta Semanal · Pagado vía AP2 · Boleta B001-01024'
+      }
+    };
+
+    let currentSc = 'almuerzo';
+    let paused = false;
+    let selectedRail = 'Yape / 360 Pay';
+    let timers = [];
+
+    function clearTimers() { timers.forEach(clearTimeout); timers = []; }
+    function setStep(n) {
+      for (let i = 1; i <= 4; i++) {
+        const el = document.getElementById('ms' + i);
+        if (el) el.classList.toggle('active', i <= n);
+      }
+    }
+
+    function runDemo() {
+      clearTimers();
+      const sc = SCENARIOS[currentSc];
+      const feed = document.getElementById('chatFeed');
+      feed.innerHTML = '';
+      document.getElementById('chatChannelLabel').textContent = sc.channel;
+      document.getElementById('mStoreName').textContent = sc.store;
+      document.getElementById('mOrderTitle').textContent = 'Buscando disponibilidad en vivo…';
+      document.getElementById('mOrderMeta').textContent = 'Consultando herramientas MCP: search_catalog + create_checkout';
+      setStep(0);
+
+      const push = (delay, fn) => {
+        timers.push(setTimeout(() => { if (!paused) fn(); }, delay));
+      };
+
+      push(120, () => {
+        const b = document.createElement('div');
+        b.className = 'bubble user';
+        b.textContent = sc.prompt;
+        feed.appendChild(b);
+      });
+
+      push(680, () => {
+        const t = document.createElement('div');
+        t.className = 'dots';
+        t.innerHTML = '<span></span><span></span><span></span>';
+        feed.appendChild(t);
+        setStep(1);
+      });
+
+      push(1450, () => {
+        feed.querySelectorAll('.dots').forEach((n) => n.remove());
+        const b = document.createElement('div');
+        b.className = 'bubble agent';
+        b.innerHTML =
+          'Encontré disponibilidad real en <strong>' + sc.store.split(' · ')[0] + '</strong>:' +
+          '<div class="quote-card"><strong>' + sc.quoteTitle + '</strong> · <strong style="color:var(--navy)">' + sc.quotePrice + '</strong><div style="font-size:11.5px;color:var(--muted);margin-top:3px">' + sc.quoteSub + '</div></div>' +
+          '<div class="rail-row">' +
+          '<button type="button" class="rail-btn picked" data-rail="Yape / 360 Pay">Yape</button>' +
+          '<button type="button" class="rail-btn" data-rail="Plin / 360 Pay">Plin</button>' +
+          '<button type="button" class="rail-btn" data-rail="Mandato AP2">Mandato AP2</button>' +
+          '<button type="button" class="rail-btn" style="background:var(--emerald);color:#fff;border-color:var(--emerald)" id="btnDemoConfirm">Sí, confirmar pedido</button>' +
+          '</div>';
+        feed.appendChild(b);
+        document.getElementById('mOrderTitle').textContent = 'Cotización creada · esperando confirmación';
+
+        b.querySelectorAll('[data-rail]').forEach((rb) => {
+          rb.addEventListener('click', () => {
+            b.querySelectorAll('[data-rail]').forEach((x) => x.classList.remove('picked'));
+            rb.classList.add('picked');
+            selectedRail = rb.getAttribute('data-rail');
+            document.getElementById('ms2Rail').textContent = selectedRail;
+          });
+        });
+
+        const completeFlow = () => {
+          const cf = document.getElementById('btnDemoConfirm');
+          if (cf) cf.disabled = true;
+          const u = document.createElement('div');
+          u.className = 'bubble user';
+          u.textContent = 'Sí, confirmar pedido con ' + selectedRail + '.';
+          feed.appendChild(u);
+          setStep(2);
+          document.getElementById('mOrderTitle').textContent = sc.orderTitle;
+          document.getElementById('mOrderMeta').textContent = 'Aviso enviado al WhatsApp del dueño: responde "1" para aceptar.';
+          push(750, () => {
+            setStep(3);
+            const c = document.createElement('div');
+            c.className = 'bubble confirm';
+            c.textContent = 'Comercio aprobó por WhatsApp · Boleta SUNAT emitida · Stock sincronizado';
+            feed.appendChild(c);
+          });
+          push(1350, () => {
+            setStep(4);
+            document.getElementById('mOrderMeta').textContent = sc.orderMeta;
+          });
+        };
+
+        const cfBtn = document.getElementById('btnDemoConfirm');
+        if (cfBtn) cfBtn.addEventListener('click', completeFlow);
+        push(2100, () => { if (cfBtn && !cfBtn.disabled) completeFlow(); });
+      });
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('on'));
+        btn.classList.add('on');
+        currentSc = btn.getAttribute('data-sc');
+        paused = false;
+        document.getElementById('btnTogglePause').textContent = 'Pausar';
+        runDemo();
+      });
+    });
+    document.getElementById('btnReplayDemo').addEventListener('click', () => { paused = false; document.getElementById('btnTogglePause').textContent = 'Pausar'; runDemo(); });
+    document.getElementById('btnTogglePause').addEventListener('click', () => {
+      paused = !paused;
+      document.getElementById('btnTogglePause').textContent = paused ? 'Reanudar' : 'Pausar';
+      if (!paused) runDemo();
+    });
+
+    const openModal = (id) => document.getElementById(id).classList.add('open');
+    const closeModals = () => document.querySelectorAll('.modal-bg').forEach((m) => m.classList.remove('open'));
+    ['btnOpenLead', 'btnHeroLead', 'btnFootLead'].forEach((id) => document.getElementById(id).addEventListener('click', () => openModal('leadModal')));
+    document.getElementById('btnOpenMcp').addEventListener('click', () => openModal('mcpModal'));
+    document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('click', closeModals));
+    document.querySelectorAll('.modal-bg').forEach((m) => m.addEventListener('click', (e) => { if (e.target === m) closeModals(); }));
+
+    document.querySelectorAll('[data-copy]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const t = b.getAttribute('data-copy');
+        if (t && navigator.clipboard) {
+          navigator.clipboard.writeText(t);
+          const old = b.textContent;
+          b.textContent = 'Copiado';
+          setTimeout(() => { b.textContent = old; }, 1600);
+        }
+      });
+    });
+    document.getElementById('btnCopyMcpFoot').addEventListener('click', (e) => {
+      if (navigator.clipboard) {
+        navigator.clipboard.writeText('${mcpUrl}');
+        e.target.textContent = 'URL copiada';
+        setTimeout(() => { e.target.textContent = 'Copiar URL MCP'; }, 1600);
+      }
+    });
+
+    document.getElementById('leadForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = document.getElementById('ldSubmit');
+      const msg = document.getElementById('ldMsg');
+      btn.disabled = true;
+      msg.style.display = 'none';
+      try {
+        const res = await fetch('/api/v1/public/agentic-leads', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            business_name: document.getElementById('ldName').value.trim(),
+            vertical: document.getElementById('ldVert').value,
+            whatsapp_phone: document.getElementById('ldPhone').value.trim(),
+            catalog_channel: document.getElementById('ldChan').value,
+            city: document.getElementById('ldCity').value.trim()
+          })
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data?.error?.message || 'No pudimos registrar tu solicitud.');
+        msg.style.display = 'block';
+        msg.style.color = 'var(--emerald-dark)';
+        msg.textContent = data.message;
+        document.getElementById('leadForm').reset();
+      } catch (err) {
+        msg.style.display = 'block';
+        msg.style.color = '#dc2626';
+        msg.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+      }
+    });
+
+    runDemo();
+  </script>
+</body>
+</html>`);
+});
