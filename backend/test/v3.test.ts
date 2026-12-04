@@ -1060,10 +1060,10 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
   });
 
   test('v3.4 · OpenWA (Open Source WhatsApp API Gateway): QR real, código de 8 dígitos, webhook firmado HMAC, menú numerado 1/2/3 -> pedido O1 360 Pay y ack READ', async () => {
+    const { openWaWebhookSecret } = await import('../src/integrations/openwa.js');
     const signOpenWa = (payload: unknown) => {
       const raw = JSON.stringify(payload);
-      const secret = (process.env.OPENWA_WEBHOOK_SECRET || process.env.WHATSAPP_VERIFY_TOKEN || 'kuota_openwa_webhook_secret_2026').trim();
-      const effectiveSecret = secret.length >= 16 ? secret : `${secret}_kuota_openwa_sec`;
+      const effectiveSecret = openWaWebhookSecret();
       return {
         raw,
         sig: 'sha256=' + crypto.createHmac('sha256', effectiveSecret).update(raw).digest('hex')
