@@ -162,7 +162,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 28;
+export const CURRENT_APP_VERSION_CODE = 30;
 
 export interface AppUpdateNotice {
   mandatory: boolean;
