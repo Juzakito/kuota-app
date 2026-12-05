@@ -11,6 +11,14 @@ import {
   transitionAgenticOrder
 } from '../../services/agenticCommerce.service.js';
 import { emitMerchantSync } from '../../services/paymentEventsBus.js';
+import { upsertProductEmbedding } from '../../services/semanticSearch.service.js';
+import {
+  getMerchantReconciliationOverview,
+  importBankStatementEntries,
+  parseBankStatementCsv,
+  type ParsedStatementRow,
+  type PaymentChannel
+} from '../../services/reconciliation.service.js';
 import { slugifyStoreName } from '../store.routes.js';
 
 export interface ResolvedAgent {
@@ -289,6 +297,7 @@ export async function runMerchantAdminOperation(
         .run(spId, merchantId, prodId, description, category, JSON.stringify(photos), JSON.stringify(variants), stock, sku, JSON.stringify(tags), ts);
     });
 
+    await upsertProductEmbedding(merchantId, prodId).catch(() => {});
     emitMerchantSync(merchantId, 'catalog', 'product.created', prodId, 'agent');
     return {
       status: 201,
@@ -358,6 +367,7 @@ export async function runMerchantAdminOperation(
         );
     });
 
+    await upsertProductEmbedding(merchantId, productId).catch(() => {});
     emitMerchantSync(merchantId, 'catalog', 'product.updated', productId, 'agent');
     return {
       status: 200,
@@ -535,6 +545,11 @@ export async function runMerchantAdminOperation(
     });
 
     if (createdCount > 0 || updatedCount > 0) {
+      for (const r of results) {
+        if ((r.action === 'created' || r.action === 'updated') && typeof r.product_id === 'string') {
+          await upsertProductEmbedding(merchantId, r.product_id).catch(() => {});
+        }
+      }
       emitMerchantSync(merchantId, 'catalog', 'catalog.bulk_upserted', `${createdCount}+${updatedCount}`, 'agent');
     }
 
@@ -622,6 +637,59 @@ export async function runMerchantAdminOperation(
     });
     if (!tr.ok) return { status: tr.status, body: { error: { code: tr.code, message: tr.message } } };
     return { status: 200, body: { order: tr.order, synced_to_app_and_studio: true } };
+  }
+
+  if (op === 'merchant_reconcile_status') {
+    const overview = await getMerchantReconciliationOverview(merchantId);
+    return { status: 200, body: overview };
+  }
+
+  if (op === 'merchant_import_bank_statement') {
+    const defaultBank = typeof args.default_bank === 'string' && args.default_bank.trim() ? args.default_bank.trim().toUpperCase().slice(0, 24) : 'BCP';
+    let entries: ParsedStatementRow[] = [];
+    let skipped = 0;
+
+    if (typeof args.csv === 'string' && args.csv.trim()) {
+      const parsed = parseBankStatementCsv(args.csv, defaultBank);
+      entries = parsed.entries;
+      skipped = parsed.skipped;
+    } else if (Array.isArray(args.entries)) {
+      for (const raw of args.entries.slice(0, 500)) {
+        if (!raw || typeof raw !== 'object') { skipped++; continue; }
+        const amountCents = Number.isFinite(Number(raw.amount_cents)) && Number(raw.amount_cents) >= 50
+          ? Math.round(Number(raw.amount_cents))
+          : Number.isFinite(Number(raw.amount_soles)) && Number(raw.amount_soles) >= 0.5
+            ? Math.round(Number(raw.amount_soles) * 100)
+            : 0;
+        if (amountCents < 50) { skipped++; continue; }
+        const ch = ['YAPE', 'PLIN', 'BANK'].includes(String(raw.channel || '').toUpperCase())
+          ? (String(raw.channel).toUpperCase() as PaymentChannel)
+          : 'BANK';
+        entries.push({
+          bank_name: String(raw.bank_name || defaultBank).toUpperCase().slice(0, 24),
+          channel: ch,
+          amount_cents: amountCents,
+          operation_ref: typeof raw.operation_ref === 'string' && raw.operation_ref.trim() ? raw.operation_ref.trim().toUpperCase().slice(0, 40) : null,
+          security_code: typeof raw.security_code === 'string' && /^\d{3}$/.test(raw.security_code.trim()) ? raw.security_code.trim() : null,
+          payer_name: typeof raw.payer_name === 'string' && raw.payer_name.trim() ? raw.payer_name.trim().slice(0, 80) : null,
+          description: typeof raw.description === 'string' ? raw.description.trim().slice(0, 200) : '',
+          occurred_at: typeof raw.occurred_at === 'string' && !Number.isNaN(Date.parse(raw.occurred_at)) ? new Date(raw.occurred_at).toISOString() : nowIso()
+        });
+      }
+    } else {
+      return { status: 422, body: { error: { code: 'STATEMENT_INPUT_REQUIRED', message: 'Envía csv o entries con los abonos del estado de cuenta.' } } };
+    }
+
+    if (entries.length === 0) {
+      return { status: 422, body: { error: { code: 'NO_VALID_CREDITS', message: 'No se encontraron abonos entrantes válidos en el extracto.' } } };
+    }
+
+    const res = await importBankStatementEntries({
+      merchantId,
+      source: 'MCP_IMPORT',
+      entries
+    });
+    return { status: 201, body: { ...res, skipped_rows: skipped, synced_to_app_and_studio: true } };
   }
 
   return null;

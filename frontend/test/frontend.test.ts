@@ -21,6 +21,11 @@ import {
   validateBulkCatalogBatch
 } from '../src/lib/mcpCatalogHelper.ts';
 import {
+  computeReconciliationRatePct,
+  formatConfidenceLabel,
+  formatVoucherStatusLabel
+} from '../src/lib/reconciliationHelper.ts';
+import {
   getAutoLockMinutes,
   getThemePreference,
   isBiometricEnabled,
@@ -301,5 +306,24 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.equal(res.errors.length, 2);
     assert.equal(res.valid.length, 98);
     assert.equal(res.valid[0].price_soles, 19.9);
+  });
+
+  test('15. Utilidades de Conciliación Bancaria formatean estados, confianza y tasa de cruce', () => {
+    assert.equal(formatVoucherStatusLabel('AUTO_MATCHED'), 'Conciliado automáticamente');
+    assert.equal(formatVoucherStatusLabel('DUPLICATE_SUSPECT'), 'Alerta: voucher duplicado');
+    assert.equal(formatConfidenceLabel(92), 'Alta (92%)');
+    assert.equal(formatConfidenceLabel(65), 'Media (65%)');
+    assert.equal(formatConfidenceLabel(0), 'Sin cruce');
+    assert.equal(
+      computeReconciliationRatePct({
+        matched_count: 8,
+        needs_review_count: 1,
+        unmatched_count: 1,
+        duplicate_alerts_count: 2,
+        reconciled_cents: 80000,
+        pending_cents: 12000
+      }),
+      80
+    );
   });
 });

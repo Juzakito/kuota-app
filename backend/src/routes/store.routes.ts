@@ -17,6 +17,7 @@ import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { creditCashbackForPosSale } from '../services/cashback.service.js';
 import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
 import { saveValidatedProductMedia } from './agent/merchantTools.js';
+import { reindexMerchantCatalogEmbeddings, upsertProductEmbedding } from '../services/semanticSearch.service.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
@@ -693,6 +694,7 @@ storeRouter.post('/me/products', async (req, res) => {
       );
   });
 
+  await upsertProductEmbedding(String(merchant.id), productId).catch(() => {});
   emitMerchantSync(String(merchant.id), 'catalog', 'product.created', productId, syncSource(req));
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.status(201).json({ product: all.find((p) => p.product_id === productId) ?? null });
@@ -1366,6 +1368,13 @@ storeRouter.get('/public/:slug/orders/:orderId', async (req, res) => {
   });
 });
 
+// Kuota v5.4 · Reindexar embeddings vectoriales de todo el catálogo del comercio
+storeRouter.post('/me/search/reindex', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const indexed = await reindexMerchantCatalogEmbeddings(String(merchant.id));
+  res.json({ indexed_count: indexed, model: 'kuota-es-pe-hybrid-128' });
+});
+
 // Kuota v5.3 · Alojamiento propio de fotos de producto para Studio y App móvil
 storeRouter.post('/me/media', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
@@ -1411,7 +1420,7 @@ storeRouter.get('/me/mcp-connectors', async (req, res) => {
     mcp_public_url: `${origin}/mcp`,
     oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`,
     mcp_endpoints: [`${origin}/mcp/store`, `${origin}/mcp`, `${origin}/api/v1/mcp`],
-    tools_count: 23,
+    tools_count: 25,
     connectors: rows.map((r) => ({
       id: r.id,
       client_name: r.client_name,

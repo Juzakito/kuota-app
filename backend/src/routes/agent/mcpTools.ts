@@ -1,4 +1,4 @@
-// Registro modular de herramientas MCP v5.3 (23 herramientas: 14 descubrimiento/compra + 9 administración de tienda/catálogo).
+// Registro modular de herramientas MCP v5.4 (25 herramientas: 14 descubrimiento semántico/compra + 11 administración de tienda, catálogo y conciliación bancaria).
 export const MCP_TOOLS = [
   {
     name: 'search_merchants',
@@ -7,11 +7,11 @@ export const MCP_TOOLS = [
   },
   {
     name: 'search_catalog',
-    description: 'Búsqueda multi-comercio en tiempo real con precio en soles (IGV incluido), stock disponible, presupuesto máximo y distrito.',
+    description: 'Búsqueda semántica vectorial híbrida multi-comercio en PostgreSQL (intención, sinónimos peruanos y FTS español) con precio en soles (IGV incluido), stock disponible, presupuesto máximo y distrito.',
     inputSchema: {
       type: 'object',
       properties: {
-        q: { type: 'string' },
+        q: { type: 'string', description: 'Consulta en lenguaje natural o intención de compra (ej. "algo abrigador para el frío", "camiseta fresca de algodón").' },
         slug: { type: 'string' },
         category: { type: 'string' },
         collection: { type: 'string' },
@@ -286,6 +286,41 @@ export const MCP_TOOLS = [
       },
       required: ['order_id', 'action']
     }
+  },
+  {
+    name: 'merchant_reconcile_status',
+    description: 'Consulta el tablero de conciliación bancaria en tiempo real: vouchers de WhatsApp cruzados automáticamente contra Yape/Plin/Bancos, pendientes de revisión y alertas de vouchers duplicados.',
+    inputSchema: { type: 'object', properties: {} }
+  },
+  {
+    name: 'merchant_import_bank_statement',
+    description: 'Importa un extracto bancario CSV o lista JSON (BCP, BBVA, Interbank, Scotiabank, Yape, Plin) y ejecuta el cruce automático en tiempo real contra vouchers de WhatsApp y pedidos pendientes.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        csv: { type: 'string', description: 'Texto CSV del estado de cuenta bancario (columnas fecha, descripción, abono/monto, operación, pagador).' },
+        default_bank: { type: 'string', description: 'Banco por defecto: BCP, BBVA, INTERBANK, SCOTIABANK, YAPE o PLIN.' },
+        entries: {
+          type: 'array',
+          description: 'Alternativa estructurada al CSV: arreglo de abonos bancarios.',
+          items: {
+            type: 'object',
+            properties: {
+              bank_name: { type: 'string' },
+              channel: { type: 'string', enum: ['YAPE', 'PLIN', 'BANK'] },
+              amount_soles: { type: 'number' },
+              amount_cents: { type: 'number' },
+              operation_ref: { type: 'string' },
+              security_code: { type: 'string' },
+              payer_name: { type: 'string' },
+              description: { type: 'string' },
+              occurred_at: { type: 'string' }
+            }
+          }
+        },
+        idempotency_key: { type: 'string' }
+      }
+    }
   }
 ];
 
@@ -301,5 +336,6 @@ export const MUTATING_MCP_TOOLS = new Set([
   'merchant_delete_product',
   'merchant_bulk_upsert_products',
   'merchant_upload_product_photo',
-  'merchant_update_order_status'
+  'merchant_update_order_status',
+  'merchant_import_bank_statement'
 ]);

@@ -7,6 +7,7 @@ import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
 import { createAgenticOrder, getEnrichedStoreCatalog, transitionAgenticOrder } from '../services/agenticCommerce.service.js';
 import { evaluateBusinessHours, evaluateContactPolicy, generateAgentDecision } from '../services/agentBrain.service.js';
+import { ingestPaymentVoucher, parseWhatsAppVoucherText } from '../services/reconciliation.service.js';
 import {
   merchantMetaCreds,
   sendMerchantWhatsAppImage,
@@ -150,7 +151,8 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
 
   const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
 
-  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos)
+  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos, pero siempre admite vouchers de pago)
+  const preParsedVoucher = parseWhatsAppVoucherText(msg.text);
   const contactPolicy = evaluateContactPolicy({
     cfg,
     customerPhone9: msg.customerPhone,
@@ -160,7 +162,7 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     existingContactType: conv?.contact_type ?? null,
     catalog
   });
-  if (!contactPolicy.allow) {
+  if (!contactPolicy.allow && !preParsedVoucher.isVoucher) {
     return {
       customer_phone: customerE164,
       status: 'IGNORED_PERSONAL',
@@ -222,6 +224,50 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
        VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', ?, ?)`
     )
     .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text, msg.wamid ?? null, inboundProvider, ts);
+
+  // Kuota v5.4 · Captura y conciliación automática en tiempo real de vouchers enviados por WhatsApp
+  const parsedVoucher = parseWhatsAppVoucherText(msg.text);
+  if (parsedVoucher.isVoucher && parsedVoucher.amountCents && parsedVoucher.amountCents >= 100) {
+    const rec = await ingestPaymentVoucher({
+      merchantId: String(merchant.id),
+      source: 'WHATSAPP',
+      rawText: msg.text,
+      channel: parsedVoucher.channel,
+      amountCents: parsedVoucher.amountCents,
+      operationRef: parsedVoucher.operationRef,
+      securityCode: parsedVoucher.securityCode,
+      payerName: parsedVoucher.payerName || msg.customerName,
+      customerPhone: msg.customerPhone,
+      orderId: parsedVoucher.orderIdHint,
+      conversationId: String(conv.id)
+    });
+    const amtLabel = formatSoles(parsedVoucher.amountCents);
+    const refTag = rec.voucher.operation_ref ? ` (Ref: ${rec.voucher.operation_ref})` : '';
+    const vReply = rec.duplicate_fraud_alert
+      ? `Este comprobante por ${amtLabel}${refTag} ya fue registrado anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
+      : rec.voucher.status === 'AUTO_MATCHED'
+        ? `Pago verificado automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
+        : `Recibimos tu comprobante de ${amtLabel}${refTag}. En cuanto figure el abono en ${parsedVoucher.bankName} se validará automáticamente.`;
+
+    const outMsgId = 'amsg_' + uuidv4().substring(0, 10);
+    const sent = await sendMerchantWhatsAppText(cfg, customerE164, vReply);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+      )
+      .run(outMsgId, conv.id, vReply, sent.message_id ?? null, sent.delivered ? 'SENT' : 'PENDING', sent.provider, nowIso());
+
+    return {
+      conversation_id: conv.id,
+      status: 'WHATSAPP_VOUCHER_PROCESSED',
+      voucher: rec.voucher,
+      duplicate_fraud_alert: rec.duplicate_fraud_alert,
+      reconciled_order_id: rec.reconciled_order_id,
+      reply: vReply,
+      delivery_provider: sent.provider
+    };
+  }
 
   // Resolver respuestas numéricas (1, 2, 3) del menú interactivo OpenWA usando last_options_json
   let resolvedButtonReplyId = msg.buttonReplyId;

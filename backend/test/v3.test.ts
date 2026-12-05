@@ -843,9 +843,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 23);
+    assert.equal(wkJson.operations.length, 25);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 23 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 25 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -853,7 +853,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 23);
+    assert.equal(mcpList.body.result.tools.length, 25);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2186,7 +2186,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.3.0');
+    assert.equal(wkJson.version, '5.4.0');
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
@@ -2194,8 +2194,10 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(wkJson.capabilities?.mcp_oauth21_login, true);
     assert.equal(wkJson.capabilities?.mcp_bulk_catalog, true);
     assert.equal(wkJson.capabilities?.mcp_media_upload, true);
+    assert.equal(wkJson.capabilities?.semantic_vector_search, true);
+    assert.equal(wkJson.capabilities?.realtime_bank_reconciliation, true);
     assert.equal(wkJson.capabilities?.mcp_idempotency, true);
-    assert.equal(wkJson.operations.length, 23);
+    assert.equal(wkJson.operations.length, 25);
 
     // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
     const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
@@ -2504,7 +2506,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
     assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
     assert.ok(batchJson[3].result.prompts.length >= 1);
-    assert.equal(batchJson[4].result.tools.length, 23);
+    assert.equal(batchJson[4].result.tools.length, 25);
 
     // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
     const mcpSseAc = new AbortController();
@@ -2688,11 +2690,13 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 5. Telemetría profunda en /api/v1/health/deep
     const deep = await call('GET', '/health/deep');
     assert.equal(deep.status, 200);
-    assert.equal(deep.body.version, '5.3.0');
+    assert.equal(deep.body.version, '5.4.0');
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
-    assert.equal(deep.body.checks?.mcp?.tools, 23);
+    assert.equal(deep.body.checks?.mcp?.tools, 25);
     assert.equal(deep.body.checks?.mcp?.oauth21, true);
+    assert.equal(deep.body.checks?.mcp?.semantic_search, 'hybrid_vector_fts');
+    assert.equal(deep.body.checks?.mcp?.realtime_reconciliation, true);
   });
 
   test('v5.2 MCP OAuth 2.1 Login + PKCE + /mcp/store · Flujo completo de registro dinámico, login comercio (Celular+PIN), alta/edición/borrado de productos y gestión de pedidos desde cualquier LLM', async () => {
@@ -2868,14 +2872,14 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
     });
     assert.equal(initStore.status, 200);
-    assert.equal(initStore.body.result.serverInfo.version, '5.3.0');
+    assert.equal(initStore.body.result.serverInfo.version, '5.4.0');
 
     const notifStore = await oauthMcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
     assert.equal(notifStore.status, 202);
 
     const listTools = await oauthMcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.equal(listTools.status, 200);
-    assert.equal(listTools.body.result.tools.length, 23);
+    assert.equal(listTools.body.result.tools.length, 25);
 
     // 7. Agregar producto a la tienda desde cualquier LLM vía OAuth + foto + variantes -> aparece en App y Tienda web
     const addItem = await oauthMcpCall({
@@ -3148,7 +3152,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 4. Centro de Control MCP (/store/me/mcp-connectors): lista sesiones OAuth 2.1 + bitácora reciente
     const ctrl = await call('GET', '/store/me/mcp-connectors', undefined, merchantA.headers);
     assert.equal(ctrl.status, 200);
-    assert.equal(ctrl.body.tools_count, 23);
+    assert.equal(ctrl.body.tools_count, 25);
     assert.equal(ctrl.body.mcp_store_oauth_url, `${origin}/mcp/store`);
     const oauthConn = (ctrl.body.connectors as Json[]).find((c) => c.client_name.includes('ChatGPT Bulk Test') && c.status === 'ACTIVE');
     assert.ok(oauthConn, 'Sesión OAuth activa debe listarse en el Centro de Control');
@@ -3187,5 +3191,207 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(studioHtml.includes('data-nav="mcp_agents"'));
     assert.ok(studioHtml.includes('merchant_bulk_upsert_products'));
     assert.ok(studioHtml.includes('btnRevokeAllMcp'));
+  });
+
+  test('v5.4 Búsqueda Semántica Vectorial Híbrida en PostgreSQL + Motor de Conciliación Bancaria en Tiempo Real (WhatsApp ↔ CSV Bancario / Android Yape-Plin + Anti-Fraude)', async () => {
+    // 1. Crear conector MCP de comercio para probar búsqueda semántica y herramientas de conciliación
+    const conn = await call('POST', '/store/me/mcp-connectors', { client_name: 'Claude v5.4 Test', pin: PIN }, merchantA.headers);
+    assert.equal(conn.status, 201);
+    const mcpHeaders = { Authorization: `Bearer ${conn.body.token}` };
+
+    // Crear producto "Chompa Tejida Cusco" vía MCP (se auto-indexa su vector de 128 dims en PostgreSQL)
+    const mkChompa = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: {
+          name: 'merchant_create_product',
+          arguments: {
+            name: 'Chompa Tejida Cusco',
+            price_soles: 155.0,
+            stock: 6,
+            category: 'Ropa y moda',
+            description: 'Prenda de alpaca hecha a mano ideal para temporada fría.'
+          }
+        }
+      },
+      mcpHeaders
+    );
+    assert.equal(mkChompa.status, 200);
+    const chompaId = String(mkChompa.body.result.structuredContent.product_id);
+    assert.ok(chompaId.startsWith('prod_'));
+
+    // Reindexar catálogo completo del comercio vía REST
+    const reidx = await call('POST', '/store/me/search/reindex', {}, merchantA.headers);
+    assert.equal(reidx.status, 200);
+    assert.ok(reidx.body.indexed_count >= 3);
+    assert.equal(reidx.body.model, 'kuota-es-pe-hybrid-128');
+
+    // 2. Búsqueda semántica por intención SIN coincidencia léxica literal ("sueter abrigador para el frio de invierno")
+    const semCold = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: { name: 'search_catalog', arguments: { q: 'sueter abrigador para el frio de invierno' } }
+      },
+      mcpHeaders
+    );
+    assert.equal(semCold.status, 200);
+    const coldRes = semCold.body.result.structuredContent;
+    assert.equal(coldRes.search_mode, 'hybrid_vector_fts');
+    assert.ok((coldRes.query_concepts as string[]).includes('abrigo_invierno'));
+    assert.ok((coldRes.products as Json[]).some((p) => p.product_id === chompaId && p.semantic_score > 0.25));
+
+    // Búsqueda por sinónimo peruano: "camiseta fresca" encuentra "Polo Algodon Pima" aunque no contenga la palabra "camiseta"
+    const semPolo = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 3,
+        method: 'tools/call',
+        params: { name: 'search_catalog', arguments: { slug: storeSlug, q: 'camiseta fresca de algodon' } }
+      },
+      mcpHeaders
+    );
+    assert.equal(semPolo.status, 200);
+    const poloRes = semPolo.body.result.structuredContent;
+    assert.equal(poloRes.search_mode, 'hybrid_vector_fts');
+    assert.ok((poloRes.products as Json[]).some((p) => String(p.name).toLowerCase().includes('polo')));
+
+    // 3. Conciliación Bancaria en Tiempo Real: Pedido PENDING_PAYMENT -> Voucher por WhatsApp -> Bloqueo de fraude duplicado -> CSV BCP vía MCP liquida pedido y emite boleta SUNAT
+    const ordRec = await call('POST', `/store/public/${storeSlug}/orders`, {
+      items: [{ product_id: chompaId, qty: 1 }],
+      buyer_name: 'Sofía Vargas',
+      buyer_phone: '955443322',
+      delivery_type: 'PICKUP',
+      payment_method: 'PAY360_COUPON',
+      channel: 'WEB'
+    });
+    assert.equal(ordRec.status, 201);
+    assert.equal(ordRec.body.status, 'PENDING_PAYMENT');
+    const recOrderId = String(ordRec.body.id);
+
+    // Cliente envía comprobante por WhatsApp -> motor captura voucher y responde estado pendiente de abono
+    const waVch1 = await processIncomingWhatsAppMessage(
+      {
+        businessPhone: '987111222',
+        merchantIdHint: merchantA.id,
+        customerPhone: '955443322',
+        customerName: 'Sofía Vargas',
+        text: `Hola, ya te yapeé S/ 155.00 por mi pedido ${recOrderId}, cód. de seguridad 739, op 88776655`
+      },
+      origin
+    );
+    assert.equal(waVch1.status, 'WHATSAPP_VOUCHER_PROCESSED');
+    assert.equal(waVch1.duplicate_fraud_alert, false);
+    assert.equal((waVch1.voucher as Json).status, 'UNMATCHED');
+    assert.equal((waVch1.voucher as Json).operation_ref, '88776655');
+
+    // Intento de estafa: reenviar el mismo voucher/número de operación -> alerta DUPLICATE_SUSPECT inmediata
+    const waVchDup = await processIncomingWhatsAppMessage(
+      {
+        businessPhone: '987111222',
+        merchantIdHint: merchantA.id,
+        customerPhone: '955443322',
+        customerName: 'Sofía Vargas',
+        text: 'Ya te yapeé S/ 155.00 op 88776655 otra vez'
+      },
+      origin
+    );
+    assert.equal(waVchDup.status, 'WHATSAPP_VOUCHER_PROCESSED');
+    assert.equal(waVchDup.duplicate_fraud_alert, true);
+    assert.equal((waVchDup.voucher as Json).status, 'DUPLICATE_SUSPECT');
+
+    // Importar extracto CSV bancario BCP/Yape desde Claude/ChatGPT MCP (`merchant_import_bank_statement`)
+    // Incluye un cargo negativo (-40.00) que debe omitirse y el abono real de 155.00 con op 88776655
+    const csvBank = [
+      'Fecha;Descripcion;Abono;Operacion;Pagador',
+      '04/12/2026;Cargo comision mantenimiento;-40.00;CARGO-01;BCP',
+      '04/12/2026;Yape recibido de Sofia Vargas;S/ 155.00;88776655;Sofía Vargas'
+    ].join('\n');
+
+    const impMcp = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 4,
+        method: 'tools/call',
+        params: { name: 'merchant_import_bank_statement', arguments: { csv: csvBank, default_bank: 'YAPE', idempotency_key: 'idem-csv-v54-1' } }
+      },
+      mcpHeaders
+    );
+    assert.equal(impMcp.status, 200);
+    assert.equal(impMcp.body.result.isError, false);
+    const impOut = impMcp.body.result.structuredContent;
+    assert.equal(impOut.imported, 1);
+    assert.equal(impOut.skipped_rows, 1);
+    assert.equal(impOut.reconciliation.auto_matched, 1);
+    assert.ok((impOut.reconciliation.settled_orders as string[]).includes(recOrderId));
+
+    // Verificar que el pedido PENDING_PAYMENT pasó automáticamente a PAID y emitió boleta electrónica SUNAT
+    const ordCheck = await call('GET', `/store/public/${storeSlug}/orders/${recOrderId}`);
+    assert.equal(ordCheck.status, 200);
+    assert.equal(ordCheck.body.order.status, 'PAID');
+    assert.match(String(ordCheck.body.order.boleta_number), /^B001-\d{6}$/);
+
+    // 4. Cruce en tiempo real con notificación Android (`POST /merchants/me/sales/ingest`):
+    // Voucher Plin llega primero -> queda UNMATCHED -> notificación Plin Android lo concilia en tiempo real
+    const vchPlin = await call(
+      'POST',
+      '/merchants/me/reconciliation/vouchers',
+      { source: 'WHATSAPP', channel: 'PLIN', amount_soles: 68.5, operation_ref: 'PLIN-554433', payer_name: 'Luis Torres' },
+      merchantA.headers
+    );
+    assert.equal(vchPlin.status, 201);
+    assert.equal(vchPlin.body.voucher.status, 'UNMATCHED');
+
+    const ingestPlin = await call(
+      'POST',
+      '/merchants/me/sales/ingest',
+      {
+        events: [
+          {
+            client_id: 'rec_plin_live_01',
+            app_package: 'pe.com.interbank.mobilebanking',
+            amount_cents: 6850,
+            title: 'Plin',
+            raw_text: '¡Recibiste un Plin! Luis Torres te plineó S/ 68.50. Op: PLIN-554433',
+            operation_ref: 'PLIN-554433',
+            payer_name: 'Luis Torres',
+            device_timestamp: Date.now()
+          }
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(ingestPlin.status, 201);
+    assert.equal(ingestPlin.body.results[0].status, 'VALIDATED');
+
+    // Consultar estado global vía MCP `merchant_reconcile_status` -> debe mostrar ambos cruces automáticos y la alerta de duplicado
+    const recMcp = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 5, method: 'tools/call', params: { name: 'merchant_reconcile_status', arguments: {} } },
+      mcpHeaders
+    );
+    assert.equal(recMcp.status, 200);
+    const recSummary = recMcp.body.result.structuredContent.summary;
+    assert.ok(recSummary.auto_matched_count >= 2);
+    assert.ok(recSummary.duplicate_alerts_count >= 1);
+    assert.ok(recSummary.reconciled_cents >= 22350);
+
+    // Verificar pestaña Conciliación en Kuota Studio (/studio)
+    const studioHtml2 = await (await fetch(`${origin}/studio`)).text();
+    assert.ok(studioHtml2.includes('data-nav="reconciliation"'));
+    assert.ok(studioHtml2.includes('btnImportBankCsv'));
+    assert.ok(studioHtml2.includes('btnRunReconcile'));
   });
 });

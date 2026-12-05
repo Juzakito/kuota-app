@@ -28,6 +28,7 @@ import { nextWorkshop, unreadCount } from './notifications.js';
 import { classifyPaymentNotification } from '../security/paymentNotificationClassifier.js';
 import { dailyCloseAndPushRouter } from './dailyCloseAndPush.routes.js';
 import { dispatchMerchantPush } from '../services/pushNotification.service.js';
+import { recordBankNotificationEntry } from '../services/reconciliation.service.js';
 import { extractSecurityDigits } from '../services/cashierLink.service.js';
 import { emitMerchantPayment, emitMerchantSync } from '../services/paymentEventsBus.js';
 
@@ -198,6 +199,19 @@ merchantV2Router.post('/sales/ingest', async (req, res) => {
       operation_ref: opRef,
       security_code: extractSecurityDigits(opRef),
       occurred_at: occurredIso
+    });
+
+    // v5.4 · Cruce automático en tiempo real contra vouchers de WhatsApp y estados de cuenta
+    await recordBankNotificationEntry({
+      merchantId: merchant.id,
+      saleId,
+      channel: source === 'YAPE' || source === 'PLIN' ? source : 'BANK',
+      amountCents,
+      operationRef: opRef,
+      securityCode: extractSecurityDigits(opRef),
+      payerName,
+      description: rawText || concept,
+      occurredAt: occurredIso
     });
 
     if (reconciledAgent) {

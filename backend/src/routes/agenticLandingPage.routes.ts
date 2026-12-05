@@ -507,7 +507,7 @@ agenticLandingRouter.get('/', (req, res) => {
       <div style="background:var(--surface-tint);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12.5px;color:var(--ink);line-height:1.6">
         <strong>Para comercios (Claude / ChatGPT / Cursor):</strong> pega <code>${origin}/mcp/store</code> → se abrirá el login oficial de Kuota (Celular + PIN) para crear tu tienda, subir hasta 100 productos en lote, alojar fotos y gestionar pedidos.<br/>
         <strong>Para compradores (BYO-Agent):</strong> pega <code>${origin}/mcp</code> con tu llave <code>kbm_...</code> generada en la app.<br/>
-        <strong>Herramientas activas (23):</strong> <code>merchant_upsert_store</code>, <code>merchant_create_product</code>, <code>merchant_bulk_upsert_products</code>, <code>merchant_upload_product_photo</code>, <code>merchant_update_product</code>, <code>merchant_delete_product</code>, <code>merchant_list_orders</code>, <code>merchant_update_order_status</code>, <code>search_merchants</code>, <code>search_catalog</code> y checkout AP2 completo.
+        <strong>Herramientas activas (25):</strong> búsqueda semántica vectorial en PostgreSQL (<code>search_catalog</code>), <code>merchant_upsert_store</code>, <code>merchant_create_product</code>, <code>merchant_bulk_upsert_products</code>, <code>merchant_upload_product_photo</code>, <code>merchant_reconcile_status</code>, <code>merchant_import_bank_statement</code>, pedidos y checkout AP2 completo.
       </div>
     </div>
   </div>
