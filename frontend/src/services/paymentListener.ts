@@ -4,7 +4,7 @@
 //      con client_id idempotente para no perder cobros sin red ni duplicarlos.
 //   3. Reproduce sonido de validación y dispara banner in-app V6 («Te yapearon S/ 25.00 · Validado»).
 import { Capacitor } from '@capacitor/core';
-import { API_BASE, getMerchantId, getMerchantToken, getRefreshToken } from '../api/client';
+import { API_BASE, CURRENT_APP_VERSION_CODE, getMerchantId, getMerchantToken, getRefreshToken } from '../api/client';
 import { deviceId } from '../api/payments';
 import { v2Api } from '../api/v2';
 import { KuotaNotifications, type CapturedPaymentNotification } from '../plugins/kuotaNotifications';
@@ -71,7 +71,7 @@ export async function syncNativeBackgroundSession(): Promise<void> {
     merchantToken: tok,
     refreshToken: getRefreshToken() || '',
     deviceId: deviceId(),
-    appVersionCode: '28'
+    appVersionCode: String(CURRENT_APP_VERSION_CODE)
   }).catch(() => {});
 }
 
