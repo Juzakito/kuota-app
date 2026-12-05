@@ -2186,7 +2186,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.4.0');
+    assert.equal(wkJson.version, '5.5.0');
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
@@ -2196,6 +2196,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(wkJson.capabilities?.mcp_media_upload, true);
     assert.equal(wkJson.capabilities?.semantic_vector_search, true);
     assert.equal(wkJson.capabilities?.realtime_bank_reconciliation, true);
+    assert.equal(wkJson.capabilities?.whatsapp_voucher_vision_ocr, true);
     assert.equal(wkJson.capabilities?.mcp_idempotency, true);
     assert.equal(wkJson.operations.length, 25);
 
@@ -2690,13 +2691,14 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 5. Telemetría profunda en /api/v1/health/deep
     const deep = await call('GET', '/health/deep');
     assert.equal(deep.status, 200);
-    assert.equal(deep.body.version, '5.4.0');
+    assert.equal(deep.body.version, '5.5.0');
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
     assert.equal(deep.body.checks?.mcp?.tools, 25);
     assert.equal(deep.body.checks?.mcp?.oauth21, true);
     assert.equal(deep.body.checks?.mcp?.semantic_search, 'hybrid_vector_fts');
     assert.equal(deep.body.checks?.mcp?.realtime_reconciliation, true);
+    assert.equal(deep.body.checks?.mcp?.voucher_vision_ocr, true);
   });
 
   test('v5.2 MCP OAuth 2.1 Login + PKCE + /mcp/store · Flujo completo de registro dinámico, login comercio (Celular+PIN), alta/edición/borrado de productos y gestión de pedidos desde cualquier LLM', async () => {
@@ -2872,7 +2874,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
     });
     assert.equal(initStore.status, 200);
-    assert.equal(initStore.body.result.serverInfo.version, '5.4.0');
+    assert.equal(initStore.body.result.serverInfo.version, '5.5.0');
 
     const notifStore = await oauthMcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
     assert.equal(notifStore.status, 202);
@@ -3393,5 +3395,108 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(studioHtml2.includes('data-nav="reconciliation"'));
     assert.ok(studioHtml2.includes('btnImportBankCsv'));
     assert.ok(studioHtml2.includes('btnRunReconcile'));
+  });
+
+  test('v5.5 OCR Multimodal (Visión IA) para capturas de vouchers WhatsApp + Anti-fraude binario image_sha256 + POST /vouchers/scan', async () => {
+    const pngHeader = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const shot1 = Buffer.concat([pngHeader, Buffer.alloc(700, 0x41)]).toString('base64');
+    const shot2 = Buffer.concat([pngHeader, Buffer.alloc(700, 0x52)]).toString('base64');
+    const shot3 = Buffer.concat([pngHeader, Buffer.alloc(700, 0x63)]).toString('base64');
+
+    // 1. Cliente envía captura de pantalla Yape por WhatsApp (simulador con image_base64 + pie de foto)
+    const waShot = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      {
+        customer_name: 'Carlos Foto',
+        customer_phone: '966554433',
+        text: 'Adjunto captura de mi Yape por S/ 92.00 cód. de seguridad 614',
+        image_base64: `data:image/png;base64,${shot1}`
+      },
+      merchantA.headers
+    );
+    assert.equal(waShot.status, 201);
+    assert.equal(waShot.body.result.status, 'WHATSAPP_VOUCHER_IMAGE_PROCESSED');
+    assert.equal(waShot.body.result.duplicate_fraud_alert, false);
+    assert.ok(String(waShot.body.result.image_sha256).length === 64);
+    assert.ok(String(waShot.body.result.image_url).includes('/api/v1/public/product-media/'));
+    assert.equal(waShot.body.result.voucher.amount_cents, 9200);
+    assert.equal(waShot.body.result.voucher.operation_ref, 'SEG-614');
+
+    // Verificar que la captura alojada es visible en Studio / App con 200 image/png
+    const shotFetch = await fetch(String(waShot.body.result.image_url));
+    assert.equal(shotFetch.status, 200);
+    assert.equal(shotFetch.headers.get('content-type'), 'image/png');
+
+    // 2. Anti-fraude binario image_sha256: reenviar EXACTAMENTE la misma captura con texto y nro. operación DIFERENTES -> bloqueado como DUPLICATE_SUSPECT
+    const waShotFraud = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      {
+        customer_name: 'Estafador Foto',
+        customer_phone: '911998877',
+        text: 'Te yapeé S/ 92.00 op FAKE-99999',
+        image_base64: `data:image/png;base64,${shot1}`
+      },
+      merchantA.headers
+    );
+    assert.equal(waShotFraud.status, 201);
+    assert.equal(waShotFraud.body.result.status, 'WHATSAPP_VOUCHER_IMAGE_PROCESSED');
+    assert.equal(waShotFraud.body.result.duplicate_fraud_alert, true);
+    assert.equal(waShotFraud.body.result.voucher.status, 'DUPLICATE_SUSPECT');
+    assert.ok(String(waShotFraud.body.result.voucher.match_reason).toLowerCase().includes('captura'));
+
+    // 3. Imagen enviada SIN ningún texto ni caption -> ya no se ignora; solicita monto/código con amabilidad
+    const waNoCaption = await call(
+      'POST',
+      '/agent/webhook/whatsapp/simulate',
+      {
+        customer_name: 'Lucía SinTexto',
+        customer_phone: '944112200',
+        text: '',
+        image_base64: `data:image/png;base64,${shot2}`
+      },
+      merchantA.headers
+    );
+    assert.equal(waNoCaption.status, 201);
+    assert.equal(waNoCaption.body.result.status, 'WHATSAPP_IMAGE_NEEDS_DETAILS');
+    assert.ok(String(waNoCaption.body.result.image_sha256).length === 64);
+
+    // 4. Escaneo directo desde la App Android / Studio (POST /merchants/me/reconciliation/vouchers/scan) + cruce automático con extracto BCP
+    const scanRes = await call(
+      'POST',
+      '/merchants/me/reconciliation/vouchers/scan',
+      {
+        image_base64: `data:image/png;base64,${shot3}`,
+        caption: 'Transferencia BCP por S/ 118.00 op BCP-772211 de Pedro Quispe'
+      },
+      merchantA.headers
+    );
+    assert.equal(scanRes.status, 201);
+    assert.equal(scanRes.body.duplicate_fraud_alert, false);
+    assert.equal(scanRes.body.voucher.amount_cents, 11800);
+    assert.equal(scanRes.body.voucher.operation_ref, 'BCP-772211');
+    assert.ok(String(scanRes.body.image_url).includes('/api/v1/public/product-media/'));
+
+    const bcpImport = await call(
+      'POST',
+      '/merchants/me/reconciliation/statements/import',
+      {
+        default_bank: 'BCP',
+        csv: 'Fecha,Descripcion,Abono,Operacion,Pagador\n04/12/2026,Transferencia BCP,118.00,BCP-772211,Pedro Quispe'
+      },
+      merchantA.headers
+    );
+    assert.equal(bcpImport.status, 201);
+    assert.equal(bcpImport.body.reconciliation.auto_matched, 1);
+
+    const overviewAfter = await call('GET', '/merchants/me/reconciliation/overview', undefined, merchantA.headers);
+    const matchedScanned = (overviewAfter.body.vouchers as Json[]).find((v) => v.id === scanRes.body.voucher.id);
+    assert.equal(matchedScanned?.status, 'AUTO_MATCHED');
+    assert.ok(matchedScanned?.image_url);
+
+    // Kuota Studio muestra enlace "Ver captura"
+    const studioHtml3 = await (await fetch(`${origin}/studio`)).text();
+    assert.ok(studioHtml3.includes('Ver captura'));
   });
 });

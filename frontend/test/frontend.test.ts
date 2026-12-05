@@ -23,6 +23,7 @@ import {
 import {
   computeReconciliationRatePct,
   formatConfidenceLabel,
+  formatOcrProviderLabel,
   formatVoucherStatusLabel
 } from '../src/lib/reconciliationHelper.ts';
 import {
@@ -325,5 +326,9 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
       }),
       80
     );
+    assert.equal(formatOcrProviderLabel('GEMINI_VISION'), 'Visión IA (Gemini)');
+    assert.equal(formatOcrProviderLabel('OPENAI_VISION'), 'Visión IA (OpenAI)');
+    assert.equal(formatOcrProviderLabel('CAPTION_FALLBACK'), 'Captura WhatsApp');
+    assert.equal(formatOcrProviderLabel('TEXT_PARSER'), 'Texto WhatsApp');
   });
 });

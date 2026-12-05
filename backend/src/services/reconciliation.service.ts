@@ -631,7 +631,7 @@ export async function reconcileMerchantPayments(merchantId: string): Promise<{
   return { auto_matched: autoMatched, needs_review: needsReview, unmatched, settled_orders: settledOrders };
 }
 
-/** Registra un voucher (de WhatsApp, OCR o Studio), detecta fraude por voucher duplicado y dispara cruce en vivo. */
+/** Registra un voucher (de WhatsApp, OCR Visión o Studio), detecta fraude por voucher o screenshot duplicado y dispara cruce en vivo. */
 export async function ingestPaymentVoucher(params: {
   merchantId: string;
   source: 'WHATSAPP' | 'STUDIO' | 'APP_OCR' | 'MCP';
@@ -645,6 +645,9 @@ export async function ingestPaymentVoucher(params: {
   orderId?: string | null;
   conversationId?: string | null;
   imageUrl?: string | null;
+  imageSha256?: string | null;
+  ocrProvider?: string | null;
+  ocrRawJson?: Record<string, unknown> | null;
 }): Promise<{
   voucher: Record<string, any>;
   duplicate_fraud_alert: boolean;
@@ -662,36 +665,49 @@ export async function ingestPaymentVoucher(params: {
   const payerName = (params.payerName?.trim() || parsed?.payerName || null)?.slice(0, 80) ?? null;
   const orderId = params.orderId?.trim() || parsed?.orderIdHint || null;
   const rawText = String(params.rawText || '').slice(0, 500);
+  const imageSha256 = typeof params.imageSha256 === 'string' && params.imageSha256.trim().length >= 16 ? params.imageSha256.trim().slice(0, 128) : null;
+  const ocrProvider = typeof params.ocrProvider === 'string' && params.ocrProvider.trim() ? params.ocrProvider.trim().slice(0, 32) : 'TEXT_PARSER';
+  const ocrRawJsonStr = params.ocrRawJson ? JSON.stringify(params.ocrRawJson).slice(0, 2000) : null;
+
   const fpBasis = operationRef
     ? `${channel}|${amountCents}|OP:${operationRef}`
     : securityCode
       ? `${channel}|${amountCents}|SEG:${securityCode}`
-      : `${channel}|${amountCents}|TXT:${normalizeSpanishText(rawText || payerName || String(Date.now())).slice(0, 80)}`;
+      : imageSha256
+        ? `${channel}|${amountCents}|IMG:${imageSha256}`
+        : `${channel}|${amountCents}|TXT:${normalizeSpanishText(rawText || payerName || String(Date.now())).slice(0, 80)}`;
   const fingerprint = sha256Hex(fpBasis);
   const ts = nowIso();
 
-  // Detección anti-fraude: ¿mismo nro de operación o mismo fingerprint ya usado en otro voucher?
+  // Detección anti-fraude: ¿mismo nro de operación, mismo fingerprint o EXACTAMENTE la misma captura de pantalla (image_sha256)?
   const duplicateRow = (await db
     .prepare(
-      `SELECT id, status, order_id, created_at FROM payment_vouchers
+      `SELECT id, status, order_id, image_sha256, created_at FROM payment_vouchers
        WHERE merchant_id = ?
          AND status IN ('AUTO_MATCHED', 'MANUAL_MATCHED', 'NEEDS_REVIEW', 'UNMATCHED')
-         AND (voucher_fingerprint = ? OR (operation_ref IS NOT NULL AND operation_ref = ?))
+         AND (
+           voucher_fingerprint = ?
+           OR (operation_ref IS NOT NULL AND operation_ref = ?)
+           OR (image_sha256 IS NOT NULL AND image_sha256 = ?)
+         )
        LIMIT 1`
     )
-    .get(params.merchantId, fingerprint, operationRef ?? '__NONE__')) as Record<string, any> | undefined;
+    .get(params.merchantId, fingerprint, operationRef ?? '__NONE__', imageSha256 ?? '__NONE__')) as Record<string, any> | undefined;
 
   const voucherId = randomId('vch', 8);
   const initialStatus = duplicateRow ? 'DUPLICATE_SUSPECT' : 'UNMATCHED';
+  const dupByImage = Boolean(duplicateRow && imageSha256 && duplicateRow.image_sha256 === imageSha256);
   const initialReason = duplicateRow
-    ? `Alerta de voucher duplicado: coincide con ${duplicateRow.id} (${operationRef || 'misma huella'})`
+    ? dupByImage
+      ? `Alerta anti-fraude: esta captura de pantalla exacta ya fue enviada en ${duplicateRow.id}`
+      : `Alerta de voucher duplicado: coincide con ${duplicateRow.id} (${operationRef || 'misma huella'})`
     : null;
 
   await db
     .prepare(
       `INSERT INTO payment_vouchers
-         (id, merchant_id, source, channel, amount_cents, operation_ref, security_code, payer_name, customer_phone, order_id, conversation_id, raw_text, image_url, voucher_fingerprint, status, confidence_score, match_reason, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
+         (id, merchant_id, source, channel, amount_cents, operation_ref, security_code, payer_name, customer_phone, order_id, conversation_id, raw_text, image_url, image_sha256, ocr_provider, ocr_raw_json, voucher_fingerprint, status, confidence_score, match_reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`
     )
     .run(
       voucherId,
@@ -707,6 +723,9 @@ export async function ingestPaymentVoucher(params: {
       params.conversationId ?? null,
       rawText,
       params.imageUrl ?? null,
+      imageSha256,
+      ocrProvider,
+      ocrRawJsonStr,
       fingerprint,
       initialStatus,
       initialReason,

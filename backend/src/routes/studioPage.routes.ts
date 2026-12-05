@@ -1226,8 +1226,8 @@ studioPageRouter.get('/', (_req, res) => {
                 <tbody>
                   \${!vouchers.length ? '<tr><td colspan="4" style="color:var(--muted);padding:24px;text-align:center">Cuando un cliente envíe un voucher por WhatsApp o lo registres, aparecerá aquí y se cruzará en vivo.</td></tr>' : vouchers.map((v) => \`
                     <tr>
-                      <td><strong>\${fmt(v.amount_cents)}</strong><div style="font-size:11px;color:var(--muted)">\${esc(v.channel)} · \${esc(v.source)}</div></td>
-                      <td><code style="font-size:11.5px">\${esc(v.operation_ref || 'Sin ref')}</code><div style="font-size:11.5px;color:var(--muted)">\${esc(v.payer_name || v.customer_phone || '')}</div></td>
+                      <td><strong>\${fmt(v.amount_cents)}</strong><div style="font-size:11px;color:var(--muted)">\${esc(v.channel)} · \${esc(v.source)}\${v.ocr_provider && v.ocr_provider !== 'TEXT_PARSER' ? (' · ' + esc(v.ocr_provider)) : ''}</div></td>
+                      <td><code style="font-size:11.5px">\${esc(v.operation_ref || 'Sin ref')}</code><div style="font-size:11.5px;color:var(--muted)">\${esc(v.payer_name || v.customer_phone || '')}</div>\${v.image_url ? \`<a href="\${esc(v.image_url)}" target="_blank" rel="noopener" style="font-size:11px;color:var(--primary);font-weight:700">Ver captura ↗</a>\` : ''}</td>
                       <td>\${stPill(v.status)}<div style="font-size:11px;color:var(--muted);margin-top:3px">\${v.confidence_score ? (v.confidence_score + '% · ') : ''}\${esc(v.match_reason || '')}</div></td>
                       <td style="text-align:right;white-space:nowrap">
                         \${['UNMATCHED','NEEDS_REVIEW','DUPLICATE_SUSPECT'].includes(v.status) ? \`<button class="btn btn-outline btn-sm" data-approve-vch="\${esc(v.id)}">Aprobar</button> <button class="btn btn-outline btn-sm" style="color:var(--red)" data-reject-vch="\${esc(v.id)}">Rechazar</button>\` : '<span style="font-size:11.5px;color:var(--muted)">Cerrado</span>'}

@@ -38,3 +38,16 @@ export function computeReconciliationRatePct(summary: ReconciliationSummaryLike)
   if (total <= 0) return 100;
   return Math.round((summary.matched_count / total) * 100);
 }
+
+export function formatOcrProviderLabel(provider?: string | null): string {
+  switch (String(provider || '').toUpperCase()) {
+    case 'GEMINI_VISION':
+      return 'Visión IA (Gemini)';
+    case 'OPENAI_VISION':
+      return 'Visión IA (OpenAI)';
+    case 'CAPTION_FALLBACK':
+      return 'Captura WhatsApp';
+    default:
+      return 'Texto WhatsApp';
+  }
+}

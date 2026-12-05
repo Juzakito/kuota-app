@@ -2,8 +2,11 @@
 // Importación CSV/JSON de estados de cuenta (BCP, BBVA, Interbank, Scotiabank, Yape, Plin),
 // registro y detección anti-fraude de vouchers WhatsApp/OCR, y aprobación/rechazo en 1 clic.
 import { Router } from 'express';
+import { db } from '../db/database.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { fail } from '../security/http.js';
+import { requestOrigin } from './store.routes.js';
+import { analyzeVoucherScreenshot } from '../services/voucherVision.service.js';
 import {
   approveVoucherManually,
   getMerchantReconciliationOverview,
@@ -109,6 +112,68 @@ reconciliationRouter.post('/vouchers', async (req, res) => {
     res.status(201).json(out);
   } catch (e: any) {
     return fail(res, e?.status || 422, e?.code || 'VOUCHER_INVALID', e?.message || 'No se pudo procesar el voucher.');
+  }
+});
+
+// Kuota v5.5 · Escaneo multimodal (Visión IA + SHA-256 anti-fraude) de captura de pantalla de voucher desde App o Studio
+reconciliationRouter.post('/vouchers/scan', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const b = (req.body ?? {}) as Record<string, any>;
+  const imageBase64 = typeof b.image_base64 === 'string' ? b.image_base64 : typeof b.image === 'string' ? b.image : '';
+  if (!imageBase64.trim()) {
+    return fail(res, 422, 'IMAGE_REQUIRED', 'Adjunta la captura de pantalla del voucher (image_base64).');
+  }
+  const cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchant.id)) as Record<string, any> | undefined;
+  const caption = typeof b.caption === 'string' ? b.caption : typeof b.raw_text === 'string' ? b.raw_text : '';
+
+  const vision = await analyzeVoucherScreenshot({
+    merchantId: String(merchant.id),
+    origin: requestOrigin(req),
+    media: { kind: 'image', base64: imageBase64, caption },
+    caption,
+    agentConfig: cfg
+  });
+
+  if (!vision.ok || !vision.imageSha256) {
+    return fail(res, 422, 'IMAGE_INVALID', 'La imagen enviada no es un JPEG, PNG o WebP válido (máx. 4 MB).');
+  }
+
+  const fallbackAmountCents = Number.isFinite(Number(b.amount_soles)) && Number(b.amount_soles) >= 1
+    ? Math.round(Number(b.amount_soles) * 100)
+    : Number.isFinite(Number(b.amount_cents)) && Number(b.amount_cents) >= 100
+      ? Math.round(Number(b.amount_cents))
+      : null;
+  const finalAmount = vision.amountCents ?? fallbackAmountCents;
+
+  if (!finalAmount || finalAmount < 100) {
+    return fail(
+      res,
+      422,
+      'VOUCHER_AMOUNT_UNREADABLE',
+      'No pudimos leer el monto en la captura automáticamente. Agrega el monto en soles o texto del comprobante para conciliarlo.',
+      { ocr_provider: vision.provider, image_url: vision.imageUrl, image_sha256: vision.imageSha256 }
+    );
+  }
+
+  try {
+    const out = await ingestPaymentVoucher({
+      merchantId: String(merchant.id),
+      source: 'APP_OCR',
+      rawText: vision.summaryText,
+      channel: vision.channel,
+      amountCents: finalAmount,
+      operationRef: typeof b.operation_ref === 'string' && b.operation_ref.trim() ? b.operation_ref : vision.operationRef,
+      securityCode: typeof b.security_code === 'string' && b.security_code.trim() ? b.security_code : vision.securityCode,
+      payerName: typeof b.payer_name === 'string' && b.payer_name.trim() ? b.payer_name : vision.payerName,
+      orderId: typeof b.order_id === 'string' && b.order_id.trim() ? b.order_id : vision.orderIdHint,
+      imageUrl: vision.imageUrl,
+      imageSha256: vision.imageSha256,
+      ocrProvider: vision.provider,
+      ocrRawJson: vision.rawExtractedJson
+    });
+    res.status(201).json({ ...out, ocr_provider: vision.provider, image_url: vision.imageUrl, image_sha256: vision.imageSha256 });
+  } catch (e: any) {
+    return fail(res, e?.status || 422, e?.code || 'VOUCHER_SCAN_FAILED', e?.message || 'No se pudo registrar el voucher.');
   }
 });
 

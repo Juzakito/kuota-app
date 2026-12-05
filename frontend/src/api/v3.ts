@@ -426,6 +426,9 @@ export interface ReconciliationOverviewResponse {
     status: string;
     confidence_score: number;
     match_reason: string | null;
+    image_url?: string | null;
+    image_sha256?: string | null;
+    ocr_provider?: string | null;
     created_at: string;
   }>;
   bank_entries: Array<{
@@ -729,6 +732,18 @@ export const v3Api = {
       '/merchants/me/reconciliation/vouchers',
       { method: 'POST', body: JSON.stringify(data) }
     ),
+  scanVoucherScreenshot: (data: { image_base64: string; caption?: string; amount_soles?: number; operation_ref?: string; order_id?: string }) =>
+    apiRequest<{
+      voucher: Record<string, unknown>;
+      duplicate_fraud_alert: boolean;
+      reconciled_order_id: string | null;
+      ocr_provider: string;
+      image_url: string | null;
+      image_sha256: string | null;
+    }>('/merchants/me/reconciliation/vouchers/scan', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   runReconciliation: () =>
     apiRequest<{ auto_matched: number; needs_review: number; unmatched: number; settled_orders: string[] }>(
       '/merchants/me/reconciliation/run',

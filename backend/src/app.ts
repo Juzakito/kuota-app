@@ -80,6 +80,7 @@ export async function createApp() {
       req.path.endsWith('/avatar') ||
       req.path.startsWith('/api/v1/store/me') ||
       req.path.startsWith('/api/v1/merchants/me/reconciliation') ||
+      req.path.startsWith('/api/v1/agent/webhook') ||
       req.path === '/mcp/store' ||
       req.path === '/mcp/merchant' ||
       req.path === '/mcp' ||
@@ -209,7 +210,7 @@ export async function createApp() {
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '5.4.0',
+      version: '5.5.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
@@ -222,7 +223,8 @@ export async function createApp() {
           tools: 25,
           oauth21: true,
           semantic_search: 'hybrid_vector_fts',
-          realtime_reconciliation: true
+          realtime_reconciliation: true,
+          voucher_vision_ocr: true
         }
       },
       uptime_sec: Math.round(process.uptime()),
