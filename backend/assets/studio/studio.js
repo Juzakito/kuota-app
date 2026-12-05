@@ -14,6 +14,7 @@
     'orders',
     'refunds',
     'finances',
+    'reconciliation',
     'customers',
     'marketing',
     'online_store',
@@ -316,6 +317,7 @@
     orders: [],
     refunds: [],
     mcpData: null,
+    recData: null,
     lastCreatedMcpToken: null,
     editingProduct: null,
     draftPhotos: [],
@@ -398,18 +400,20 @@
   async function refreshSilent(reasonMsg) {
     if (!getSession()) return;
     try {
-      const [storeRes, ordRes, refRes, mcpRes] = await Promise.all([
+      const [storeRes, ordRes, refRes, mcpRes, recRes] = await Promise.all([
         api('/store/me'),
         api('/store/me/orders').catch(() => ({ items: [] })),
         api('/store/me/refunds').catch(() => ({ items: [] })),
-        api('/store/me/mcp-connectors').catch(() => null)
+        api('/store/me/mcp-connectors').catch(() => null),
+        api('/merchants/me/reconciliation/overview').catch(() => null)
       ]);
       state.storeData = storeRes;
       state.orders = Array.isArray(ordRes && ordRes.items) ? ordRes.items : [];
       state.refunds = Array.isArray(refRes && refRes.items) ? refRes.items : [];
       if (mcpRes) state.mcpData = mcpRes;
+      if (recRes) state.recData = recRes;
       state.previewBump = Date.now();
-      const editingViews = ['product_editor', 'online_store', 'settings', 'marketing'];
+      const editingViews = ['product_editor', 'online_store', 'settings', 'marketing', 'reconciliation'];
       if (!editingViews.includes(state.view) && !state.dirty) {
         render();
       } else {
@@ -553,16 +557,18 @@
     state.loading = true;
     render();
     try {
-      const [storeRes, ordRes, refRes, mcpRes] = await Promise.all([
+      const [storeRes, ordRes, refRes, mcpRes, recRes] = await Promise.all([
         api('/store/me'),
         api('/store/me/orders').catch(() => ({ items: [] })),
         api('/store/me/refunds').catch(() => ({ items: [] })),
-        api('/store/me/mcp-connectors').catch(() => null)
+        api('/store/me/mcp-connectors').catch(() => null),
+        api('/merchants/me/reconciliation/overview').catch(() => null)
       ]);
       state.storeData = storeRes;
       state.orders = Array.isArray(ordRes && ordRes.items) ? ordRes.items : [];
       state.refunds = Array.isArray(refRes && refRes.items) ? refRes.items : [];
       state.mcpData = mcpRes;
+      state.recData = recRes;
       const h = parseHash();
       if (h.view === 'product_editor') {
         const found = h.productId && h.productId !== 'new'
@@ -1406,6 +1412,94 @@
     );
   }
 
+  function renderReconciliation() {
+    const rec = state.recData || { summary: {}, vouchers: [], bank_entries: [] };
+    const sm = rec.summary || {};
+    const vouchers = Array.isArray(rec.vouchers) ? rec.vouchers : [];
+    const entries = Array.isArray(rec.bank_entries) ? rec.bank_entries : [];
+    const stPill = (s) => {
+      if (s === 'AUTO_MATCHED' || s === 'MANUAL_MATCHED') return '<span class="pill pill-green">Conciliado</span>';
+      if (s === 'DUPLICATE_SUSPECT') return '<span class="pill pill-red">Duplicado · Alerta</span>';
+      if (s === 'NEEDS_REVIEW') return '<span class="pill pill-amber">Revisar</span>';
+      if (s === 'REJECTED') return '<span class="pill pill-gray">Rechazado</span>';
+      return '<span class="pill pill-purple">Sin abono</span>';
+    };
+
+    return (
+      '<div class="page-head">' +
+      '<div>' +
+      '<h1 class="page-title">Conciliación Bancaria en Tiempo Real</h1>' +
+      '<p class="page-sub">Cruza automáticamente vouchers y capturas recibidas por WhatsApp contra tus abonos Yape/Plin y estados de cuenta BCP, BBVA, Interbank o Scotiabank.</p>' +
+      '</div>' +
+      '<button type="button" class="btn btn-outline btn-sm" id="btnRunReconcile">Ejecutar cruce ahora</button>' +
+      '</div>' +
+      '<div class="kpi-grid">' +
+      '<div class="card card-pad card-lift stagger-1"><div class="card-label card-label-tight">Conciliados auto</div><div class="kpi-val kpi-val-green">' + Number(sm.matched_count || 0) + '</div><div class="muted-xs">' + fmt(sm.reconciled_cents || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift stagger-2"><div class="card-label card-label-tight">Pendientes / Revisar</div><div class="kpi-val">' + (Number(sm.unmatched_count || 0) + Number(sm.needs_review_count || 0)) + '</div><div class="muted-xs">' + fmt(sm.pending_cents || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift stagger-3"><div class="card-label card-label-tight">Alertas duplicados</div><div class="kpi-val kpi-val-red">' + Number(sm.duplicate_alerts_count || 0) + '</div><div class="muted-xs">Protección anti-fraude</div></div>' +
+      '<div class="card card-pad card-lift stagger-4"><div class="card-label card-label-tight">Abonos bancarios</div><div class="kpi-val kpi-val-text">' + Number(sm.bank_total_entries || 0) + '</div><div class="muted-xs">' + fmt(sm.bank_total_cents || 0) + '</div></div>' +
+      '</div>' +
+      '<div class="editor-grid">' +
+      '<div class="stack-sm">' +
+      '<div class="card card-pad">' +
+      '<div class="card-label">Vouchers de WhatsApp y pagos recibidos (' + vouchers.length + ')</div>' +
+      '<div class="table-wrap"><table>' +
+      '<thead><tr><th>Monto / Canal</th><th>Referencia / Pagador</th><th>Estado y Confianza</th><th class="col-right">Acción</th></tr></thead>' +
+      '<tbody>' +
+      (!vouchers.length
+        ? '<tr><td colspan="4" class="empty-cell">Cuando un cliente envíe un voucher por WhatsApp o lo registres, aparecerá aquí y se cruzará en vivo.</td></tr>'
+        : vouchers
+            .map(
+              (v) =>
+                '<tr>' +
+                '<td><strong>' + fmt(v.amount_cents) + '</strong><div class="muted-xs">' + esc(v.channel) + ' · ' + esc(v.source) + (v.ocr_provider && v.ocr_provider !== 'TEXT_PARSER' ? ' · ' + esc(v.ocr_provider) : '') + '</div></td>' +
+                '<td><code class="mono-sm">' + esc(v.operation_ref || 'Sin ref') + '</code><div class="muted-xs">' + esc(v.payer_name || v.customer_phone || '') + '</div>' +
+                (v.image_url ? '<a class="rec-link" href="' + esc(v.image_url) + '" target="_blank" rel="noopener">Ver captura ↗</a>' : '') +
+                '</td>' +
+                '<td>' + stPill(v.status) + '<div class="muted-xs mt-8">' + (v.confidence_score ? v.confidence_score + '% · ' : '') + esc(v.match_reason || '') + '</div></td>' +
+                '<td class="col-right">' +
+                (['UNMATCHED', 'NEEDS_REVIEW', 'DUPLICATE_SUSPECT'].includes(v.status)
+                  ? '<button type="button" class="btn btn-outline btn-sm" data-approve-vch="' + esc(v.id) + '">Aprobar</button>' +
+                    '<button type="button" class="btn btn-danger-outline btn-sm ml-6" data-reject-vch="' + esc(v.id) + '">Rechazar</button>'
+                  : '<span class="muted-xs">Cerrado</span>') +
+                '</td></tr>'
+            )
+            .join('')) +
+      '</tbody></table></div></div>' +
+      '<div class="card card-pad">' +
+      '<div class="card-label">Últimos abonos bancarios / Yape / Plin (' + entries.length + ')</div>' +
+      '<div class="table-wrap"><table>' +
+      '<thead><tr><th>Banco / Canal</th><th>Monto</th><th>Operación / Detalle</th><th>Estado</th></tr></thead>' +
+      '<tbody>' +
+      (!entries.length
+        ? '<tr><td colspan="4" class="empty-cell">Importa un extracto CSV o recibe notificaciones Yape/Plin desde tu app Android.</td></tr>'
+        : entries
+            .slice(0, 15)
+            .map(
+              (e) =>
+                '<tr>' +
+                '<td><strong>' + esc(e.bank_name) + '</strong><div class="muted-xs">' + esc(e.source) + '</div></td>' +
+                '<td><strong>' + fmt(e.amount_cents) + '</strong></td>' +
+                '<td><code class="mono-sm">' + esc(e.operation_ref || '-') + '</code><div class="muted-xs">' + esc(e.payer_name || e.description || '') + '</div></td>' +
+                '<td><span class="pill ' + (e.status === 'MATCHED' ? 'pill-green' : 'pill-gray') + '">' + (e.status === 'MATCHED' ? 'Cruzado' : 'Disponible') + '</span></td>' +
+                '</tr>'
+            )
+            .join('')) +
+      '</tbody></table></div></div></div>' +
+      '<div class="card card-pad card-sticky-top">' +
+      '<div class="card-label">Importar Estado de Cuenta CSV</div>' +
+      '<p class="help-text help-text-top">Pega las filas CSV de tu estado de cuenta BCP, BBVA, Interbank, Scotiabank, Yape o Plin (los egresos negativos se ignoran automáticamente).</p>' +
+      '<div class="field"><label for="recDefaultBank">Banco por defecto</label><select class="select" id="recDefaultBank">' +
+      '<option value="BCP">BCP</option><option value="BBVA">BBVA</option><option value="INTERBANK">Interbank</option>' +
+      '<option value="SCOTIABANK">Scotiabank</option><option value="YAPE">Yape</option><option value="PLIN">Plin</option>' +
+      '</select></div>' +
+      '<div class="field"><label for="recCsvInput">Contenido CSV</label>' +
+      '<textarea class="textarea mono-sm" id="recCsvInput" rows="7" placeholder="Fecha,Descripcion,Abono,Operacion,Pagador&#10;04/12/2026,Yape recibido,120.00,SEG-482,Juan Perez"></textarea></div>' +
+      '<button type="button" class="btn btn-primary btn-full" id="btnImportBankCsv">Importar y conciliar ahora</button>' +
+      '</div></div>'
+    );
+  }
+
   function renderMcpAgents() {
     const mcp = state.mcpData || {};
     const oauthUrl = mcp.mcp_store_oauth_url || window.location.origin + '/mcp/store';
@@ -1417,7 +1511,7 @@
     return (
       '<div class="page-head">' +
       '<div><h1 class="page-title">Agentes IA · Centro de Control MCP</h1><p class="page-sub">Conecta tu tienda a Claude.ai, ChatGPT o Cursor con OAuth 2.1 (Celular + PIN), audita qué productos suben tus agentes y revoca accesos en un clic.</p></div>' +
-      '<span class="pill pill-purple">' + activeConns.length + ' ' + (activeConns.length === 1 ? 'LLM activo' : 'LLMs activos') + ' · ' + (mcp.tools_count || 23) + ' herramientas</span>' +
+      '<span class="pill pill-purple">' + activeConns.length + ' ' + (activeConns.length === 1 ? 'LLM activo' : 'LLMs activos') + ' · ' + (mcp.tools_count || 25) + ' herramientas</span>' +
       '</div>' +
       '<div class="editor-grid">' +
       '<div class="stack-sm">' +
@@ -1607,6 +1701,7 @@
       else if (state.view === 'orders') mainHtml = renderOrders();
       else if (state.view === 'refunds') mainHtml = renderRefunds();
       else if (state.view === 'finances') mainHtml = renderFinances(sd);
+      else if (state.view === 'reconciliation') mainHtml = renderReconciliation();
       else if (state.view === 'customers') mainHtml = renderCustomers();
       else if (state.view === 'marketing') mainHtml = renderMarketing(sd);
       else if (state.view === 'online_store') mainHtml = renderOnlineStore(sd);
@@ -1638,6 +1733,7 @@
       '<button type="button" class="nav-item ' + (state.view === 'refunds' ? 'active' : '') + '" data-nav="refunds"><span>Devoluciones</span>' + (pendingRefunds ? '<span class="pill pill-amber">' + pendingRefunds + '</span>' : '') + '</button>' +
       '</div>' +
       '<button type="button" class="nav-item ' + (state.view === 'finances' ? 'active' : '') + '" data-nav="finances"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 10c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.7-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1.1 1.7 2.5 1.7 2.5-.6 2.5-1.5"/></svg>Finanzas</span></button>' +
+      '<button type="button" class="nav-item ' + (state.view === 'reconciliation' ? 'active' : '') + '" data-nav="reconciliation"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Conciliación</span>' + (state.recData?.summary?.duplicate_alerts_count ? '<span class="pill pill-red">' + state.recData.summary.duplicate_alerts_count + '</span>' : '') + '</button>' +
       '<button type="button" class="nav-item ' + (state.view === 'customers' ? 'active' : '') + '" data-nav="customers"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>Clientes</span></button>' +
       '<button type="button" class="nav-item ' + (state.view === 'marketing' ? 'active' : '') + '" data-nav="marketing"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M7 14v5"/></svg>Marketing y SEO</span></button>' +
       '<div class="sb-sec">Canales de venta</div>' +
@@ -2632,6 +2728,73 @@
         }
       });
     }
+
+    // Conciliación Bancaria en Tiempo Real
+    const btnRunRec = document.getElementById('btnRunReconcile');
+    if (btnRunRec) {
+      btnRunRec.addEventListener('click', async () => {
+        btnRunRec.disabled = true;
+        try {
+          const r = await api('/merchants/me/reconciliation/run', { method: 'POST', body: '{}' });
+          state.recData = await api('/merchants/me/reconciliation/overview');
+          showToast('Cruce completado: ' + (r.auto_matched || 0) + ' conciliados');
+          render();
+        } catch (ex) {
+          showToast(ex.message);
+          btnRunRec.disabled = false;
+        }
+      });
+    }
+    const btnImpCsv = document.getElementById('btnImportBankCsv');
+    if (btnImpCsv) {
+      btnImpCsv.addEventListener('click', async () => {
+        const csv = (document.getElementById('recCsvInput')?.value || '').trim();
+        const default_bank = document.getElementById('recDefaultBank')?.value || 'BCP';
+        if (!csv) {
+          showToast('Pega el texto CSV de tu estado de cuenta');
+          return;
+        }
+        btnImpCsv.disabled = true;
+        try {
+          const r = await api('/merchants/me/reconciliation/statements/import', {
+            method: 'POST',
+            body: JSON.stringify({ csv, default_bank })
+          });
+          state.recData = await api('/merchants/me/reconciliation/overview');
+          showToast('Importados ' + (r.imported || 0) + ' abonos · ' + (r.reconciliation?.auto_matched || 0) + ' conciliados');
+          render();
+        } catch (ex) {
+          showToast(ex.message);
+          btnImpCsv.disabled = false;
+        }
+      });
+    }
+    document.querySelectorAll('[data-approve-vch]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const vid = b.getAttribute('data-approve-vch');
+        try {
+          await api('/merchants/me/reconciliation/vouchers/' + encodeURIComponent(vid) + '/approve', { method: 'POST', body: '{}' });
+          state.recData = await api('/merchants/me/reconciliation/overview');
+          showToast('Voucher aprobado y conciliado');
+          render();
+        } catch (ex) {
+          showToast(ex.message);
+        }
+      });
+    });
+    document.querySelectorAll('[data-reject-vch]').forEach((b) => {
+      b.addEventListener('click', async () => {
+        const vid = b.getAttribute('data-reject-vch');
+        try {
+          await api('/merchants/me/reconciliation/vouchers/' + encodeURIComponent(vid) + '/reject', { method: 'POST', body: '{}' });
+          state.recData = await api('/merchants/me/reconciliation/overview');
+          showToast('Voucher rechazado');
+          render();
+        } catch (ex) {
+          showToast(ex.message);
+        }
+      });
+    });
   }
 
   if (getSession()) void loadStudioData();

@@ -398,6 +398,53 @@ export interface MerchantMcpConnectorsResponse {
   recent_activity: MerchantMcpActivityItem[];
 }
 
+export interface ReconciliationOverviewResponse {
+  summary: {
+    matched_count: number;
+    auto_matched_count: number;
+    needs_review_count: number;
+    unmatched_count: number;
+    duplicate_alerts_count: number;
+    rejected_count: number;
+    reconciled_cents: number;
+    pending_cents: number;
+    bank_total_entries: number;
+    bank_matched_entries: number;
+    bank_unmatched_entries: number;
+    bank_total_cents: number;
+  };
+  vouchers: Array<{
+    id: string;
+    source: string;
+    channel: string;
+    amount_cents: number;
+    operation_ref: string | null;
+    security_code: string | null;
+    payer_name: string | null;
+    customer_phone: string | null;
+    order_id: string | null;
+    status: string;
+    confidence_score: number;
+    match_reason: string | null;
+    image_url?: string | null;
+    image_sha256?: string | null;
+    ocr_provider?: string | null;
+    created_at: string;
+  }>;
+  bank_entries: Array<{
+    id: string;
+    source: string;
+    bank_name: string;
+    channel: string;
+    amount_cents: number;
+    operation_ref: string | null;
+    payer_name: string | null;
+    description: string;
+    status: string;
+    occurred_at: string;
+  }>;
+}
+
 export const v3Api = {
   // Fase 3 · Tienda Agentic Commerce (Comercio T1–T6 & Pedidos O1–O3)
   getMyStore: () => apiRequest<MyStoreResponse>('/store/me'),
@@ -666,6 +713,52 @@ export const v3Api = {
       method: 'POST',
       body: JSON.stringify({ image_base64 })
     }),
+  reindexStoreSemanticSearch: () =>
+    apiRequest<{ indexed_count: number; model: string }>('/store/me/search/reindex', {
+      method: 'POST',
+      body: '{}'
+    }),
+
+  // Kuota v5.4 · Conciliación Bancaria en Tiempo Real (Vouchers WhatsApp ↔ Yape/Plin/Bancos)
+  getReconciliationOverview: () =>
+    apiRequest<ReconciliationOverviewResponse>('/merchants/me/reconciliation/overview'),
+  importBankStatement: (data: { csv?: string; default_bank?: string; entries?: Array<Record<string, unknown>> }) =>
+    apiRequest<{ imported: number; duplicates: number; skipped_rows: number; reconciliation: { auto_matched: number; needs_review: number; unmatched: number; settled_orders: string[] } | null }>(
+      '/merchants/me/reconciliation/statements/import',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  submitPaymentVoucher: (data: { raw_text?: string; channel?: 'YAPE' | 'PLIN' | 'BANK'; amount_soles?: number; operation_ref?: string; payer_name?: string; order_id?: string }) =>
+    apiRequest<{ voucher: Record<string, unknown>; duplicate_fraud_alert: boolean; reconciled_order_id: string | null }>(
+      '/merchants/me/reconciliation/vouchers',
+      { method: 'POST', body: JSON.stringify(data) }
+    ),
+  scanVoucherScreenshot: (data: { image_base64: string; caption?: string; amount_soles?: number; operation_ref?: string; order_id?: string }) =>
+    apiRequest<{
+      voucher: Record<string, unknown>;
+      duplicate_fraud_alert: boolean;
+      reconciled_order_id: string | null;
+      ocr_provider: string;
+      image_url: string | null;
+      image_sha256: string | null;
+    }>('/merchants/me/reconciliation/vouchers/scan', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  runReconciliation: () =>
+    apiRequest<{ auto_matched: number; needs_review: number; unmatched: number; settled_orders: string[] }>(
+      '/merchants/me/reconciliation/run',
+      { method: 'POST', body: '{}' }
+    ),
+  approveVoucher: (voucherId: string, entryId?: string) =>
+    apiRequest<{ ok: boolean; settled_order_id: string | null }>(
+      `/merchants/me/reconciliation/vouchers/${encodeURIComponent(voucherId)}/approve`,
+      { method: 'POST', body: JSON.stringify({ entry_id: entryId }) }
+    ),
+  rejectVoucher: (voucherId: string, reason?: string) =>
+    apiRequest<{ ok: boolean }>(
+      `/merchants/me/reconciliation/vouchers/${encodeURIComponent(voucherId)}/reject`,
+      { method: 'POST', body: JSON.stringify({ reason }) }
+    ),
 
   // Fase 4 · Cashback 2.5%
   getCashback: () => apiRequest<CashbackResponse>('/merchants/me/cashback'),

@@ -1051,6 +1051,12 @@ tr:last-child td { border-bottom: 0; }
   font-variant-numeric: tabular-nums;
   letter-spacing: -.02em;
 }
+.kpi-val-green { color: var(--green); }
+.kpi-val-red { color: #b91c1c; }
+.kpi-val-text { color: var(--text); }
+.rec-link { display: inline-block; margin-top: 3px; font-size: 11.5px; color: var(--primary); font-weight: 700; text-decoration: none; }
+.rec-link:hover { text-decoration: underline; }
+.card-sticky-top { align-self: start; }
 
 /* Delivery methods editor */
 .del-card {

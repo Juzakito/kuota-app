@@ -26,6 +26,7 @@ import {
 } from '../services/agenticCommerce.service.js';
 import { validateAndDebitAp2Mandate } from '../services/ap2Mandate.service.js';
 import { onStreamShutdown } from '../services/paymentEventsBus.js';
+import { hybridSemanticCatalogSearch } from '../services/semanticSearch.service.js';
 import { requestOrigin } from './store.routes.js';
 import { MCP_TOOLS, MUTATING_MCP_TOOLS, UCP_OPERATIONS } from './agent/mcpTools.js';
 import { isMerchantAdminOperation, recordMerchantMcpActivity, runMerchantAdminOperation, type ResolvedAgent } from './agent/merchantTools.js';
@@ -222,13 +223,6 @@ async function runAgentOperation(
         : null;
     const inStockOnly = args.in_stock_only !== false;
 
-    const filterBudgetStock = (list: any[]) =>
-      list.filter((p) => {
-        if (maxPriceCents !== null && Number(p.price_cents) > maxPriceCents) return false;
-        if (inStockOnly && p.available_stock !== null && Number(p.available_stock) <= 0) return false;
-        return true;
-      });
-
     if (slug) {
       const store = await getLiveStoreBySlug(slug);
       if (!store) return { status: 404, body: { error: { code: 'STORE_NOT_FOUND', message: 'Tienda no disponible.' } } };
@@ -236,13 +230,31 @@ async function runAgentOperation(
       if (agent.type === 'EXTERNAL' && agentsMode !== 'ALL') {
         return { status: 403, body: { error: { code: 'AGENTS_DISABLED', message: 'Esta tienda no expone su catálogo a agentes externos.' } } };
       }
-      const products = filterBudgetStock(
-        await getEnrichedStoreCatalog(String(store.merchant_id), { onlyVisible: true, forAgent: true, q, category, collection })
-      );
-      return { status: 200, body: { store_slug: store.slug, store_name: store.title, currency: 'PEN', prices_include_igv: true, products } };
+      const sem = await hybridSemanticCatalogSearch({
+        merchantIds: [String(store.merchant_id)],
+        query: q,
+        category,
+        collection,
+        maxPriceCents,
+        inStockOnly,
+        forAgent: true,
+        limit: 50
+      });
+      return {
+        status: 200,
+        body: {
+          store_slug: store.slug,
+          store_name: store.title,
+          currency: 'PEN',
+          prices_include_igv: true,
+          search_mode: sem.mode,
+          query_concepts: sem.query_concepts,
+          products: sem.items
+        }
+      };
     }
 
-    // Búsqueda abierta en todas las tiendas LIVE que aceptan agentes
+    // Búsqueda semántica vectorial híbrida abierta en todas las tiendas LIVE que aceptan agentes
     const stores = (await db
       .prepare(
         `SELECT ms.merchant_id, ms.slug, ms.title, mp.zone, mp.district, mp.category AS merchant_category
@@ -255,17 +267,43 @@ async function runAgentOperation(
       .all(agent.type)) as Array<Record<string, any>>;
 
     const zoneFilter = String(args.zona || args.zone || args.district || args.distrito || '').trim().toLowerCase();
-    const results: Array<Record<string, any>> = [];
-    for (const st of stores) {
-      if (zoneFilter && !`${st.zone || ''} ${st.district || ''}`.toLowerCase().includes(zoneFilter)) continue;
-      const products = filterBudgetStock(
-        await getEnrichedStoreCatalog(String(st.merchant_id), { onlyVisible: true, forAgent: true, q, category, collection })
-      );
-      for (const p of products) {
-        results.push({ store_slug: st.slug, store_name: st.title, merchant_category: st.merchant_category, zone: st.zone, district: st.district, ...p });
+    const eligibleStores = stores.filter((st) => !zoneFilter || `${st.zone || ''} ${st.district || ''}`.toLowerCase().includes(zoneFilter));
+    const storeByMerchant = new Map(eligibleStores.map((st) => [String(st.merchant_id), st]));
+
+    const sem = await hybridSemanticCatalogSearch({
+      merchantIds: eligibleStores.map((st) => String(st.merchant_id)),
+      query: q,
+      category,
+      collection,
+      maxPriceCents,
+      inStockOnly,
+      forAgent: true,
+      limit: 50
+    });
+
+    const results = sem.items.map((p) => {
+      const st = storeByMerchant.get(p.merchant_id);
+      return {
+        store_slug: st?.slug ?? null,
+        store_name: st?.title ?? null,
+        merchant_category: st?.merchant_category ?? null,
+        zone: st?.zone ?? null,
+        district: st?.district ?? null,
+        ...p
+      };
+    });
+
+    return {
+      status: 200,
+      body: {
+        currency: 'PEN',
+        prices_include_igv: true,
+        search_mode: sem.mode,
+        query_concepts: sem.query_concepts,
+        count: results.length,
+        products: results
       }
-    }
-    return { status: 200, body: { currency: 'PEN', prices_include_igv: true, count: results.length, products: results.slice(0, 50) } };
+    };
   }
 
   // ── Grafo con estado multi-turno (UCP / Alter-style Checkout Sessions) ────
@@ -748,9 +786,11 @@ async function runAgentOperation(
                     ? `Subió foto (${Math.round(Number(b.bytes || 0) / 1024)} KB)${b.attached_product_id ? ` a ${b.attached_product_id}` : ''}`
                     : op === 'merchant_update_order_status' && b.order?.id
                       ? `Pedido ${b.order.id} → ${b.order.status}`
-                      : op === 'merchant_upsert_store' && b.slug
-                        ? `Actualizó tienda /t/${b.slug}`
-                        : `Ejecutó ${op}`;
+                      : op === 'merchant_import_bank_statement'
+                        ? `Extracto bancario: ${b.imported ?? 0} abonos (${b.reconciliation?.auto_matched ?? 0} conciliados)`
+                        : op === 'merchant_upsert_store' && b.slug
+                          ? `Actualizó tienda /t/${b.slug}`
+                          : `Ejecutó ${op}`;
         await recordMerchantMcpActivity({
           merchantId: agent.merchantId,
           connectorId: agent.connectorId,
@@ -772,7 +812,7 @@ wellKnownUcpRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   res.json({
     protocol: 'ucp/2026-01',
-    version: '5.3.0',
+    version: '5.5.0',
     platform: 'Kuota Agentic Commerce',
     country: 'PE',
     currency: 'PEN',
@@ -785,6 +825,9 @@ wellKnownUcpRouter.get('/', (req, res) => {
       mcp_oauth21_login: true,
       mcp_bulk_catalog: true,
       mcp_media_upload: true,
+      semantic_vector_search: true,
+      realtime_bank_reconciliation: true,
+      whatsapp_voucher_vision_ocr: true,
       mcp_idempotency: true,
       ap2_delegated_mandates: true,
       whatsapp_merchant_approval: true,
@@ -1045,7 +1088,7 @@ mcpRouter.get('/', (req, res) => {
   res.setHeader('MCP-Protocol-Version', '2025-06-18');
   res.json({
     server: 'kuota-agentic-commerce-mcp',
-    version: '5.3.0',
+    version: '5.5.0',
     protocolVersion: '2025-06-18',
     transport: 'streamable-http',
     oauth21: true,
@@ -1089,7 +1132,7 @@ async function handleMcpRpcItem(
             resources: { listChanged: false },
             prompts: { listChanged: false }
           },
-          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.3.0' },
+          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.5.0' },
           instructions:
             'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, completar checkouts (360 Pay o mandatos AP2) y, tras iniciar sesión con tu cuenta de comercio por OAuth 2.1 (/mcp/store), crear, editar o eliminar productos y gestionar pedidos de tu tienda directamente desde cualquier LLM.'
         }
@@ -1145,7 +1188,7 @@ async function handleMcpRpcItem(
                 mimeType: 'application/json',
                 text: JSON.stringify({
                   protocol: 'ucp/2026-01',
-                  version: '5.3.0',
+                  version: '5.5.0',
                   platform: 'Kuota Agentic Commerce',
                   country: 'PE',
                   currency: 'PEN',

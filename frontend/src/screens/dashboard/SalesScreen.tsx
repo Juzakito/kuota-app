@@ -26,6 +26,7 @@ import { exportOrShareImageDataUrl, exportOrShareTextFile } from '../../plugins/
 import { buildThermalTicket58mmHtml, renderReceiptPngDataUrl } from '../../lib/receiptCanvas';
 import { hapticLight, hapticSuccess } from '../../lib/haptics';
 import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
+import { ReconciliationPanel } from '../../components/v3/ReconciliationPanel';
 import {
   Ban,
   BarChart3,
@@ -56,7 +57,7 @@ import {
 interface SalesScreenProps {
   onOpenFormalize?: () => void;
   onOpenPosList?: () => void;
-  initialSubTab?: 'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones';
+  initialSubTab?: 'movimientos' | 'pedidos' | 'conciliacion' | 'boletas' | 'catalogo' | 'liquidaciones';
   /** V6 → V2: abre directamente el modal de detalle de una venta validada. */
   initialSaleId?: string | null;
   onConsumeInitialSale?: () => void;
@@ -110,7 +111,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const toast = useToast();
   const reduced = useReducedMotion();
   const scope = getMerchantId() || 'anon';
-  const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'conciliacion' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [summary, setSummary] = useState<any>(() => readSwr('sales_summary_month', scope));
   const [summaryError, setSummaryError] = useState(false);
@@ -436,6 +437,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         {[
           { id: 'movimientos', label: 'Ventas' },
           { id: 'pedidos', label: 'Pedidos' },
+          { id: 'conciliacion', label: 'Conciliación' },
           { id: 'boletas', label: 'Boletas' },
           { id: 'catalogo', label: 'Catálogo' },
           { id: 'liquidaciones', label: 'Abonos' }
@@ -457,6 +459,9 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 
       {/* ── O1–O3 · Pedidos de Tienda, WhatsApp y Agentes IA ────────────────────────────── */}
       {subTab === 'pedidos' && <StoreOrdersPanel />}
+
+      {/* ── v5.5 · Conciliación Bancaria en Tiempo Real + Capturas IA ───────────────────── */}
+      {subTab === 'conciliacion' && <ReconciliationPanel />}
 
       {/* ── V1 · Movimientos y conciliación ─────────────────────────────────────────────── */}
       {subTab === 'movimientos' && summary && (

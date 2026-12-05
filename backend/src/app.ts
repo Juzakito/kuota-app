@@ -15,6 +15,7 @@ import { payPageRouter } from './routes/payPage.routes.js';
 import { cashierPageRouter, cashierPublicApiRouter } from './routes/cashierPage.routes.js';
 import { fiadoExpensesRouter } from './routes/fiadoExpenses.routes.js';
 import { merchantErpRouter } from './routes/merchantErp.routes.js';
+import { reconciliationRouter } from './routes/reconciliation.routes.js';
 import { devRouter } from './routes/dev.routes.js';
 import { legalRouter } from './routes/legal.routes.js';
 import { seoRouter } from './routes/seo.routes.js';
@@ -78,6 +79,8 @@ export async function createApp() {
     if (
       req.path.endsWith('/avatar') ||
       req.path.startsWith('/api/v1/store/me') ||
+      req.path.startsWith('/api/v1/merchants/me/reconciliation') ||
+      req.path.startsWith('/api/v1/agent/webhook') ||
       req.path === '/mcp/store' ||
       req.path === '/mcp/merchant' ||
       req.path === '/mcp' ||
@@ -91,7 +94,7 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 28);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 29);
   const apkDownloadUrl =
     (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases/latest';
 
@@ -128,6 +131,7 @@ export async function createApp() {
   app.use('/api/v1/merchants/me', merchantRouter);
   app.use('/api/v1/merchants/me', fiadoExpensesRouter);
   app.use('/api/v1/merchants/me', merchantErpRouter);
+  app.use('/api/v1/merchants/me/reconciliation', reconciliationRouter);
   app.use('/api/v1/merchants/me', phase4Router);
   app.use('/api/v1/store', storeRouter);
   app.use('/api/v1/ucp', ucpRouter);
@@ -161,7 +165,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '5.3.0',
+      version: '5.5.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,
@@ -208,14 +212,22 @@ export async function createApp() {
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '5.3.0',
+      version: '5.5.0',
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,
-        mcp: { protocol: '2025-06-18', transport: 'streamable-http', tools: 23, oauth21: true }
+        mcp: {
+          protocol: '2025-06-18',
+          transport: 'streamable-http',
+          tools: 25,
+          oauth21: true,
+          semantic_search: 'hybrid_vector_fts',
+          realtime_reconciliation: true,
+          voucher_vision_ocr: true
+        }
       },
       uptime_sec: Math.round(process.uptime()),
       timestamp: new Date().toISOString()

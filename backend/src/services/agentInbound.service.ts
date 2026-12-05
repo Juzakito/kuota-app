@@ -2,11 +2,14 @@
 // cerebro IA, catálogo/stock y pedidos. Extraído de routes/agent.routes.ts en v4.7.
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
+import { decryptSecret } from '../security/crypto.js';
 import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
 import { createAgenticOrder, getEnrichedStoreCatalog, transitionAgenticOrder } from '../services/agenticCommerce.service.js';
 import { evaluateBusinessHours, evaluateContactPolicy, generateAgentDecision } from '../services/agentBrain.service.js';
+import { ingestPaymentVoucher, parseWhatsAppVoucherText } from '../services/reconciliation.service.js';
+import { analyzeVoucherScreenshot, type IncomingVoucherMedia } from '../services/voucherVision.service.js';
 import {
   merchantMetaCreds,
   sendMerchantWhatsAppImage,
@@ -26,6 +29,7 @@ export type IncomingWhatsAppMessage = {
   text: string;
   buttonReplyId?: string;
   sourceProvider?: 'OPENWA' | 'META_WHATSAPP';
+  media?: IncomingVoucherMedia;
 };
 
 export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, origin = 'https://kuota-app-production.up.railway.app'): Promise<Record<string, unknown>> {
@@ -150,7 +154,9 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
 
   const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
 
-  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos)
+  // Escudo Personales vs. Clientes (no consume cuota mensual ni responde a familia/amigos, pero siempre admite vouchers/capturas de pago)
+  const preParsedVoucher = parseWhatsAppVoucherText(msg.text);
+  const hasIncomingImage = msg.media?.kind === 'image';
   const contactPolicy = evaluateContactPolicy({
     cfg,
     customerPhone9: msg.customerPhone,
@@ -160,7 +166,7 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     existingContactType: conv?.contact_type ?? null,
     catalog
   });
-  if (!contactPolicy.allow) {
+  if (!contactPolicy.allow && !preParsedVoucher.isVoucher && !hasIncomingImage) {
     return {
       customer_phone: customerE164,
       status: 'IGNORED_PERSONAL',
@@ -221,7 +227,139 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
        VALUES (?, ?, 'CUSTOMER', ?, ?, 'RECEIVED', ?, ?)`
     )
-    .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text, msg.wamid ?? null, inboundProvider, ts);
+    .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text || '[Captura de pantalla enviada]', msg.wamid ?? null, inboundProvider, ts);
+
+  // Kuota v5.5 · OCR Multimodal (Visión IA + SHA-256 anti-fraude) para capturas de pantalla de vouchers por WhatsApp
+  if (msg.media?.kind === 'image') {
+    const openWaKey =
+      (cfg.openwa_api_key_enc ? decryptSecret(String(cfg.openwa_api_key_enc)) : null) ||
+      (process.env.OPENWA_API_KEY || '').trim() ||
+      null;
+    const vision = await analyzeVoucherScreenshot({
+      merchantId: String(merchant.id),
+      origin,
+      media: msg.media,
+      caption: msg.text,
+      agentConfig: cfg,
+      metaAccessToken: creds?.accessToken ?? null,
+      openWaApiKey: openWaKey
+    });
+
+    if (vision.isVoucher && vision.amountCents && vision.amountCents >= 100) {
+      const rec = await ingestPaymentVoucher({
+        merchantId: String(merchant.id),
+        source: 'WHATSAPP',
+        rawText: vision.summaryText,
+        channel: vision.channel,
+        amountCents: vision.amountCents,
+        operationRef: vision.operationRef,
+        securityCode: vision.securityCode,
+        payerName: vision.payerName || msg.customerName,
+        customerPhone: msg.customerPhone,
+        orderId: vision.orderIdHint,
+        conversationId: String(conv.id),
+        imageUrl: vision.imageUrl,
+        imageSha256: vision.imageSha256,
+        ocrProvider: vision.provider,
+        ocrRawJson: vision.rawExtractedJson
+      });
+
+      const amtLabel = formatSoles(vision.amountCents);
+      const refTag = rec.voucher.operation_ref ? ` (Ref: ${rec.voucher.operation_ref})` : '';
+      const vReply = rec.duplicate_fraud_alert
+        ? `Alerta: esta captura de pago por ${amtLabel}${refTag} ya fue registrada anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
+        : rec.voucher.status === 'AUTO_MATCHED'
+          ? `Captura verificada automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
+          : `Recibimos tu captura de pago por ${amtLabel}${refTag}. En cuanto figure el abono en ${vision.bankName} se validará automáticamente.`;
+
+      const outMsgId = 'amsg_' + uuidv4().substring(0, 10);
+      const sent = await sendMerchantWhatsAppText(cfg, customerE164, vReply);
+      await db
+        .prepare(
+          `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+           VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+        )
+        .run(outMsgId, conv.id, vReply, sent.message_id ?? null, sent.delivered ? 'SENT' : 'PENDING', sent.provider, nowIso());
+
+      return {
+        conversation_id: conv.id,
+        status: 'WHATSAPP_VOUCHER_IMAGE_PROCESSED',
+        ocr_provider: vision.provider,
+        image_url: vision.imageUrl,
+        image_sha256: vision.imageSha256,
+        voucher: rec.voucher,
+        duplicate_fraud_alert: rec.duplicate_fraud_alert,
+        reconciled_order_id: rec.reconciled_order_id,
+        reply: vReply,
+        delivery_provider: sent.provider
+      };
+    }
+
+    // Imagen recibida sin monto legible: pedir confirmación breve sin dejar al cliente sin respuesta
+    if (!msg.text.trim()) {
+      const askReply = 'Recibimos tu imagen. Si es una captura de Yape, Plin o transferencia, indícanos el monto y el código de seguridad o nro. de operación para validarlo al instante.';
+      const sent = await sendMerchantWhatsAppText(cfg, customerE164, askReply);
+      await db
+        .prepare(
+          `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+           VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+        )
+        .run('amsg_' + uuidv4().substring(0, 10), conv.id, askReply, sent.message_id ?? null, sent.delivered ? 'SENT' : 'PENDING', sent.provider, nowIso());
+      return {
+        conversation_id: conv.id,
+        status: 'WHATSAPP_IMAGE_NEEDS_DETAILS',
+        ocr_provider: vision.provider,
+        image_url: vision.imageUrl,
+        image_sha256: vision.imageSha256,
+        reply: askReply,
+        delivery_provider: sent.provider
+      };
+    }
+  }
+
+  // Kuota v5.4 · Captura y conciliación automática en tiempo real de vouchers enviados por WhatsApp
+  const parsedVoucher = parseWhatsAppVoucherText(msg.text);
+  if (parsedVoucher.isVoucher && parsedVoucher.amountCents && parsedVoucher.amountCents >= 100) {
+    const rec = await ingestPaymentVoucher({
+      merchantId: String(merchant.id),
+      source: 'WHATSAPP',
+      rawText: msg.text,
+      channel: parsedVoucher.channel,
+      amountCents: parsedVoucher.amountCents,
+      operationRef: parsedVoucher.operationRef,
+      securityCode: parsedVoucher.securityCode,
+      payerName: parsedVoucher.payerName || msg.customerName,
+      customerPhone: msg.customerPhone,
+      orderId: parsedVoucher.orderIdHint,
+      conversationId: String(conv.id)
+    });
+    const amtLabel = formatSoles(parsedVoucher.amountCents);
+    const refTag = rec.voucher.operation_ref ? ` (Ref: ${rec.voucher.operation_ref})` : '';
+    const vReply = rec.duplicate_fraud_alert
+      ? `Este comprobante por ${amtLabel}${refTag} ya fue registrado anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
+      : rec.voucher.status === 'AUTO_MATCHED'
+        ? `Pago verificado automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
+        : `Recibimos tu comprobante de ${amtLabel}${refTag}. En cuanto figure el abono en ${parsedVoucher.bankName} se validará automáticamente.`;
+
+    const outMsgId = 'amsg_' + uuidv4().substring(0, 10);
+    const sent = await sendMerchantWhatsAppText(cfg, customerE164, vReply);
+    await db
+      .prepare(
+        `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
+         VALUES (?, ?, 'AGENT', ?, ?, ?, ?, ?)`
+      )
+      .run(outMsgId, conv.id, vReply, sent.message_id ?? null, sent.delivered ? 'SENT' : 'PENDING', sent.provider, nowIso());
+
+    return {
+      conversation_id: conv.id,
+      status: 'WHATSAPP_VOUCHER_PROCESSED',
+      voucher: rec.voucher,
+      duplicate_fraud_alert: rec.duplicate_fraud_alert,
+      reconciled_order_id: rec.reconciled_order_id,
+      reply: vReply,
+      delivery_provider: sent.provider
+    };
+  }
 
   // Resolver respuestas numéricas (1, 2, 3) del menú interactivo OpenWA usando last_options_json
   let resolvedButtonReplyId = msg.buttonReplyId;

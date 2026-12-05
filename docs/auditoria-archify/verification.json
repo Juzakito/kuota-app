@@ -1,8 +1,8 @@
 {
-  "generado": "2026-12-04 22:35 UTC",
+  "generado": "2026-12-05 02:46 UTC",
   "version_app": "v4.7.0",
   "fecha_version": "2026-12-03",
-  "endpoints_en_codigo": 304,
+  "endpoints_en_codigo": 315,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
@@ -25,9 +25,10 @@
     "paymentLink.routes.ts": 15,
     "provider.routes.ts": 25,
     "providerPayments.routes.ts": 1,
-    "public.routes.ts": 4,
+    "public.routes.ts": 5,
+    "reconciliation.routes.ts": 7,
     "seo.routes.ts": 8,
-    "store.routes.ts": 31,
+    "store.routes.ts": 34,
     "storePage.routes.ts": 3,
     "studioPage.routes.ts": 1,
     "webhook.routes.ts": 6
@@ -37,7 +38,7 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 52,
+  "migraciones": 55,
   "pruebas_backend": 15,
   "pruebas_frontend": 1,
   "hallazgos": [

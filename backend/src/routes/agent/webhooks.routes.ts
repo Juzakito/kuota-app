@@ -152,12 +152,27 @@ agentWebhooksRouter.post('/webhook/openwa', agentWebhookLimiter, async (req, res
     }
     const rawSender = data.senderPhone || data.contact?.phone || data.from || data.chatId || '';
     const customer9 = cleanPhone(String(rawSender).split('@')[0]);
-    const text = String(data.body || data.button?.text || '').trim();
+    const caption = String(data.caption || '').trim();
+    const text = String(data.body || caption || data.button?.text || '').trim();
     const buttonReplyId = typeof data.button?.id === 'string' ? data.button.id : undefined;
     const wamid = typeof data.id === 'string' && data.id.trim() ? data.id.trim().slice(0, 120) : undefined;
     const customerName = String(data.contact?.pushName || data.contact?.name || data.pushName || 'Cliente WhatsApp').slice(0, 80);
 
-    if (customer9.length !== 9 || !text) {
+    const isImageMsg =
+      data.type === 'image' ||
+      data.hasMedia === true ||
+      Boolean(data.media?.data || data.mediaBase64 || data.mediaUrl || data.media?.url);
+    const media = isImageMsg
+      ? {
+          kind: 'image' as const,
+          base64: typeof data.media?.data === 'string' ? data.media.data : typeof data.mediaBase64 === 'string' ? data.mediaBase64 : undefined,
+          mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : typeof data.media?.url === 'string' ? data.media.url : undefined,
+          mimeType: typeof data.media?.mimetype === 'string' ? data.media.mimetype : typeof data.mimetype === 'string' ? data.mimetype : undefined,
+          caption: caption || text || undefined
+        }
+      : undefined;
+
+    if (customer9.length !== 9 || (!text && !media)) {
       return res.status(200).json({ received: true, event, ignored: true, reason: 'NON_PERU_OR_EMPTY' });
     }
 
@@ -170,7 +185,8 @@ agentWebhooksRouter.post('/webhook/openwa', agentWebhookLimiter, async (req, res
         customerName,
         text: text.slice(0, 1000),
         buttonReplyId,
-        sourceProvider: 'OPENWA'
+        sourceProvider: 'OPENWA',
+        media
       },
       requestOrigin(req)
     );
@@ -225,10 +241,29 @@ agentWebhooksRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, r
         }
         for (const m of Array.isArray(val?.messages) ? val.messages : []) {
           const buttonReplyId = typeof m?.interactive?.button_reply?.id === 'string' ? m.interactive.button_reply.id : undefined;
-          const text = String(m?.text?.body || m?.button?.text || m?.interactive?.button_reply?.title || m?.interactive?.list_reply?.title || '').trim();
+          const imgCaption = typeof m?.image?.caption === 'string' ? m.image.caption.trim() : '';
+          const text = String(
+            m?.text?.body ||
+            imgCaption ||
+            m?.button?.text ||
+            m?.interactive?.button_reply?.title ||
+            m?.interactive?.list_reply?.title ||
+            ''
+          ).trim();
           const from = cleanPhone(m?.from);
           const wamid = typeof m?.id === 'string' && m.id.trim() ? m.id.trim().slice(0, 120) : undefined;
-          if (from.length === 9 && text) {
+          const media =
+            m?.type === 'image' && (m?.image?.id || m?.image?.base64)
+              ? {
+                  kind: 'image' as const,
+                  metaMediaId: typeof m.image.id === 'string' ? m.image.id : undefined,
+                  base64: typeof m.image.base64 === 'string' ? m.image.base64 : undefined,
+                  mimeType: typeof m.image.mime_type === 'string' ? m.image.mime_type : undefined,
+                  caption: imgCaption || undefined,
+                  externalSha256: typeof m.image.sha256 === 'string' ? m.image.sha256 : undefined
+                }
+              : undefined;
+          if (from.length === 9 && (text || media)) {
             incoming.push({
               wamid,
               metaPhoneNumberId,
@@ -236,7 +271,8 @@ agentWebhooksRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, r
               customerPhone: from,
               customerName: (contacts[String(m.from)] || 'Cliente WhatsApp').slice(0, 80),
               text: text.slice(0, 1000),
-              buttonReplyId
+              buttonReplyId,
+              media
             });
           }
         }
@@ -286,8 +322,9 @@ agentWebhooksRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (r
   const cfg = await ensureConfig(merchant.id);
   const phone = cleanPhone(req.body?.customer_phone || '911223344');
   const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 500) : '';
-  if (phone.length !== 9 || !text) {
-    return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y el mensaje de prueba.');
+  const imageBase64 = typeof req.body?.image_base64 === 'string' && req.body.image_base64.trim() ? req.body.image_base64.trim() : undefined;
+  if (phone.length !== 9 || (!text && !imageBase64)) {
+    return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y un mensaje o captura de prueba.');
   }
   const result = await processIncomingWhatsAppMessage(
     {
@@ -296,7 +333,8 @@ agentWebhooksRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (r
       merchantIdHint: merchant.id,
       customerPhone: phone,
       customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente Prueba',
-      text
+      text,
+      media: imageBase64 ? { kind: 'image', base64: imageBase64, caption: text || undefined } : undefined
     },
     requestOrigin(req)
   );
