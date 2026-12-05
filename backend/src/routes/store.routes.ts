@@ -46,11 +46,17 @@ export function slugifyStoreName(input: string, fallbackSuffix = 'tienda'): stri
 /** Sanitiza HTML enriquecido del editor de productos (solo etiquetas seguras de formato; sin scripts/eventos). */
 export function sanitizeRichHtml(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) return '';
-  let out = raw.slice(0, 8000);
-  out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*>[\s\S]*?<\/\1>/gi, '');
-  out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*\/?>/gi, '');
-  out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
-  out = out.replace(/javascript\s*:/gi, '');
+  let out = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, 8000);
+  out = out.replace(/<!--[\s\S]*?-->/g, '');
+  // Bucle defensivo contra etiquetas anidadas como <scr<script>ipt>
+  let prev = '';
+  for (let pass = 0; pass < 4 && out !== prev; pass++) {
+    prev = out;
+    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*>[\s\S]*?<\/\1>/gi, '');
+    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*\/?>/gi, '');
+    out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    out = out.replace(/(?:javascript|vbscript|data)\s*:/gi, '');
+  }
   // Permitir solo etiquetas seguras de texto enriquecido
   out = out.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (match, tagRaw: string, attrs: string) => {
     const tag = tagRaw.toLowerCase();
@@ -59,8 +65,8 @@ export function sanitizeRichHtml(raw: unknown): string {
     if (match.startsWith('</')) return `</${tag}>`;
     if (tag === 'br') return '<br>';
     if (tag === 'a') {
-      const hrefMatch = attrs.match(/href\s*=\s*(?:"(https?:\/\/[^"]+)"|'(https?:\/\/[^']+)')/i);
-      const href = hrefMatch?.[1] || hrefMatch?.[2];
+      const hrefMatch = attrs.match(/href\s*=\s*(?:"(https?:\/\/[^"\s<>]+)"|'(https?:\/\/[^'\s<>]+)')/i);
+      const href = (hrefMatch?.[1] || hrefMatch?.[2] || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
       return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">` : '<a>';
     }
     const alignMatch = attrs.match(/text-align\s*:\s*(left|center|right)/i);
@@ -856,7 +862,6 @@ storeRouter.post('/me/products/:productId/suggest-description', async (req, res)
 storeRouter.get('/me/delivery', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const methods = await ensureDefaultDeliveryMethods(String(merchant.id));
-  emitMerchantSync(String(merchant.id), 'delivery', 'delivery.updated', null, syncSource(req));
   res.json({ methods });
 });
 

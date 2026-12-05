@@ -40,6 +40,9 @@ let pgBridgeActive = false;
 let pgBridgeStopped = true;
 let pgReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let pgReconnectDelayMs = 2000;
+const MAX_PG_NOTIFY_QUEUE = 200;
+let pgNotifyQueue: string[] = [];
+let pgNotifyDraining = false;
 
 function recordLocalSync(merchantId: string, ev: MerchantSyncEvent) {
   if (!syncVersions.has(merchantId) && syncVersions.size >= MAX_SYNC_STATES) {
@@ -53,13 +56,36 @@ function recordLocalSync(merchantId: string, ev: MerchantSyncEvent) {
   return nextEv;
 }
 
+function drainPgNotifyQueue() {
+  if (pgNotifyDraining || !pgBridgeActive || !pgListenerClient) return;
+  pgNotifyDraining = true;
+  void (async () => {
+    try {
+      // Serializar pg_notify sobre pgListenerClient evita llamadas concurrentes a client.query()
+      // (DeprecationWarning que será error en pg@9).
+      while (pgNotifyQueue.length > 0 && pgBridgeActive && pgListenerClient) {
+        const raw = pgNotifyQueue.shift()!;
+        const client = pgListenerClient;
+        await client.query('SELECT pg_notify($1, $2)', [PG_CHANNEL, raw]);
+      }
+    } catch {
+      /* el evento local ya fue entregado; la reconexión del listener se encarga si cayó */
+    } finally {
+      pgNotifyDraining = false;
+      if (pgNotifyQueue.length > 0 && pgBridgeActive && pgListenerClient) {
+        drainPgNotifyQueue();
+      }
+    }
+  })();
+}
+
 function publishToPgBridge(env: BridgeEnvelope) {
   if (!pgBridgeActive || !pgListenerClient) return;
   const raw = JSON.stringify(env);
   if (Buffer.byteLength(raw, 'utf8') > 7400) return; // límite NOTIFY PostgreSQL = 8000 bytes
-  pgListenerClient.query('SELECT pg_notify($1, $2)', [PG_CHANNEL, raw]).catch(() => {
-    /* el evento local ya fue entregado; la reconexión del listener se encarga si cayó */
-  });
+  if (pgNotifyQueue.length >= MAX_PG_NOTIFY_QUEUE) pgNotifyQueue.shift();
+  pgNotifyQueue.push(raw);
+  drainPgNotifyQueue();
 }
 
 async function connectPgListener(databaseUrl: string) {
@@ -106,6 +132,7 @@ async function connectPgListener(databaseUrl: string) {
 function scheduleReconnect(databaseUrl: string) {
   if (pgBridgeStopped || pgReconnectTimer) return;
   pgBridgeActive = false;
+  pgNotifyQueue = [];
   const old = pgListenerClient;
   pgListenerClient = null;
   if (old) old.end().catch(() => {});
@@ -129,6 +156,7 @@ export async function startRealtimeEventBridge(): Promise<void> {
 export async function stopRealtimeEventBridge(): Promise<void> {
   pgBridgeStopped = true;
   pgBridgeActive = false;
+  pgNotifyQueue = [];
   if (pgReconnectTimer) {
     clearTimeout(pgReconnectTimer);
     pgReconnectTimer = null;

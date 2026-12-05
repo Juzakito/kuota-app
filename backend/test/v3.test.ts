@@ -1570,7 +1570,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '4.7.0');
+    assert.equal(h.body.version, '5.3.0');
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -1891,12 +1891,27 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
   });
 
   test('v4.9 · Kuota Store Studio de escritorio (/studio): colecciones, editor enriquecido, producto oculto por enlace directo y variables visuales en /t/:slug', async () => {
-    // 1. La consola web de escritorio /studio responde 200 HTML con CSP same-origin
+    // 1. La consola web de escritorio /studio responde 200 HTML con CSP estricta (sin unsafe-inline) y assets estáticos
     const studioRes = await fetch(`${origin}/studio`);
     assert.equal(studioRes.status, 200);
+    const studioCsp = String(studioRes.headers.get('content-security-policy') || '');
+    assert.ok(studioCsp.includes("script-src 'self'"), 'CSP debe usar script-src self');
+    assert.ok(!studioCsp.includes('unsafe-inline'), 'CSP de /studio no debe permitir unsafe-inline');
     const studioHtml = await studioRes.text();
     assert.ok(studioHtml.includes('Kuota Studio'));
-    assert.ok(studioHtml.includes('/store/me'));
+    assert.ok(studioHtml.includes('/studio/assets/studio.css'));
+    assert.ok(studioHtml.includes('/studio/assets/studio.js'));
+
+    const studioCssRes = await fetch(`${origin}/studio/assets/studio.css`);
+    assert.equal(studioCssRes.status, 200);
+    const studioCss = await studioCssRes.text();
+
+    const studioJsRes = await fetch(`${origin}/studio/assets/studio.js`);
+    assert.equal(studioJsRes.status, 200);
+    const studioJs = await studioJsRes.text();
+    assert.ok(studioJs.includes('/store/me'));
+    assert.ok(studioJs.includes('/store/me/media'));
+    assert.ok(studioJs.includes('/auth/token/refresh'));
 
     // 2. GET /robots.txt excluye /studio
     const robots = await (await fetch(`${origin}/robots.txt`)).text();
@@ -2000,16 +2015,12 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(pageHtml.includes('Invierno Lima'));
     assert.ok(pageHtml.includes('ANA-ALP-01'));
     assert.ok(!pageHtml.includes('Pack VIP Privado'));
-    // Validar que los bloques <script> de /studio y /t/:slug compilan sin SyntaxError
-    for (const [label, html] of [
-      ['/studio', studioHtml],
-      ['/t/:slug', pageHtml]
-    ] as const) {
-      const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-      assert.ok(scripts.length >= 1, `${label} debe tener script`);
-      for (const m of scripts) {
-        assert.doesNotThrow(() => new Function(m[1]), `${label} script debe ser JS válido`);
-      }
+    // Validar que studio.js y los bloques <script> de /t/:slug compilan sin SyntaxError
+    assert.doesNotThrow(() => new Function(studioJs), '/studio/assets/studio.js debe ser JS válido');
+    const pageScripts = [...pageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
+    assert.ok(pageScripts.length >= 1, '/t/:slug debe tener script');
+    for (const m of pageScripts) {
+      assert.doesNotThrow(() => new Function(m[1]), '/t/:slug script debe ser JS válido');
     }
 
     // Enlace directo ?p=hiddenId sí incluye el producto oculto
@@ -2026,12 +2037,12 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     // 8. Tipografía oficial Kuota (Plus Jakarta Sans + Inter servidas desde /fonts), paleta oficial Kuota (#00248b / #f9f9ff), animaciones y sin emojis en /studio
     assert.ok(studioHtml.includes('/fonts/kuota-fonts.css'));
-    assert.ok(studioHtml.includes('#00248b'));
-    assert.ok(studioHtml.includes('#f9f9ff'));
-    assert.ok(studioHtml.includes('Plus Jakarta Sans'));
-    assert.ok(studioHtml.includes('fadeSlideUp'));
-    assert.ok(!studioHtml.includes('#5b46f6'));
-    assert.ok(!studioHtml.includes('👋'));
+    assert.ok(studioCss.includes('#00248b'));
+    assert.ok(studioCss.includes('#f9f9ff'));
+    assert.ok(studioCss.includes('Plus Jakarta Sans'));
+    assert.ok(studioCss.includes('fadeSlideUp'));
+    assert.ok(!studioCss.includes('#5b46f6'));
+    assert.ok(!studioHtml.includes('👋') && !studioJs.includes('👋'));
 
     // Verificar que las fuentes oficiales de Kuota se sirven con HTTP 200 y font/woff2
     const fontCss = await fetch(`${origin}/fonts/kuota-fonts.css`);
@@ -3182,10 +3193,138 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(okRevAll.status, 200);
     assert.ok(okRevAll.body.revoked_count >= 1);
 
-    // 7. Kuota Studio (/studio) incluye el Centro de Control Agentes IA · MCP
-    const studioHtml = await (await fetch(`${origin}/studio`)).text();
-    assert.ok(studioHtml.includes('data-nav="mcp_agents"'));
-    assert.ok(studioHtml.includes('merchant_bulk_upsert_products'));
-    assert.ok(studioHtml.includes('btnRevokeAllMcp'));
+    // 7. Kuota Studio (/studio) incluye el Centro de Control Agentes IA · MCP en su bundle estático
+    const studioJs = await (await fetch(`${origin}/studio/assets/studio.js`)).text();
+    assert.ok(studioJs.includes('data-nav="mcp_agents"'));
+    assert.ok(studioJs.includes('merchant_bulk_upsert_products'));
+    assert.ok(studioJs.includes('btnRevokeAllMcp'));
+  });
+
+  test('v5.4 · Sesiones concurrentes App móvil + Kuota Studio, refresh con access_token, exención 426 y GET /delivery sin evento fantasma', async () => {
+    const prevReqTok = process.env.KUOTA_REQUIRE_MERCHANT_TOKEN;
+    process.env.KUOTA_REQUIRE_MERCHANT_TOKEN = '1';
+    try {
+    const mobileDev1 = `mobile_conc_1_${Date.now()}`;
+    const mobileDev2 = `mobile_conc_2_${Date.now()}`;
+    const studioDev1 = `studio-conc1-${Date.now().toString(36)}`;
+    const studioDev2 = `studio-conc2-${Date.now().toString(36)}`;
+    const concPhone = '948811223';
+
+    const concMerchant = await createMerchant({
+      dni: '74881122',
+      phone: concPhone,
+      fullName: 'Lucia Concurrente',
+      businessName: 'Tienda Sync Lima',
+      deviceId: mobileDev1,
+      pin: PIN
+    });
+
+    // 1. Login móvil #1
+    const m1 = await call('POST', '/auth/sessions', {
+      phone: `+51${concPhone}`,
+      pin: PIN,
+      device_id: mobileDev1,
+      device_label: 'Android POS 1'
+    });
+    assert.equal(m1.status, 201);
+    assert.equal(m1.body.merchant_id, concMerchant.id);
+    const m1Headers = {
+      'X-Merchant-Id': m1.body.merchant_id,
+      'X-Merchant-Token': m1.body.identity_token,
+      'X-Device-Id': mobileDev1,
+      Authorization: `Bearer ${m1.body.access_token}`
+    };
+
+    // 2. Login Studio #1: NO debe cerrar la sesión del móvil #1
+    const s1 = await call(
+      'POST',
+      '/auth/sessions',
+      { phone: `+51${concPhone}`, pin: PIN, device_id: studioDev1, device_label: 'Kuota Studio Desktop' },
+      { 'X-Kuota-Client': 'studio' }
+    );
+    assert.equal(s1.status, 201);
+    const s1Headers = {
+      'X-Merchant-Id': s1.body.merchant_id,
+      'X-Merchant-Token': s1.body.identity_token,
+      'X-Device-Id': studioDev1,
+      'X-Kuota-Client': 'studio',
+      Authorization: `Bearer ${s1.body.access_token}`
+    };
+
+    // Ambos siguen activos simultáneamente (Studio ↔ App móvil sync en vivo)
+    assert.equal((await call('GET', '/auth/me', undefined, m1Headers)).status, 200);
+    assert.equal((await call('GET', '/merchants/me/payments/limits', undefined, m1Headers)).status, 200);
+    assert.equal((await call('GET', '/store/me', undefined, s1Headers)).status, 200);
+
+    // 3. Un segundo Studio cierra al Studio #1 pero mantiene vivo al móvil #1
+    const s2 = await call(
+      'POST',
+      '/auth/sessions',
+      { phone: `+51${concPhone}`, pin: PIN, device_id: studioDev2, device_label: 'Kuota Studio Laptop' },
+      { 'X-Kuota-Client': 'studio' }
+    );
+    assert.equal(s2.status, 201);
+    assert.equal((await call('GET', '/auth/me', undefined, m1Headers)).status, 200);
+    assert.equal((await call('GET', '/auth/me', undefined, s1Headers)).status, 401);
+    assert.equal((await call('GET', '/merchants/me/payments/limits', undefined, s1Headers)).status, 401);
+
+    // 4. Un segundo móvil cierra al móvil #1 pero mantiene vivo al Studio #2
+    const s2Headers = {
+      'X-Merchant-Id': s2.body.merchant_id,
+      'X-Merchant-Token': s2.body.identity_token,
+      'X-Device-Id': studioDev2,
+      'X-Kuota-Client': 'studio',
+      Authorization: `Bearer ${s2.body.access_token}`
+    };
+    const m2 = await call('POST', '/auth/sessions', {
+      phone: `+51${concPhone}`,
+      pin: PIN,
+      device_id: mobileDev2,
+      device_label: 'Android POS 2'
+    });
+    assert.equal(m2.status, 201);
+    assert.equal((await call('GET', '/auth/me', undefined, m1Headers)).status, 401);
+    assert.equal((await call('GET', '/merchants/me/payments/limits', undefined, m1Headers)).status, 401);
+    assert.equal((await call('GET', '/auth/me', undefined, s2Headers)).status, 200);
+
+    // 5. POST /auth/token/refresh devuelve identity_token + refresh_token + access_token fresco (y rota el anterior)
+    const ref = await call('POST', '/auth/token/refresh', { refresh_token: s2.body.refresh_token });
+    assert.equal(ref.status, 200);
+    assert.ok(ref.body.identity_token && ref.body.refresh_token && ref.body.access_token);
+    const s2FreshHeaders = {
+      ...s2Headers,
+      'X-Merchant-Token': ref.body.identity_token as string,
+      Authorization: `Bearer ${ref.body.access_token as string}`
+    };
+
+    // 6. GET /store/me/delivery NO debe emitir evento fantasma de sincronización
+    const ver1 = await call('GET', '/merchants/me/sync/version', undefined, s2FreshHeaders);
+    assert.equal(ver1.status, 200);
+    const delGet = await call('GET', '/store/me/delivery', undefined, s2FreshHeaders);
+    assert.equal(delGet.status, 200);
+    const ver2 = await call('GET', '/merchants/me/sync/version', undefined, s2FreshHeaders);
+    assert.equal(ver2.body.version, ver1.body.version);
+
+    // 7. /api/v1/health unificado en versión 5.3.0
+    const health = await call('GET', '/health');
+    assert.equal(health.status, 200);
+    assert.equal(health.body.version, '5.3.0');
+
+    // 8. KUOTA_MIN_APP_VERSION_CODE no bloquea a Studio web con 426
+    const prevMin = process.env.KUOTA_MIN_APP_VERSION_CODE;
+    process.env.KUOTA_MIN_APP_VERSION_CODE = '99';
+    try {
+      const apkBlocked = await call('GET', '/store/me', undefined, { ...s2FreshHeaders, 'X-Kuota-Client': 'app', 'X-App-Version-Code': '28' });
+      assert.equal(apkBlocked.status, 426);
+      const studioAllowed = await call('GET', '/store/me', undefined, { ...s2FreshHeaders, 'X-Kuota-Client': 'studio', 'X-App-Version-Code': '28' });
+      assert.equal(studioAllowed.status, 200);
+    } finally {
+      if (prevMin === undefined) delete process.env.KUOTA_MIN_APP_VERSION_CODE;
+      else process.env.KUOTA_MIN_APP_VERSION_CODE = prevMin;
+    }
+    } finally {
+      if (prevReqTok === undefined) delete process.env.KUOTA_REQUIRE_MERCHANT_TOKEN;
+      else process.env.KUOTA_REQUIRE_MERCHANT_TOKEN = prevReqTok;
+    }
   });
 });

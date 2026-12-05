@@ -689,6 +689,76 @@ storePageRouter.get('/:slug', async (req, res) => {
     renderCatalog();
     if (activeOrderId) loadOrderW4W5(activeOrderId);
     else if (directProductParam) openProductW2(directProductParam);
+
+    // Vista previa en vivo desde Kuota Studio (same-origin postMessage, sin guardar en producción)
+    window.addEventListener('message', (ev) => {
+      if (ev.origin !== window.location.origin || !ev.data || ev.data.type !== 'kuota_studio_preview') return;
+      const p = ev.data.payload || {};
+      const root = document.documentElement;
+      if (/^#[0-9a-fA-F]{6}$/.test(String(p.theme_color || ''))) root.style.setProperty('--accent', p.theme_color);
+      if (/^#[0-9a-fA-F]{6}$/.test(String(p.accent_color || ''))) root.style.setProperty('--accent2', p.accent_color);
+      if (/^#[0-9a-fA-F]{6}$/.test(String(p.bg_color || ''))) root.style.setProperty('--bg', p.bg_color);
+      const rMap = { SM: '8px', MD: '12px', FULL: '999px' };
+      if (rMap[p.button_radius]) root.style.setProperty('--btn-r', rMap[p.button_radius]);
+      const fMap = {
+        PLUS_JAKARTA: "'Plus Jakarta Sans', system-ui, -apple-system, 'Segoe UI', sans-serif",
+        INTER: "'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif",
+        PLAYFAIR: "Georgia, 'Playfair Display', 'Times New Roman', serif",
+        SPACE_GROTESK: "'Space Grotesk', system-ui, -apple-system, sans-serif",
+        SYSTEM: "system-ui, -apple-system, 'Segoe UI', sans-serif"
+      };
+      if (fMap[p.font_family]) {
+        document.body.style.fontFamily = fMap[p.font_family];
+        document.querySelectorAll('h1, .sheet h3').forEach((el) => { el.style.fontFamily = fMap[p.font_family]; });
+      }
+      const h1 = document.querySelector('header h1');
+      if (h1 && typeof p.hero_title === 'string') {
+        if (!h1.getAttribute('data-default')) h1.setAttribute('data-default', h1.textContent || 'Tienda Kuota');
+        h1.textContent = p.hero_title.trim() || h1.getAttribute('data-default') || 'Tienda Kuota';
+      }
+      const sub = document.querySelector('header .sub');
+      if (sub && typeof p.hero_subtitle === 'string') sub.textContent = p.hero_subtitle.trim() || 'Catálogo oficial · Precios en soles con IGV incluido';
+      const hdr = document.querySelector('header');
+      if (hdr && typeof p.banner_url === 'string') {
+        const b = p.banner_url.trim();
+        if (/^https?:\\/\\//i.test(b)) {
+          hdr.style.background = "linear-gradient(rgba(0,36,139,.72), rgba(11,37,69,.78)), url('" + b.replace(/'/g, '%27') + "') center/cover no-repeat";
+          hdr.style.padding = '40px 16px 42px';
+        } else {
+          hdr.style.background = 'linear-gradient(135deg, #00248b, var(--accent))';
+          hdr.style.padding = '28px 16px 32px';
+        }
+      }
+      let ann = document.querySelector('.announce');
+      if (p.announcement_enabled && typeof p.announcement_bar === 'string' && p.announcement_bar.trim()) {
+        if (!ann) {
+          ann = document.createElement('div');
+          ann.className = 'announce';
+          document.body.insertBefore(ann, document.body.firstChild);
+        }
+        ann.textContent = p.announcement_bar.trim();
+        ann.style.display = '';
+      } else if (ann) {
+        ann.style.display = 'none';
+      }
+      const wa = document.querySelector('.wa-pill');
+      if (wa && typeof p.show_whatsapp_fab === 'boolean') wa.style.display = p.show_whatsapp_fab ? '' : 'none';
+      const ag = document.querySelector('.agent-bar');
+      if (ag && typeof p.show_agent_badge === 'boolean') ag.style.display = p.show_agent_badge ? '' : 'none';
+      const grid = document.getElementById('catalog');
+      if (grid && p.layout_style) {
+        grid.style.gridTemplateColumns = p.layout_style === 'EDITORIAL'
+          ? 'repeat(auto-fill, minmax(260px, 1fr))'
+          : p.layout_style === 'CATALOG'
+            ? 'repeat(auto-fill, minmax(100%, 1fr))'
+            : 'repeat(auto-fill, minmax(220px, 1fr))';
+        grid.querySelectorAll('.card').forEach((c) => {
+          c.style.flexDirection = p.layout_style === 'CATALOG' ? 'row' : 'column';
+          c.style.boxShadow = p.layout_style === 'MINIMAL' ? 'none' : '';
+          c.style.borderColor = p.layout_style === 'MINIMAL' ? 'transparent' : '';
+        });
+      }
+    });
   </script>
 </body>
 </html>`;

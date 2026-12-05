@@ -57,7 +57,7 @@ seoRouter.get('/fonts/:file', (req, res) => {
   if (!fs.existsSync(fullPath)) return res.status(404).end();
   res.setHeader('Content-Type', 'font/woff2');
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  res.sendFile(fullPath);
+  res.sendFile(fullPath, { dotfiles: 'allow' });
 });
 
 seoRouter.get('/brand/:file', (req, res) => {
@@ -68,7 +68,7 @@ seoRouter.get('/brand/:file', (req, res) => {
   if (!fs.existsSync(fullPath)) return res.status(404).end();
   res.setHeader('Content-Type', contentType);
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  res.sendFile(fullPath);
+  res.sendFile(fullPath, { dotfiles: 'allow' });
 });
 
 const KUOTA_ICON_FALLBACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
@@ -86,7 +86,7 @@ seoRouter.get('/kuota-icon.svg', (_req, res) => {
   const officialIso = path.join(BRAND_DIR, 'isotipo.svg');
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  if (fs.existsSync(officialIso)) return res.sendFile(officialIso);
+  if (fs.existsSync(officialIso)) return res.sendFile(officialIso, { dotfiles: 'allow' });
   res.send(KUOTA_ICON_FALLBACK_SVG);
 });
 
@@ -95,7 +95,7 @@ seoRouter.get('/apple-touch-icon.png', (_req, res) => {
   if (!fs.existsSync(fullPath)) return res.status(404).end();
   res.setHeader('Content-Type', 'image/png');
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  res.sendFile(fullPath);
+  res.sendFile(fullPath, { dotfiles: 'allow' });
 });
 
 seoRouter.get('/favicon.ico', (_req, res) => {
@@ -103,7 +103,7 @@ seoRouter.get('/favicon.ico', (_req, res) => {
   if (!fs.existsSync(fullPath)) return res.status(404).end();
   res.setHeader('Content-Type', 'image/png');
   res.setHeader('Cache-Control', 'public, max-age=86400');
-  res.sendFile(fullPath);
+  res.sendFile(fullPath, { dotfiles: 'allow' });
 });
 
 function xmlEscape(v: string): string {

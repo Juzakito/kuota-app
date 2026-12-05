@@ -75,9 +75,13 @@ agentWebhooksRouter.post('/webhook/openwa', agentWebhookLimiter, async (req, res
              whatsapp_connected = CASE WHEN ? = 'ready' THEN TRUE ELSE whatsapp_connected END,
              openwa_connected_at = CASE WHEN ? = 'ready' THEN COALESCE(openwa_connected_at, ?) ELSE openwa_connected_at END,
              updated_at = ?
-         WHERE openwa_session_id = ?`
+         WHERE openwa_session_id = ?
+           AND (
+             openwa_status IS DISTINCT FROM ?
+             OR (? = 'ready' AND (whatsapp_connected IS DISTINCT FROM TRUE OR openwa_connected_at IS NULL))
+           )`
       )
-      .run(rawStatus, rawStatus, rawStatus, ts, ts, sessionId);
+      .run(rawStatus, rawStatus, rawStatus, ts, ts, sessionId, rawStatus, rawStatus);
     return res.status(200).json({ received: true, event, session_id: sessionId, status: rawStatus });
   }
 

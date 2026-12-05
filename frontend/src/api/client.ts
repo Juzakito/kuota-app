@@ -127,7 +127,7 @@ type RefreshOutcome = 'REFRESHED' | 'INVALID' | 'NETWORK';
 let refreshing: Promise<RefreshOutcome> | null = null;
 
 /** Rota el refresh token y actualiza el identity token en vault. Con timeout y diferenciación red vs revocado (P0-10). */
-async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
+export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   if (refreshing) return refreshing;
   refreshing = (async (): Promise<RefreshOutcome> => {
     const rt = getRefreshToken();

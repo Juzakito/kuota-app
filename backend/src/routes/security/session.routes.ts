@@ -10,6 +10,7 @@ import {
   getDevice,
   getMerchant,
   grantStepUp,
+  isStudioDeviceId,
   isValidDeviceId,
   issueSession,
   linkDevice,
@@ -255,10 +256,15 @@ sessionRouter.post('/sessions', authLimiter, async (req, res) => {
   if (device.revoked) return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
   const session = await issueSession(merchant.id, deviceId);
   const identityToken = await issueIdentityToken(merchant.id, deviceId);
-  // Una sola sesión por cuenta: entrar aquí cierra las sesiones y los tokens de cualquier otro dispositivo.
-  const closedElsewhere = await revokeSessions(merchant.id, { exceptDeviceId: deviceId });
-  await revokeIdentityTokens(merchant.id, deviceId);
-  await revokeAllRefreshTokens(merchant.id);
+  // Política de sesión acotada por canal: 1 POS móvil + 1 Kuota Studio de escritorio simultáneos
+  // para que la sincronización en vivo Studio ↔ App móvil funcione sin expulsarse entre sí.
+  // Un segundo móvil sigue cerrando al móvil anterior; un segundo Studio cierra al Studio anterior.
+  const isStudioClient = String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio' || isStudioDeviceId(deviceId);
+  const revokeScope = isStudioClient ? 'studio' : 'mobile';
+  const closedElsewhere = await revokeSessions(merchant.id, { exceptDeviceId: deviceId, scope: revokeScope });
+  await revokeIdentityTokens(merchant.id, deviceId, revokeScope);
+  await revokeDeviceRefreshTokens(merchant.id, deviceId);
+  await revokeAllRefreshTokens(merchant.id, deviceId, revokeScope);
   const refreshToken = await issueRefreshToken(merchant.id, deviceId);
   await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'SESSION_OPEN', target: session.sessionId, result: 'OK', ip, deviceId, details: { new_device: device.isNew, sessions_closed_elsewhere: closedElsewhere } });
   // H7: Derivar teléfono solo de la cuenta verificada del comercio (nunca req.body.phone).
@@ -303,7 +309,7 @@ sessionRouter.delete('/sessions/current', requireMerchant, async (req, res) => {
   res.status(204).end();
 });
 
-// Refresh del identity token sin PIN: valida el refresh token, rota y emite uno nuevo.
+// Refresh del identity token y access token sin PIN: valida el refresh token, rota y emite nuevos.
 // Si el refresh token fue reutilizado (ya estaba usado), se revoca toda la familia → forzar PIN.
 sessionRouter.post('/token/refresh', authLimiter, async (req, res) => {
   const rawToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token : null;
@@ -311,8 +317,15 @@ sessionRouter.post('/token/refresh', authLimiter, async (req, res) => {
   const result = await rotateRefreshToken(rawToken);
   if (!result) return fail(res, 401, 'REFRESH_TOKEN_INVALID', 'El refresh token es inválido, expiró o fue revocado. Ingresa tu PIN para continuar.');
   const identityToken = await issueIdentityToken(result.merchantId, result.deviceId);
+  const session = await issueSession(result.merchantId, result.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: result.merchantId, action: 'TOKEN_REFRESHED', result: 'OK', ip: clientIp(req), deviceId: result.deviceId });
-  res.json({ identity_token: identityToken, refresh_token: result.newRefreshToken });
+  res.json({
+    identity_token: identityToken,
+    refresh_token: result.newRefreshToken,
+    access_token: session.accessToken,
+    token_type: 'Bearer',
+    expires_at: session.expiresAt
+  });
 });
 
 // Confirmación reforzada: PIN + resumen de la acción → permiso de un solo uso.

@@ -1,6 +1,6 @@
 // Sincronización en tiempo real Store Studio (/studio) ↔ App móvil Kuota (SSE autenticado + invalidación SWR).
 import { useEffect, useRef, useSyncExternalStore } from 'react';
-import { API_BASE, getMerchantId, getMerchantToken } from '../api/client';
+import { API_BASE, getMerchantId, getMerchantToken, tryRefreshMerchantToken } from '../api/client';
 import { deviceId } from '../api/payments';
 import { invalidateSwr } from './swrCache';
 
@@ -28,6 +28,7 @@ let lastVersion = 0;
 let activeMerchantId: string | null = null;
 let currentStatus: 'live' | 'reconnecting' | 'idle' = 'idle';
 let lifecycleBound = false;
+let authBlockedToken: string | null = null;
 
 function setStatus(next: 'live' | 'reconnecting' | 'idle') {
   if (currentStatus === next) return;
@@ -98,6 +99,11 @@ async function connectStream() {
     setStatus('idle');
     return;
   }
+  if (authBlockedToken && authBlockedToken === token) {
+    setStatus('idle');
+    return;
+  }
+  authBlockedToken = null;
   if (activeMerchantId !== merchantId) {
     activeMerchantId = merchantId;
     lastVersion = 0;
@@ -106,6 +112,7 @@ async function connectStream() {
 
   const ac = new AbortController();
   controller = ac;
+  let shouldReconnect = true;
 
   try {
     const res = await fetch(`${API_BASE}/merchants/me/sync/stream`, {
@@ -120,6 +127,21 @@ async function connectStream() {
       },
       signal: ac.signal
     });
+    if (res.status === 401 || res.status === 403) {
+      // Evita bucles infinitos de 401: intenta un único refresh y, si el token fue revocado, detiene el reconector.
+      const outcome = await tryRefreshMerchantToken();
+      if (outcome === 'REFRESHED') {
+        backoffMs = 500;
+        return;
+      }
+      if (outcome === 'INVALID') {
+        authBlockedToken = token;
+        shouldReconnect = false;
+        setStatus('idle');
+        return;
+      }
+      throw new Error(`SSE HTTP ${res.status}`);
+    }
     if (!res.ok || !res.body) {
       throw new Error(`SSE HTTP ${res.status}`);
     }
@@ -175,7 +197,7 @@ async function connectStream() {
   } finally {
     if (controller === ac) {
       controller = null;
-      scheduleReconnect();
+      if (shouldReconnect) scheduleReconnect();
     }
   }
 }

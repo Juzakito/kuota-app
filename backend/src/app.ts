@@ -97,7 +97,9 @@ export async function createApp() {
 
   app.use('/api/v1', (req: Request, res: Response, next: NextFunction) => {
     const minCode = Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 0);
-    if (minCode > 0 && req.path !== '/health' && req.path !== '/health/deep') {
+    const clientKind = String(req.headers['x-kuota-client'] || '').toLowerCase();
+    // Kuota Studio web siempre se sirve actualizado desde el backend: no bloquearlo con KUOTA_MIN_APP_VERSION_CODE (solo APK).
+    if (minCode > 0 && clientKind !== 'studio' && req.path !== '/health' && req.path !== '/health/deep') {
       const clientCode = Number(req.headers['x-app-version-code']);
       if (Number.isFinite(clientCode) && clientCode > 0 && clientCode < minCode) {
         return res.status(426).json({
@@ -159,7 +161,7 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '4.7.0',
+      version: '5.3.0',
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
       download_url: apkDownloadUrl,

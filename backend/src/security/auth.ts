@@ -80,6 +80,14 @@ export async function resolveClaimedMerchant(req: Request): Promise<MerchantRow 
 
 const DEVICE_ID = /^[A-Za-z0-9_-]{16,64}$/;
 export const isValidDeviceId = (v: unknown): v is string => typeof v === 'string' && DEVICE_ID.test(v);
+export const isStudioDeviceId = (deviceId: string): boolean => deviceId.startsWith('studio-');
+export type DeviceSessionScope = 'all' | 'studio' | 'mobile';
+
+function deviceScopeSql(scope: DeviceSessionScope = 'all'): string {
+  if (scope === 'studio') return " AND device_id LIKE 'studio-%'";
+  if (scope === 'mobile') return " AND device_id NOT LIKE 'studio-%'";
+  return '';
+}
 
 // ----------------------------------------------------------------- PIN
 
@@ -281,11 +289,15 @@ export async function issueSession(merchantId: string, deviceId: string) {
   return { sessionId: sid, accessToken: token, expiresAt: expires.toISOString() };
 }
 
-export async function revokeSessions(merchantId: string, opts: { exceptSessionId?: string; exceptDeviceId?: string; deviceId?: string } = {}) {
+export async function revokeSessions(
+  merchantId: string,
+  opts: { exceptSessionId?: string; exceptDeviceId?: string; deviceId?: string; scope?: DeviceSessionScope } = {}
+) {
   const now = nowIso();
+  const scopeClause = deviceScopeSql(opts.scope);
   if (opts.exceptDeviceId) {
     return (await db
-      .prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE merchant_id = ? AND device_id <> ? AND revoked_at IS NULL')
+      .prepare(`UPDATE merchant_sessions SET revoked_at = ? WHERE merchant_id = ? AND device_id <> ? AND revoked_at IS NULL${scopeClause}`)
       .run(now, merchantId, opts.exceptDeviceId)).changes;
   }
   if (opts.deviceId) {
@@ -294,7 +306,7 @@ export async function revokeSessions(merchantId: string, opts: { exceptSessionId
       .run(now, merchantId, opts.deviceId)).changes;
   }
   return (await db
-    .prepare('UPDATE merchant_sessions SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL AND id IS DISTINCT FROM ?')
+    .prepare(`UPDATE merchant_sessions SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL AND id IS DISTINCT FROM ?${scopeClause}`)
     .run(now, merchantId, opts.exceptSessionId ?? null)).changes;
 }
 
@@ -370,15 +382,16 @@ export async function rotateRefreshToken(rawToken: string): Promise<RotateResult
   });
 }
 
-/** Revoca todos los refresh tokens activos de un comercio (en logout o cambio de PIN). */
-export async function revokeAllRefreshTokens(merchantId: string, exceptDeviceId?: string) {
+/** Revoca todos los refresh tokens activos de un comercio (en logout, cambio de PIN o por clase de dispositivo). */
+export async function revokeAllRefreshTokens(merchantId: string, exceptDeviceId?: string, scope: DeviceSessionScope = 'all') {
+  const scopeClause = deviceScopeSql(scope);
   if (exceptDeviceId) {
     await db
-      .prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND device_id IS DISTINCT FROM ? AND revoked_at IS NULL')
+      .prepare(`UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND device_id IS DISTINCT FROM ? AND revoked_at IS NULL${scopeClause}`)
       .run(nowIso(), merchantId, exceptDeviceId);
     return;
   }
-  await db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL').run(nowIso(), merchantId);
+  await db.prepare(`UPDATE refresh_tokens SET revoked_at = ? WHERE merchant_id = ? AND revoked_at IS NULL${scopeClause}`).run(nowIso(), merchantId);
 }
 
 /** Revoca los refresh tokens de un dispositivo específico (al desvincularlo remotamente). */
@@ -402,10 +415,11 @@ export async function issueIdentityToken(merchantId: string, deviceId: string): 
   return token;
 }
 
-/** Invalida los tokens de identidad del comercio (todos, o todos menos el de un dispositivo). */
-export async function revokeIdentityTokens(merchantId: string, exceptDeviceId?: string) {
+/** Invalida los tokens de identidad del comercio (todos, o los de una clase excepto un dispositivo). */
+export async function revokeIdentityTokens(merchantId: string, exceptDeviceId?: string, scope: DeviceSessionScope = 'all') {
+  const scopeClause = deviceScopeSql(scope);
   await db
-    .prepare('UPDATE merchant_devices SET identity_token_hash = NULL, identity_token_expires_at = NULL WHERE merchant_id = ? AND device_id IS DISTINCT FROM ?')
+    .prepare(`UPDATE merchant_devices SET identity_token_hash = NULL, identity_token_expires_at = NULL WHERE merchant_id = ? AND device_id IS DISTINCT FROM ?${scopeClause}`)
     .run(merchantId, exceptDeviceId ?? null);
 }
 
