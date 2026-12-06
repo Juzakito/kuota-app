@@ -26,7 +26,6 @@ import {
   LogOut,
   Monitor,
   Moon,
-  Package,
   Radio,
   Receipt,
   Send,
@@ -676,7 +675,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
           </button>
 
-          {/* V5 · Mi catálogo */}
+          {/* Kuota Studio (escritorio web: tienda, catálogo, pedidos, conciliación y agentes IA MCP) */}
           {onOpenCatalog && (
             <button
               type="button"
@@ -684,15 +683,15 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
             >
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <Package size={17} />
+                <div className="w-8 h-8 rounded-xl bg-[#00248b] text-white flex items-center justify-center shrink-0">
+                  <Monitor size={17} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-bold text-[#151c27]">Mi catálogo</p>
-                  <p className="text-[10px] text-[#4a5f7e] truncate">Productos y precios para cobros y Agente</p>
+                  <p className="text-xs font-bold text-[#151c27]">Kuota Studio (Web PC)</p>
+                  <p className="text-[10px] text-[#4a5f7e] truncate">Tienda, catálogo, pedidos, conciliación y MCP</p>
                 </div>
               </div>
-              <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+              <ExternalLink size={15} className="text-[#1a3bb0] shrink-0" />
             </button>
           )}
         </section>

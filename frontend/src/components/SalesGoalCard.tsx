@@ -180,7 +180,7 @@ export const SalesGoalCard: React.FC<SalesGoalCardProps> = ({ onOpenCatalog }) =
               </p>
             </div>
           </div>
-          <span className="text-[10px] font-black text-amber-900 shrink-0">Reponer →</span>
+          <span className="text-[10px] font-black text-amber-900 shrink-0">Studio ↗</span>
         </button>
       )}
     </div>

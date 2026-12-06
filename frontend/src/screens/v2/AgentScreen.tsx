@@ -467,15 +467,15 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 </p>
                 <p className="text-[11px] text-[#4a5f7e]">
                   {overview.metrics.catalog_items === 0
-                    ? 'Agrega tus productos principales para que el bot cotice y cobre automáticamente.'
-                    : 'Puedes editar precios o agregar más productos cuando quieras.'}
+                    ? 'Agrega tus productos en Kuota Studio (PC) para que el bot cotice y cobre automáticamente.'
+                    : 'Edita productos, fotos, stock o precios desde Kuota Studio (PC).'}
                 </p>
                 <button
                   type="button"
                   onClick={onOpenCatalog}
                   className="w-full py-2.5 rounded-xl bg-[#1a3bb0] text-white text-xs font-black cursor-pointer"
                 >
-                  {overview.metrics.catalog_items === 0 ? 'Abrir mi catálogo ahora' : 'Ver o editar mi catálogo'}
+                  Gestionar catálogo en Kuota Studio ↗
                 </button>
               </div>
             </div>
@@ -522,8 +522,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                   const next = (g2Step + 1) as 2 | 3 | 4;
                   setG2Step(next);
                   if (next === 3 && overview.metrics.catalog_items === 0) {
-                    toast.info('Tu catálogo está vacío: agrega tus productos primero.');
-                    onOpenCatalog();
+                    toast.info('Tu catálogo está vacío: agrégalo en Kuota Studio (PC).');
                   }
                 }}
                 className="flex-1 py-3 rounded-2xl bg-[#1a3bb0] text-white font-black text-xs cursor-pointer"

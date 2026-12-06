@@ -277,13 +277,13 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
               />
             </div>
             <div>
-              <label className="text-[11px] font-bold text-[#4a5f7e]">Catálogo conectado</label>
+              <label className="text-[11px] font-bold text-[#4a5f7e]">Catálogo (Kuota Studio)</label>
               <button
                 type="button"
                 onClick={onOpenCatalog}
                 className="mt-1 w-full px-3 py-2 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black text-left truncate cursor-pointer"
               >
-                {overview.metrics.catalog_items} productos →
+                {overview.metrics.catalog_items} productos · Studio ↗
               </button>
             </div>
           </div>
