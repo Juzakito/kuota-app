@@ -28,7 +28,7 @@ export type IncomingWhatsAppMessage = {
   sourceProvider?: 'OPENWA' | 'META_WHATSAPP';
 };
 
-export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, origin = 'https://kuota-app-production.up.railway.app'): Promise<Record<string, unknown>> {
+export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessage, origin = 'https://kuota-studio.vercel.app'): Promise<Record<string, unknown>> {
   if (msg.wamid) {
     const fresh = await db
       .prepare('INSERT INTO whatsapp_webhook_events (wamid, received_at) VALUES (?, ?) ON CONFLICT (wamid) DO NOTHING')

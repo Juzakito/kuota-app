@@ -56,3 +56,6 @@ docs/gtm/
 
 # Informes locales del pentest
 security-tests/reports/
+calling/.local-leads/
+calling/.local-recordings/
+calling/asterisk/custom/*.conf

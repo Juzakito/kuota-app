@@ -11,6 +11,8 @@ import { authRouter, paymentSecurityRouter } from './routes/security.routes.js';
 import { sandboxRouter, webhookRouter } from './routes/webhook.routes.js';
 import { internalRouter } from './routes/internal.routes.js';
 import { opsPageRouter } from './routes/opsPage.routes.js';
+import { callingRouter } from './routes/calling.routes.js';
+import { callingPageRouter } from './routes/callingPage.routes.js';
 import { payPageRouter } from './routes/payPage.routes.js';
 import { cashierPageRouter, cashierPublicApiRouter } from './routes/cashierPage.routes.js';
 import { fiadoExpensesRouter } from './routes/fiadoExpenses.routes.js';
@@ -72,9 +74,12 @@ export async function createApp() {
   const verifyRawBody = (req: Request, _res: Response, buf: Buffer) => {
     req.rawBody = Buffer.from(buf);
   };
-  const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
+  const strictJson = express.json({ limit: '128kb', type: ['application/json', 'application/webhook+json'], verify: verifyRawBody });
   const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
+  const importJson = express.json({ limit: '6mb', verify: verifyRawBody });
   app.use((req, res, next) => {
+    if (req.path.startsWith('/api/v1/calling/lists/') && req.path.endsWith('/import')) return importJson(req, res, next);
+    if (req.path.startsWith('/api/v1/calling/calls/') && (req.path.endsWith('/transcribe') || req.path.endsWith('/recording'))) return importJson(req, res, next);
     if (req.path.endsWith('/avatar') || req.path.startsWith('/api/v1/store/me')) return mediaJson(req, res, next);
     return strictJson(req, res, next);
   });
@@ -128,6 +133,7 @@ export async function createApp() {
   app.use('/api/v1/webhooks', webhookRouter);
   app.use('/api/v1/sandbox', sandboxRouter);
   app.use('/api/v1/internal', internalRouter);
+  app.use('/api/v1/calling', callingRouter);
   app.use('/api/v1/providers/payments', providerPaymentsRouter);
   app.use('/api/v1/providers', providerRouter);
   app.use('/api/v1/businesses', providerRouter);
@@ -245,6 +251,8 @@ export async function createApp() {
   app.use('/mcp', mcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
   app.use('/ops', opsPageRouter);
+  // v5.3 · Kuota CX Contact Center & Marcador Predictivo Open-Source (/cx · autenticado con KUOTA_ADMIN_TOKEN)
+  app.use('/cx', callingPageRouter);
   // Privacidad, Términos y Libro de Reclamaciones (páginas públicas + POST /api/v1/complaints)
   app.use(legalRouter);
   // SEO público para tiendas verificadas (/robots.txt y /sitemap.xml dinámico)

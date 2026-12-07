@@ -7,6 +7,9 @@ import { complaintsDigest } from './services/complaints.js';
 import { runDueDailyCloses } from './services/dailyClose.service.js';
 import { runOpenWaWatchdog } from './services/openWaWatchdog.service.js';
 import { closeAllPaymentStreams, startRealtimeEventBridge, stopRealtimeEventBridge } from './services/paymentEventsBus.js';
+import { closeAllCallingStreams } from './calling/callingEventsBus.js';
+import { dispatchDueCallbackAlerts, performCallAction, runAllRunningCampaignTicks } from './calling/calling.service.js';
+import { startAriEventBridge, stopAriEventBridge } from './calling/ariEventBridge.js';
 import { processPendingOutboxJobs, reapExpiredAgenticCheckoutsAndOrders, withLeaderLock } from './services/resilience.service.js';
 
 const PORT = Number(process.env.PORT) || 3001;
@@ -76,6 +79,18 @@ const watchReaper = () =>
 const tReaperInit = setTimeout(watchReaper, 45_000).unref();
 const tReaperInt = setInterval(watchReaper, 2 * 60_000).unref();
 
+// Kuota v5.3 · Marcador Predictivo / Progresivo Kuota CX + Watchdog de Callbacks + Puente ARI WebSocket
+const watchCxDialer = () =>
+  void withLeaderLock('cron:cx_dialer', () => runAllRunningCampaignTicks()).catch((e) => console.error('[cx-dialer]', e instanceof Error ? e.message : e));
+const tCxInit = setTimeout(watchCxDialer, 15_000).unref();
+const tCxInt = setInterval(watchCxDialer, 10_000).unref();
+
+const watchCxCallbacks = () =>
+  void withLeaderLock('cron:cx_callbacks', () => dispatchDueCallbackAlerts()).catch((e) => console.error('[cx-callbacks]', e instanceof Error ? e.message : e));
+const tCxCbInt = setInterval(watchCxCallbacks, 30_000).unref();
+
+startAriEventBridge((ev) => performCallAction(ev));
+
 // Graceful shutdown (Kuota v3.9/v5.1): drena peticiones en vuelo, cierra streams SSE, puente PG LISTEN y pools sin cortar 5xx.
 let shuttingDown = false;
 async function gracefulShutdown(signal: string) {
@@ -97,7 +112,12 @@ async function gracefulShutdown(signal: string) {
   clearInterval(tOutboxInt);
   clearTimeout(tReaperInit);
   clearInterval(tReaperInt);
+  clearTimeout(tCxInit);
+  clearInterval(tCxInt);
+  clearInterval(tCxCbInt);
+  stopAriEventBridge();
   closeAllPaymentStreams();
+  closeAllCallingStreams();
   await stopRealtimeEventBridge().catch(() => {});
 
   const forceTimer = setTimeout(() => {

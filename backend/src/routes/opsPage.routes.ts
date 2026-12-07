@@ -65,6 +65,7 @@ const OPS_HTML = `<!doctype html>
     </div>
     <div id="hdr-actions" class="row hidden">
       <span id="hdr-actor" class="sub"></span>
+      <a href="/cx" class="btn-ghost" style="text-decoration:none;border-radius:10px;padding:9px 14px;font-size:12px;font-weight:700">Kuota CX (Calling)</a>
       <button type="button" class="btn-ghost" id="btn-refresh">Actualizar</button>
       <button type="button" class="btn-bad" id="btn-logout">Cerrar sesión</button>
     </div>

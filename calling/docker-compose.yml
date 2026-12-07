@@ -1,0 +1,213 @@
+# Kuota CX · Stack Open-Source Híbrido de Contact Center (estilo Genesys Cloud CX)
+# Combina los principales proyectos Open-Source de GitHub:
+#   - Asterisk (github.com/asterisk/asterisk): PJSIP SIP Trunks Perú/Global, WebRTC WSS (SIP.js), ARI, AMD, MixMonitor, ChanSpy
+#   - LiveKit + LiveKit SIP (github.com/livekit/livekit, github.com/livekit/sip): WebRTC SFU baja latencia + Bridge SIP
+#   - Faster-Whisper / Speaches (github.com/SYSTRAN/faster-whisper, github.com/speaches-ai/speaches): Transcripción STT español
+#   - Kokoro-FastAPI (github.com/hexgrad/kokoro, github.com/remsky/Kokoro-FastAPI): Síntesis TTS neuronal local
+#   - Pipecat AI Worker (github.com/pipecat-ai/pipecat): Agente de voz IA opcional (perfil `--profile ai-voice`)
+#   - MinIO (github.com/minio/minio): Almacenamiento S3 compatible para grabaciones WAV/Opus
+#   - Prometheus + Grafana (github.com/prometheus/prometheus, github.com/grafana/grafana): Wallboard y telemetría SLA/ASR/Abandono
+#
+# Uso:
+#   cp calling/.env.example calling/.env
+#   # Stack núcleo ligero (<600 MB RAM: Asterisk + LiveKit + LiveKit-SIP + MinIO + Prometheus + Grafana):
+#   docker compose -f calling/docker-compose.yml up -d
+#   # Incluir Transcripción local Faster-Whisper + Voz Kokoro TTS (requiere ~4 GB RAM libres):
+#   docker compose -f calling/docker-compose.yml --profile ai-speech up -d
+#   # Incluir también Agente de Voz IA autónomo:
+#   docker compose -f calling/docker-compose.yml --profile ai-speech --profile ai-voice up -d
+
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: kuota_cx_redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  asterisk:
+    build:
+      context: ./asterisk
+      dockerfile: Dockerfile
+    container_name: kuota_cx_asterisk
+    restart: unless-stopped
+    environment:
+      - EXTERNAL_IP=${PUBLIC_IP:-127.0.0.1}
+      - SIP_TRUNK_HOST=${SIP_TRUNK_HOST:-sip.ejemplo-peru.pe}
+      - SIP_TRUNK_USER=${SIP_TRUNK_USER:-kuota_trunk}
+      - SIP_TRUNK_PASS=${SIP_TRUNK_PASS:-cambia_este_secreto}
+      - ASTERISK_ARI_USER=${ASTERISK_ARI_USER:-kuota_cx}
+      - ASTERISK_ARI_PASSWORD=${ASTERISK_ARI_PASSWORD:-kuota_ari_secret_dev}
+    ports:
+      - "5060:5060/udp"
+      - "5060:5060/tcp"
+      - "8088:8088/tcp"   # ARI HTTP + WebRTC WS
+      - "8089:8089/tcp"   # WebRTC WSS (SIP.js)
+      - "10000-10100:10000-10100/udp" # RTP Media
+    volumes:
+      - ./asterisk/modules.conf:/etc/asterisk/modules.conf:ro
+      - ./asterisk/pjsip.conf:/etc/asterisk/pjsip.conf:ro
+      - ./asterisk/extensions.conf:/etc/asterisk/extensions.conf:ro
+      - ./asterisk/ari.conf:/etc/asterisk/ari.conf:ro
+      - ./asterisk/http.conf:/etc/asterisk/http.conf:ro
+      - ./asterisk/amd.conf:/etc/asterisk/amd.conf:ro
+      - ./asterisk/queues.conf:/etc/asterisk/queues.conf:ro
+      - ./asterisk/rtp.conf:/etc/asterisk/rtp.conf:ro
+      - ./asterisk/custom:/etc/asterisk/custom:ro
+      - asterisk_recordings:/var/spool/asterisk/monitor
+
+  livekit:
+    image: livekit/livekit-server:latest
+    container_name: kuota_cx_livekit
+    restart: unless-stopped
+    command: ["--config", "/etc/livekit.yaml"]
+    ports:
+      - "7880:7880/tcp"   # LiveKit API / WebRTC signaling
+      - "7881:7881/tcp"   # WebRTC over TCP
+      - "7882:7882/udp"   # WebRTC UDP Mux
+    volumes:
+      - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  livekit-sip:
+    image: livekit/sip:latest
+    container_name: kuota_cx_livekit_sip
+    restart: unless-stopped
+    command: ["--config", "/etc/sip-config.yaml"]
+    environment:
+      - SIP_CONFIG_BODY=
+    ports:
+      - "5062:5060/udp"   # SIP Gateway (puerto 5062 en host para coexistir con Asterisk 5060)
+      - "5062:5060/tcp"
+      - "20000-20100:20000-20100/udp"
+    volumes:
+      - ./livekit/sip-config.yaml:/etc/sip-config.yaml:ro
+    depends_on:
+      - livekit
+      - redis
+
+  faster-whisper:
+    profiles: ["ai-speech"]
+    image: ghcr.io/speaches-ai/speaches:latest-cpu
+    container_name: kuota_cx_faster_whisper
+    restart: unless-stopped
+    mem_limit: 2g
+    environment:
+      - WHISPER__MODEL=${FASTER_WHISPER_MODEL:-Systran/faster-whisper-small}
+      - WHISPER__INFERENCE_DEVICE=cpu
+      - WHISPER__COMPUTE_TYPE=int8
+    ports:
+      - "${WHISPER_PORT:-8000}:8000"
+    volumes:
+      - whisper_cache:/home/ubuntu/.cache/huggingface
+
+  kokoro-tts:
+    profiles: ["ai-speech"]
+    image: ghcr.io/remsky/kokoro-fastapi-cpu:latest
+    container_name: kuota_cx_kokoro_tts
+    restart: unless-stopped
+    mem_limit: 2g
+    ports:
+      - "${TTS_PORT:-8880}:8880"
+
+  minio:
+    image: pgsty/minio:latest
+    container_name: kuota_cx_minio
+    restart: unless-stopped
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ROOT_USER:-kuota_minio}
+      - MINIO_ROOT_PASSWORD=${MINIO_ROOT_PASSWORD:-kuota_minio_secret_123}
+    ports:
+      - "9000:9000" # S3 API
+      - "9001:9001" # MinIO Console UI
+    volumes:
+      - minio_data:/data
+
+  minio-init:
+    image: pgsty/mc:latest
+    container_name: kuota_cx_minio_init
+    depends_on:
+      - minio
+    entrypoint: >
+      /bin/sh -c "
+      sleep 4;
+      mc alias set local http://minio:9000 $${MINIO_ROOT_USER:-kuota_minio} $${MINIO_ROOT_PASSWORD:-kuota_minio_secret_123};
+      mc mb --ignore-existing local/$${MINIO_RECORDINGS_BUCKET:-kuota-cx-recordings};
+      exit 0;
+      "
+
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: kuota_cx_prometheus
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+
+  grafana:
+    image: grafana/grafana:latest
+    container_name: kuota_cx_grafana
+    restart: unless-stopped
+    environment:
+      - GF_SECURITY_ADMIN_USER=${GRAFANA_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GRAFANA_PASSWORD:-kuota_cx_grafana}
+      - GF_USERS_ALLOW_SIGN_UP=false
+      - GF_AUTH_ANONYMOUS_ENABLED=true
+      - GF_AUTH_ANONYMOUS_ORG_ROLE=Viewer
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/kuota-cx-wallboard.json
+    ports:
+      - "3005:3000"
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    depends_on:
+      - prometheus
+
+  voice-agent:
+    profiles: ["ai-voice"]
+    build:
+      context: ./voice-agent
+      dockerfile: Dockerfile
+    container_name: kuota_cx_voice_agent
+    restart: unless-stopped
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    environment:
+      - LIVEKIT_URL=ws://livekit:7880
+      - LIVEKIT_API_KEY=${LIVEKIT_API_KEY:-devkey}
+      - LIVEKIT_API_SECRET=${LIVEKIT_API_SECRET:-secret_kuota_cx_livekit_32chars_min}
+      - FASTER_WHISPER_URL=http://faster-whisper:8000
+      - KOKORO_TTS_URL=http://kokoro-tts:8880
+      - KUOTA_BACKEND_URL=${KUOTA_BACKEND_URL:-http://host.docker.internal:3001}
+      - KUOTA_ADMIN_TOKEN=${KUOTA_ADMIN_TOKEN:-}
+      - OPENAI_COMPAT_BASE_URL=${LLM_BASE_URL:-http://host.docker.internal:11434/v1}
+      - OPENAI_COMPAT_API_KEY=${LLM_API_KEY:-ollama}
+      - LLM_MODEL=${LLM_MODEL:-qwen2.5:7b}
+    depends_on:
+      - livekit
+      - faster-whisper
+      - kokoro-tts
+
+volumes:
+  redis_data:
+  asterisk_recordings:
+  whisper_cache:
+  minio_data:
+  prometheus_data:
+  grafana_data:

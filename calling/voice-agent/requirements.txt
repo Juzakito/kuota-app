@@ -1,0 +1,6 @@
+# Stack Open-Source de Voz IA para Kuota CX (LiveKit + Pipecat + Faster-Whisper + Kokoro TTS + LLM OpenAI-compatible)
+livekit-agents>=1.0.0
+livekit-plugins-openai>=1.0.0
+livekit-plugins-silero>=1.0.0
+httpx>=0.28.0
+python-dotenv>=1.0.1
