@@ -3,18 +3,30 @@
 // checksum; editar una migración ya aplicada es un error (se crea otra nueva).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Db } from './client.js';
 
-const MIGRATIONS_DIR = fileURLToPath(new URL('../../migrations/', import.meta.url));
+function resolveMigrationsDir(): string {
+  const envDir = (process.env.KUOTA_MIGRATIONS_DIR || '').trim();
+  if (envDir && fs.existsSync(envDir)) return envDir.endsWith(path.sep) ? envDir : envDir + path.sep;
+  const localAdjacent = path.resolve(path.dirname(fileURLToPath(import.meta.url)), 'migrations');
+  if (fs.existsSync(localAdjacent)) return localAdjacent + path.sep;
+  return fileURLToPath(new URL('../../migrations/', import.meta.url));
+}
 
 export async function migrate(target: Db, log: (msg: string) => void = () => {}) {
+  const MIGRATIONS_DIR = resolveMigrationsDir();
   await target.exec(`
-    CREATE TABLE IF NOT EXISTS public.schema_migrations (
-      version TEXT PRIMARY KEY,
-      checksum TEXT NOT NULL,
-      applied_at TEXT NOT NULL
-    )
+    DO $$ BEGIN
+      CREATE TABLE IF NOT EXISTS public.schema_migrations (
+        version TEXT PRIMARY KEY,
+        checksum TEXT NOT NULL,
+        applied_at TEXT NOT NULL
+      );
+    EXCEPTION WHEN duplicate_table OR unique_violation THEN
+      NULL;
+    END $$;
   `);
   const files = fs
     .readdirSync(MIGRATIONS_DIR)

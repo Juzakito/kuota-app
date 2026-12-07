@@ -1,0 +1,7 @@
+test/
+tools/
+.pgdata/
+.dev-secrets.json
+*.log
+*.db
+*.db-*

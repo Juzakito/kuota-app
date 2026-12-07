@@ -54,30 +54,56 @@ export interface PgPoolConfigOptions {
   connectionTimeoutMillis: number;
   idleTimeoutMillis: number;
   options: string;
+  ssl?: { rejectUnauthorized: boolean };
 }
 
 /** Configura pool PostgreSQL con límites defensivos para evitar consultas o bloqueos colgados en producción. */
 export function buildPgPoolConfig(url: string, env: NodeJS.ProcessEnv = process.env): PgPoolConfigOptions {
-  const max = Math.min(50, Math.max(2, Number(env.KUOTA_PG_POOL_MAX) || 10));
-  const connectionTimeoutMillis = Math.min(30_000, Math.max(1000, Number(env.KUOTA_PG_CONN_TIMEOUT_MS) || 5000));
-  const idleTimeoutMillis = Math.min(300_000, Math.max(5000, Number(env.KUOTA_PG_IDLE_TIMEOUT_MS) || 30_000));
+  const isServerless = Boolean(env.VERCEL);
+  const isNeonPooler = /-pooler\./i.test(url);
+  const max = Math.min(50, Math.max(2, Number(env.KUOTA_PG_POOL_MAX) || (isServerless ? 3 : 10)));
+  const connectionTimeoutMillis = Math.min(30_000, Math.max(1000, Number(env.KUOTA_PG_CONN_TIMEOUT_MS) || (isServerless ? 8000 : 5000)));
+  const idleTimeoutMillis = Math.min(300_000, Math.max(5000, Number(env.KUOTA_PG_IDLE_TIMEOUT_MS) || (isServerless ? 10_000 : 30_000)));
   const statementTimeoutMs = Math.min(120_000, Math.max(1000, Number(env.KUOTA_PG_STATEMENT_TIMEOUT_MS) || 15_000));
   const lockTimeoutMs = Math.min(60_000, Math.max(500, Number(env.KUOTA_PG_LOCK_TIMEOUT_MS) || 5000));
   const cleanSearchPath = SEARCH_PATH.replace(/\s+/g, '');
-  return {
+  const cfg: PgPoolConfigOptions = {
     connectionString: url,
     max,
     connectionTimeoutMillis,
     idleTimeoutMillis,
-    options: `-c search_path=${cleanSearchPath} -c TimeZone=UTC -c statement_timeout=${statementTimeoutMs} -c lock_timeout=${lockTimeoutMs}`
+    options: isNeonPooler
+      ? ''
+      : `-c search_path=${cleanSearchPath} -c TimeZone=UTC -c statement_timeout=${statementTimeoutMs} -c lock_timeout=${lockTimeoutMs}`
   };
+  if (/sslmode=require|neon\.tech/i.test(url)) {
+    cfg.ssl = { rejectUnauthorized: false };
+  }
+  return cfg;
 }
 
 async function pgDriver(url: string): Promise<Driver> {
   const { default: pg } = await import('pg');
   pg.types.setTypeParser(INT8, (v) => Number(v));
   pg.types.setTypeParser(NUMERIC, (v) => Number(v));
-  const pool = new pg.Pool(buildPgPoolConfig(url));
+  const isNeonPooler = /-pooler\./i.test(url);
+  const poolCfg: Record<string, any> = { ...buildPgPoolConfig(url) };
+  if (!poolCfg.options) delete poolCfg.options;
+  const pool = new pg.Pool(poolCfg);
+  if (process.env.VERCEL) {
+    try {
+      const modName = '@vercel/functions';
+      const vf: any = await import(modName);
+      if (typeof vf.attachDatabasePool === 'function') vf.attachDatabasePool(pool);
+    } catch {
+      /* optional in non-Vercel deployments */
+    }
+  }
+  if (isNeonPooler) {
+    pool.on('connect', (client: any) => {
+      void client.query(`SET search_path TO ${SEARCH_PATH}; SET TIME ZONE 'UTC';`).catch(() => {});
+    });
+  }
   // Un corte de una conexión inactiva (reinicio de Postgres) emite 'error' en el pool: sin manejador tumba el proceso.
   pool.on('error', (e: Error) => console.error('[pg-pool]', e.message));
   const fromClient = (c: { query: (...a: any[]) => Promise<any> }): Executor => ({
@@ -93,6 +119,9 @@ async function pgDriver(url: string): Promise<Driver> {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
+        if (isNeonPooler) {
+          await client.query(`SET LOCAL search_path TO ${SEARCH_PATH}; SET LOCAL TIME ZONE 'UTC';`);
+        }
         const result = await fn(fromClient(client));
         await client.query('COMMIT');
         return result;
@@ -258,7 +287,11 @@ const drivers: Driver[] = [];
 
 export async function connectDatabases() {
   if (drivers.length) return;
-  const coreUrl = process.env.DATABASE_URL;
+  const rawCoreUrl = process.env.DATABASE_URL || '';
+  const unpooledUrl = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || '';
+  // En Neon + Vercel, PgBouncer (-pooler) descarta `options` de inicio (`search_path=payments,public`):
+  // preferir la conexión directa (UNPOOLED) cuando existe para garantizar search_path, locks y DDL consistentes.
+  const coreUrl = /-pooler\./i.test(rawCoreUrl) && unpooledUrl ? unpooledUrl : rawCoreUrl;
   if (coreUrl) {
     const core = await pgDriver(coreUrl);
     const pay = process.env.PAYMENTS_DATABASE_URL ? await pgDriver(process.env.PAYMENTS_DATABASE_URL) : core;

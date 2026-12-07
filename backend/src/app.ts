@@ -46,7 +46,12 @@ export async function createApp() {
   // Detrás de un proxy/API Gateway, confiar solo en el primer salto para req.ip.
   // En Railway siempre hay un proxy delante: sin esto todas las peticiones comparten la IP del proxy
   // (los límites por IP se agotan para todos los usuarios a la vez y la bitácora registra IPs falsas).
-  if (process.env.KUOTA_TRUST_PROXY === '1' || (process.env.RAILWAY_ENVIRONMENT && process.env.KUOTA_TRUST_PROXY !== '0')) app.set('trust proxy', 1);
+  if (
+    process.env.KUOTA_TRUST_PROXY === '1' ||
+    ((process.env.RAILWAY_ENVIRONMENT || process.env.VERCEL) && process.env.KUOTA_TRUST_PROXY !== '0')
+  ) {
+    app.set('trust proxy', 1);
+  }
   app.use(requestTracing());
   app.use(serverErrorTracker());
   app.use(httpCompression());
