@@ -50,7 +50,7 @@ import {
   type ValidatedPaymentAlert
 } from './services/paymentListener';
 import { clearAllSwr } from './lib/swrCache';
-import { apiRequest, getMerchantId, setMerchantId, setProviderId } from './api/client';
+import { apiRequest, getMerchantId, KUOTA_STUDIO_URL, setMerchantId, setProviderId } from './api/client';
 import { getBuyerId, setBuyerSession, v2Api } from './api/v2';
 import { forgetSession, isCancelled, logout as logoutPayments, paymentsApi, unlockWithPin } from './api/payments';
 import { useDeviceMode } from './hooks/useDeviceMode';
@@ -137,7 +137,7 @@ function AppShell() {
     !getMerchantId() && getBuyerId() ? 'buyer_home' : 'inicio'
   );
 
-  const [salesSubTab, setSalesSubTab] = useState<'movimientos' | 'pedidos' | 'boletas' | 'catalogo' | 'liquidaciones'>('movimientos');
+  const [salesSubTab, setSalesSubTab] = useState<'movimientos' | 'boletas' | 'liquidaciones'>('movimientos');
   const [initialSaleId, setInitialSaleId] = useState<string | null>(null);
   const [profileFocus, setProfileFocus] = useState<'validator' | null>(null);
   const [posInitialView, setPosInitialView] = useState<'K1' | 'K2'>('K2');
@@ -515,10 +515,8 @@ function AppShell() {
         return;
       }
       if (tab === 'pedidos') {
-        setSalesSubTab('pedidos');
         setAppMode('commerce');
-        goTo('dashboard');
-        setActiveTab('ventas');
+        goTo('agentic_store');
       } else if (tab === 'ventas') {
         setSalesSubTab('movimientos');
         setAppMode('commerce');
@@ -673,11 +671,8 @@ function AppShell() {
     goTo('buyer');
   };
 
-  const openCatalogInSales = () => {
-    setSalesSubTab('catalogo');
-    setAppMode('commerce');
-    goTo('dashboard');
-    setActiveTab('ventas');
+  const openKuotaStudio = () => {
+    window.open(KUOTA_STUDIO_URL, '_blank', 'noopener,noreferrer');
   };
 
   const handleReset = () => {
@@ -824,7 +819,6 @@ function AppShell() {
           <AgenticStoreScreen
             onBack={() => goTo('dashboard')}
             onOpenFormalize={() => goTo('formalization')}
-            onOpenCatalog={openCatalogInSales}
           />
         );
 
@@ -877,7 +871,7 @@ function AppShell() {
                 goTo('my_products');
               }}
               onOpenFormalize={() => goTo('formalization')}
-              onOpenCatalog={openCatalogInSales}
+              onOpenCatalog={openKuotaStudio}
             />
           );
         }
@@ -896,7 +890,7 @@ function AppShell() {
                 setProductsInitialCode(null);
                 goTo('my_products');
               }}
-              onOpenCatalog={openCatalogInSales}
+              onOpenCatalog={openKuotaStudio}
               onFormalStatusChange={setIsFormal}
             />
           );

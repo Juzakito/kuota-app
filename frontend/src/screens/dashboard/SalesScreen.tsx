@@ -1,9 +1,9 @@
-// V1 Ventas y conciliación · V2 Detalle de venta · V5 Mi catálogo · V7 Boletas · L1 Liquidaciones (Kuota App v2).
-// Sin botón de registrar venta manual, sin OCR y sin tarjeta de Score visible.
+// V1 Ventas · V2 Detalle de venta · V7 Boletas · L1 Liquidaciones (Kuota App móvil).
+// Catálogo, pedidos online y conciliación bancaria viven en Kuota Studio (/studio).
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { Capacitor } from '@capacitor/core';
-import { api, getMerchantId } from '../../api/client';
+import { getMerchantId, KUOTA_STUDIO_URL } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { AccountingMonthlySheet } from '../../components/AccountingMonthlySheet';
@@ -14,7 +14,6 @@ import { DailyCloseSheet } from '../../components/DailyCloseSheet';
 import { ExpensesSheet } from '../../components/ExpensesSheet';
 import { FiadoSheet } from '../../components/FiadoSheet';
 import { PullToRefresh } from '../../components/PullToRefresh';
-import { SalesCatalogPanel } from '../../components/SalesCatalogPanel';
 import { SalesInsightsCard } from '../../components/SalesInsightsCard';
 import { SalesSkeleton } from '../../components/ScreenSkeleton';
 import { useToast } from '../../components/toast-context';
@@ -25,8 +24,6 @@ import { useDialog } from '../../hooks/useDialog';
 import { exportOrShareImageDataUrl, exportOrShareTextFile } from '../../plugins/kuotaFiles';
 import { buildThermalTicket58mmHtml, renderReceiptPngDataUrl } from '../../lib/receiptCanvas';
 import { hapticLight, hapticSuccess } from '../../lib/haptics';
-import { StoreOrdersPanel } from '../v3/StoreOrdersPanel';
-import { ReconciliationPanel } from '../../components/v3/ReconciliationPanel';
 import {
   Ban,
   BarChart3,
@@ -35,12 +32,14 @@ import {
   ChevronRight,
   CreditCard,
   Download,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Landmark,
   Lock,
   MessageCircle,
+  Monitor,
   MoreHorizontal,
   Printer,
   Receipt,
@@ -57,7 +56,7 @@ import {
 interface SalesScreenProps {
   onOpenFormalize?: () => void;
   onOpenPosList?: () => void;
-  initialSubTab?: 'movimientos' | 'pedidos' | 'conciliacion' | 'boletas' | 'catalogo' | 'liquidaciones';
+  initialSubTab?: 'movimientos' | 'boletas' | 'liquidaciones';
   /** V6 → V2: abre directamente el modal de detalle de una venta validada. */
   initialSaleId?: string | null;
   onConsumeInitialSale?: () => void;
@@ -111,7 +110,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   const toast = useToast();
   const reduced = useReducedMotion();
   const scope = getMerchantId() || 'anon';
-  const [subTab, setSubTab] = useState<'movimientos' | 'pedidos' | 'conciliacion' | 'boletas' | 'catalogo' | 'liquidaciones'>(initialSubTab);
+  const [subTab, setSubTab] = useState<'movimientos' | 'boletas' | 'liquidaciones'>(initialSubTab);
   const [period, setPeriod] = useState<'today' | 'week' | 'month'>('month');
   const [summary, setSummary] = useState<any>(() => readSwr('sales_summary_month', scope));
   const [summaryError, setSummaryError] = useState(false);
@@ -145,9 +144,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
 
   // V7 · Boletas automáticas (Kuota Payments)
   const [boletas, setBoletas] = useState<{ ruc_required: boolean; series?: string; items: any[] } | null>(null);
-
-  // V5 · Mi catálogo (modularizado en SalesCatalogPanel)
-  const [catalog, setCatalog] = useState<any[]>([]);
 
   // L1 · Liquidaciones 48h
   const [settlements, setSettlements] = useState<any>(null);
@@ -209,8 +205,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   useEffect(() => {
     if (subTab === 'boletas') {
       v2Api.getBoletas().then(setBoletas).catch(() => setBoletas({ ruc_required: true, items: [] }));
-    } else if (subTab === 'catalogo') {
-      api.getProducts().then((r: any) => setCatalog(Array.isArray(r) ? r : r?.products ?? [])).catch(() => {});
     } else if (subTab === 'liquidaciones') {
       v2Api.getSettlements().then(setSettlements).catch(() => {});
     }
@@ -432,21 +426,18 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         <p className="text-[11px] text-[#4a5f7e]">Pagos físicos y online validados automáticamente.</p>
       </div>
 
-      {/* Sub-pestañas deslizables con buen espacio táctil */}
-      <div className="flex gap-1.5 overflow-x-auto pb-0.5 text-xs font-bold">
+      {/* Sub-pestañas esenciales de caja móvil (Catálogo, Pedidos y Conciliación viven en Kuota Studio) */}
+      <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
         {[
           { id: 'movimientos', label: 'Ventas' },
-          { id: 'pedidos', label: 'Pedidos' },
-          { id: 'conciliacion', label: 'Conciliación' },
           { id: 'boletas', label: 'Boletas' },
-          { id: 'catalogo', label: 'Catálogo' },
           { id: 'liquidaciones', label: 'Abonos' }
         ].map((t) => (
           <button
             key={t.id}
             type="button"
-            onClick={() => setSubTab(t.id as any)}
-            className={`px-3.5 py-2 rounded-full whitespace-nowrap transition cursor-pointer border ${
+            onClick={() => setSubTab(t.id as 'movimientos' | 'boletas' | 'liquidaciones')}
+            className={`px-3 py-2 rounded-full whitespace-nowrap transition cursor-pointer border text-center ${
               subTab === t.id
                 ? 'bg-[#1a3bb0] text-white border-[#1a3bb0] shadow-xs font-black'
                 : 'bg-white text-[#4a5f7e] border-[#e1e8f8]'
@@ -457,13 +448,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         ))}
       </div>
 
-      {/* ── O1–O3 · Pedidos de Tienda, WhatsApp y Agentes IA ────────────────────────────── */}
-      {subTab === 'pedidos' && <StoreOrdersPanel />}
-
-      {/* ── v5.5 · Conciliación Bancaria en Tiempo Real + Capturas IA ───────────────────── */}
-      {subTab === 'conciliacion' && <ReconciliationPanel />}
-
-      {/* ── V1 · Movimientos y conciliación ─────────────────────────────────────────────── */}
+      {/* ── V1 · Movimientos y caja móvil ──────────────────────────────────────────────── */}
       {subTab === 'movimientos' && summary && (
         <>
           <div className="p-4 bg-white rounded-3xl border border-[#e1e8f8] shadow-xs space-y-3">
@@ -765,9 +750,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           )}
         </div>
       )}
-
-      {/* ── V5 · Mi catálogo modular ────────────────────────────────────────────────────── */}
-      {subTab === 'catalogo' && <SalesCatalogPanel catalog={catalog} onCatalogChange={setCatalog} />}
 
       {/* ── L1 · Liquidaciones 48 h ──────────────────────────────────────────────────────── */}
       {subTab === 'liquidaciones' && (
@@ -1184,6 +1166,23 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
                   <ChevronRight size={15} className="text-[#4a5f7e]" />
                 </button>
               )}
+
+              <a
+                href={KUOTA_STUDIO_URL}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => setMoreToolsOpen(false)}
+                className="w-full p-3 rounded-2xl bg-[#f7f9ff] border border-[#d4e0ff] flex items-center justify-between text-left"
+              >
+                <span className="flex items-center gap-2.5">
+                  <span className="w-8 h-8 rounded-xl bg-[#00248b] text-white flex items-center justify-center"><Monitor size={16} /></span>
+                  <span>
+                    <span className="block text-xs font-black text-[#00248b]">Kuota Studio (Web PC)</span>
+                    <span className="block text-[10px] text-[#4a5f7e]">Catálogo, pedidos online, conciliación y MCP</span>
+                  </span>
+                </span>
+                <ExternalLink size={15} className="text-[#00248b]" />
+              </a>
             </m.div>
           </m.div>
         )}
@@ -1204,10 +1203,6 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
         onClose={() => setQuickPosOpen(false)}
         onSaleCompleted={() => {
           loadSummary();
-          api
-            .getProducts()
-            .then((list) => setCatalog(Array.isArray(list) ? list : list?.products ?? []))
-            .catch(() => {});
         }}
       />
     </PullToRefresh>

@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { m, useReducedMotion } from 'framer-motion';
-import { getMerchantId } from '../../api/client';
+import { getMerchantId, KUOTA_STUDIO_URL } from '../../api/client';
 import { v2Api, type V2HomeData } from '../../api/v2';
 import { KuotaNotifications } from '../../plugins/kuotaNotifications';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
@@ -449,8 +449,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         )}
       </m.button>
 
-      {/* v4.0 · Meta diaria/mensual con racha y alerta de stock bajo */}
-      <SalesGoalCard onOpenCatalog={() => onNavigateTab('ventas')} />
+      {/* v4.0 · Meta diaria/mensual con racha y alerta de stock bajo (abre Inventario en Kuota Studio) */}
+      <SalesGoalCard onOpenCatalog={() => window.open(KUOTA_STUDIO_URL, '_blank', 'noopener,noreferrer')} />
 
       {/* 4. Accesos rápidos (4) */}
       <m.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">
@@ -639,11 +639,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   <Store size={16} />
                 </span>
                 <span className={`px-2 py-0.5 rounded-full text-[9px] font-black ${data.store_active ? 'bg-emerald-100 text-emerald-800' : 'bg-[#eff3ff] text-[#00248b]'}`}>
-                  {data.store_active ? 'Activa' : data.is_formal ? '1 clic' : 'Con RUC'}
+                  {data.store_active ? 'En vivo' : data.is_formal ? 'Web PC' : 'Con RUC'}
                 </span>
               </div>
-              <p className="text-xs font-black text-[#0b2545]">Tienda Agentic</p>
-              <p className="text-[10px] text-[#4a5f7e] leading-snug">Vende online y a agentes de IA</p>
+              <p className="text-xs font-black text-[#0b2545]">Kuota Studio</p>
+              <p className="text-[10px] text-[#4a5f7e] leading-snug">Tienda, catálogo, pedidos y MCP en PC</p>
             </button>
           )}
           {onOpenPhase4 && (

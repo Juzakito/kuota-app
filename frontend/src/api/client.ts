@@ -13,6 +13,9 @@ export const API_ORIGIN = (() => {
   }
 })();
 
+/** URL oficial de Kuota Studio (escritorio web: tienda, catálogo, pedidos, conciliación y agentes IA MCP). */
+export const KUOTA_STUDIO_URL = `${API_ORIGIN || 'https://kuota-app-production.up.railway.app'}/studio`;
+
 // Sin timeout, un backend inalcanzable (celular fuera de la red) dejaría las
 // pantallas cargando indefinidamente.
 const TIMEOUT_MS = 10000;
@@ -162,7 +165,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 30;
+export const CURRENT_APP_VERSION_CODE = 31;
 
 export interface AppUpdateNotice {
   mandatory: boolean;

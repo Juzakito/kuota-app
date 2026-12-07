@@ -123,7 +123,7 @@ async function connectStream() {
         'X-Merchant-Token': token,
         'X-Device-Id': deviceId(),
         'X-Kuota-Client': 'app',
-        'X-App-Version-Code': '31'
+        'X-App-Version-Code': '32'
       },
       signal: ac.signal
     });
