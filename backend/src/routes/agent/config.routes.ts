@@ -469,9 +469,34 @@ agentConfigRouter.post('/brain/test', agentMsgLimiter, async (req, res) => {
 
   const catalog = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: true, forAgent: false });
   const liveStore = (await db
-    .prepare("SELECT slug FROM merchant_stores WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED')) LIMIT 1")
-    .get(merchant.id)) as { slug: string } | undefined;
+    .prepare(
+      `SELECT slug, title, tagline, announcement_bar, announcement_enabled, return_policy_text, return_window_days
+       FROM merchant_stores
+       WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
+       LIMIT 1`
+    )
+    .get(merchant.id)) as
+    | {
+        slug: string;
+        title?: string | null;
+        tagline?: string | null;
+        announcement_bar?: string | null;
+        announcement_enabled?: boolean;
+        return_policy_text?: string | null;
+        return_window_days?: number | null;
+      }
+    | undefined;
   const storeUrl = liveStore ? `${requestOrigin(req)}/t/${liveStore.slug}` : null;
+  const storeContext = liveStore
+    ? {
+        title: liveStore.title ?? null,
+        tagline: liveStore.tagline ?? null,
+        announcement_bar: liveStore.announcement_bar ?? null,
+        announcement_enabled: liveStore.announcement_enabled !== false,
+        return_policy_text: liveStore.return_policy_text ?? null,
+        return_window_days: liveStore.return_window_days ?? 7
+      }
+    : null;
 
   const contactPolicy = evaluateContactPolicy({
     cfg,
@@ -525,14 +550,33 @@ agentConfigRouter.post('/brain/test', agentMsgLimiter, async (req, res) => {
   }
 
   const testDeliveryRows = (await db
-    .prepare('SELECT type, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
-    .all(merchant.id)) as Array<{ type: string; fee_cents: number; eta_text: string | null }>;
-  const testDeliverySummary = testDeliveryRows.length
-    ? testDeliveryRows
-        .map((d) => {
-          const label = d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia';
-          return `${label} (${Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`;
-        })
+    .prepare('SELECT type, label, zones_json, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
+    .all(merchant.id)) as Array<{
+    type: string;
+    label: string | null;
+    zones_json: string | null;
+    fee_cents: number;
+    eta_text: string | null;
+  }>;
+  const testDeliveryMethods = testDeliveryRows.map((d) => {
+    let zones: string[] = [];
+    try {
+      const parsed = JSON.parse(String(d.zones_json || '[]'));
+      if (Array.isArray(parsed)) zones = parsed.map((z) => String(z));
+    } catch {
+      /* ignorar */
+    }
+    return {
+      type: d.type,
+      label: d.label || (d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia'),
+      zones,
+      fee_cents: Number(d.fee_cents || 0),
+      eta_text: d.eta_text
+    };
+  });
+  const testDeliverySummary = testDeliveryMethods.length
+    ? testDeliveryMethods
+        .map((d) => `${d.label} (${d.fee_cents > 0 ? formatSoles(d.fee_cents) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`)
         .join(' · ')
     : null;
 
@@ -543,7 +587,9 @@ agentConfigRouter.post('/brain/test', agentMsgLimiter, async (req, res) => {
     text,
     catalog,
     storeUrl,
+    storeContext,
     deliverySummary: testDeliverySummary,
+    deliveryMethods: testDeliveryMethods,
     history: [],
     isAfterHoursNote: !effectiveOpen && hoursEval.mode === 'AUTO_REPLY'
   });
@@ -577,6 +623,7 @@ agentConfigRouter.post('/brain/test', agentMsgLimiter, async (req, res) => {
     intent: decision.intent,
     matched_product: matched?.name ?? null,
     qty: decision.qty,
+    selected_variant: decision.selectedVariant ?? null,
     would_create_order: decision.shouldCreateOrder,
     reply: fallbackReply,
     buttons: decision.buttons

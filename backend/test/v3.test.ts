@@ -23,6 +23,7 @@ const { createApp } = await import('../src/app.js');
 const { closeDatabases } = await import('../src/db/database.js');
 const { db } = await import('../src/db/database.js');
 const { closeAllPaymentStreams } = await import('../src/services/paymentEventsBus.js');
+const { extractQuantity } = await import('../src/services/agentBrain.service.js');
 const {
   enqueueOutboxJob,
   processPendingOutboxJobs,
@@ -3823,5 +3824,98 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(studioBundle.includes('btnAddCustomSection'));
     assert.ok(studioBundle.includes('btnMenuToggle'));
     assert.ok(!studioBundle.includes('sessionStorage'));
+  });
+
+  test('v5.6 · Agente WhatsApp inteligente con personalización automática, memoria multi-turno, cotizador, ofertas, seguimiento y anti-sobreventa', async () => {
+    // 0. Corrección crítica de extractQuantity: no confundir tallas, precios ni horarios con cantidades
+    assert.equal(extractQuantity('¿Tienes zapatillas talla 38 a las 5 pm por S/ 80?'), 1);
+    assert.equal(extractQuantity('Quiero algo de menos de 50 soles'), 1);
+    assert.equal(extractQuantity('Dame 3 polos talla 40 por favor'), 3);
+    assert.equal(extractQuantity('Necesito media docena'), 6);
+
+    // 1. Configurar anuncio, política de cambios y producto con variantes + precio tachado (oferta) + stock limitado (4)
+    const updStore = await call(
+      'PUT',
+      '/store/me',
+      {
+        tagline: 'Moda peruana premium con despacho hoy',
+        announcement_enabled: true,
+        announcement_bar: 'Envío gratis en compras mayores a S/ 150',
+        return_window_days: 15,
+        return_policy_text: 'Cambios sin costo hasta 15 días con boleta Kuota.'
+      },
+      merchantA.headers
+    );
+    assert.equal(updStore.status, 200);
+
+    const createJacket = await call(
+      'POST',
+      '/store/me/products',
+      {
+        name: 'Casaca Bomber Lima',
+        price_cents: 8900,
+        compare_at_price_cents: 12900,
+        description: 'Casaca bomber impermeable con forro térmico',
+        category: 'Ropa y moda',
+        tags: ['chompa', 'abrigo', 'invierno'],
+        variants: [
+          { name: 'Talla', options: ['S', 'M', 'L'] },
+          { name: 'Color', options: ['Negro', 'Verde'] }
+        ],
+        stock: 4,
+        status: 'PUBLISHED',
+        visible: true
+      },
+      merchantA.headers
+    );
+    assert.equal(createJacket.status, 201);
+
+    // Helper directo del motor entrante (misma lógica WhatsApp/OpenWA sin agotar el rate-limit compartido de pruebas)
+    const simWa = (customerName: string, customerPhone: string, text: string) =>
+      processIncomingWhatsAppMessage(
+        {
+          businessPhone: '987111222',
+          merchantIdHint: merchantA.id,
+          customerPhone,
+          customerName,
+          text
+        },
+        origin
+      );
+
+    // 2. Consulta de ofertas -> detecta precio tachado (% descuento) y anuncio vigente automáticamente
+    const offersRes = await simWa('Valeria Smart', '977881122', 'Hola, qué ofertas o promociones tienen hoy?');
+    assert.ok(String(offersRes.reply).includes('Casaca Bomber Lima'));
+    assert.ok(String(offersRes.reply).includes('Envío gratis'));
+
+    // 3. Consulta de política de cambios y devoluciones -> lee los 15 días reales configurados del comercio
+    const retRes = await simWa('Valeria Smart', '977881122', 'Hacen cambios o devoluciones si no me queda?');
+    assert.ok(String(retRes.reply).includes('15 días'));
+
+    // 4. Turno 1 sobre producto (variantes) -> Turno 2 cotizador con memoria conversacional -> Turno 3 anti-sobreventa -> Turno 4 pedido con memoria y variante!
+    const prodAsk = await simWa('Diego Memoria', '977881133', 'Tienen la Casaca Bomber Lima? Qué tallas hay?');
+    assert.ok(String(prodAsk.reply).includes('S, M, L'));
+
+    // Turno 2: NO repite el nombre del producto; pregunta cotización de 2 unidades con envío -> memoria lo resuelve y suma!
+    const quoteAsk = await simWa('Diego Memoria', '977881133', 'Cuánto salen 2 con delivery?');
+    assert.ok(String(quoteAsk.reply).includes('Casaca Bomber Lima'));
+    assert.ok(String(quoteAsk.reply).includes('178.00'));
+
+    // Turno 3: Guardia anti-sobreventa -> pedir 10 cuando solo quedan 4 NO debe crear pedido ni sobrevender
+    const oversellAsk = await simWa('Diego Memoria', '977881133', 'Quiero 10 unidades ahora mismo');
+    assert.equal(oversellAsk.store_order_id, null);
+    assert.ok(String(oversellAsk.reply).includes('4'));
+
+    // Turno 4: Confirmar compra usando solo memoria + variante ("Quiero 2 en talla M negro") -> crea pedido real con stock reservado!
+    const orderFromMem = await simWa('Diego Memoria', '977881133', 'Entonces quiero 2 en talla M negro');
+    const createdOrderId = String(orderFromMem.store_order_id || '');
+    assert.ok(createdOrderId.startsWith('ord_'), `Expected order created from history memory, got: ${JSON.stringify(orderFromMem)}`);
+    assert.ok(String(orderFromMem.reply).includes('2x Casaca Bomber Lima'));
+    assert.ok(String(orderFromMem.reply).includes('Talla: M'));
+
+    // Turno 5: Seguimiento real de pedido ("¿Cómo va mi pedido?") -> responde con el ID real, estado y código 360 Pay!
+    const trackAsk = await simWa('Diego Memoria', '977881133', '¿Cómo va mi pedido?');
+    assert.ok(String(trackAsk.reply).includes(createdOrderId));
+    assert.ok(String(trackAsk.reply).includes('Pendiente de pago'));
   });
 });

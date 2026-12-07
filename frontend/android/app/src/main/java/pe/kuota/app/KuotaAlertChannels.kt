@@ -18,40 +18,54 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import java.util.Collections
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Motor nativo de notificaciones emergentes (heads-up) y tonos personalizados de Kuota.
- * Crea canales Android 8+ con IMPORTANCE_HIGH, sonido propio en res/raw y vibración para
- * garantizar banners flotantes visibles en Samsung One UI, Xiaomi HyperOS/MIUI y Pixel.
+ * Motor nativo de notificaciones emergentes (heads-up) y tonos personalizados de Kuota (v5.6).
+ * - Usa URIs por NOMBRE de recurso (`android.resource://<pkg>/raw/<name>`) en vez de enteros R.raw.*
+ *   para que los canales de Android 8+ no pierdan el sonido tras actualizaciones con R8/shrinkResources.
+ * - Canales `v3` con IMPORTANCE_HIGH, AudioAttributes USAGE_NOTIFICATION, sonido dedicado y vibración,
+ *   eliminando canales heredados v2 potencialmente rotos o silenciados.
+ * - Mantiene referencias activas de MediaPlayer para evitar cortes por GC durante playNativeSound().
  */
 object KuotaAlertChannels {
 
-    const val CHANNEL_PAYMENTS = "kuota_payments_popup_v2"
-    const val CHANNEL_AGENT = "kuota_agent_popup_v2"
-    const val CHANNEL_GENERAL = "kuota_general_popup_v2"
-    const val CHANNEL_SILENT_POPUP = "kuota_silent_popup_v2"
-    private const val LEGACY_CHANNEL = "kuota_validated_payments"
+    const val CHANNEL_PAYMENTS = "kuota_payments_popup_v3"
+    const val CHANNEL_AGENT = "kuota_agent_popup_v3"
+    const val CHANNEL_GENERAL = "kuota_general_popup_v3"
+    const val CHANNEL_SILENT_POPUP = "kuota_silent_popup_v3"
+
+    private val OBSOLETE_CHANNELS = listOf(
+        "kuota_validated_payments",
+        "kuota_payments_popup_v2",
+        "kuota_agent_popup_v2",
+        "kuota_general_popup_v2",
+        "kuota_silent_popup_v2"
+    )
 
     private val notifSeq = AtomicInteger(1000)
+    private val activePlayers = Collections.synchronizedSet(mutableSetOf<MediaPlayer>())
     private val VIBRATE_PAYMENT = longArrayOf(0, 150, 70, 200)
     private val VIBRATE_ALERT = longArrayOf(0, 120, 60, 140)
     private const val KUOTA_BLUE = 0xFF1A3BB0.toInt()
 
-    fun rawSoundUri(context: Context, rawResId: Int): Uri {
-        return Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/$rawResId")
+    /** URI estable por nombre de recurso (sobrevive a cambios de IDs generados por R8 entre APKs). */
+    fun rawSoundUriByName(context: Context, rawName: String): Uri {
+        return Uri.parse("${ContentResolver.SCHEME_ANDROID_RESOURCE}://${context.packageName}/raw/$rawName")
+    }
+
+    private fun rawNameForKind(kind: String): String {
+        return when (kind.lowercase()) {
+            "payment", "payments", "pos", "pos_paid", "payment_validated" -> "kuota_payment_chime"
+            "warning", "error", "alert_warn" -> "kuota_warning_tone"
+            else -> "kuota_alert_chime"
+        }
     }
 
     fun soundUriForKind(context: Context, kind: String): Uri {
         return try {
-            when (kind.lowercase()) {
-                "payment", "payments", "pos", "pos_paid", "payment_validated" ->
-                    rawSoundUri(context, R.raw.kuota_payment_chime)
-                "warning", "error", "alert_warn" ->
-                    rawSoundUri(context, R.raw.kuota_warning_tone)
-                else ->
-                    rawSoundUri(context, R.raw.kuota_alert_chime)
-            }
+            rawSoundUriByName(context, rawNameForKind(kind))
         } catch (_: Exception) {
             RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
         }
@@ -70,13 +84,15 @@ object KuotaAlertChannels {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-        // Limpiar canal heredado sin configuración explícita de sonido/vibración.
-        try {
-            if (nm.getNotificationChannel(LEGACY_CHANNEL) != null) {
-                nm.deleteNotificationChannel(LEGACY_CHANNEL)
+        // Limpiar canales heredados cuyos URIs numéricos R.raw.* podían quedar inválidos tras actualizar el APK.
+        for (oldId in OBSOLETE_CHANNELS) {
+            try {
+                if (nm.getNotificationChannel(oldId) != null) {
+                    nm.deleteNotificationChannel(oldId)
+                }
+            } catch (_: Exception) {
+                // ignorar
             }
-        } catch (_: Exception) {
-            // ignorar
         }
 
         val audioAttrs = AudioAttributes.Builder()
@@ -126,7 +142,7 @@ object KuotaAlertChannels {
                 "Avisos y alertas Kuota",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Notificaciones emergentes con sonido sobre abonos, crédito y seguridad."
+                description = "Notificaciones emergentes con sonido sobre abonos, cierre diario y seguridad."
                 setSound(soundUriForKind(context, "alert"), audioAttrs)
                 enableVibration(true)
                 vibrationPattern = VIBRATE_ALERT
@@ -206,7 +222,7 @@ object KuotaAlertChannels {
                 .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
                 .setColor(KUOTA_BLUE)
                 .setVibrate(vib)
-                .setDefaults(NotificationCompat.DEFAULT_LIGHTS)
+                .setLights(KUOTA_BLUE, 350, 900)
                 .setAutoCancel(true)
                 .setOnlyAlertOnce(false)
                 .setWhen(System.currentTimeMillis())
@@ -214,10 +230,20 @@ object KuotaAlertChannels {
                 .setContentIntent(pendingIntent)
 
             if (soundUri != null) {
-                builder.setSound(soundUri)
+                builder.setSound(soundUri, AudioManager.STREAM_NOTIFICATION)
             }
 
             NotificationManagerCompat.from(context).notify(id, builder.build())
+
+            // Respaldo inteligente: si un OEM silencia el sonido del canal a nivel sistema pero el usuario
+            // tiene el sonido activo en Kuota y el teléfono en modo normal, reproducir el timbre nativo.
+            if (playSound && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                val ch = nm?.getNotificationChannel(channelId)
+                if (ch != null && (ch.sound == null || ch.importance < NotificationManager.IMPORTANCE_DEFAULT)) {
+                    playNativeSound(context, soundKind)
+                }
+            }
             true
         } catch (_: SecurityException) {
             false
@@ -227,8 +253,8 @@ object KuotaAlertChannels {
     }
 
     /**
-     * Reproduce un timbre nativo de Kuota respetando el modo silencio del teléfono.
-     * Garantiza sonido incluso si el AudioContext del WebView está suspendido.
+     * Reproduce el timbre nativo de Kuota respetando el modo silencio/vibración del teléfono.
+     * Retiene la instancia de MediaPlayer en activePlayers hasta finalizar para evitar cortes por GC.
      */
     fun playNativeSound(context: Context, kind: String = "alert") {
         try {
@@ -255,23 +281,22 @@ object KuotaAlertChannels {
             afd.use {
                 player.setDataSource(it.fileDescriptor, it.startOffset, it.length)
             }
-            player.setOnCompletionListener { mp ->
+            activePlayers.add(player)
+            val releasePlayer = { mp: MediaPlayer ->
+                activePlayers.remove(mp)
                 try {
                     mp.release()
                 } catch (_: Exception) {
                 }
             }
+            player.setOnCompletionListener { mp -> releasePlayer(mp) }
             player.setOnErrorListener { mp, _, _ ->
-                try {
-                    mp.release()
-                } catch (_: Exception) {
-                }
+                releasePlayer(mp)
                 true
             }
             player.prepare()
             player.start()
         } catch (_: Exception) {
-            // Fallback al tono de notificación por defecto del sistema si MediaPlayer falla.
             try {
                 val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 RingtoneManager.getRingtone(context.applicationContext, uri)?.play()

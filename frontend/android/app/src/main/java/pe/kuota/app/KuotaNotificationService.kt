@@ -3,6 +3,8 @@ package pe.kuota.app
 import android.app.Notification
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import org.json.JSONArray
@@ -522,16 +524,7 @@ class KuotaNotificationService : NotificationListenerService() {
         if (dedupKey != lastAlertKey || now - lastAlertAt > 4_000L) {
             lastAlertKey = dedupKey
             lastAlertAt = now
-            postValidatedAlert(result.channel, result.amountCents, result.payerName, result.operationRef, result.securityCode)
-            // v3.7 · "Yape Parlante": lectura por voz en español (es-PE) incluso con pantalla bloqueada.
-            KuotaVoiceSpeaker.announcePayment(
-                applicationContext,
-                result.channel,
-                result.amountCents,
-                result.payerName,
-                result.securityCode
-            )
-            // v3.8 · Actualizar Widget de pantalla de inicio al instante.
+            // v3.8 · Actualizar Widget de pantalla de inicio al instante (0 ms).
             KuotaWidgetProvider.recordIncomingPayment(
                 applicationContext,
                 result.channel,
@@ -539,6 +532,18 @@ class KuotaNotificationService : NotificationListenerService() {
                 result.payerName,
                 result.securityCode
             )
+            // v5.6 · Diferir 420 ms la notificación heads-up de Kuota para evitar colisión de audio con el timbre
+            // de la propia app Yape/Plin en Android SystemUI y asegurar que el timbre Kuota suene nítido siempre.
+            Handler(Looper.getMainLooper()).postDelayed({
+                postValidatedAlert(result.channel, result.amountCents, result.payerName, result.operationRef, result.securityCode)
+                KuotaVoiceSpeaker.announcePayment(
+                    applicationContext,
+                    result.channel,
+                    result.amountCents,
+                    result.payerName,
+                    result.securityCode
+                )
+            }, 420L)
         }
     }
 

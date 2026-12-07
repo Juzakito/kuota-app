@@ -1,10 +1,12 @@
-// Cerebro IA generativa + Motor de Horarios (America/Lima) + Escudo Personales vs. Clientes
+// Cerebro IA generativa v5.6 + Personalización Automática por Comercio + Memoria Conversacional +
+// Búsqueda Semántica + Motor de Horarios (America/Lima) + Escudo Personales vs. Clientes
 // para el Agente de Ventas por WhatsApp de Kuota (OpenWA + Meta Cloud API).
 // Soporta Google Gemini (GEMINI_API_KEY o llave propia del comercio), OpenAI-compatible (OPENAI_API_KEY)
-// y motor inteligente local (SMART_LOCAL) como respaldo determinista sin dependencias externas.
+// y motor inteligente local (SMART_LOCAL v5.6) con búsqueda semántica, cotizador, variantes y seguimiento de pedidos.
 import { decryptSecret } from '../security/crypto.js';
 import { formatSoles } from '../security/time.js';
 import type { WhatsAppReplyButton } from '../integrations/messaging.js';
+import { computeSemanticEmbedding, cosineSimilarityJs, normalizeSpanishText } from './semanticSearch.service.js';
 
 export interface BusinessHoursConfig {
   tz: string;
@@ -38,10 +40,49 @@ export interface AgentCatalogItem {
   product_id: string;
   name: string;
   price_cents: number;
+  compare_at_price_cents?: number | null;
   available_stock: number | null;
   category?: string | null;
   description?: string | null;
   photos?: string[];
+  variants?: Array<{ name: string; options: string[] }>;
+  collections?: string[];
+  tags?: string[];
+  sku?: string | null;
+}
+
+export interface AgentStoreContext {
+  title?: string | null;
+  tagline?: string | null;
+  announcement_bar?: string | null;
+  announcement_enabled?: boolean;
+  return_policy_text?: string | null;
+  return_window_days?: number | null;
+}
+
+export interface AgentDeliveryOption {
+  type: string;
+  label?: string;
+  zones?: string[];
+  fee_cents: number;
+  eta_text?: string | null;
+}
+
+export interface AgentCustomerOrderSummary {
+  id: string;
+  status: string;
+  total_cents: number;
+  items_summary: string;
+  pay360_code?: string | null;
+  delivery_code?: string | null;
+  boleta_number?: string | null;
+  created_at: string;
+}
+
+export interface AgentCustomerContext {
+  isReturning: boolean;
+  pastOrdersCount: number;
+  recentOrders: AgentCustomerOrderSummary[];
 }
 
 export interface AgentBrainInput {
@@ -52,7 +93,10 @@ export interface AgentBrainInput {
   buttonReplyId?: string;
   catalog: AgentCatalogItem[];
   storeUrl: string | null;
+  storeContext?: AgentStoreContext | null;
   deliverySummary: string | null;
+  deliveryMethods?: AgentDeliveryOption[];
+  customerContext?: AgentCustomerContext | null;
   history: Array<{ sender: string; body: string }>;
   isAfterHoursNote?: boolean;
   forceDeterministic?: boolean;
@@ -60,10 +104,22 @@ export interface AgentBrainInput {
 
 export interface AgentBrainDecision {
   engine: 'GEMINI' | 'OPENAI' | 'SMART_LOCAL';
-  intent: 'GREETING' | 'CATALOG' | 'PRODUCT_INFO' | 'ORDER' | 'FAQ' | 'HANDOFF' | 'PERSONAL' | 'OTHER';
+  intent:
+    | 'GREETING'
+    | 'CATALOG'
+    | 'PRODUCT_INFO'
+    | 'ORDER'
+    | 'ORDER_STATUS'
+    | 'QUOTE'
+    | 'OFFERS'
+    | 'FAQ'
+    | 'HANDOFF'
+    | 'PERSONAL'
+    | 'OTHER';
   reply: string | null;
   productId: string | null;
   qty: number;
+  selectedVariant?: string | null;
   shouldCreateOrder: boolean;
   shouldSendPhoto: boolean;
   isPersonal: boolean;
@@ -194,7 +250,7 @@ export function evaluateBusinessHours(cfg: Record<string, any>, now = new Date()
     }
   }
 
-  const defaultAway = `Gracias por escribirnos 🙌 En este momento estamos fuera de nuestro horario de atención (${cfg?.schedule_text || `${hours.start} a ${hours.end}`}). Déjanos tu consulta o compra directo en nuestra tienda online y te atendemos a primera hora.`;
+  const defaultAway = `Gracias por escribirnos. En este momento estamos fuera de nuestro horario de atención (${cfg?.schedule_text || `${hours.start} a ${hours.end}`}). Déjanos tu consulta o compra directo en nuestra tienda online y te atendemos a primera hora.`;
   const awayMessage =
     typeof cfg?.after_hours_message === 'string' && cfg.after_hours_message.trim()
       ? cfg.after_hours_message.trim()
@@ -216,7 +272,7 @@ const PERSONAL_CHAT_RE =
 const SHORT_NON_COMMERCIAL_RE = /^(ok+|okay|ya+|si+|no+|dale|listo|gracias|vale|bien|chevere|genial|aja|mm+|jaja+|👍+|🙏+|😂+|❤️+)$/i;
 
 const COMMERCIAL_INTENT_RE =
-  /\b(precio|precios|cuanto|cuesta|valen?|catalogo|productos?|stock|disponib|talla|tallas|color|colores|modelo|modelos|delivery|envio|envios|yape|plin|pagar|pago|tarjeta|pedir|pedido|comprar|compra|quiero|dame|llevo|tienda|horario|ubicacion|direccion|boleta|factura|cotiz|info|informacion|promo|promocion|oferta|descuento|mayor|mayorista|negocio|venden|vendes|tienes|tienen|hacen|cuotas|asesor)\b/i;
+  /\b(precio|precios|cuanto|cuesta|valen?|catalogo|productos?|stock|disponib|talla|tallas|color|colores|modelo|modelos|delivery|envio|envios|yape|plin|pagar|pago|tarjeta|pedir|pedido|comprar|compra|quiero|dame|llevo|tienda|horario|ubicacion|direccion|boleta|factura|cotiz|info|informacion|promo|promocion|oferta|descuento|mayor|mayorista|negocio|venden|vendes|tienes|tienen|hacen|cuotas|asesor|cambio|cambios|devolucion|garantia|estado|seguimiento|rastreo|enviaron|llego|despacho|barato|economico|combo|pack)\b/i;
 
 /** Escudo Personales vs. Clientes: protege chats familiares/personales cuando se usa WhatsApp propio (OpenWA). */
 export function evaluateContactPolicy(params: {
@@ -263,7 +319,7 @@ export function evaluateContactPolicy(params: {
   const customKeywords = parseKeywordList(cfg?.commercial_keywords_json).map(stripAccents);
   const matchesKeyword = customKeywords.some((kw) => norm.includes(kw));
   const matchesProduct = catalog.some((p) => {
-    const tokens = stripAccents(p.name)
+    const tokens = stripAccents([p.name, p.category || '', ...(p.tags || [])].join(' '))
       .split(/\s+/)
       .filter((t) => t.length >= 3);
     return tokens.some((t) => norm.includes(t));
@@ -277,7 +333,6 @@ export function evaluateContactPolicy(params: {
     return { allow: false, contactType: 'PERSONAL', reason: 'PERSONAL_CHAT_FILTERED' };
   }
 
-  // Saludo comercial explícito ("buenos dias", "buenas tardes", "hola tienda") sí pasa; "hola" a secas en COMMERCIAL_ONLY no molesta a conocidos
   if (/^(buen[oa]s\s+(dias|tardes|noches)|saludos)\b/i.test(norm) && norm.length >= 12) {
     return { allow: true, contactType: 'CUSTOMER', reason: 'COMMERCIAL_INTENT' };
   }
@@ -285,54 +340,268 @@ export function evaluateContactPolicy(params: {
   return { allow: false, contactType: 'PERSONAL', reason: 'PERSONAL_CHAT_FILTERED' };
 }
 
-/** Extrae cantidad solicitada en lenguaje natural ("quiero 2 polos", "dame x3 casacas", "tres unidades"). */
+/**
+ * Extrae cantidad solicitada en lenguaje natural sin confundir tallas ("talla 38"),
+ * precios ("S/ 50", "80 soles"), horas ("5 pm", "10:00") ni códigos de pedido.
+ */
 export function extractQuantity(text: string): number {
-  const norm = stripAccents(text);
-  const digitMatch = /\b(?:x\s*)?(\d{1,2})\s*(?:unid|uds?|u\b|pzas?|piezas?|docenas?|polos?|casacas?|pares?|cajas?|bolsas?|packs?|packs|combos?)?/i.exec(
-    norm
-  );
-  if (digitMatch) {
-    // Evita interpretar montos "S/ 50" como cantidad
-    const idx = digitMatch.index;
-    const before = norm.slice(Math.max(0, idx - 4), idx);
-    if (!/s\/|sol/.test(before)) {
-      const n = Number(digitMatch[1]);
-      if (Number.isInteger(n) && n >= 1 && n <= 20) return n;
-    }
+  let cleaned = stripAccents(text);
+  // Eliminar códigos de pedido, precios, horas, tallas numéricas y referencias
+  cleaned = cleaned
+    .replace(/\bord_[a-z0-9_-]+\b/gi, ' ')
+    .replace(/(?:s\/\.?|soles?|pen)\s*\d+(?:[.,]\d+)?/gi, ' ')
+    .replace(/\d+(?:[.,]\d+)?\s*(?:soles?|pen|s\/\.?|%|horas?|hrs?|hs|am|pm|dias?|semanas?|minutos?|min)\b/gi, ' ')
+    .replace(/\b\d{1,2}:\d{2}\b/g, ' ')
+    .replace(/\b(?:talla|talle|numero|nro\.?|n°|num\.?|medida|calzado|zapato|zapatilla)\s*\d{1,2}\b/gi, ' ')
+    .replace(/\b(?:menos\s+de|hasta|maximo|bajo|desde|entre|presupuesto(?:\s+de)?)\s*\d+(?:[.,]\d+)?/gi, ' ');
+
+  if (/\bmedia\s+docena\b/i.test(cleaned)) return 6;
+  if (/\b(?:una\s+)?docena\b/i.test(cleaned)) return 12;
+  if (/\bun\s+par\b/i.test(cleaned) && !/\bpar\s+de\s+zapat/i.test(cleaned)) return 2;
+
+  // 1) Patrón explícito con multiplicador o unidad ("x3", "2 uds", "3 polos", "quiero 4")
+  const explicitMatch =
+    /\b(?:x\s*(\d{1,2})|(\d{1,2})\s*(?:unid(?:ades?)?|uds?\.?|u\b|pzas?|piezas?|polos?|casacas?|chompas?|pares?|cajas?|bolsas?|packs?|combos?|botellas?|platos?|porciones?|paquetes?|juegos?|kits?)|(?:quiero|dame|llevo|pedir|pido|mandame|enviame|separa(?:me)?|reserva(?:me)?|necesito|cotiza(?:me)?|salen|cuestan)\s+(?:x\s*)?(\d{1,2}))\b/i.exec(
+      cleaned
+    );
+  if (explicitMatch) {
+    const rawNum = explicitMatch[1] || explicitMatch[2] || explicitMatch[3];
+    const n = Number(rawNum);
+    if (Number.isInteger(n) && n >= 1 && n <= 20) return n;
   }
-  const words: Record<string, number> = { dos: 2, tres: 3, cuatro: 4, cinco: 5, seis: 6 };
+
+  // 2) Número aislado razonable al inicio o sin contexto de precio/talla (1..20)
+  const looseMatch = /(?:^|\s)(\d{1,2})(?=\s+[a-z]{3,}|\s*$)/i.exec(cleaned);
+  if (looseMatch) {
+    const n = Number(looseMatch[1]);
+    if (Number.isInteger(n) && n >= 1 && n <= 20) return n;
+  }
+
+  const words: Record<string, number> = {
+    dos: 2,
+    tres: 3,
+    cuatro: 4,
+    cinco: 5,
+    seis: 6,
+    siete: 7,
+    ocho: 8,
+    nueve: 9,
+    diez: 10
+  };
   for (const [w, n] of Object.entries(words)) {
-    if (new RegExp(`\\b${w}\\b`, 'i').test(norm)) return n;
+    if (new RegExp(`\\b${w}\\b`, 'i').test(cleaned)) return n;
   }
   return 1;
 }
 
-/** Búsqueda inteligente tolerante a tildes y plurales sobre el catálogo real. */
-function findBestProduct(text: string, catalog: AgentCatalogItem[], buttonReplyId?: string): AgentCatalogItem | undefined {
+/** Personalización automática según el rubro del comercio, su tienda, promociones y tono. */
+interface MerchantPersona {
+  industryLabel: string;
+  expertiseHint: string;
+  greetingTag: string;
+  storeName: string;
+  announcement: string | null;
+  tagline: string | null;
+}
+
+function buildMerchantPersona(
+  merchant: Record<string, any>,
+  cfg: Record<string, any>,
+  storeContext?: AgentStoreContext | null
+): MerchantPersona {
+  const cat = String(merchant.category || 'OTHER').toUpperCase();
+  const storeName = String(storeContext?.title || merchant.business_name || 'nuestra tienda').trim();
+  const announcement =
+    storeContext?.announcement_enabled !== false && storeContext?.announcement_bar?.trim()
+      ? storeContext.announcement_bar.trim()
+      : null;
+  const tagline = storeContext?.tagline?.trim() || null;
+
+  const map: Record<string, { industryLabel: string; expertiseHint: string; greetingTag: string }> = {
+    TEXTILES: {
+      industryLabel: 'Moda, ropa y confección peruana',
+      expertiseHint: 'Asesora sobre tallas, colores, telas, combinaciones y stock real; sugiere alternativas de la misma prenda si una talla/modelo se agotó.',
+      greetingTag: 'moda y prendas'
+    },
+    FOOTWEAR: {
+      industryLabel: 'Calzado y accesorios',
+      expertiseHint: 'Pregunta y confirma talla/color disponible antes de cerrar el pedido cuando el producto tenga variantes.',
+      greetingTag: 'calzado y modelos'
+    },
+    GASTRONOMY: {
+      industryLabel: 'Restaurante, cafetería o gastronomía',
+      expertiseHint: 'Resalta frescura, porciones, tiempos de entrega y combos rápidos; facilita pedidos múltiples sin fricción.',
+      greetingTag: 'carta y pedidos'
+    },
+    FOOD: {
+      industryLabel: 'Bodega, minimarket y abarrotes',
+      expertiseHint: 'Sé ágil confirmando disponibilidad, cantidades y envío rápido a la zona.',
+      greetingTag: 'productos del día'
+    },
+    TECH: {
+      industryLabel: 'Tecnología, accesorios y electrónica',
+      expertiseHint: 'Destaca especificaciones clave de la descripción, compatibilidad, garantía y emisión de boleta.',
+      greetingTag: 'tecnología y accesorios'
+    }
+  };
+  const info = map[cat] ?? {
+    industryLabel: String(merchant.category || 'Comercio minorista en Perú'),
+    expertiseHint: 'Acompaña al cliente de forma consultiva: resuelve dudas de precio, envío, variantes y stock real, y cierra la venta con claridad.',
+    greetingTag: 'catálogo'
+  };
+
+  return {
+    ...info,
+    storeName: storeName || String(cfg.agent_name || 'nuestro negocio'),
+    announcement,
+    tagline
+  };
+}
+
+/** Extrae variante solicitada por el cliente si coincide con las variantes reales del producto. */
+function detectSelectedVariant(text: string, product?: AgentCatalogItem): string | null {
+  if (!product?.variants?.length) return null;
+  const norm = stripAccents(text);
+  const picks: string[] = [];
+  for (const v of product.variants) {
+    for (const opt of v.options || []) {
+      const optNorm = stripAccents(opt.trim());
+      if (!optNorm) continue;
+      // Para tallas cortas (S, M, L, XL) exigir palabra completa o prefijo "talla"
+      const re =
+        optNorm.length <= 2
+          ? new RegExp(`(?:\\btalla\\s+${optNorm}\\b|\\ben\\s+${optNorm}\\b|\\b${optNorm}\\b)`, 'i')
+          : new RegExp(`\\b${optNorm.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+      if (re.test(norm)) {
+        picks.push(`${v.name}: ${opt}`);
+        break;
+      }
+    }
+  }
+  return picks.length > 0 ? picks.join(' · ') : null;
+}
+
+function formatProductVariants(p: AgentCatalogItem): string {
+  if (!p.variants?.length) return '';
+  return p.variants.map((v) => `${v.name}: ${v.options.join(', ')}`).join(' | ');
+}
+
+function formatOfferTag(p: AgentCatalogItem): string {
+  if (p.compare_at_price_cents && p.compare_at_price_cents > p.price_cents) {
+    const pct = Math.round(((p.compare_at_price_cents - p.price_cents) / p.compare_at_price_cents) * 100);
+    return ` (antes ${formatSoles(p.compare_at_price_cents)}, -${pct}%)`;
+  }
+  return '';
+}
+
+/**
+ * Búsqueda híbrida inteligente (Exacta + SKU + Tokens/Tags/Variantes + Semántica Vectorial)
+ * con memoria conversacional sobre los últimos turnos del chat.
+ */
+function findBestProduct(
+  text: string,
+  catalog: AgentCatalogItem[],
+  buttonReplyId?: string,
+  history: Array<{ sender: string; body: string }> = []
+): { item: AgentCatalogItem; fromHistory: boolean; score: number } | undefined {
+  if (!catalog.length) return undefined;
   if (buttonReplyId?.startsWith('ORDER:')) {
     const id = buttonReplyId.slice(6);
-    return catalog.find((p) => p.product_id === id);
+    const found = catalog.find((p) => p.product_id === id);
+    if (found) return { item: found, fromHistory: false, score: 100 };
   }
-  const norm = stripAccents(text);
-  let best: { item: AgentCatalogItem; score: number } | undefined;
-  for (const p of catalog) {
-    const pNorm = stripAccents(p.name);
-    if (norm.includes(pNorm)) {
-      return p;
-    }
-    const tokens = pNorm
+
+  const scoreAgainst = (
+    query: string,
+    allowMetaOnlyMatch = true
+  ): { item: AgentCatalogItem; score: number; nameHit: boolean } | undefined => {
+    const norm = stripAccents(query);
+    if (!norm.trim()) return undefined;
+    const qVec = computeSemanticEmbedding(query).vector;
+    const GENERIC_ATTR_WORDS = new Set([
+      'talla', 'tallas', 'color', 'colores', 'negro', 'negra', 'blanco', 'blanca', 'azul', 'rojo', 'roja', 'verde',
+      'beige', 'gris', 'modelo', 'modelos', 'quiero', 'entonces', 'ahora', 'mismo', 'favor', 'unidades', 'unidad',
+      'envio', 'delivery', 'precio', 'stock', 'disponible', 'tienes', 'tienen', 'cuanto', 'sale', 'salen'
+    ]);
+    const normWords = normalizeSpanishText(query)
       .split(/\s+/)
-      .filter((t) => t.length >= 3)
-      .map((t) => t.replace(/s$/, ''));
-    let score = 0;
-    for (const t of tokens) {
-      if (t.length >= 3 && norm.includes(t)) score += t.length;
+      .filter((w) => w.length >= 3 && !GENERIC_ATTR_WORDS.has(w));
+
+    let best: { item: AgentCatalogItem; score: number; nameHit: boolean } | undefined;
+    for (const p of catalog) {
+      const pNameNorm = stripAccents(p.name);
+      if (pNameNorm.length >= 3 && norm.includes(pNameNorm)) {
+        return { item: p, score: 50 + pNameNorm.length, nameHit: true };
+      }
+      if (p.sku && stripAccents(p.sku).length >= 3 && norm.includes(stripAccents(p.sku))) {
+        return { item: p, score: 48, nameHit: true };
+      }
+
+      let nameScore = 0;
+      const nameTokens = pNameNorm
+        .split(/\s+/)
+        .filter((t) => t.length >= 3 && !GENERIC_ATTR_WORDS.has(t))
+        .map((t) => t.replace(/s$/, ''));
+      for (const t of nameTokens) {
+        if (t.length >= 3 && norm.includes(t)) nameScore += t.length * 2.4;
+      }
+
+      let metaScore = 0;
+      if (allowMetaOnlyMatch || nameScore > 0) {
+        const metaBag = stripAccents(
+          [p.category || '', ...(p.tags || []), ...(p.collections || []), p.description || ''].join(' ')
+        );
+        for (const w of normWords) {
+          const stem = w.replace(/s$/, '');
+          if (stem.length >= 3 && metaBag.includes(stem)) metaScore += 3.2;
+        }
+        // Similitud semántica vectorial solo si hay palabras con contenido real (no solo "talla M negro")
+        if (normWords.length > 0) {
+          const pCorpus = [p.name, p.category || '', p.description || '', ...(p.tags || []), ...(p.collections || [])].join(' ');
+          const sim = cosineSimilarityJs(qVec, computeSemanticEmbedding(pCorpus).vector);
+          if (sim >= 0.36) {
+            metaScore += sim * 18;
+          }
+        }
+      }
+
+      const score = nameScore + metaScore;
+      if (score >= 5.5 && (!best || score > best.score)) {
+        best = { item: p, score, nameHit: nameScore > 0 };
+      }
     }
-    if (score > 0 && (!best || score > best.score)) {
-      best = { item: p, score };
+    return best;
+  };
+
+  // Revisar memoria reciente (últimos 4 turnos) para continuidad de producto
+  let historyHit: { item: AgentCatalogItem; score: number } | undefined;
+  if (history.length > 0) {
+    for (const h of history.slice(-6).reverse()) {
+      const hit = scoreAgainst(h.body, false);
+      if (hit) {
+        historyHit = { item: hit.item, score: hit.score };
+        break;
+      }
     }
   }
-  return best?.item;
+
+  const direct = scoreAgainst(text, true);
+  if (direct && (direct.nameHit || !historyHit)) {
+    return { item: direct.item, fromHistory: false, score: direct.score };
+  }
+
+  // Continuidad conversacional: si el cliente responde con talla/cantidad/confirmación sin nombrar otro producto, conservar el producto en discusión
+  const refersToContext =
+    /\b(eso|ese|esa|este|esta|lo quiero|la quiero|damel[oa]|llev[oa]|si|confirm|pedir|quiero|cuanto sale|cuanto salen|talla|tallas|color|colores|foto|fotos|stock|hay|tienes|disponib|con envio|delivery|entonces|x\s*\d|\d)\b/i.test(
+      stripAccents(text)
+    );
+  if (historyHit && refersToContext) {
+    return { item: historyHit.item, fromHistory: true, score: historyHit.score };
+  }
+  if (direct) {
+    return { item: direct.item, fromHistory: false, score: direct.score };
+  }
+  return undefined;
 }
 
 function resolveAiProvider(cfg: Record<string, any>): {
@@ -340,116 +609,218 @@ function resolveAiProvider(cfg: Record<string, any>): {
   apiKey: string | null;
   model: string;
   baseUrl?: string;
+  fallback?: { provider: 'GEMINI' | 'OPENAI'; apiKey: string; model: string; baseUrl?: string } | null;
 } {
   if (cfg?.ai_enabled === false) {
-    return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v3.5' };
+    return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v5.6' };
   }
   const pref = String(cfg?.ai_provider || 'AUTO').toUpperCase();
   const customKey = cfg?.ai_api_key_enc ? decryptSecret(String(cfg.ai_api_key_enc)) : null;
-  const geminiKey = (pref === 'GEMINI' && customKey) || (customKey?.startsWith('AIza') ? customKey : null) || (process.env.GEMINI_API_KEY || '').trim() || null;
-  const openaiKey = (pref === 'OPENAI' && customKey) || (customKey?.startsWith('sk-') ? customKey : null) || (process.env.OPENAI_API_KEY || '').trim() || null;
+  const geminiKey =
+    (pref === 'GEMINI' && customKey) ||
+    (customKey?.startsWith('AIza') ? customKey : null) ||
+    (process.env.GEMINI_API_KEY || '').trim() ||
+    null;
+  const openaiKey =
+    (pref === 'OPENAI' && customKey) ||
+    (customKey?.startsWith('sk-') ? customKey : null) ||
+    (process.env.OPENAI_API_KEY || '').trim() ||
+    null;
+
+  const geminiModel = (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const openaiModel = (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.OPENAI_MODEL || 'gpt-4o-mini';
+  const openaiBase = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 
   if (pref === 'SMART_LOCAL' || pref === 'DETERMINISTIC') {
-    return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v3.5' };
+    return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v5.6' };
   }
   if ((pref === 'GEMINI' || pref === 'AUTO') && geminiKey) {
     return {
       provider: 'GEMINI',
       apiKey: geminiKey,
-      model: (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+      model: geminiModel,
+      fallback: pref === 'AUTO' && openaiKey ? { provider: 'OPENAI', apiKey: openaiKey, model: openaiModel, baseUrl: openaiBase } : null
     };
   }
   if ((pref === 'OPENAI' || pref === 'AUTO') && openaiKey) {
     return {
       provider: 'OPENAI',
       apiKey: openaiKey,
-      model: (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.OPENAI_MODEL || 'gpt-4o-mini',
-      baseUrl: (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '')
+      model: openaiModel,
+      baseUrl: openaiBase,
+      fallback: pref === 'AUTO' && geminiKey ? { provider: 'GEMINI', apiKey: geminiKey, model: geminiModel } : null
     };
   }
-  return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v3.5' };
+  return { provider: 'SMART_LOCAL', apiKey: null, model: 'smart-local-v5.6' };
+}
+
+function orderStatusLabelEs(status: string): string {
+  switch (String(status || '').toUpperCase()) {
+    case 'PENDING':
+    case 'PENDING_PAYMENT':
+      return 'Pendiente de pago';
+    case 'PAID':
+      return 'Pagado · esperando confirmación del comercio';
+    case 'ACCEPTED':
+      return 'Confirmado y en preparación';
+    case 'SHIPPED':
+      return 'En camino / listo para entrega';
+    case 'DELIVERED':
+    case 'FULFILLED':
+      return 'Entregado';
+    case 'CANCELLED':
+      return 'Cancelado';
+    case 'REJECTED':
+      return 'Rechazado';
+    case 'REFUNDED':
+      return 'Reembolsado';
+    default:
+      return status || 'Registrado';
+  }
 }
 
 function buildSystemPrompt(input: AgentBrainInput): string {
-  const { cfg, merchant, catalog, storeUrl, deliverySummary, isAfterHoursNote } = input;
+  const { cfg, merchant, catalog, storeUrl, storeContext, deliverySummary, deliveryMethods, customerContext, isAfterHoursNote } = input;
   const isFormal = merchant.ruc_verified === true;
+  const persona = buildMerchantPersona(merchant, cfg, storeContext);
+
   const toneGuide =
     cfg.tone === 'PROFESIONAL'
-      ? 'Trato formal, cordial y preciso (usa "estimado/a", sin jerga).'
+      ? 'Trato formal, ejecutivo y cordial (usa "estimado/a", redacción impecable, sin jerga).'
       : cfg.tone === 'DIRECTO'
-        ? 'Respuestas breves, directas al grano, máximo 2-3 líneas.'
-        : 'Trato cálido, peruano y amable (usa español natural del Perú, cercano pero respetuoso, 1-2 emojis moderados).';
+        ? 'Respuestas ultra ágiles, directas y claras (máximo 2-3 líneas con datos concretos).'
+        : 'Trato cálido, consultivo y natural de comercio peruano moderno (amable, resolutivo, sin sonar robótico ni repetitivo).';
 
   const catalogLines =
     catalog.length > 0
       ? catalog
-          .slice(0, 35)
-          .map(
-            (p) =>
-              `- id="${p.product_id}" | ${p.name} | ${formatSoles(p.price_cents)} | stock=${p.available_stock === null ? 'ilimitado' : p.available_stock}${p.category ? ` | cat=${p.category}` : ''}${p.description ? ` | ${p.description.slice(0, 90)}` : ''}`
-          )
+          .slice(0, 45)
+          .map((p) => {
+            const parts = [
+              `id="${p.product_id}"`,
+              p.name,
+              `${formatSoles(p.price_cents)}${formatOfferTag(p)}`,
+              `stock=${p.available_stock === null ? 'ilimitado' : p.available_stock}`
+            ];
+            if (p.category) parts.push(`cat=${p.category}`);
+            const varStr = formatProductVariants(p);
+            if (varStr) parts.push(`variantes=[${varStr}]`);
+            if (p.collections?.length) parts.push(`colecciones=${p.collections.join(',')}`);
+            if (p.tags?.length) parts.push(`tags=${p.tags.slice(0, 5).join(',')}`);
+            if (p.description) parts.push(`desc="${p.description.slice(0, 110)}"`);
+            return `- ${parts.join(' | ')}`;
+          })
           .join('\n')
       : '(El comercio aún no cargó productos en su catálogo)';
 
+  const deliveryLines = deliveryMethods?.length
+    ? deliveryMethods
+        .map((d) => {
+          const name = d.label || (d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Delivery local' : 'Envío a provincia');
+          const fee = Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis';
+          const zones = d.zones?.length ? ` · zonas: ${d.zones.join(', ')}` : '';
+          return `${name}: ${fee}${d.eta_text ? ` (${d.eta_text})` : ''}${zones}`;
+        })
+        .join(' | ')
+    : deliverySummary;
+
   const paymentsDesc =
     isFormal && cfg.accept_kuota_payments
-      ? 'Yape/Plin QR y 360 Pay / Kuota Payments (con boleta electrónica automática)'
-      : `QR de Yape o Plin (${cfg.yape_qr_label || merchant.business_name || 'del negocio'})`;
+      ? 'Yape, Plin, bancos (360 Pay) y tarjetas — con boleta electrónica automática SUNAT'
+      : `QR de Yape o Plin (${cfg.yape_qr_label || persona.storeName})`;
+
+  const customerLines = customerContext
+    ? [
+        customerContext.isReturning
+          ? `Cliente recurrente (${customerContext.pastOrdersCount} pedidos registrados). Trátalo con cercanía y continuidad.`
+          : 'Primer contacto o sin pedidos previos registrados.',
+        ...customerContext.recentOrders.slice(0, 3).map((o) => {
+          const extra = [
+            o.pay360_code ? `código_360pay=${o.pay360_code}` : null,
+            o.delivery_code ? `código_entrega=${o.delivery_code}` : null,
+            o.boleta_number ? `boleta=${o.boleta_number}` : null
+          ]
+            .filter(Boolean)
+            .join(', ');
+          return `  * Pedido ${o.id}: ${o.items_summary} · ${formatSoles(o.total_cents)} · estado="${orderStatusLabelEs(o.status)}"${extra ? ` (${extra})` : ''}`;
+        })
+      ].join('\n')
+    : '';
 
   return [
-    `Eres ${cfg.agent_name || 'Asistente Kuota'}, agente comercial experto de "${merchant.business_name || 'este negocio'}" en Perú, atendiendo por WhatsApp.`,
-    `ESTILO: ${toneGuide}`,
-    `HORARIO: ${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}${isAfterHoursNote ? ' (NOTA: ahora mismo están fuera de horario; aclara amablemente que el despacho o atención humana retoma al abrir).' : ''}`,
-    `MEDIOS DE PAGO: ${paymentsDesc}.`,
-    deliverySummary ? `ENTREGAS Y ENVÍOS: ${deliverySummary}.` : '',
-    merchant.address || merchant.district ? `UBICACIÓN: ${[merchant.address, merchant.district].filter(Boolean).join(', ')}.` : '',
-    storeUrl ? `TIENDA ONLINE OFICIAL: ${storeUrl}` : '',
-    cfg.business_instructions ? `REGLAS E INSTRUCCIONES DEL DUEÑO:\n${String(cfg.business_instructions).slice(0, 1200)}` : '',
-    `CATÁLOGO EN VIVO (ÚNICA FUENTE DE VERDAD):\n${catalogLines}`,
-    `REGLAS ESTRICTAS:`,
-    `1. NUNCA inventes productos, precios, descuentos ni códigos de pago.`,
-    `2. Si un producto tiene stock=0, indícalo amablemente y sugiere 1-2 alternativas disponibles del catálogo.`,
-    `3. Si el cliente confirma que quiere comprar/pedir un producto con stock (ej. "quiero 2 polos", "dame la casaca"), pon should_create_order=true, product_id exacto y qty (entero 1-20). NO inventes el código de pago porque el sistema Kuota lo generará.`,
-    `4. Si el cliente pide hablar con una persona/dueño/asesor o tiene un reclamo complejo, pon intent="HANDOFF".`,
-    `5. Si el mensaje es claramente una charla personal/familiar ajena al negocio, pon is_personal=true e intent="PERSONAL".`,
-    `6. Responde SIEMPRE en JSON válido con esta forma exacta:`,
-    `{"intent":"GREETING|CATALOG|PRODUCT_INFO|ORDER|FAQ|HANDOFF|PERSONAL|OTHER","reply":"texto corto para WhatsApp (<600 chars)","product_id":null,"qty":1,"should_create_order":false,"should_send_photo":false,"is_personal":false,"buttons":[{"id":"CATALOG","title":"Ver catálogo"}]}`
+    `Eres ${cfg.agent_name || 'Asistente'}, asesor comercial experto de "${persona.storeName}" en Perú, atendiendo por WhatsApp.`,
+    `PERFIL AUTOMÁTICO DEL COMERCIO:`,
+    `- Rubro: ${persona.industryLabel}. ${persona.expertiseHint}`,
+    persona.tagline ? `- Propuesta de valor: ${persona.tagline}` : '',
+    persona.announcement ? `- Promoción / anuncio vigente: ${persona.announcement}` : '',
+    `- Estilo conversacional: ${toneGuide}`,
+    `- Horario: ${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}${isAfterHoursNote ? ' (NOTA: ahora mismo están fuera de horario; aclara amablemente que el despacho o atención humana retoma al abrir).' : ''}`,
+    `- Medios de pago: ${paymentsDesc}.`,
+    deliveryLines ? `- Entregas y zonas: ${deliveryLines}.` : '',
+    merchant.address || merchant.district ? `- Ubicación: ${[merchant.address, merchant.district].filter(Boolean).join(', ')}.` : '',
+    storeContext?.return_policy_text
+      ? `- Cambios y devoluciones (${storeContext.return_window_days || 7} días): ${storeContext.return_policy_text.slice(0, 260)}`
+      : '',
+    storeUrl ? `- Tienda online oficial: ${storeUrl}` : '',
+    cfg.business_instructions ? `INSTRUCCIONES PERSONALIZADAS DEL DUEÑO:\n${String(cfg.business_instructions).slice(0, 1400)}` : '',
+    customerLines ? `MEMORIA DEL CLIENTE ACTUAL (${input.customerName}):\n${customerLines}` : '',
+    `CATÁLOGO EN VIVO (ÚNICA FUENTE DE VERDAD — STOCK Y PRECIOS REALES):\n${catalogLines}`,
+    `MANUAL DE VENTAS INTERACTIVO (NIVEL COMERCIO PREMIUM):`,
+    `1. NUNCA inventes productos, precios, variantes, descuentos ni códigos de pago.`,
+    `2. Usa la memoria del historial: si el cliente dice "quiero 2", "en talla M", "cuánto sale con envío" o "dámelo", continúa sobre el producto que venían conversando sin pedirle que repita todo.`,
+    `3. Si preguntan por ofertas/descuentos, muestra primero productos con precio anterior tachado o el anuncio vigente de la tienda.`,
+    `4. Si preguntan cuánto sale una cantidad + envío, calcula la suma exacta en soles usando el precio del catálogo y la tarifa de entrega real.`,
+    `5. Si un producto tiene stock=0 o piden más unidades que el stock disponible, informa el stock exacto y recomienda 1-2 alternativas disponibles similares.`,
+    `6. Si el cliente pregunta por el estado de su pedido, boleta o código de entrega, responde con los datos reales de MEMORIA DEL CLIENTE ACTUAL (intent="ORDER_STATUS").`,
+    `7. Si el cliente confirma que desea comprar/pedir un producto con stock suficiente, marca should_create_order=true, product_id exacto, qty (1-20) y selected_variant si eligió talla/color/opción. NO inventes códigos 360 Pay porque Kuota los genera.`,
+    `8. Si pide hablar con una persona/dueño/asesor o reporta un problema/reclamo, marca intent="HANDOFF".`,
+    `9. Si es charla puramente personal/familiar ajena al comercio, marca is_personal=true e intent="PERSONAL".`,
+    `10. Responde SIEMPRE en JSON válido con esta forma exacta (máximo 3 botones interactivos cortos <=20 chars):`,
+    `{"intent":"GREETING|CATALOG|PRODUCT_INFO|ORDER|ORDER_STATUS|QUOTE|OFFERS|FAQ|HANDOFF|PERSONAL|OTHER","reply":"respuesta natural y útil para WhatsApp (<650 chars, formato negritas con *texto*)","product_id":null,"qty":1,"selected_variant":null,"should_create_order":false,"should_send_photo":false,"is_personal":false,"buttons":[{"id":"CATALOG","title":"Ver catálogo"}]}`
   ]
     .filter(Boolean)
     .join('\n');
 }
 
-async function callGenerativeLlm(
+async function callSingleProvider(
   resolved: { provider: 'GEMINI' | 'OPENAI'; apiKey: string; model: string; baseUrl?: string },
   input: AgentBrainInput
 ): Promise<AgentBrainDecision | null> {
   const systemPrompt = buildSystemPrompt(input);
-  const historyLines = input.history
-    .slice(-8)
-    .map((h) => `${h.sender === 'CUSTOMER' ? input.customerName : 'Agente'}: ${h.body.slice(0, 300)}`)
-    .join('\n');
-  const userPrompt = [
-    historyLines ? `HISTORIAL RECIENTE:\n${historyLines}` : '',
-    `MENSAJE ACTUAL DE ${input.customerName}: ${input.text}`
-  ]
-    .filter(Boolean)
-    .join('\n\n');
+  const recentHistory = input.history.slice(-12);
 
   try {
     let rawText = '';
     if (resolved.provider === 'GEMINI') {
+      const contents: Array<{ role: 'user' | 'model'; parts: Array<{ text: string }> }> = [];
+      for (const h of recentHistory) {
+        const role: 'user' | 'model' = h.sender === 'CUSTOMER' ? 'user' : 'model';
+        const body = h.body.slice(0, 360);
+        if (contents.length > 0 && contents[contents.length - 1].role === role) {
+          contents[contents.length - 1].parts[0].text += `\n${body}`;
+        } else {
+          contents.push({ role, parts: [{ text: body }] });
+        }
+      }
+      const currentMsg = `[Cliente: ${input.customerName}] ${input.text}`;
+      if (contents.length > 0 && contents[contents.length - 1].role === 'user') {
+        contents[contents.length - 1].parts[0].text += `\n${currentMsg}`;
+      } else {
+        contents.push({ role: 'user', parts: [{ text: currentMsg }] });
+      }
+
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolved.model)}:generateContent?key=${encodeURIComponent(resolved.apiKey)}`;
       const res = await fetch(url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(12_000),
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          contents,
           generationConfig: {
             responseMimeType: 'application/json',
-            temperature: 0.35,
-            maxOutputTokens: 500
+            temperature: 0.3,
+            maxOutputTokens: 700
           }
         })
       });
@@ -457,22 +828,28 @@ async function callGenerativeLlm(
       const json = (await res.json()) as any;
       rawText = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
     } else {
+      const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
+        { role: 'system', content: systemPrompt },
+        ...recentHistory.map((h) => ({
+          role: (h.sender === 'CUSTOMER' ? 'user' : 'assistant') as 'user' | 'assistant',
+          content: h.body.slice(0, 360)
+        })),
+        { role: 'user', content: `[Cliente: ${input.customerName}] ${input.text}` }
+      ];
+
       const res = await fetch(`${resolved.baseUrl}/chat/completions`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${resolved.apiKey}`,
           'Content-Type': 'application/json'
         },
-        signal: AbortSignal.timeout(10_000),
+        signal: AbortSignal.timeout(12_000),
         body: JSON.stringify({
           model: resolved.model,
-          temperature: 0.35,
-          max_tokens: 500,
+          temperature: 0.3,
+          max_tokens: 700,
           response_format: { type: 'json_object' },
-          messages: [
-            { role: 'system', content: systemPrompt },
-            { role: 'user', content: userPrompt }
-          ]
+          messages
         })
       });
       if (!res.ok) return null;
@@ -482,10 +859,15 @@ async function callGenerativeLlm(
 
     if (!rawText) return null;
     const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    const parsed = JSON.parse(cleaned) as Record<string, any>;
+    const jsonSlice = cleaned.startsWith('{') ? cleaned : cleaned.slice(cleaned.indexOf('{'), cleaned.lastIndexOf('}') + 1);
+    const parsed = JSON.parse(jsonSlice) as Record<string, any>;
     const validCatalogIds = new Set(input.catalog.map((p) => p.product_id));
     const productId = typeof parsed.product_id === 'string' && validCatalogIds.has(parsed.product_id) ? parsed.product_id : null;
     const qty = Number.isInteger(Number(parsed.qty)) ? Math.max(1, Math.min(20, Number(parsed.qty))) : 1;
+    const selectedVariant =
+      typeof parsed.selected_variant === 'string' && parsed.selected_variant.trim()
+        ? parsed.selected_variant.trim().slice(0, 80)
+        : null;
     const buttons: WhatsAppReplyButton[] = Array.isArray(parsed.buttons)
       ? parsed.buttons
           .filter((b: any) => typeof b?.id === 'string' && typeof b?.title === 'string')
@@ -493,10 +875,21 @@ async function callGenerativeLlm(
           .map((b: any) => ({ id: b.id.slice(0, 64), title: b.title.slice(0, 20) }))
       : [];
 
+    const allowedIntents = new Set([
+      'GREETING',
+      'CATALOG',
+      'PRODUCT_INFO',
+      'ORDER',
+      'ORDER_STATUS',
+      'QUOTE',
+      'OFFERS',
+      'FAQ',
+      'HANDOFF',
+      'PERSONAL',
+      'OTHER'
+    ]);
     const intentRaw = String(parsed.intent || 'OTHER').toUpperCase();
-    const intent = (['GREETING', 'CATALOG', 'PRODUCT_INFO', 'ORDER', 'FAQ', 'HANDOFF', 'PERSONAL', 'OTHER'].includes(intentRaw)
-      ? intentRaw
-      : 'OTHER') as AgentBrainDecision['intent'];
+    const intent = (allowedIntents.has(intentRaw) ? intentRaw : 'OTHER') as AgentBrainDecision['intent'];
 
     return {
       engine: resolved.provider,
@@ -504,6 +897,7 @@ async function callGenerativeLlm(
       reply: typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim().slice(0, 1200) : null,
       productId,
       qty,
+      selectedVariant,
       shouldCreateOrder: Boolean(parsed.should_create_order && productId),
       shouldSendPhoto: Boolean(parsed.should_send_photo && productId),
       isPersonal: Boolean(parsed.is_personal || intent === 'PERSONAL'),
@@ -514,23 +908,49 @@ async function callGenerativeLlm(
   }
 }
 
-/** Motor determinista inteligente (respaldo instantáneo cuando no hay llave LLM o en pruebas). */
+/**
+ * Motor local inteligente v5.6:
+ * Personalización automática por comercio, memoria de conversación, búsqueda semántica vectorial,
+ * seguimiento real de pedidos, cotizador con envío, ofertas, presupuesto, variantes y políticas.
+ */
 function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
-  const { cfg, merchant, customerName, text, buttonReplyId, catalog, storeUrl, deliverySummary, isAfterHoursNote } = input;
+  const {
+    cfg,
+    merchant,
+    customerName,
+    text,
+    buttonReplyId,
+    catalog,
+    storeUrl,
+    storeContext,
+    deliverySummary,
+    deliveryMethods,
+    customerContext,
+    history,
+    isAfterHoursNote
+  } = input;
   const norm = stripAccents(text);
+  const persona = buildMerchantPersona(merchant, cfg, storeContext);
+  const firstName = customerName.split(/\s+/)[0] || customerName;
   const greet =
     cfg.tone === 'PROFESIONAL'
-      ? `Estimado/a ${customerName},`
+      ? `Estimado/a ${firstName},`
       : cfg.tone === 'DIRECTO'
-        ? `Hola ${customerName}:`
-        : `¡Hola ${customerName}!`;
-  const afterNote = isAfterHoursNote ? `\n⏰ _Nota: estamos fuera de horario (${cfg.schedule_text || 'Lun–Sáb'}); coordinamos tu entrega apenas abramos._` : '';
+        ? `Hola ${firstName}:`
+        : customerContext?.isReturning && history.length === 0
+          ? `¡Qué gusto saludarte de nuevo, ${firstName}!`
+          : `¡Hola ${firstName}!`;
+  const afterNote = isAfterHoursNote
+    ? `\n_Nota: estamos fuera de horario (${cfg.schedule_text || 'Lun–Sáb'}); coordinamos tu despacho apenas abramos._`
+    : '';
+  const inStock = catalog.filter((p) => p.available_stock === null || p.available_stock > 0);
 
-  if (buttonReplyId === 'HUMAN' || /\b(asesor|humano|duen[oa]|hablar con alguien|reclamo)\b/i.test(norm)) {
+  // 1. Derivación a asesor humano / reclamos
+  if (buttonReplyId === 'HUMAN' || /\b(asesor|humano|duen[oa]|hablar con alguien|reclamo|queja|problema con mi)\b/i.test(norm)) {
     return {
       engine: 'SMART_LOCAL',
       intent: 'HANDOFF',
-      reply: `Perfecto ${customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`,
+      reply: `Perfecto ${firstName}, acabo de avisar al equipo de *${persona.storeName}* para que te atienda directamente por aquí.`,
       productId: null,
       qty: 1,
       shouldCreateOrder: false,
@@ -540,19 +960,180 @@ function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
     };
   }
 
-  const matched = findBestProduct(text, catalog, buttonReplyId);
+  // 2. Seguimiento real de pedidos / boleta / código de entrega
+  if (
+    /\b(mi pedido|mis pedidos|como va|estado de|ya enviaron|ya salio|despacharon|rastreo|seguimiento|mi boleta|mi codigo|codigo de entrega|ord_[a-z0-9]+)\b/i.test(
+      norm
+    )
+  ) {
+    const recent = customerContext?.recentOrders || [];
+    if (recent.length > 0) {
+      const explicitId = /\b(ord_[a-z0-9_-]+)\b/i.exec(text)?.[1];
+      const target = (explicitId ? recent.find((o) => o.id.toLowerCase() === explicitId.toLowerCase()) : null) || recent[0];
+      const lines = [
+        `${greet} Aquí tienes el estado actualizado de tu pedido *${target.id}*:`,
+        `• *Resumen:* ${target.items_summary} (${formatSoles(target.total_cents)})`,
+        `• *Estado:* ${orderStatusLabelEs(target.status)}`
+      ];
+      if (target.pay360_code && (target.status === 'PENDING' || target.status === 'PENDING_PAYMENT')) {
+        lines.push(`• *Código 360 Pay:* *${target.pay360_code}* (puedes pagarlo desde Yape o tu banco → Pago de servicios → 360pay).`);
+      }
+      if (target.delivery_code && (target.status === 'SHIPPED' || target.status === 'ACCEPTED')) {
+        lines.push(`• *Código de entrega:* *${target.delivery_code}* (muéstralo al recibir tu pedido).`);
+      }
+      if (target.boleta_number) {
+        lines.push(`• *Boleta electrónica:* ${target.boleta_number}`);
+      }
+      if (storeUrl) lines.push(`Ver seguimiento completo: ${storeUrl}?order=${target.id}`);
+      return {
+        engine: 'SMART_LOCAL',
+        intent: 'ORDER_STATUS',
+        reply: `${lines.join('\n')}${afterNote}`,
+        productId: null,
+        qty: 1,
+        shouldCreateOrder: false,
+        shouldSendPhoto: false,
+        isPersonal: false,
+        buttons: [
+          { id: 'CATALOG', title: 'Ver catálogo' },
+          { id: 'HUMAN', title: 'Hablar con asesor' }
+        ]
+      };
+    }
+    return {
+      engine: 'SMART_LOCAL',
+      intent: 'ORDER_STATUS',
+      reply: `${greet} Aún no encuentro pedidos registrados con tu número en *${persona.storeName}*. Si compraste con otro número o tienes tu código *ord_...*, compártemelo o te conecto con un asesor.${afterNote}`,
+      productId: null,
+      qty: 1,
+      shouldCreateOrder: false,
+      shouldSendPhoto: false,
+      isPersonal: false,
+      buttons: [
+        { id: 'CATALOG', title: 'Ver catálogo' },
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ]
+    };
+  }
+
+  // 3. Políticas de cambios, devoluciones y garantía
+  if (/\b(cambio|cambios|devolucion|devoluciones|devolver|garantia|reembolso)\b/i.test(norm)) {
+    const days = storeContext?.return_window_days || 7;
+    const policy =
+      storeContext?.return_policy_text?.trim() ||
+      `Aceptamos cambios y devoluciones dentro de los ${days} días calendario presentando tu comprobante y el producto en buen estado.`;
+    return {
+      engine: 'SMART_LOCAL',
+      intent: 'FAQ',
+      reply: `${greet} Sobre cambios y devoluciones en *${persona.storeName}*:\n${policy}${afterNote}`,
+      productId: null,
+      qty: 1,
+      shouldCreateOrder: false,
+      shouldSendPhoto: false,
+      isPersonal: false,
+      buttons: [
+        { id: 'CATALOG', title: 'Ver catálogo' },
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ]
+    };
+  }
+
+  // 4. Ofertas, promociones y descuentos
+  if (/\b(oferta|ofertas|promo|promos|promocion|promociones|descuento|descuentos|rebaja|liquidacion)\b/i.test(norm)) {
+    const discounted = inStock.filter((p) => p.compare_at_price_cents && p.compare_at_price_cents > p.price_cents);
+    if (discounted.length > 0) {
+      const list = discounted
+        .slice(0, 4)
+        .map((p) => `• *${p.name}*: ${formatSoles(p.price_cents)}${formatOfferTag(p)}`)
+        .join('\n');
+      const promoLine = persona.announcement ? `\n*Anuncio:* ${persona.announcement}` : '';
+      return {
+        engine: 'SMART_LOCAL',
+        intent: 'OFFERS',
+        reply: `${greet} Estas son nuestras ofertas activas en *${persona.storeName}*:\n${list}${promoLine}${storeUrl ? `\nVer tienda: ${storeUrl}` : ''}${afterNote}`,
+        productId: discounted[0].product_id,
+        qty: 1,
+        shouldCreateOrder: false,
+        shouldSendPhoto: false,
+        isPersonal: false,
+        buttons: [
+          ...discounted.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: `Pedir ${formatSoles(p.price_cents)}`.slice(0, 20) })),
+          { id: 'CATALOG', title: 'Ver catálogo' }
+        ]
+      };
+    }
+    if (persona.announcement) {
+      return {
+        engine: 'SMART_LOCAL',
+        intent: 'OFFERS',
+        reply: `${greet} En *${persona.storeName}* tenemos vigente: *${persona.announcement}*.${inStock.length ? `\nDestacado: *${inStock[0].name}* a ${formatSoles(inStock[0].price_cents)}.` : ''}${storeUrl ? `\nTienda: ${storeUrl}` : ''}${afterNote}`,
+        productId: null,
+        qty: 1,
+        shouldCreateOrder: false,
+        shouldSendPhoto: false,
+        isPersonal: false,
+        buttons: [
+          { id: 'CATALOG', title: 'Ver catálogo' },
+          { id: 'HUMAN', title: 'Hablar con asesor' }
+        ]
+      };
+    }
+  }
+
+  // 5. Filtro por presupuesto ("menos de S/ 80", "hasta 50 soles", "más barato / económico")
+  const maxBudgetMatch = /\b(?:menos\s+de|hasta|maximo|bajo|presupuesto(?:\s+de)?)\s*(?:s\/\.?\s*)?(\d{1,4})(?:\.\d{1,2})?\b/i.exec(norm);
+  const asksCheapest = /\b(barat[oa]s?|economic[oa]s?|mas\s+comodo|menor\s+precio)\b/i.test(norm);
+  if ((maxBudgetMatch || asksCheapest) && inStock.length > 0 && !buttonReplyId) {
+    const budgetCents = maxBudgetMatch ? Number(maxBudgetMatch[1]) * 100 : null;
+    const filtered = budgetCents
+      ? inStock.filter((p) => p.price_cents <= budgetCents).sort((a, b) => b.price_cents - a.price_cents)
+      : [...inStock].sort((a, b) => a.price_cents - b.price_cents);
+    if (filtered.length > 0) {
+      const picks = filtered.slice(0, 4);
+      const lines = picks.map((p) => `• *${p.name}*: ${formatSoles(p.price_cents)}${formatOfferTag(p)}`).join('\n');
+      const header = budgetCents
+        ? `${greet} Estas opciones de *${persona.storeName}* entran en tu presupuesto (hasta ${formatSoles(budgetCents)}):`
+        : `${greet} Estas son nuestras opciones más accesibles en *${persona.storeName}*:`;
+      return {
+        engine: 'SMART_LOCAL',
+        intent: 'CATALOG',
+        reply: `${header}\n${lines}${storeUrl ? `\nTienda: ${storeUrl}` : ''}${afterNote}`,
+        productId: picks[0].product_id,
+        qty: 1,
+        shouldCreateOrder: false,
+        shouldSendPhoto: false,
+        isPersonal: false,
+        buttons: [
+          ...picks.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })),
+          { id: 'HUMAN', title: 'Hablar con asesor' }
+        ]
+      };
+    }
+  }
+
+  // 6. Emparejamiento de producto (directo, semántico o por memoria conversacional)
+  const hit = findBestProduct(text, catalog, buttonReplyId, history);
+  const matched = hit?.item;
   const qty = extractQuantity(text);
+  const selectedVariant = detectSelectedVariant(text, matched);
+
   const buyIntent =
     Boolean(buttonReplyId?.startsWith('ORDER:')) ||
-    /\b(quiero|dame|llevo|comprar|pedido|pedir|yape|plin|pagar|enviar|confirm|separa|reserva)\b/i.test(norm);
+    /\b(quiero|dame|damel[oa]|llevo|me lo llevo|comprar|pedido|pedir|pido|mandame|enviame|confirm|separa|reserva|voy a pagar|lo tomo)\b/i.test(
+      norm
+    );
+  const quoteIntent =
+    !buyIntent && /\b(cuanto\s+(?:sale|salen|cuesta|cuestan|seria|es)|cotiz|total\s+con|con\s+(?:envio|delivery))\b/i.test(norm);
+  const variantAskIntent = /\b(talla|tallas|color|colores|modelo|modelos|variante|opciones|medida|medidas)\b/i.test(norm);
 
   if (matched && buyIntent) {
     return {
       engine: 'SMART_LOCAL',
       intent: 'ORDER',
-      reply: null, // El orquestador de agent.routes.ts construye el mensaje exacto con stock/360 Pay o Yape
+      reply: null, // agentInbound construye el mensaje exacto con stock/360 Pay o Yape
       productId: matched.product_id,
       qty,
+      selectedVariant,
       shouldCreateOrder: true,
       shouldSendPhoto: false,
       isPersonal: false,
@@ -560,39 +1141,114 @@ function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
     };
   }
 
-  if (matched) {
+  // 7. Cotizador inteligente (cantidad × precio + envío local real)
+  if (matched && quoteIntent) {
+    const subtotal = matched.price_cents * qty;
+    const localDel = deliveryMethods?.find((d) => d.type === 'LOCAL');
+    const includeDelivery = /\b(envio|delivery|despacho|domicilio)\b/i.test(norm) && Boolean(localDel);
+    const fee = includeDelivery ? Number(localDel?.fee_cents || 0) : 0;
+    const total = subtotal + fee;
+    const stockNote =
+      matched.available_stock !== null
+        ? matched.available_stock < qty
+          ? `\nOjo: actualmente contamos con *${matched.available_stock}* unidad${matched.available_stock === 1 ? '' : 'es'} en stock.`
+          : ` (stock disponible: ${matched.available_stock})`
+        : '';
+    const varLine = formatProductVariants(matched);
+    const lines = [
+      `${greet} Cotización para *${qty > 1 ? `${qty}x ` : ''}${matched.name}*${selectedVariant ? ` (${selectedVariant})` : ''}:`,
+      `• Subtotal: *${formatSoles(subtotal)}* (${formatSoles(matched.price_cents)} c/u)${stockNote}`
+    ];
+    if (includeDelivery && localDel) {
+      lines.push(`• ${localDel.label || 'Delivery local'}: *${fee > 0 ? formatSoles(fee) : 'Gratis'}*${localDel.eta_text ? ` (${localDel.eta_text})` : ''}`);
+      lines.push(`• *Total estimado:* *${formatSoles(total)}*`);
+    } else if (deliverySummary) {
+      lines.push(`• Entregas: ${deliverySummary}`);
+    }
+    if (varLine && !selectedVariant) lines.push(`• Opciones disponibles: ${varLine}`);
+    lines.push('Si deseas reservarlo ahora, toca el botón o dime *"Quiero pedirlo"*.');
+
     return {
       engine: 'SMART_LOCAL',
-      intent: 'PRODUCT_INFO',
-      reply: null,
+      intent: 'QUOTE',
+      reply: `${lines.join('\n')}${afterNote}`,
       productId: matched.product_id,
       qty,
+      selectedVariant,
       shouldCreateOrder: false,
-      shouldSendPhoto: Boolean(cfg.auto_send_photos !== false),
+      shouldSendPhoto: false,
       isPersonal: false,
       buttons: [
-        { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
+        { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(subtotal)}`.slice(0, 20) },
         { id: 'CATALOG', title: 'Ver catálogo' },
         { id: 'HUMAN', title: 'Hablar con asesor' }
       ]
     };
   }
 
-  // FAQs de envío / ubicación / horario / pagos
-  if (/\b(delivery|envio|envios|entrega|entregas|donde|ubicacion|direccion|distrito)\b/i.test(norm)) {
+  // 8. Información enriquecida de producto (incluye variantes, ofertas, descripción y stock)
+  if (matched) {
+    const varLine = formatProductVariants(matched);
+    const stockNote =
+      matched.available_stock === null
+        ? 'Disponible para entrega inmediata'
+        : matched.available_stock > 0
+          ? `Stock disponible: ${matched.available_stock} und.`
+          : 'Agotado en este momento';
+    const lines = [
+      `${greet} *${matched.name}* — *${formatSoles(matched.price_cents)}*${formatOfferTag(matched)}`,
+      matched.description ? matched.description.slice(0, 180) : null,
+      varLine ? `• *Opciones:* ${varLine}` : variantAskIntent ? '• Disponible en presentación estándar (puedo confirmarte detalles con un asesor).' : null,
+      `• *Disponibilidad:* ${stockNote}`,
+      storeUrl ? `• Tienda online: ${storeUrl}?p=${matched.product_id}` : null,
+      `¿Te gustaría pedirlo${varLine && !selectedVariant ? ' (indícame tu talla/opción preferida)' : ''}? Responde *"Quiero ${matched.name}"* o toca el botón.`
+    ].filter(Boolean);
+
+    return {
+      engine: 'SMART_LOCAL',
+      intent: 'PRODUCT_INFO',
+      reply: `${lines.join('\n')}${afterNote}`,
+      productId: matched.product_id,
+      qty,
+      selectedVariant,
+      shouldCreateOrder: false,
+      shouldSendPhoto: Boolean(cfg.auto_send_photos !== false),
+      isPersonal: false,
+      buttons: [
+        { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}`.slice(0, 20) },
+        { id: 'CATALOG', title: 'Ver catálogo' },
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ]
+    };
+  }
+
+  // 9. FAQs de envío / zonas / ubicación
+  if (/\b(delivery|envio|envios|entrega|entregas|donde|ubicacion|direccion|distrito|provincia|recojo)\b/i.test(norm)) {
     const loc = [merchant.address, merchant.district].filter(Boolean).join(', ');
+    const methodDetails = deliveryMethods?.length
+      ? deliveryMethods
+          .map((d) => {
+            const label = d.label || (d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Delivery local' : 'Envío a provincia');
+            const fee = Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'Gratis';
+            const zones = d.zones?.length ? ` · Zonas: ${d.zones.join(', ')}` : '';
+            return `• *${label}:* ${fee}${d.eta_text ? ` (${d.eta_text})` : ''}${zones}`;
+          })
+          .join('\n')
+      : deliverySummary
+        ? `• *Entregas:* ${deliverySummary}`
+        : '• Hacemos entregas coordinadas y recojo en tienda.';
     const details = [
-      deliverySummary ? `🚚 *Entregas:* ${deliverySummary}` : '🚚 Hacemos entregas coordinadas y recojo en tienda.',
-      loc ? `📍 *Ubicación:* ${loc}` : null,
-      `🕒 *Horario:* ${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}`,
-      storeUrl ? `🛍️ *Tienda online:* ${storeUrl}` : null
+      methodDetails,
+      loc ? `• *Ubicación:* ${loc}` : null,
+      `• *Horario:* ${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}`,
+      storeUrl ? `• *Tienda online:* ${storeUrl}` : null
     ]
       .filter(Boolean)
       .join('\n');
     return {
       engine: 'SMART_LOCAL',
       intent: 'FAQ',
-      reply: `${greet} Aquí tienes nuestra info de entrega:\n${details}${afterNote}`,
+      reply: `${greet} Así entregamos tus pedidos en *${persona.storeName}*:\n${details}${afterNote}`,
       productId: null,
       qty: 1,
       shouldCreateOrder: false,
@@ -609,7 +1265,7 @@ function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
     return {
       engine: 'SMART_LOCAL',
       intent: 'FAQ',
-      reply: `${greet} Nuestro horario de atención es *${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}*.${storeUrl ? `\n🛍️ Puedes pedir 24/7 en nuestra tienda: ${storeUrl}` : ''}${afterNote}`,
+      reply: `${greet} En *${persona.storeName}* atendemos *${cfg.schedule_text || 'Lun a Sáb · 8:00 a 20:00'}*.${storeUrl ? `\nPuedes comprar 24/7 en nuestra tienda: ${storeUrl}` : ''}${afterNote}`,
       productId: null,
       qty: 1,
       shouldCreateOrder: false,
@@ -622,16 +1278,16 @@ function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
     };
   }
 
-  if (/\b(pago|pagos|yape|plin|tarjeta|boleta|factura|metodo)\b/i.test(norm)) {
+  if (/\b(pago|pagos|yape|plin|tarjeta|boleta|factura|metodo|transferencia)\b/i.test(norm)) {
     const isFormal = merchant.ruc_verified === true;
     const payText =
       isFormal && cfg.accept_kuota_payments
-        ? 'Aceptamos *Yape, Plin, bancos (360 Pay) y tarjetas*, con boleta electrónica automática.'
-        : `Aceptamos *Yape y Plin* al instante (${cfg.yape_qr_label || merchant.business_name || 'nuestro QR'}).`;
+        ? 'Aceptamos *Yape, Plin, bancos (360 Pay) y tarjetas*, con *boleta electrónica automática*.'
+        : `Aceptamos *Yape y Plin* al instante (${cfg.yape_qr_label || persona.storeName}).`;
     return {
       engine: 'SMART_LOCAL',
       intent: 'FAQ',
-      reply: `${greet} ${payText}${storeUrl ? `\n🛍️ Ver catálogo: ${storeUrl}` : ''}${afterNote}`,
+      reply: `${greet} ${payText}${storeUrl ? `\nMira el catálogo y paga directo aquí: ${storeUrl}` : ''}${afterNote}`,
       productId: null,
       qty: 1,
       shouldCreateOrder: false,
@@ -644,31 +1300,64 @@ function runSmartLocalBrain(input: AgentBrainInput): AgentBrainDecision {
     };
   }
 
-  // Saludo o catálogo general
+  // 10. Saludo o catálogo personalizado por comercio
+  const isCatalogReq = buttonReplyId === 'CATALOG' || /\b(catalogo|productos|lista|menu|ver|que tienen|que venden)\b/i.test(norm);
+  if (inStock.length > 0) {
+    const top = inStock
+      .slice(0, 4)
+      .map((p) => {
+        const varPreview = p.variants?.length ? ` · ${p.variants[0].name}: ${p.variants[0].options.slice(0, 3).join('/')}` : '';
+        return `• *${p.name}*: ${formatSoles(p.price_cents)}${formatOfferTag(p)}${varPreview}`;
+      })
+      .join('\n');
+    const promoLine = persona.announcement ? `\n*Destacado:* ${persona.announcement}` : '';
+    const intro = isCatalogReq
+      ? `${greet} Este es el catálogo disponible en *${persona.storeName}*:`
+      : `${greet} Soy ${cfg.agent_name || 'el asistente'} de *${persona.storeName}*${persona.tagline ? ` — ${persona.tagline}` : ''}. Te comparto lo más pedido hoy:`;
+    return {
+      engine: 'SMART_LOCAL',
+      intent: isCatalogReq ? 'CATALOG' : 'GREETING',
+      reply: `${intro}\n${top}${promoLine}${storeUrl ? `\n\nCatálogo completo: ${storeUrl}` : ''}\nDime qué buscas, tu presupuesto o toca una opción para pedir.${afterNote}`,
+      productId: null,
+      qty: 1,
+      shouldCreateOrder: false,
+      shouldSendPhoto: false,
+      isPersonal: false,
+      buttons: [
+        ...inStock.slice(0, 2).map((p) => ({ id: `ORDER:${p.product_id}`, title: p.name.slice(0, 20) })),
+        { id: 'HUMAN', title: 'Hablar con asesor' }
+      ]
+    };
+  }
+
   return {
     engine: 'SMART_LOCAL',
-    intent: buttonReplyId === 'CATALOG' || /\b(catalogo|productos|lista|menu|ver)\b/i.test(norm) ? 'CATALOG' : 'GREETING',
-    reply: null,
+    intent: isCatalogReq ? 'CATALOG' : 'GREETING',
+    reply: `${greet} Soy ${cfg.agent_name || 'el asistente'} de *${persona.storeName}*.${storeUrl ? ` Visita nuestra tienda: ${storeUrl}` : ''} Cuéntame qué buscas y te ayudo al instante.${afterNote}`,
     productId: null,
     qty: 1,
     shouldCreateOrder: false,
     shouldSendPhoto: false,
     isPersonal: false,
-    buttons: []
+    buttons: [{ id: 'HUMAN', title: 'Hablar con asesor' }]
   };
 }
 
-/** Decide la mejor respuesta combinando LLM generativo (Gemini/OpenAI) con respaldo inteligente local. */
+/** Decide la mejor respuesta combinando LLM generativo (Gemini → OpenAI fallback) con motor local inteligente v5.6. */
 export async function generateAgentDecision(input: AgentBrainInput): Promise<AgentBrainDecision> {
   // Las pulsaciones exactas de botones ORDER:/HUMAN se resuelven en 0 ms sin gastar tokens LLM
   if (!input.forceDeterministic && !input.buttonReplyId && process.env.NODE_ENV !== 'test') {
     const resolved = resolveAiProvider(input.cfg);
     if (resolved.provider !== 'SMART_LOCAL' && resolved.apiKey) {
-      const llm = await callGenerativeLlm(
+      const llm = await callSingleProvider(
         { provider: resolved.provider, apiKey: resolved.apiKey, model: resolved.model, baseUrl: resolved.baseUrl },
         input
       );
       if (llm) return llm;
+      if (resolved.fallback) {
+        const fb = await callSingleProvider(resolved.fallback, input);
+        if (fb) return fb;
+      }
     }
   }
   return runSmartLocalBrain(input);

@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-06 23:50 UTC  
+> **Generado:** 2026-12-07 00:50 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,10 +10,10 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **316** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 302 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **321** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 307 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **55** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **56** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **15** / **1** | n/d | |
 
 ### Endpoints por archivo de rutas
@@ -21,7 +21,7 @@
 | Archivo | Rutas |
 | :--- | ---: |
 | `buyer.routes.ts` | 38 |
-| `store.routes.ts` | 34 |
+| `store.routes.ts` | 37 |
 | `internal.routes.ts` | 32 |
 | `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
@@ -40,9 +40,9 @@
 | `webhook.routes.ts` | 6 |
 | `dev.routes.ts` | 5 |
 | `public.routes.ts` | 5 |
+| `storePage.routes.ts` | 5 |
 | `cashierPage.routes.ts` | 4 |
 | `agentMetaSignup.routes.ts` | 3 |
-| `storePage.routes.ts` | 3 |
 | `agenticLandingPage.routes.ts` | 2 |
 | `payPage.routes.ts` | 2 |
 | `studioPage.routes.ts` | 2 |
@@ -463,7 +463,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/robots.txt` |
 | `GET` | `/sitemap.xml` |
 
-### `store.routes.ts` (34)
+### `store.routes.ts` (37)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -472,6 +472,8 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/me/publish` |
 | `POST` | `/me/pause` |
 | `GET` | `/me/products` |
+| `POST` | `/me/products/bulk` |
+| `PUT` | `/me/inventory/bulk` |
 | `POST` | `/me/products` |
 | `PUT` | `/me/products/:productId` |
 | `DELETE` | `/me/products/:productId` |
@@ -483,6 +485,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `PUT` | `/me/delivery` |
 | `PUT` | `/me/agents` |
 | `GET` | `/me/orders` |
+| `GET` | `/me/analytics` |
 | `POST` | `/me/orders/:id/accept` |
 | `POST` | `/me/orders/:id/reject` |
 | `POST` | `/me/orders/:id/ship` |
@@ -502,10 +505,12 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/me/mcp-connectors/revoke-all` |
 | `DELETE` | `/me/mcp-connectors/:id` |
 
-### `storePage.routes.ts` (3)
+### `storePage.routes.ts` (5)
 
 | Método | Ruta |
 | :--- | :--- |
+| `GET` | `/assets/:file` |
+| `GET` | `/:slug/theme.css` |
 | `GET` | `/:slug/og.svg` |
 | `GET` | `/:slug/manifest.webmanifest` |
 | `GET` | `/:slug` |

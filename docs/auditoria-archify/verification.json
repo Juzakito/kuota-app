@@ -1,8 +1,8 @@
 {
-  "generado": "2026-12-06 23:50 UTC",
+  "generado": "2026-12-07 00:50 UTC",
   "version_app": "v4.7.0",
   "fecha_version": "2026-12-03",
-  "endpoints_en_codigo": 316,
+  "endpoints_en_codigo": 321,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
@@ -28,8 +28,8 @@
     "public.routes.ts": 5,
     "reconciliation.routes.ts": 7,
     "seo.routes.ts": 8,
-    "store.routes.ts": 34,
-    "storePage.routes.ts": 3,
+    "store.routes.ts": 37,
+    "storePage.routes.ts": 5,
     "studioPage.routes.ts": 2,
     "webhook.routes.ts": 6
   },
@@ -38,7 +38,7 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 55,
+  "migraciones": 56,
   "pruebas_backend": 15,
   "pruebas_frontend": 1,
   "hallazgos": [
