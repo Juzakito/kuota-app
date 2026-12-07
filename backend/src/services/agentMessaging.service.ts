@@ -24,7 +24,7 @@ export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function requestOrigin(req: Request): string {
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-app-production.up.railway.app').split(',')[0].trim();
+  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-studio.vercel.app').split(',')[0].trim();
   return `${proto}://${host}`;
 }
 

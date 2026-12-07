@@ -414,7 +414,7 @@ export const AgentConnectPanel: React.FC<AgentConnectPanelProps> = ({ overview, 
                     <input
                       value={customOpenWaUrl}
                       onChange={(e) => setCustomOpenWaUrl(e.target.value)}
-                      placeholder="https://openwa-gateway.up.railway.app"
+                      placeholder="https://wa.tu-dominio.com"
                       className="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-white border border-[#c5cfe8] font-mono text-[11px]"
                     />
                   </div>
