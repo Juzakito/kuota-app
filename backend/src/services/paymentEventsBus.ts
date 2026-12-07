@@ -3,6 +3,7 @@
 // con reconexión exponencial automática y respaldo local en memoria para desarrollo/pruebas.
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { normalizePgConnection, resolvePrimaryPostgresUrl } from '../db/client.js';
 import type { CashierFeedItem } from './cashierLink.service.js';
 
 export type MerchantSyncTopic = 'store' | 'catalog' | 'collections' | 'orders' | 'delivery' | 'sales' | 'refunds';
@@ -92,9 +93,10 @@ async function connectPgListener(databaseUrl: string) {
   if (pgBridgeStopped) return;
   try {
     const { default: pg } = await import('pg');
+    const norm = normalizePgConnection(databaseUrl);
     const client = new pg.Client({
-      connectionString: databaseUrl,
-      ...(/sslmode=require|neon\.tech/i.test(databaseUrl) ? { ssl: { rejectUnauthorized: false } } : {})
+      connectionString: norm.connectionString,
+      ...(norm.ssl ? { ssl: norm.ssl } : {})
     });
     client.on('error', (err: Error) => {
       console.error('[realtime-bus] pg listener error:', err.message);
@@ -148,11 +150,9 @@ function scheduleReconnect(databaseUrl: string) {
   pgReconnectTimer.unref?.();
 }
 
-/** Inicia el puente multi-réplica PG LISTEN/NOTIFY si DATABASE_URL está configurado (producción/staging). */
+/** Inicia el puente multi-réplica PG LISTEN/NOTIFY si DATABASE_URL / POSTGRES_URL está configurado (producción/staging). */
 export async function startRealtimeEventBridge(): Promise<void> {
-  const rawUrl = (process.env.DATABASE_URL || '').trim();
-  const unpooledUrl = (process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || '').trim();
-  const url = /-pooler\./i.test(rawUrl) && unpooledUrl ? unpooledUrl : rawUrl;
+  const url = resolvePrimaryPostgresUrl(process.env);
   if (!url || process.env.NODE_ENV === 'test' || process.env.KUOTA_DISABLE_PG_LISTEN === '1') return;
   pgBridgeStopped = false;
   await connectPgListener(url);

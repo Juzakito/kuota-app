@@ -57,28 +57,51 @@ export interface PgPoolConfigOptions {
   ssl?: { rejectUnauthorized: boolean };
 }
 
+export function isTransactionPoolerUrl(url: string): boolean {
+  return /-pooler\./i.test(url) || /pooler\.supabase\.com:6543/i.test(url) || /[?&]pgbouncer=true/i.test(url);
+}
+
+export function resolvePrimaryPostgresUrl(env: NodeJS.ProcessEnv = process.env): string {
+  const raw = (env.DATABASE_URL || env.POSTGRES_URL || '').trim();
+  const unpooled = (env.DATABASE_URL_UNPOOLED || env.POSTGRES_URL_NON_POOLING || '').trim();
+  if (unpooled && (!raw || isTransactionPoolerUrl(raw))) return unpooled;
+  return raw;
+}
+
+export function normalizePgConnection(url: string): { connectionString: string; ssl?: { rejectUnauthorized: boolean } } {
+  const needsRelaxedSsl = /sslmode=require|neon\.tech|supabase\.co|supabase\.com/i.test(url);
+  if (!needsRelaxedSsl) return { connectionString: url };
+  try {
+    const u = new URL(url);
+    u.searchParams.delete('sslmode');
+    u.searchParams.delete('supa');
+    return { connectionString: u.toString(), ssl: { rejectUnauthorized: false } };
+  } catch {
+    return { connectionString: url, ssl: { rejectUnauthorized: false } };
+  }
+}
+
 /** Configura pool PostgreSQL con límites defensivos para evitar consultas o bloqueos colgados en producción. */
 export function buildPgPoolConfig(url: string, env: NodeJS.ProcessEnv = process.env): PgPoolConfigOptions {
   const isServerless = Boolean(env.VERCEL);
-  const isNeonPooler = /-pooler\./i.test(url);
+  const isPooler = isTransactionPoolerUrl(url);
   const max = Math.min(50, Math.max(2, Number(env.KUOTA_PG_POOL_MAX) || (isServerless ? 3 : 10)));
   const connectionTimeoutMillis = Math.min(30_000, Math.max(1000, Number(env.KUOTA_PG_CONN_TIMEOUT_MS) || (isServerless ? 8000 : 5000)));
   const idleTimeoutMillis = Math.min(300_000, Math.max(5000, Number(env.KUOTA_PG_IDLE_TIMEOUT_MS) || (isServerless ? 10_000 : 30_000)));
   const statementTimeoutMs = Math.min(120_000, Math.max(1000, Number(env.KUOTA_PG_STATEMENT_TIMEOUT_MS) || 15_000));
   const lockTimeoutMs = Math.min(60_000, Math.max(500, Number(env.KUOTA_PG_LOCK_TIMEOUT_MS) || 5000));
   const cleanSearchPath = SEARCH_PATH.replace(/\s+/g, '');
+  const norm = normalizePgConnection(url);
   const cfg: PgPoolConfigOptions = {
-    connectionString: url,
+    connectionString: norm.connectionString,
     max,
     connectionTimeoutMillis,
     idleTimeoutMillis,
-    options: isNeonPooler
+    options: isPooler
       ? ''
       : `-c search_path=${cleanSearchPath} -c TimeZone=UTC -c statement_timeout=${statementTimeoutMs} -c lock_timeout=${lockTimeoutMs}`
   };
-  if (/sslmode=require|neon\.tech/i.test(url)) {
-    cfg.ssl = { rejectUnauthorized: false };
-  }
+  if (norm.ssl) cfg.ssl = norm.ssl;
   return cfg;
 }
 
@@ -86,7 +109,7 @@ async function pgDriver(url: string): Promise<Driver> {
   const { default: pg } = await import('pg');
   pg.types.setTypeParser(INT8, (v) => Number(v));
   pg.types.setTypeParser(NUMERIC, (v) => Number(v));
-  const isNeonPooler = /-pooler\./i.test(url);
+  const isPooler = isTransactionPoolerUrl(url);
   const poolCfg: Record<string, any> = { ...buildPgPoolConfig(url) };
   if (!poolCfg.options) delete poolCfg.options;
   const pool = new pg.Pool(poolCfg);
@@ -99,7 +122,7 @@ async function pgDriver(url: string): Promise<Driver> {
       /* optional in non-Vercel deployments */
     }
   }
-  if (isNeonPooler) {
+  if (isPooler) {
     pool.on('connect', (client: any) => {
       void client.query(`SET search_path TO ${SEARCH_PATH}; SET TIME ZONE 'UTC';`).catch(() => {});
     });
@@ -119,7 +142,7 @@ async function pgDriver(url: string): Promise<Driver> {
       const client = await pool.connect();
       try {
         await client.query('BEGIN');
-        if (isNeonPooler) {
+        if (isPooler) {
           await client.query(`SET LOCAL search_path TO ${SEARCH_PATH}; SET LOCAL TIME ZONE 'UTC';`);
         }
         const result = await fn(fromClient(client));
@@ -287,11 +310,9 @@ const drivers: Driver[] = [];
 
 export async function connectDatabases() {
   if (drivers.length) return;
-  const rawCoreUrl = process.env.DATABASE_URL || '';
-  const unpooledUrl = process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || '';
-  // En Neon + Vercel, PgBouncer (-pooler) descarta `options` de inicio (`search_path=payments,public`):
-  // preferir la conexión directa (UNPOOLED) cuando existe para garantizar search_path, locks y DDL consistentes.
-  const coreUrl = /-pooler\./i.test(rawCoreUrl) && unpooledUrl ? unpooledUrl : rawCoreUrl;
+  // En Neon y Supabase + Vercel, PgBouncer transaction pooler descarta `options` de inicio (`search_path=payments,public`):
+  // preferir la conexión directa / session pooler (DATABASE_URL_UNPOOLED o POSTGRES_URL_NON_POOLING) cuando existe.
+  const coreUrl = resolvePrimaryPostgresUrl(process.env);
   if (coreUrl) {
     const core = await pgDriver(coreUrl);
     const pay = process.env.PAYMENTS_DATABASE_URL ? await pgDriver(process.env.PAYMENTS_DATABASE_URL) : core;
