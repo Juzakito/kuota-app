@@ -1,0 +1,34 @@
+{
+  "slug": "regla-48-horas-impulso",
+  "title": "La regla de 48 horas",
+  "caption": "La regla de 48 horas — Antes de caer en una 'oferta flash' de S/ 450, espera 48 horas y calcula cuántas horas de tu chamba cuesta (30 horas enteras). Ahorra en soles con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#AhorroPeru",
+    "#ComprasImpulsivas",
+    "#FinanzasPersonales",
+    "#EducacionFinanciera",
+    "#FinanzasPeru",
+    "#EmprendedoresPeru",
+    "#Presupuesto",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 73.01,
+  "coverSec": 71.01,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 10 FINALE",
+    "headlineLines": [
+      "LA REGLA DE",
+      "48 HORAS"
+    ],
+    "badge": "S/ 450 = 30 HORAS DE CHAMBA",
+    "badgeBg": "#1A3BB0",
+    "prop": "timer_48h",
+    "subtitle": "8 DE 10 IMPULSOS SE PASAN · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\regla-48-horas-impulso\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

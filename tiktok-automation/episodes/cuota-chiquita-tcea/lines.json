@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Llévalo hoy, solo doscientos diez soles al mes.",
+    "say": "Llévalo hoy, solo doscientos diez soles al mes."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "Doscientos diez es chiquito… dame dos.",
+    "say": "Doscientos diez es chiquito, dame dos."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Solo quiero equipar mi negocio sin quedarme seco.",
+    "say": "Solo quiero equipar mi negocio sin quedarme seco."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Miraste la TCEA antes de firmar?",
+    "say": "¿Miraste la te ce e a antes de firmar?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "TEA y TCEA es lo mismo, ¿no?",
+    "say": "Te e a y te ce e a es lo mismo, ¿no?"
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Multiplica tus veinticuatro cuotas.",
+    "say": "Multiplica tus veinticuatro cuotas."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Esa cuota chiquita te va a costar el doble!",
+    "say": "¡Kraa! ¡Pepe! ¡Esa cuota chiquita te va a costar el doble!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Solo doscientos diez al mes!",
+    "say": "¡Solo doscientos diez al mes!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡En veinticuatro cuotas nomás!",
+    "say": "¡En veinticuatro cuotas nomás!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Más seguro y comisiones!",
+    "say": "¡Más seguro y comisiones!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Firma sin leer la letra chica!",
+    "say": "¡Firma sin leer la letra chica!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Pero venía con pato gratis.",
+    "say": "Pero venía con pato gratis."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Si la cuota es chiquita, el préstamo es barato.",
+    "say": "Si la cuota es chiquita, el préstamo es barato."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Pediste tres mil y vas a devolver cinco mil cuarenta soles.",
+    "say": "Pediste tres mil y vas a devolver cinco mil cuarenta soles."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Y qué número miro primero?",
+    "say": "Y, ¿qué número miro primero?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡La TCEA y el total a devolver!",
+    "say": "¡La te ce e a y el total a devolver!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Pide la TCEA en dos entidades reguladas y multiplica cuota por meses. Te ahorras más de mil doscientos soles.",
+    "say": "Pide la te ce e a en dos entidades reguladas y multiplica cuota por meses. Te ahorras más de mil doscientos soles."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "¿Cuál es tu TCEA? Si no me la dices, no firmo.",
+    "say": "¿Cuál es tu te ce e a? Si no me la dices, no firmo."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Comparé en dos minutos y ahorré mil doscientos soles.",
+    "say": "Comparé en dos minutos y ahorré mil doscientos soles."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Por fin lees la letra chica.",
+    "say": "Por fin lees la letra chica."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Ordena tus finanzas en soles con Kuota!",
+    "say": "¡Kraaa! ¡Ordena tus finanzas en soles con Cuota!"
+  }
+]

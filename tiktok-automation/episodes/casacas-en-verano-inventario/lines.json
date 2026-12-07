@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "¡Cien casacas gruesas con quince por ciento de descuento!",
+    "say": "¡Cien casacas gruesas con quince por ciento de descuento!"
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "Estamos a treinta y cuatro grados… pero está barato.",
+    "say": "Estamos a treinta y cuatro grados, pero está barato."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero que mi plata gire cada semana sin polvo en cajas.",
+    "say": "Quiero que mi plata gire cada semana sin polvo en cajas."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Tienes polos básicos talla M? Dos clientes se fueron.",
+    "say": "¿Tienes polos básicos talla eme? Dos clientes se fueron."
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "No, pero tengo cien casacas polares.",
+    "say": "No, pero tengo cien casacas polares."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "¿Cuánto capital enterraste ahí?",
+    "say": "¿Cuánto capital enterraste ahí?"
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Cuatro mil soles durmiendo seis meses!",
+    "say": "¡Kraa! ¡Pepe! ¡Cuatro mil soles durmiendo seis meses!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Cien casacas con descuentazo!",
+    "say": "¡Cien casacas con descuentazo!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Gorros de lana a treinta y cuatro grados!",
+    "say": "¡Gorros de lana a treinta y cuatro grados!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Paraguas en pleno verano limeño!",
+    "say": "¡Paraguas en pleno verano limeño!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Y cero polos básicos en tu vitrina!",
+    "say": "¡Y cero polos básicos en tu vitrina!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Pero el pato sí rota.",
+    "say": "Pero el pato sí rota."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Tener el almacén lleno significa que mi negocio es rico.",
+    "say": "Tener el almacén lleno significa que mi negocio es rico."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Mercadería que no rota es efectivo congelado.",
+    "say": "Mercadería que no rota es efectivo congelado."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cómo compro sin caer en gangas?",
+    "say": "Y, ¿cómo compro sin caer en gangas?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Regla ochenta veinte en tu stock!",
+    "say": "¡Regla ochenta veinte en tu stock!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Ochenta por ciento de tu plata va a tus cinco productos estrella. Para gangas nuevas, máximo diez unidades de prueba.",
+    "say": "Ochenta por ciento de tu plata va a tus cinco productos estrella. Para gangas nuevas, máximo diez unidades de prueba."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Hoy llevo diez para probar y cuatro mil en polos básicos.",
+    "say": "Hoy llevo diez para probar y cuatro mil en polos básicos."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Vitrina siempre llena de lo que piden y caja girando.",
+    "say": "Vitrina siempre llena de lo que piden y caja girando."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Por fin vendes en vez de guardar.",
+    "say": "Por fin vendes en vez de guardar."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Controla tu stock y ventas con Kuota!",
+    "say": "¡Kraaa! ¡Controla tu stock y ventas con Cuota!"
+  }
+]

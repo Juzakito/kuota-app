@@ -1,0 +1,23 @@
+[
+  { "id": "l01", "who": "PROVEEDOR", "text": "Toca el alquiler: mil doscientos soles.", "say": "Toca el alquiler: mil doscientos soles." },
+  { "id": "l02", "who": "PEPE", "text": "Tengo tres mil quinientos… pero en la calle.", "say": "Tengo tres mil quinientos, pero en la calle." },
+  { "id": "l03", "who": "PEPE", "text": "Solo quiero cobrar a tiempo sin dar vergüenza.", "say": "Solo quiero cobrar a tiempo sin dar vergüenza." },
+  { "id": "l04", "who": "CARLA", "text": "¿Fías en un cuaderno roto?", "say": "¿Fías en un cuaderno roto?" },
+  { "id": "l05", "who": "PEPE", "text": "Son caseros de confianza.", "say": "Son caseros de confianza." },
+  { "id": "l06", "who": "CARLA", "text": "¿Y cuántos te pagaron hoy?", "say": "¿Y cuántos te pagaron hoy?" },
+  { "id": "l07", "who": "ROCKI", "text": "¡KRAA! ¡PEPE! ¡Tu cuaderno es un museo de excusas!", "say": "¡Kraa! ¡Pepe! ¡Tu cuaderno es un museo de excusas!" },
+  { "id": "l08", "who": "ROCKI", "text": "¡Mañana te yapeo!", "say": "¡Mañana te yapeo!" },
+  { "id": "l09", "who": "ROCKI", "text": "¡Se me fue la señal!", "say": "¡Se me fue la señal!" },
+  { "id": "l10", "who": "ROCKI", "text": "¡Apúntalo nomás, sobrino!", "say": "¡Apúntalo nomás, sobrino!" },
+  { "id": "l11", "who": "ROCKI", "text": "¡Te pago en quincena!", "say": "¡Te pago en quincena!" },
+  { "id": "l12", "who": "PEPE", "text": "Ese sí me pagó.", "say": "Ese sí me pagó." },
+  { "id": "l13", "who": "PEPE", "text": "Si no fío, se van a la competencia.", "say": "Si no fío, se van a la competencia." },
+  { "id": "l14", "who": "ROCKI", "text": "Si fías sin cobro, tú financias su fiesta y cierras tu bodega.", "say": "Si fías sin cobro, tú financias su fiesta y cierras tu bodega." },
+  { "id": "l15", "who": "PEPE", "text": "…¿Y cómo cobro sin pelearme?", "say": "Y, ¿cómo cobro sin pelearme?" },
+  { "id": "l16", "who": "ROCKI", "text": "¡Con link y QR al toque!", "say": "¡Con link y cu erre al toque!" },
+  { "id": "l17", "who": "ROCKI", "text": "Tope diez por ciento: trescientos cincuenta soles. El resto: link o QR por WhatsApp.", "say": "Tope diez por ciento: trescientos cincuenta soles. El resto: link o cu erre por guatsap." },
+  { "id": "l18", "who": "PEPE", "text": "Hoy no fío, vecino. Ahí va tu link de Kuota.", "say": "Hoy no fío, vecino. Ahí va tu link de Cuota." },
+  { "id": "l19", "who": "PEPE", "text": "Alquiler pagado y cero fiados en la calle.", "say": "Alquiler pagado y cero fiados en la calle." },
+  { "id": "l20", "who": "CARLA", "text": "Por fin soltaste ese cuaderno.", "say": "Por fin soltaste ese cuaderno." },
+  { "id": "l21", "who": "ROCKI", "text": "¡KRAAA! ¡Cobra con link y QR en Kuota y ordena tu plata!", "say": "¡Kraaa! ¡Cobra con link y cu erre en Cuota y ordena tu plata!" }
+]

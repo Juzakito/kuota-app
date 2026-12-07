@@ -1,0 +1,7 @@
+CREDITS — La trampa del mínimo (Kuota)
+
+Original characters (Pepe, Carla, Rocki), script, animation and brand assets: Kuota Inc.
+Original music score & procedural cartoon foley: synthesized in Python/NumPy (MIT / Kuota)
+Voices: Microsoft Edge Neural TTS (es-PE / es-MX / es-CO via edge-tts) — verify commercial voice terms before paid ads
+Rendering toolkit adapted from Lemo-Opuscar core/render (see engine/lemo-opuscar/LICENSE)
+Fonts: Baloo 2, Titan One, Bungee, VT323 — Google Fonts, SIL Open Font License 1.1

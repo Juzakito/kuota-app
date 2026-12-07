@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kuota · TikTok Business OAuth Callback</title>
+<meta name="robots" content="noindex,nofollow">
+<style>
+  :root { --bg: #070a14; --card: #0f1526; --edge: rgba(154,198,255,.22); --blue: #1A3BB0; --cyan: #2de2e6; --green: #3fb27f; --ink: #eef5ff; --muted: #93a3c0; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 0%, #14224b 0%, var(--bg) 60%); color: var(--ink); font: 400 15px/1.6 Inter, system-ui, sans-serif; }
+  .card { width: min(560px, 100%); background: var(--card); border: 1px solid var(--edge); border-radius: 22px; padding: 32px; box-shadow: 0 24px 64px rgba(0,0,0,.5); }
+  .top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .logo { width: 38px; height: 38px; border-radius: 11px; background: linear-gradient(135deg, var(--blue), var(--cyan)); display: grid; place-items: center; font: 800 18px/1 monospace; color: #fff; }
+  h1 { margin: 0 0 8px; font-size: 22px; }
+  p { margin: 0 0 16px; color: var(--muted); }
+  .box { background: #090d19; border: 1px solid var(--edge); border-radius: 12px; padding: 14px; font-family: ui-monospace, Menlo, monospace; font-size: 13px; word-break: break-all; color: #ffe066; margin-bottom: 14px; }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; }
+  button { cursor: pointer; border: 0; border-radius: 11px; padding: 11px 16px; font-weight: 600; font-size: 13px; color: #fff; background: linear-gradient(135deg, var(--blue), #3b5bfd); }
+  button.sec { background: #1a243d; border: 1px solid var(--edge); }
+  .ok { color: var(--green); font-weight: 600; font-size: 13px; margin-top: 10px; min-height: 20px; }
+  .foot { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--edge); font-size: 12px; color: var(--muted); }
+</style>
+</head>
+<body>
+<main class="card">
+  <div class="top">
+    <div class="logo">K</div>
+    <div><strong>Kuota TikTok Publisher</strong><div style="font-size:12px;color:#93a3c0">OAuth 2.0 Redirect · https://kuota.pro/callback</div></div>
+  </div>
+  <h1 id="title">Esperando autorización de TikTok…</h1>
+  <p id="desc">Esta página solo procesa el parámetro <code>auth_code</code> localmente en tu navegador (nunca se envía a terceros).</p>
+  <div class="box" id="codeBox">Sin código en la URL. Abre el enlace OAuth desde <code>npm run tiktok:connect</code>.</div>
+  <div class="row">
+    <button id="copyCmd" style="display:none">Copiar comando para PowerShell</button>
+    <button class="sec" id="copyCode" style="display:none">Copiar solo el auth_code</button>
+  </div>
+  <div class="ok" id="status"></div>
+  <div class="foot">Kuota · Lima, Perú · Uso interno exclusivo para la cuenta Business oficial <code>@kuota.pro</code>.</div>
+</main>
+<script>
+  const q = new URLSearchParams(location.search);
+  const code = q.get('auth_code') || q.get('code') || '';
+  const err = q.get('error') || '';
+  const box = document.getElementById('codeBox');
+  if (err) {
+    document.getElementById('title').textContent = 'Autorización cancelada';
+    box.textContent = 'Error devuelto por TikTok: ' + err + (q.get('error_description') ? ' — ' + q.get('error_description') : '');
+    box.style.color = '#ff6b6b';
+  } else if (code) {
+    const masked = code.length > 12 ? code.slice(0, 6) + '••••••' + code.slice(-4) : '••••••';
+    document.getElementById('title').textContent = '✅ Autorización recibida para @kuota.pro';
+    document.getElementById('desc').textContent = 'Copia el comando y pégalo en tu terminal local (tiktok-automation/) para completar el canje OAuth 2.0.';
+    box.textContent = 'auth_code recibido: ' + masked + ' (listo para copiar)';
+    const cmd = 'node engine/pipeline/tiktok_auth.mjs --provider business --exchange-code ' + code;
+    const bCmd = document.getElementById('copyCmd');
+    const bCode = document.getElementById('copyCode');
+    bCmd.style.display = 'inline-block';
+    bCode.style.display = 'inline-block';
+    bCmd.onclick = async () => { await navigator.clipboard.writeText(cmd); document.getElementById('status').textContent = '✓ Comando copiado al portapapeles.'; };
+    bCode.onclick = async () => { await navigator.clipboard.writeText(code); document.getElementById('status').textContent = '✓ auth_code copiado al portapapeles.'; };
+  }
+</script>
+</body>
+</html>

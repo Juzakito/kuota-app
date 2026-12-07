@@ -1,0 +1,34 @@
+{
+  "slug": "fondo-emergencia-moto",
+  "title": "La moto varada",
+  "caption": "La moto varada — Un imprevisto de S/ 900 no debería empujarte al retiro de efectivo al 80 % de TCEA. Separa el 10 % el día que cobras y arma tu fondo de emergencia con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#FondoDeEmergencia",
+    "#FinanzasPeru",
+    "#AhorroPeru",
+    "#EmprendedoresPeru",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#FinanzasPersonales",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 75.67,
+  "coverSec": 73.67,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 6 AHORRO",
+    "headlineLines": [
+      "LA MOTO",
+      "VARADA"
+    ],
+    "badge": "EMERGENCIA S/ 900 HOY",
+    "badgeBg": "#d62839",
+    "prop": "moto_broken",
+    "subtitle": "FONDO 3 MESES · S/ 4,500 · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\fondo-emergencia-moto\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

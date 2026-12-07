@@ -1,0 +1,86 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Son dos mil cuatrocientos del pedido.",
+    "say": "Son dos mil cuatrocientos del pedido."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "Pero vendí toda la semana…",
+    "say": "Pero vendí toda la semana,"
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero llenar mi bodega sin sufrir cada fin de mes.",
+    "say": "Quiero llenar mi bodega sin sufrir cada fin de mes."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Cuánto te pagas de sueldo?",
+    "say": "¿Cuánto te pagas de sueldo?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Nada, la caja es mía.",
+    "say": "Nada, la caja es mía."
+  },
+  {
+    "id": "l06",
+    "who": "ROCKI",
+    "text": "¡PEPE! ¡Tu caja no es tu billetera!",
+    "say": "¡PEPE! ¡Tu caja no es tu billetera!"
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "Cincuenta del mercado, ochenta de la luz, ciento veinte el domingo.",
+    "say": "Cincuenta del mercado, ochenta de la luz, ciento veinte el domingo."
+  },
+  {
+    "id": "l08",
+    "who": "PEPE",
+    "text": "Si saco poquito ni se nota.",
+    "say": "Si saco poquito ni se nota."
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "Cincuenta al día son mil quinientos al mes.",
+    "say": "Cincuenta al día son mil quinientos al mes."
+  },
+  {
+    "id": "l10",
+    "who": "PEPE",
+    "text": "…¿Y cuánto me pago entonces?",
+    "say": ", ¿Y cuánto me pago entonces?"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "Sueldo fijo cada lunes.",
+    "say": "Sueldo fijo cada lunes."
+  },
+  {
+    "id": "l12",
+    "who": "ROCKI",
+    "text": "Cuatrocientos cincuenta cada lunes a tu cuenta personal. ¡La caja NO se toca!",
+    "say": "Cuatrocientos cincuenta cada lunes a tu cuenta personal. ¡La caja NO se toca!"
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Dos mil cuatrocientos al toque. Y guarda el vuelto.",
+    "say": "Dos mil cuatrocientos al toque. Y guarda el vuelto."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Descarga Kuota y ordena tu plata!",
+    "say": "¡KRAAA! ¡Descarga Kuota y ordena tu plata!"
+  }
+]

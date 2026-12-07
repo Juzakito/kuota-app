@@ -1,0 +1,591 @@
+{
+  "slug": "el-cuaderno-fiado",
+  "title": "El cuaderno del fiado",
+  "titleLines": [
+    "EL CUADERNO",
+    "DEL FIADO"
+  ],
+  "objetivo": "Cobra con link o QR por WhatsApp y pon un tope del 10 % al fiado en lugar de anotar de palabra en un cuaderno roto.",
+  "caption": "El cuaderno del fiado — Deja de regalar tu capital con el clásico 'mañana te yapeo'. Pon un tope del 10 % al fiado y cobra al toque con link o QR por WhatsApp en Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#BodegaPeru",
+    "#CobrosQR",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · COBRA CON LINK",
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 3 MYPE",
+    "headlineLines": [
+      "EL CUADERNO",
+      "DEL FIADO"
+    ],
+    "badge": "S/ 3,500 EN LA CALLE",
+    "badgeBg": "#d62839",
+    "prop": "cuaderno_fiado",
+    "subtitle": "COBRA CON LINK Y QR · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/el-cuaderno-fiado.md",
+  "duration": 66.29,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "fiado_chat",
+        "prop": "cuaderno_fiado",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 2.0,
+      "t1": 6.67,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "cuaderno_fiado",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 6.67,
+      "t1": 9.67,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 9.67,
+      "t1": 14.15,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 14.15,
+      "t1": 18.21,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 18.21,
+      "t1": 19.41,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 19.41,
+      "t1": 20.61,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "wifi_down"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 20.61,
+      "t1": 22.4,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "cuaderno_fiado"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 22.4,
+      "t1": 23.55,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "calendar_15"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 23.55,
+      "t1": 25.05,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 25.05,
+      "t1": 28.05,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "COBRADO HOY",
+        "from": 12,
+        "to": 1,
+        "total": 12
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 28.05,
+      "t1": 32.05,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 32.05,
+      "t1": 35.55,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 35.55,
+      "t1": 38.55,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 38.55,
+      "t1": 41.55,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 41.55,
+      "t1": 47.55,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "FIADO EN LA CALLE: S/ 3,500",
+          "leftLabel": "SIN COBRAR: S/ 3,150",
+          "leftFrac": 0.82,
+          "rightShort": "S/ 350",
+          "rightLabel": "TOPE 10%: S/ 350 · LINK KUOTA"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 47.55,
+      "t1": 51.79,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "fiado_chat"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 51.79,
+      "t1": 53.49,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 53.49,
+      "t1": 57.79,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 57.79,
+      "t1": 60.79,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 60.79,
+      "t1": 66.29,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 4.031,
+    "l03": 6.75,
+    "l04": 9.75,
+    "l05": 11.14,
+    "l06": 12.869,
+    "l07": 14.23,
+    "l08": 18.29,
+    "l09": 19.49,
+    "l10": 20.69,
+    "l11": 22.48,
+    "l12": 23.63,
+    "l13": 28.13,
+    "l14": 32.13,
+    "l15": 35.63,
+    "l16": 38.63,
+    "l17": 41.63,
+    "l18": 47.63,
+    "l19": 53.57,
+    "l20": 57.87,
+    "l21": 60.87
+  },
+  "wipes": [
+    [
+      14.15,
+      0.18
+    ],
+    [
+      18.21,
+      0.16
+    ],
+    [
+      25.05,
+      0.18
+    ],
+    [
+      28.05,
+      0.18
+    ],
+    [
+      41.55,
+      0.2
+    ],
+    [
+      47.55,
+      0.18
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 18.234,
+      "t1": 19.41,
+      "title": "MAÑANA TE YAPEO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 19.434,
+      "t1": 20.61,
+      "title": "SIN SEÑAL",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 20.646,
+      "t1": 22.4,
+      "title": "APÚNTALO NOMÁS",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 22.423,
+      "t1": 23.55,
+      "title": "EN QUINCENA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 23.57,
+      "t1": 25.05,
+      "title": "EL PATO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 38.65,
+      "t1": 41.45,
+      "title": "MUNDO KUOTA",
+      "sub": "COBROS CON LINK Y QR",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 41.65,
+      "t1": 47.35,
+      "title": "REGLA DEL 10%",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.9,
+      "text": "FIADO: S/ 3,500",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 6.87,
+      "t1": 9.57,
+      "text": "META: COBRAR AL TOQUE",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 32.25,
+      "t1": 35.35,
+      "text": "S/ 3,500 ATRAPADOS",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 47.868,
+      "t1": 51.578,
+      "text": "LINK ENVIADO ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 53.69,
+      "t1": 57.49,
+      "text": "CAJA AL DÍA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 57.99,
+      "t1": 60.59,
+      "text": "+ S/ 350 COBRADO ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.234
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 6.67,
+      "t1": 14.15
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 18.21,
+      "t1": 25.05
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 28.05,
+      "t1": 32.05
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 35.55,
+      "t1": 38.55
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 41.55,
+      "t1": 47.55
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 47.55,
+      "t1": 51.79
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 53.49,
+      "t1": 66.29,
+      "hit": 60.79
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.409
+    },
+    {
+      "type": "blip",
+      "t": 6.79
+    },
+    {
+      "type": "kraa",
+      "t": 14.556
+    },
+    {
+      "type": "clothesBoom",
+      "t": 14.672
+    },
+    {
+      "type": "sadTrombone",
+      "t": 25.2
+    },
+    {
+      "type": "drop",
+      "t": 36.2
+    },
+    {
+      "type": "portalOpen",
+      "t": 38.9
+    },
+    {
+      "type": "calcKeys",
+      "t": 41.8
+    },
+    {
+      "type": "lock",
+      "t": 46.85
+    },
+    {
+      "type": "ding",
+      "t": 50.624
+    },
+    {
+      "type": "whoosh",
+      "t": 51.684
+    },
+    {
+      "type": "dingGold",
+      "t": 53.74
+    },
+    {
+      "type": "cashRegister",
+      "t": 58.14
+    },
+    {
+      "type": "slam",
+      "t": 60.84
+    },
+    {
+      "type": "slam",
+      "t": 61.24,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    14.15,
+    18.21,
+    19.41,
+    20.61,
+    22.4,
+    23.55,
+    25.05,
+    28.05,
+    41.55,
+    47.55,
+    51.79,
+    53.49,
+    60.79
+  ]
+}

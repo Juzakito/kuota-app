@@ -1,0 +1,593 @@
+{
+  "slug": "tope-rus-yape-sunat",
+  "episodeNum": 7,
+  "title": "El Yape invisible",
+  "titleLines": [
+    "EL YAPE",
+    "INVISIBLE"
+  ],
+  "objetivo": "Controla tus ventas acumuladas del mes para no pasarte del tope del Nuevo RUS sin darte cuenta.",
+  "caption": "El Yape invisible — Creer que 'Yape y Plin no cuentan para el tope del Nuevo RUS' puede traerte multas al buzón SOL. Lleva tu control semanal en soles con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#SUNAT",
+    "#NuevoRUS",
+    "#YapePlin",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#MYPESPeru",
+    "#NegociosPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · CONTROLA TUS TOPES",
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 7 SUNAT",
+    "headlineLines": [
+      "EL YAPE",
+      "INVISIBLE"
+    ],
+    "badge": "TOPE RUS: S/ 8,000 / MES",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "CONTROLA TUS VENTAS · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/tope-rus-yape-sunat.md",
+  "fuente": "consejos-financieros/2026-12-06.md#7",
+  "duration": 74.17,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "sunat_yape",
+        "prop": "sunat_alert",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 2.0,
+      "t1": 8.06,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "sunat_alert",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 8.06,
+      "t1": 11.39,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 11.39,
+      "t1": 17.46,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 17.46,
+      "t1": 21.51,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 21.51,
+      "t1": 23.19,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "sunat_alert"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 23.19,
+      "t1": 25.46,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "qr_kuota"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 25.46,
+      "t1": 27.28,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 27.28,
+      "t1": 29.1,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "tcea_contract"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 29.1,
+      "t1": 31.11,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 31.11,
+      "t1": 34.11,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "MESES PASADO DE TOPE",
+        "from": 0,
+        "to": 4,
+        "total": 4
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 34.11,
+      "t1": 38.11,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 38.11,
+      "t1": 41.61,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 41.61,
+      "t1": 44.61,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 44.61,
+      "t1": 47.61,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 47.61,
+      "t1": 55.04,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "INGRESOS DEL MES: S/ 9,200 (RUS)",
+          "leftLabel": "TOPE CAT. 2 RUS: S/ 8,000",
+          "leftFrac": 0.78,
+          "rightShort": "+S/ 1,200",
+          "rightLabel": "CONTROLA CADA SEMANA · CONFIRMA SUNAT"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 55.04,
+      "t1": 59.67,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "sunat_yape"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 59.67,
+      "t1": 61.37,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 61.37,
+      "t1": 65.67,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 65.67,
+      "t1": 68.67,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 68.67,
+      "t1": 74.17,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 4.71,
+    "l03": 8.14,
+    "l04": 11.47,
+    "l05": 13.346,
+    "l06": 15.553,
+    "l07": 17.54,
+    "l08": 21.59,
+    "l09": 23.27,
+    "l10": 25.54,
+    "l11": 27.36,
+    "l12": 29.18,
+    "l13": 34.19,
+    "l14": 38.19,
+    "l15": 41.69,
+    "l16": 44.69,
+    "l17": 47.69,
+    "l18": 55.12,
+    "l19": 61.45,
+    "l20": 65.75,
+    "l21": 68.75
+  },
+  "wipes": [
+    [
+      17.46,
+      0.18
+    ],
+    [
+      21.51,
+      0.16
+    ],
+    [
+      31.11,
+      0.18
+    ],
+    [
+      34.11,
+      0.18
+    ],
+    [
+      47.61,
+      0.2
+    ],
+    [
+      55.04,
+      0.18
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 21.544,
+      "t1": 23.19,
+      "title": "BUZÓN SOL LLENO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 23.235,
+      "t1": 25.46,
+      "title": "YAPE Y PLIN",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 25.496,
+      "t1": 27.28,
+      "title": "4 MESES PASADO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 27.316,
+      "t1": 29.1,
+      "title": "RECLASIFICACIÓN",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 29.127,
+      "t1": 31.11,
+      "title": "PATO CONTADOR",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 44.71,
+      "t1": 47.51,
+      "title": "MUNDO KUOTA",
+      "sub": "EPISODIO 7 MYPE",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 47.734,
+      "t1": 54.792,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.9,
+      "text": "BUZÓN SOL · TOPE S/ 8,000 ⚠️",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 8.282,
+      "t1": 11.279,
+      "text": "META: CRECER SIN MULTAS",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 38.31,
+      "t1": 41.41,
+      "text": "CAT.1 S/ 5,000 · CAT.2 S/ 8,000",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 55.387,
+      "t1": 59.438,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 61.57,
+      "t1": 65.37,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 65.87,
+      "t1": 68.47,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.303
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 8.06,
+      "t1": 17.46
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 21.51,
+      "t1": 31.11
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 34.11,
+      "t1": 38.11
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 41.61,
+      "t1": 44.61
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 47.61,
+      "t1": 55.04
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 55.04,
+      "t1": 59.67
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 61.37,
+      "t1": 74.17,
+      "hit": 68.67
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.53
+    },
+    {
+      "type": "blip",
+      "t": 8.193
+    },
+    {
+      "type": "kraa",
+      "t": 17.865
+    },
+    {
+      "type": "clothesBoom",
+      "t": 17.981
+    },
+    {
+      "type": "sadTrombone",
+      "t": 31.26
+    },
+    {
+      "type": "drop",
+      "t": 42.26
+    },
+    {
+      "type": "portalOpen",
+      "t": 44.96
+    },
+    {
+      "type": "calcKeys",
+      "t": 47.92
+    },
+    {
+      "type": "lock",
+      "t": 54.173
+    },
+    {
+      "type": "ding",
+      "t": 58.397
+    },
+    {
+      "type": "whoosh",
+      "t": 59.554
+    },
+    {
+      "type": "dingGold",
+      "t": 61.62
+    },
+    {
+      "type": "cashRegister",
+      "t": 66.02
+    },
+    {
+      "type": "slam",
+      "t": 68.72
+    },
+    {
+      "type": "slam",
+      "t": 69.12,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    17.46,
+    21.51,
+    23.19,
+    25.46,
+    27.28,
+    29.1,
+    31.11,
+    34.11,
+    47.61,
+    55.04,
+    59.67,
+    61.37,
+    68.67
+  ]
+}
