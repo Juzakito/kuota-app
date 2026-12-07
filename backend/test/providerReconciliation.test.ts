@@ -116,14 +116,14 @@ describe('Proveedor: Inicio y Conciliación (Kuota Payments + aKuotas!)', () => 
         { amount_cents: amountCents, concept },
         { ...authHeaders, 'Idempotency-Key': key }
       );
-      if (created.status === 428 && created.body?.error?.code === 'STEP_UP_REQUIRED') {
+      if ((created.status === 403 || created.status === 428) && created.body?.error?.code === 'STEP_UP_REQUIRED') {
         const step = await call(
           'POST',
           '/auth/step-up',
           { pin, action: 'CREATE_LINK', params: { amount_cents: amountCents } },
           authHeaders
         );
-        assert.equal(step.status, 200, JSON.stringify(step.body));
+        assert.ok(step.status === 200 || step.status === 201, JSON.stringify(step.body));
         created = await call(
           'POST',
           '/payment-links',

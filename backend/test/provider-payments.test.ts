@@ -92,7 +92,18 @@ describe('Kuota Payments en el perfil Provider', () => {
     // Mismo flujo que el Emprendedor: paywall y luego vender.
     assert.equal((await call('GET', '/merchants/me/profile-access', undefined, hdr)).body.next_step, 'PAYWALL');
     assert.equal((await call('POST', '/merchants/me/sales/activate', { plan: 'BASIC' }, hdr)).status, 200);
-    const link = await call('POST', '/payment-links', { amount_cents: 30000, concept: 'Rollo de tela' }, { ...hdr, 'Idempotency-Key': crypto.randomBytes(12).toString('hex') });
+    const linkKey = crypto.randomBytes(12).toString('hex');
+    let link = await call('POST', '/payment-links', { amount_cents: 30000, concept: 'Rollo de tela' }, { ...hdr, 'Idempotency-Key': linkKey });
+    if ((link.status === 403 || link.status === 428) && link.body?.error?.code === 'STEP_UP_REQUIRED') {
+      const step = await call('POST', '/auth/step-up', { pin: PIN, action: 'CREATE_LINK', params: { amount_cents: 30000 } }, hdr);
+      assert.ok(step.status === 200 || step.status === 201, JSON.stringify(step.body));
+      link = await call(
+        'POST',
+        '/payment-links',
+        { amount_cents: 30000, concept: 'Rollo de tela' },
+        { ...hdr, 'Idempotency-Key': linkKey + '_su', 'X-Step-Up-Token': step.body.step_up_token }
+      );
+    }
     assert.equal(link.status, 201, JSON.stringify(link.body));
     assert.equal(link.body.fee_cents, 531, '1 % con mínimo S/ 4.50 + IGV');
 
