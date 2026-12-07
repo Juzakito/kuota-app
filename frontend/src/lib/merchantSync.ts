@@ -123,10 +123,15 @@ async function connectStream() {
         'X-Merchant-Token': token,
         'X-Device-Id': deviceId(),
         'X-Kuota-Client': 'app',
-        'X-App-Version-Code': '28'
+        'X-App-Version-Code': '31'
       },
       signal: ac.signal
     });
+    if (res.status === 429) {
+      const retryAfterSec = Math.max(30, Number(res.headers.get('retry-after') || 120));
+      backoffMs = Math.min(180_000, retryAfterSec * 1000);
+      throw new Error('SSE HTTP 429');
+    }
     if (res.status === 401 || res.status === 403) {
       // Evita bucles infinitos de 401: intenta un único refresh y, si el token fue revocado, detiene el reconector.
       const outcome = await tryRefreshMerchantToken();

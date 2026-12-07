@@ -35,6 +35,7 @@ import { httpCompression } from './security/compression.js';
 import { requestTracing } from './security/observability.js';
 import { serverErrorTracker } from './services/errorMonitor.service.js';
 import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
+import { isObjectStorageConfigured } from './services/mediaStorage.service.js';
 import { getOutboxMetrics } from './services/resilience.service.js';
 
 export async function createApp() {
@@ -217,6 +218,7 @@ export async function createApp() {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa },
+        media_storage: { provider: isObjectStorageConfigured() ? 's3' : 'postgres' },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,
         mcp: {
@@ -283,7 +285,13 @@ export async function createApp() {
       return res.status(413).json({ error: { code: 'PAYLOAD_TOO_LARGE', message: 'La solicitud es demasiado grande.', fields: [] } });
     }
     const status = Number.isInteger(err?.status) ? err.status : 500;
-    console.error('[Error]', status, err?.code ?? '', err?.message ?? err);
+    const errCode = err?.code || 'INTERNAL_SERVER_ERROR';
+    const errMsg = err?.message ?? String(err);
+    if (status >= 500) {
+      console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'http_error', status, code: errCode, message: `${status} ${errCode} ${errMsg}` }));
+    } else if (status !== 401 && status !== 404) {
+      console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'http_client_error', status, code: errCode, message: `${status} ${errCode} ${errMsg}` }));
+    }
     res.status(status).json({
       error: {
         code: err?.code || 'INTERNAL_SERVER_ERROR',

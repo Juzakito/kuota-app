@@ -388,11 +388,52 @@ merchantRouter.get('/sync/version', async (req, res) => {
   res.json({ ...state, ts: new Date().toISOString() });
 });
 
+const syncAuthFailures = new Map<string, { count: number; blockedUntil: number; lastSeen: number }>();
+
+function syncAuthKey(req: any): string {
+  const ip = clientIp(req);
+  const dev = typeof req.headers['x-device-id'] === 'string' ? req.headers['x-device-id'].slice(0, 64) : '';
+  return `${ip}:${dev}`;
+}
+
 merchantRouter.get(
   '/sync/stream',
   rateLimit({ name: 'merchant-sync-stream', windowMs: 60_000, max: 60 }),
   async (req, res) => {
-    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const key = syncAuthKey(req);
+    const now = Date.now();
+    const failRec = syncAuthFailures.get(key);
+    if (failRec && failRec.blockedUntil > now) {
+      const retrySec = Math.max(10, Math.ceil((failRec.blockedUntil - now) / 1000));
+      res.setHeader('Retry-After', String(retrySec));
+      return res.status(429).json({
+        error: {
+          code: 'SYNC_AUTH_BACKOFF',
+          message: 'Demasiados intentos de sincronización con sesión expirada. Vuelve a iniciar sesión.'
+        }
+      });
+    }
+
+    let merchant: Record<string, any>;
+    try {
+      merchant = (await getMerchantProfile(req)) as Record<string, any>;
+      if (failRec) syncAuthFailures.delete(key);
+    } catch (err: any) {
+      if (err?.status === 401) {
+        if (syncAuthFailures.size > 1000) {
+          for (const [k, v] of syncAuthFailures) {
+            if (now - v.lastSeen > 300_000) syncAuthFailures.delete(k);
+          }
+        }
+        const prev = syncAuthFailures.get(key);
+        const count = prev && now - prev.lastSeen < 120_000 ? prev.count + 1 : 1;
+        const blockedUntil = count >= 5 ? now + 120_000 : 0;
+        syncAuthFailures.set(key, { count, blockedUntil, lastSeen: now });
+        if (blockedUntil > 0) res.setHeader('Retry-After', '120');
+      }
+      throw err;
+    }
+
     const merchantId = String(merchant.id);
     const initial = getMerchantSyncState(merchantId);
 

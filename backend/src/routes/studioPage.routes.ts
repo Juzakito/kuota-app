@@ -1,5 +1,5 @@
 // Kuota Desktop Store Studio (/studio) · Editor web de escritorio para personalizar
-// la Tienda Agentic Commerce (/t/:slug) con assets estáticos cacheados y CSP estricta (sin unsafe-inline).
+// la Tienda Agentic Commerce (/t/:slug) con módulos separados ensamblados en memoria y CSP estricta (sin unsafe-inline).
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -10,6 +10,16 @@ export const studioPageRouter = Router();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const STUDIO_ASSETS_DIR = path.resolve(__dirname, '../../assets/studio');
+const STUDIO_MODULES_DIR = path.join(STUDIO_ASSETS_DIR, 'modules');
+
+const STUDIO_JS_MODULES = [
+  '01-core.js',
+  '02-rich-editor.js',
+  '03-views-catalog.js',
+  '04-views-commerce.js',
+  '05-views-channels.js',
+  '06-app.js'
+];
 
 const ALLOWED_STUDIO_ASSETS: Record<string, string> = {
   'studio.css': 'text/css; charset=utf-8',
@@ -19,15 +29,31 @@ const ALLOWED_STUDIO_ASSETS: Record<string, string> = {
 const ASSET_BUFFERS: Record<string, Buffer> = {};
 const ASSET_VERSIONS: Record<string, string> = {};
 
-for (const file of Object.keys(ALLOWED_STUDIO_ASSETS)) {
+function loadStudioAssets() {
   try {
-    const buf = fs.readFileSync(path.join(STUDIO_ASSETS_DIR, file));
-    ASSET_BUFFERS[file] = buf;
-    ASSET_VERSIONS[file] = crypto.createHash('sha256').update(buf).digest('hex').slice(0, 12);
+    const cssBuf = fs.readFileSync(path.join(STUDIO_ASSETS_DIR, 'studio.css'));
+    ASSET_BUFFERS['studio.css'] = cssBuf;
+    ASSET_VERSIONS['studio.css'] = crypto.createHash('sha256').update(cssBuf).digest('hex').slice(0, 12);
   } catch {
-    ASSET_VERSIONS[file] = 'dev';
+    ASSET_VERSIONS['studio.css'] = 'dev';
+  }
+
+  try {
+    const parts = STUDIO_JS_MODULES.map((name) => fs.readFileSync(path.join(STUDIO_MODULES_DIR, name), 'utf8'));
+    const bundle =
+      "/* Kuota Desktop Store Studio · Bundle modular estático con CSP estricta (sin unsafe-inline) */\n" +
+      "'use strict';\n\n(function () {\n" +
+      parts.join('\n\n') +
+      '\n})();\n';
+    const jsBuf = Buffer.from(bundle, 'utf8');
+    ASSET_BUFFERS['studio.js'] = jsBuf;
+    ASSET_VERSIONS['studio.js'] = crypto.createHash('sha256').update(jsBuf).digest('hex').slice(0, 12);
+  } catch {
+    ASSET_VERSIONS['studio.js'] = 'dev';
   }
 }
+
+loadStudioAssets();
 
 studioPageRouter.get('/assets/:file', (req, res) => {
   const file = path.basename(String(req.params.file || ''));

@@ -2004,10 +2004,13 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(pubStore.status, 200);
     assert.ok(!pubStore.body.catalog.some((p: any) => p.product_id === hiddenId));
 
-    // 7. La tienda pública /t/:slug renderiza anuncio, hero personalizado, colecciones, footer, SEO y frame-ancestors 'self'
+    // 7. La tienda pública /t/:slug renderiza anuncio, hero personalizado, colecciones, footer, SEO y CSP estricta (sin unsafe-inline)
     const pageRes = await fetch(`${origin}/t/${storeSlug}`);
     assert.equal(pageRes.status, 200);
-    assert.ok(String(pageRes.headers.get('content-security-policy') || '').includes("frame-ancestors 'self'"));
+    const pageCsp = String(pageRes.headers.get('content-security-policy') || '');
+    assert.ok(pageCsp.includes("frame-ancestors 'self'"));
+    assert.ok(pageCsp.includes("script-src 'self'"), 'CSP de /t/:slug debe usar script-src self');
+    assert.ok(!pageCsp.includes('unsafe-inline'), 'CSP de /t/:slug no debe permitir unsafe-inline');
     const pageHtml = await pageRes.text();
     assert.ok(pageHtml.includes('Colección Oficial Invierno 2026'));
     assert.ok(pageHtml.includes('Envío gratis por compras mayores a S/ 150'));
@@ -2015,13 +2018,19 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(pageHtml.includes('Invierno Lima'));
     assert.ok(pageHtml.includes('ANA-ALP-01'));
     assert.ok(!pageHtml.includes('Pack VIP Privado'));
-    // Validar que studio.js y los bloques <script> de /t/:slug compilan sin SyntaxError
+    assert.ok(pageHtml.includes('/t/assets/storefront.css'));
+    assert.ok(pageHtml.includes('/t/assets/storefront.js'));
+    assert.ok(pageHtml.includes(`/t/${storeSlug}/theme.css`));
+    // Validar que studio.js y storefront.js compilan sin SyntaxError
     assert.doesNotThrow(() => new Function(studioJs), '/studio/assets/studio.js debe ser JS válido');
-    const pageScripts = [...pageHtml.matchAll(/<script>([\s\S]*?)<\/script>/g)];
-    assert.ok(pageScripts.length >= 1, '/t/:slug debe tener script');
-    for (const m of pageScripts) {
-      assert.doesNotThrow(() => new Function(m[1]), '/t/:slug script debe ser JS válido');
-    }
+    assert.ok(!studioJs.includes('execCommand'), 'studio.js no debe usar API obsoleta document.execCommand');
+    const sfJsRes = await fetch(`${origin}/t/assets/storefront.js`);
+    assert.equal(sfJsRes.status, 200);
+    const sfJs = await sfJsRes.text();
+    assert.doesNotThrow(() => new Function(sfJs), '/t/assets/storefront.js debe ser JS válido');
+    const sfThemeRes = await fetch(`${origin}/t/${storeSlug}/theme.css`);
+    assert.equal(sfThemeRes.status, 200);
+    assert.ok((await sfThemeRes.text()).includes('--accent:'));
 
     // Enlace directo ?p=hiddenId sí incluye el producto oculto
     const directRes = await fetch(`${origin}/t/${storeSlug}?p=${encodeURIComponent(hiddenId)}`);
@@ -3637,5 +3646,182 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // Kuota Studio muestra enlace "Ver captura" en su bundle estático
     const studioJs3 = await (await fetch(`${origin}/studio/assets/studio.js`)).text();
     assert.ok(studioJs3.includes('Ver captura'));
+  });
+
+  test('v5.6 · Kuota Studio modular, cookies HttpOnly, carga masiva transaccional, paginación, analítica, custom_sections y limpieza media huérfana', async () => {
+    // 1. Cookies HttpOnly para Kuota Studio (persistencia entre pestañas sin tokens en sessionStorage)
+    const cookieMerchantPhone = '988776556';
+    const cookieMerchant = await createMerchant({
+      dni: '44556677',
+      phone: cookieMerchantPhone,
+      fullName: 'Lucia Cookie Studio',
+      businessName: 'Atelier V56',
+      deviceId: 'android-v56-init-0001',
+      pin: PIN
+    });
+    const prevRequireToken = process.env.KUOTA_REQUIRE_MERCHANT_TOKEN;
+    process.env.KUOTA_REQUIRE_MERCHANT_TOKEN = '1';
+    try {
+      const studioDeviceId = `studio-v56-cookie-${Date.now().toString(36)}`;
+      const loginRes = await fetch(`${origin}/api/v1/auth/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Kuota-Client': 'studio' },
+        body: JSON.stringify({
+          phone: cookieMerchantPhone,
+          pin: PIN,
+          device_id: studioDeviceId,
+          device_label: 'Kuota Studio v5.6 Test'
+        })
+      });
+      assert.equal(loginRes.status, 201);
+      const setCookies = loginRes.headers.getSetCookie ? loginRes.headers.getSetCookie() : [];
+      assert.ok(setCookies.some((c) => c.startsWith('kuota_st_tok=') && c.includes('HttpOnly') && c.includes('SameSite=Strict')));
+      assert.ok(setCookies.some((c) => c.startsWith('kuota_st_at=') && c.includes('HttpOnly')));
+      assert.ok(setCookies.some((c) => c.startsWith('kuota_st_rt=') && c.includes('HttpOnly')));
+
+      const cookieHeader = setCookies.map((c) => c.split(';')[0]).join('; ');
+      // GET /auth/me y GET /store/me funcionan SOLO con Cookie HttpOnly + X-Kuota-Client: studio
+      const meRes = await fetch(`${origin}/api/v1/auth/me`, {
+        headers: { Cookie: cookieHeader, 'X-Kuota-Client': 'studio' }
+      });
+      assert.equal(meRes.status, 200);
+      const meJson = (await meRes.json()) as any;
+      assert.equal(meJson.merchant_id, cookieMerchant.id);
+
+      const storeByCookie = await fetch(`${origin}/api/v1/store/me`, {
+        headers: { Cookie: cookieHeader, 'X-Kuota-Client': 'studio' }
+      });
+      assert.equal(storeByCookie.status, 200);
+
+      // POST /auth/token/refresh rota usando la cookie kuota_st_rt sin body
+      const refRes = await fetch(`${origin}/api/v1/auth/token/refresh`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: cookieHeader, 'X-Kuota-Client': 'studio' },
+        body: '{}'
+      });
+      assert.equal(refRes.status, 200);
+      const rotatedCookies = refRes.headers.getSetCookie ? refRes.headers.getSetCookie() : [];
+      assert.ok(rotatedCookies.some((c) => c.startsWith('kuota_st_tok=')));
+      const nextCookieHeader = rotatedCookies.map((c) => c.split(';')[0]).join('; ');
+
+      // Logout limpia cookies HttpOnly
+      const outRes = await fetch(`${origin}/api/v1/auth/sessions/studio-logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: nextCookieHeader, 'X-Kuota-Client': 'studio' },
+        body: '{}'
+      });
+      assert.equal(outRes.status, 204);
+      const cleared = outRes.headers.getSetCookie ? outRes.headers.getSetCookie() : [];
+      assert.ok(cleared.some((c) => c.startsWith('kuota_st_tok=') && c.includes('Max-Age=0')));
+    } finally {
+      if (prevRequireToken === undefined) delete process.env.KUOTA_REQUIRE_MERCHANT_TOKEN;
+      else process.env.KUOTA_REQUIRE_MERCHANT_TOKEN = prevRequireToken;
+    }
+
+    // 2. Carga masiva transaccional de productos (POST /store/me/products/bulk) + upsert por SKU
+    const bulk1 = await call(
+      'POST',
+      '/store/me/products/bulk',
+      {
+        upsert: true,
+        items: [
+          { name: 'Polera Algodón V56', price_soles: 79.9, stock: 12, category: 'Ropa', sku: 'V56-POL-01' },
+          { name: 'Gorra Urbana V56', price_soles: 35.0, stock: 25, category: 'Accesorios', sku: 'V56-GOR-02' }
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(bulk1.status, 201);
+    assert.equal(bulk1.body.created, 2);
+    assert.equal(bulk1.body.updated, 0);
+
+    const bulk2 = await call(
+      'POST',
+      '/store/me/products/bulk',
+      {
+        upsert: true,
+        items: [{ name: 'Polera Algodón V56 Pro', price_soles: 85.0, stock: 18, category: 'Ropa', sku: 'V56-POL-01' }]
+      },
+      merchantA.headers
+    );
+    assert.equal(bulk2.status, 201);
+    assert.equal(bulk2.body.created, 0);
+    assert.equal(bulk2.body.updated, 1);
+
+    // 3. Inventario masivo (PUT /store/me/inventory/bulk)
+    const catAfterBulk = await call('GET', '/store/me/products', undefined, merchantA.headers);
+    const gorra = (catAfterBulk.body.items as any[]).find((p) => p.sku === 'V56-GOR-02');
+    assert.ok(gorra);
+    const invBulk = await call(
+      'PUT',
+      '/store/me/inventory/bulk',
+      { updates: [{ product_id: gorra.product_id, stock: 42 }] },
+      merchantA.headers
+    );
+    assert.equal(invBulk.status, 200);
+    assert.equal(invBulk.body.updated, 1);
+
+    // 4. Paginación de pedidos (GET /store/me/orders) y analítica por rango (GET /store/me/analytics)
+    const pagedOrders = await call('GET', '/store/me/orders?limit=2&offset=0', undefined, merchantA.headers);
+    assert.equal(pagedOrders.status, 200);
+    assert.equal(typeof pagedOrders.body.total, 'number');
+    assert.equal(typeof pagedOrders.body.has_more, 'boolean');
+    assert.equal(pagedOrders.body.limit, 2);
+
+    const analytics = await call('GET', '/store/me/analytics?days=30', undefined, merchantA.headers);
+    assert.equal(analytics.status, 200);
+    assert.equal(analytics.body.days, 30);
+    assert.equal(Array.isArray(analytics.body.series), true);
+    assert.equal(analytics.body.series.length, 30);
+
+    // 5. Secciones personalizadas (custom_sections) sanitizadas y reflejadas en /t/:slug
+    const secSave = await call(
+      'PUT',
+      '/store/me',
+      {
+        custom_sections: [
+          {
+            id: 'sec_faq_1',
+            kind: 'FAQ',
+            title: 'Preguntas frecuentes v56',
+            body: 'Resolvemos tus dudas',
+            items: [{ title: '¿Emiten boleta?', text: 'Sí, automáticamente con SUNAT.' }]
+          }
+        ]
+      },
+      merchantA.headers
+    );
+    assert.equal(secSave.status, 200);
+    assert.equal(secSave.body.store.custom_sections.length, 1);
+    const sfHtml = await (await fetch(`${origin}/t/${storeSlug}`)).text();
+    assert.ok(sfHtml.includes('Preguntas frecuentes v56'));
+
+    // 6. Media ETag 304 + limpieza automática al eliminar producto
+    const pngHdr = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const imgB64 = Buffer.concat([pngHdr, Buffer.alloc(64, 0x33)]).toString('base64');
+    const upMedia = await call('POST', '/store/me/media', { image_base64: `data:image/png;base64,${imgB64}` }, merchantA.headers);
+    assert.equal(upMedia.status, 201);
+    const mRes1 = await fetch(String(upMedia.body.media_url));
+    assert.equal(mRes1.status, 200);
+    const mEtag = String(mRes1.headers.get('etag') || '');
+    assert.ok(mEtag.length > 4);
+    const mRes304 = await fetch(String(upMedia.body.media_url), { headers: { 'If-None-Match': mEtag } });
+    assert.equal(mRes304.status, 304);
+
+    // 7. Health deep expone media_storage y Studio modular expone todas las nuevas capacidades
+    const deep = await call('GET', '/health/deep');
+    assert.equal(deep.status, 200);
+    assert.ok(['s3', 'postgres'].includes(deep.body.checks.media_storage.provider));
+
+    const studioBundle = await (await fetch(`${origin}/studio/assets/studio.js`)).text();
+    assert.ok(studioBundle.includes('/store/me/products/bulk'));
+    assert.ok(studioBundle.includes('/store/me/inventory/bulk'));
+    assert.ok(studioBundle.includes('/store/me/analytics'));
+    assert.ok(studioBundle.includes('openRucVerificationModal'));
+    assert.ok(studioBundle.includes('createPayLinkForm'));
+    assert.ok(studioBundle.includes('btnSuggestDesc'));
+    assert.ok(studioBundle.includes('btnAddCustomSection'));
+    assert.ok(studioBundle.includes('btnMenuToggle'));
+    assert.ok(!studioBundle.includes('sessionStorage'));
   });
 });

@@ -32,15 +32,16 @@ import {
 import { verifyPlayIntegrityToken } from '../../integrations/playIntegrity.js';
 import { alertMerchant, alertProvider } from '../../security/events.js';
 import { clientIp, fail, headerString } from '../../security/http.js';
+import { clearStudioAuthCookies, setStudioAuthCookies, studioCookieValue } from '../../security/studioCookies.js';
 import { addHours, addMinutes, nowIso } from '../../security/time.js';
 import { authLimiter } from './limiters.js';
 
 export const sessionRouter = Router();
 
-// Valida que el merchant_id del header siga existiendo en la DB (sin fallback a Carlos).
-// La app lo llama al arrancar para detectar sesiones obsoletas después de un reset de DB.
+// Valida que el merchant_id del header (o cookie HttpOnly de Studio) siga existiendo en la DB (sin fallback a Carlos).
+// La app y Kuota Studio lo llaman al arrancar para detectar sesiones activas u obsoletas.
 sessionRouter.get('/me', async (req, res) => {
-  const claimed = headerString(req, 'x-merchant-id');
+  const claimed = headerString(req, 'x-merchant-id') || studioCookieValue(req, 'merchantId');
   if (!claimed) return fail(res, 401, 'NOT_AUTHENTICATED', 'No hay sesión activa.');
   const merchant = await getMerchant(claimed);
   if (!merchant) return fail(res, 404, 'SESSION_EXPIRED', 'La sesión expiró. Vuelve a iniciar sesión.');
@@ -275,6 +276,15 @@ sessionRouter.post('/sessions', authLimiter, async (req, res) => {
   const verifiedPhone = (merchant as { phone?: string | null }).phone ?? merchantUser?.phone ?? null;
   const dual = verifiedPhone ? await dualProviderLogin(verifiedPhone, req.body?.pin) : null;
   const dualBuyer = verifiedPhone ? await dualBuyerLogin(verifiedPhone, req.body?.pin) : null;
+  if (isStudioClient) {
+    setStudioAuthCookies(res, {
+      merchantId: merchant.id,
+      deviceId,
+      identityToken,
+      accessToken: session.accessToken,
+      refreshToken
+    });
+  }
   res.status(201).json({
     access_token: session.accessToken,
     token_type: 'Bearer',
@@ -306,20 +316,55 @@ sessionRouter.delete('/sessions/current', requireMerchant, async (req, res) => {
   await revokeDeviceIdentityToken(auth.merchantId, auth.deviceId);
   await revokeDeviceRefreshTokens(auth.merchantId, auth.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: auth.merchantId, action: 'SESSION_CLOSE', target: auth.sessionId, result: 'OK', ip: clientIp(req), deviceId: auth.deviceId });
+  if (String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio' || isStudioDeviceId(auth.deviceId)) {
+    clearStudioAuthCookies(res);
+  }
   res.status(204).end();
 });
 
-// Refresh del identity token y access token sin PIN: valida el refresh token, rota y emite nuevos.
+// Cierre tolerante para Kuota Studio (limpia siempre las cookies HttpOnly aunque el access_token corto ya haya vencido).
+sessionRouter.post('/sessions/studio-logout', async (req, res) => {
+  const mid = headerString(req, 'x-merchant-id') || studioCookieValue(req, 'merchantId');
+  const did = headerString(req, 'x-device-id') || studioCookieValue(req, 'deviceId');
+  if (mid && did && isStudioDeviceId(did) && (await verifyIdentityToken(req, mid))) {
+    await revokeSessions(mid, { deviceId: did });
+    await revokeDeviceIdentityToken(mid, did);
+    await revokeDeviceRefreshTokens(mid, did);
+    await audit({ actorType: 'MERCHANT', actorId: mid, action: 'SESSION_CLOSE', target: did, result: 'OK', ip: clientIp(req), deviceId: did });
+  }
+  clearStudioAuthCookies(res);
+  res.status(204).end();
+});
+
+// Refresh del identity token y access token sin PIN: valida el refresh token (body o cookie HttpOnly de Studio), rota y emite nuevos.
 // Si el refresh token fue reutilizado (ya estaba usado), se revoca toda la familia → forzar PIN.
 sessionRouter.post('/token/refresh', authLimiter, async (req, res) => {
-  const rawToken = typeof req.body?.refresh_token === 'string' ? req.body.refresh_token : null;
+  const fromCookie = !req.body?.refresh_token ? studioCookieValue(req, 'refreshToken') : undefined;
+  const rawToken = typeof req.body?.refresh_token === 'string' && req.body.refresh_token.trim()
+    ? req.body.refresh_token
+    : fromCookie || null;
   if (!rawToken) return fail(res, 400, 'REFRESH_TOKEN_REQUIRED', 'Falta el refresh token.');
   const result = await rotateRefreshToken(rawToken);
-  if (!result) return fail(res, 401, 'REFRESH_TOKEN_INVALID', 'El refresh token es inválido, expiró o fue revocado. Ingresa tu PIN para continuar.');
+  if (!result) {
+    if (fromCookie || String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio') {
+      clearStudioAuthCookies(res);
+    }
+    return fail(res, 401, 'REFRESH_TOKEN_INVALID', 'El refresh token es inválido, expiró o fue revocado. Ingresa tu PIN para continuar.');
+  }
   const identityToken = await issueIdentityToken(result.merchantId, result.deviceId);
   const session = await issueSession(result.merchantId, result.deviceId);
   await audit({ actorType: 'MERCHANT', actorId: result.merchantId, action: 'TOKEN_REFRESHED', result: 'OK', ip: clientIp(req), deviceId: result.deviceId });
+  if (fromCookie || String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio' || isStudioDeviceId(result.deviceId)) {
+    setStudioAuthCookies(res, {
+      merchantId: result.merchantId,
+      deviceId: result.deviceId,
+      identityToken,
+      accessToken: session.accessToken,
+      refreshToken: result.newRefreshToken
+    });
+  }
   res.json({
+    merchant_id: result.merchantId,
     identity_token: identityToken,
     refresh_token: result.newRefreshToken,
     access_token: session.accessToken,

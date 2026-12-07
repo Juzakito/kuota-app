@@ -6,13 +6,14 @@ import type { Request } from 'express';
 import { db } from '../db/database.js';
 import { config } from './config.js';
 import { merchantTokenRequired, verifyIdentityToken } from './auth.js';
+import { studioCookieValue } from './studioCookies.js';
 
 export const authRequired = () =>
   Object.assign(new Error('Tu sesión no es válida. Vuelve a iniciar sesión.'), { status: 401, code: 'MERCHANT_AUTH_REQUIRED' });
 
 export async function getMerchantProfile(req: Request): Promise<any> {
   const claimed = req.headers['x-merchant-id'];
-  const merchantId = typeof claimed === 'string' ? claimed : '';
+  const merchantId = (typeof claimed === 'string' && claimed.trim()) ? claimed.trim() : (studioCookieValue(req, 'merchantId') || '');
   if (merchantId) {
     const m = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(merchantId)) as { id: string; user_id?: string | null } | undefined;
     if (m) {

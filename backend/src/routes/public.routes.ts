@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { db } from '../db/database.js';
 import { rateLimit } from '../security/guards.js';
+import { getMediaObject } from '../services/mediaStorage.service.js';
 
 export const publicRouter = Router();
 
@@ -91,19 +92,37 @@ publicRouter.get('/avatar/:token', rateLimit({ name: 'public-avatar', windowMs: 
   res.end(Buffer.from(row.image_b64, 'base64'));
 });
 
-// Kuota v5.3 · Fotos de productos alojadas en Kuota (subidas desde Claude/ChatGPT MCP o Kuota Studio).
+// Kuota v5.3 / v5.6 · Fotos de productos alojadas en Kuota (Object Storage S3/R2 con respaldo Postgres + ETag inmutable).
 publicRouter.get('/product-media/:token', rateLimit({ name: 'public-product-media', windowMs: 60_000, max: 240 }), async (req, res) => {
   const token = String(req.params.token);
   if (!/^[A-Za-z0-9_-]{16,64}$/.test(token)) return res.status(404).end();
+  const etag = `"pmed-${token}"`;
+  if (req.headers['if-none-match'] === etag) {
+    res.setHeader('ETag', etag);
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    return res.status(304).end();
+  }
   const row = (await db
-    .prepare('SELECT image_b64, mime_type FROM store_product_media WHERE token = ? LIMIT 1')
-    .get(token)) as { image_b64: string; mime_type?: string | null } | undefined;
+    .prepare('SELECT image_b64, mime_type, storage_provider, storage_key FROM store_product_media WHERE token = ? LIMIT 1')
+    .get(token)) as { image_b64?: string | null; mime_type?: string | null; storage_provider?: string | null; storage_key?: string | null } | undefined;
   if (!row) return res.status(404).end();
+
+  let buf: Buffer | null = null;
+  if (row.storage_provider === 'S3' && row.storage_key) {
+    const obj = await getMediaObject(row.storage_key);
+    if (obj) buf = obj.buffer;
+  }
+  if (!buf && row.image_b64) {
+    buf = Buffer.from(row.image_b64, 'base64');
+  }
+  if (!buf || !buf.length) return res.status(404).end();
+
   const mime = row.mime_type && ['image/jpeg', 'image/png', 'image/webp'].includes(row.mime_type) ? row.mime_type : 'image/jpeg';
   res.setHeader('Content-Type', mime);
+  res.setHeader('ETag', etag);
   res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
-  res.end(Buffer.from(row.image_b64, 'base64'));
+  res.end(buf);
 });
 
 // APK-066 · FAQ remota editable sin republicar APK (sin copy de crédito activo)

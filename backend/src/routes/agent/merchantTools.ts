@@ -11,6 +11,7 @@ import {
   transitionAgenticOrder
 } from '../../services/agenticCommerce.service.js';
 import { emitMerchantSync } from '../../services/paymentEventsBus.js';
+import { extForMime, isObjectStorageConfigured, putMediaObject } from '../../services/mediaStorage.service.js';
 import { upsertProductEmbedding } from '../../services/semanticSearch.service.js';
 import {
   getMerchantReconciliationOverview,
@@ -99,12 +100,29 @@ export async function saveValidatedProductMedia(
   const mediaId = randomId('pmed', 8);
   const token = crypto.randomBytes(16).toString('hex'); // 32 hex chars
   const ts = nowIso();
+  const s3Key = `merchants/${merchantId}/media/${token}.${extForMime(mime)}`;
+  let storageProvider: 'S3' | 'POSTGRES' = 'POSTGRES';
+  let storageKey: string | null = null;
+  let storedB64 = '';
+
+  if (isObjectStorageConfigured()) {
+    const uploaded = await putMediaObject(s3Key, buf, mime);
+    if (uploaded) {
+      storageProvider = 'S3';
+      storageKey = s3Key;
+    } else {
+      storedB64 = buf.toString('base64');
+    }
+  } else {
+    storedB64 = buf.toString('base64');
+  }
+
   await db
     .prepare(
-      `INSERT INTO store_product_media (id, merchant_id, token, mime_type, image_b64, size_bytes, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO store_product_media (id, merchant_id, token, mime_type, image_b64, size_bytes, storage_provider, storage_key, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(mediaId, merchantId, token, mime, buf.toString('base64'), buf.length, ts);
+    .run(mediaId, merchantId, token, mime, storedB64, buf.length, storageProvider, storageKey, ts);
 
   return {
     ok: true,

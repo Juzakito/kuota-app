@@ -8,6 +8,7 @@ import { canonicalJson, hmac, isPinHash, randomId, randomToken, safeEqual, sha25
 import { audit } from './audit.js';
 import { alertMerchant } from './events.js';
 import { clientIp, fail, headerString, type MerchantAuth } from './http.js';
+import { studioCookieValue } from './studioCookies.js';
 import { addHours, addMinutes, formatSoles, nowIso } from './time.js';
 
 export interface MerchantRow {
@@ -451,10 +452,10 @@ export function merchantTokenRequired(): boolean {
   return config.isProd ? flag !== '0' : flag === '1';
 }
 
-/** Comprueba X-Merchant-Token + X-Device-Id contra el comercio indicado. */
+/** Comprueba X-Merchant-Token + X-Device-Id (o cookies HttpOnly de Kuota Studio) contra el comercio indicado. */
 export async function verifyIdentityToken(req: Request, merchantId: string): Promise<boolean> {
-  const token = headerString(req, 'x-merchant-token');
-  const deviceId = headerString(req, 'x-device-id');
+  const token = headerString(req, 'x-merchant-token') || studioCookieValue(req, 'identityToken');
+  const deviceId = headerString(req, 'x-device-id') || studioCookieValue(req, 'deviceId');
   if (!token || !deviceId || !isValidDeviceId(deviceId)) return false;
   const row = (await db
     .prepare('SELECT identity_token_hash, identity_token_expires_at, revoked_at FROM merchant_devices WHERE merchant_id = ? AND device_id = ?')
@@ -464,15 +465,16 @@ export async function verifyIdentityToken(req: Request, merchantId: string): Pro
   return safeEqual(row.identity_token_hash, sha256Hex(token));
 }
 
-/** Exige sesión válida, no revocada y del mismo dispositivo que la abrió. */
+/** Exige sesión válida, no revocada y del mismo dispositivo que la abrió (header Bearer o cookie HttpOnly de Studio). */
 export async function requireMerchant(req: Request, res: Response, next: NextFunction) {
   const header = headerString(req, 'authorization');
-  if (!header?.startsWith('Bearer ')) {
+  const bearerToken = header?.startsWith('Bearer ') ? header.slice(7).trim() : studioCookieValue(req, 'accessToken');
+  if (!bearerToken) {
     return fail(res, 401, 'SESSION_REQUIRED', 'Ingresa tu PIN para continuar.');
   }
-  const payload = parseSession(header.slice(7).trim());
+  const payload = parseSession(bearerToken);
   if (!payload) return fail(res, 401, 'SESSION_EXPIRED', 'Tu sesión venció. Ingresa tu PIN otra vez.');
-  const deviceId = headerString(req, 'x-device-id');
+  const deviceId = headerString(req, 'x-device-id') || studioCookieValue(req, 'deviceId');
   if (!deviceId || deviceId !== payload.did) {
     return fail(res, 401, 'DEVICE_MISMATCH', 'Esta sesión pertenece a otro dispositivo. Ingresa tu PIN otra vez.');
   }

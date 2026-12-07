@@ -12,9 +12,10 @@ import { audit } from '../security/audit.js';
 import { rateLimit } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
-import { formatSoles, nowIso } from '../security/time.js';
+import { formatSoles, limaDate, nowIso, parseTime } from '../security/time.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { creditCashbackForPosSale } from '../services/cashback.service.js';
+import { cleanupOrphanProductMedia } from '../services/mediaStorage.service.js';
 import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
 import { saveValidatedProductMedia } from './agent/merchantTools.js';
 import { reindexMerchantCatalogEmbeddings, upsertProductEmbedding } from '../services/semanticSearch.service.js';
@@ -85,6 +86,52 @@ function safeHttpUrl(raw: unknown, maxLen = 600): string | null {
     return trimmed.length <= 550_000 ? trimmed : null;
   }
   return /^https?:\/\//i.test(trimmed) ? trimmed.slice(0, maxLen) : null;
+}
+
+export interface CustomStoreSection {
+  id: string;
+  kind: 'BENEFITS' | 'FAQ' | 'BANNER' | 'TESTIMONIALS';
+  title: string;
+  body: string;
+  items: Array<{ title: string; text: string }>;
+}
+
+const CUSTOM_SECTION_KINDS = new Set(['BENEFITS', 'FAQ', 'BANNER', 'TESTIMONIALS']);
+
+export function sanitizeCustomSections(raw: unknown): CustomStoreSection[] {
+  if (!Array.isArray(raw)) return [];
+  const out: CustomStoreSection[] = [];
+  for (let i = 0; i < raw.length && out.length < 8; i++) {
+    const row = raw[i] as Record<string, unknown> | null;
+    if (!row || typeof row !== 'object') continue;
+    const rawKind = String(row.kind || 'BANNER').toUpperCase();
+    const kind = (CUSTOM_SECTION_KINDS.has(rawKind) ? rawKind : 'BANNER') as CustomStoreSection['kind'];
+    const title = typeof row.title === 'string' ? row.title.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 90) : '';
+    const body = typeof row.body === 'string' ? row.body.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 450) : '';
+    const rawItems = Array.isArray(row.items) ? row.items : [];
+    const items: Array<{ title: string; text: string }> = [];
+    for (const it of rawItems.slice(0, 6)) {
+      if (!it || typeof it !== 'object') continue;
+      const obj = it as Record<string, unknown>;
+      const t = typeof obj.title === 'string' ? obj.title.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 80) : '';
+      const tx = typeof obj.text === 'string' ? obj.text.replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 240) : '';
+      if (t || tx) items.push({ title: t, text: tx });
+    }
+    if (!title && !body && !items.length) continue;
+    const id = typeof row.id === 'string' && /^[a-zA-Z0-9_-]{3,40}$/.test(row.id) ? row.id : `sec_${i + 1}`;
+    out.push({ id, kind, title: title || 'Sección destacada', body, items });
+  }
+  return out;
+}
+
+export function parseCustomSections(rawJson: unknown): CustomStoreSection[] {
+  if (Array.isArray(rawJson)) return sanitizeCustomSections(rawJson);
+  if (typeof rawJson !== 'string' || !rawJson.trim()) return [];
+  try {
+    return sanitizeCustomSections(JSON.parse(rawJson));
+  } catch {
+    return [];
+  }
 }
 
 function safeSocialUrl(raw: unknown): string | null {
@@ -340,7 +387,7 @@ storeRouter.get('/me', async (req, res) => {
     active_agent_plan: sub?.plan_code ?? null,
     plan_pricing: { code: 'AGENT_STORE', name: 'Agente + Tienda', monthly_cents: 33700, conversations: '1,500+' },
     suggested_slug: suggestedSlug,
-    store: store ?? null,
+    store: store ? { ...store, custom_sections: parseCustomSections(store.custom_sections_json) } : null,
     storefront_url: store ? `${origin}/t/${store.slug}` : null,
     studio_url: `${origin}/studio`,
     legacy_storefront_url: store ? `${origin}/tienda/${store.slug}` : null,
@@ -491,9 +538,10 @@ storeRouter.put('/me', async (req, res) => {
   const showAgentBadge = typeof b.show_agent_badge === 'boolean'
     ? b.show_agent_badge
     : existing?.show_agent_badge !== false;
-  const customSectionsJson = Array.isArray(b.custom_sections)
-    ? JSON.stringify(b.custom_sections.slice(0, 10))
-    : existing?.custom_sections_json || '[]';
+  const customSections = Array.isArray(b.custom_sections)
+    ? sanitizeCustomSections(b.custom_sections)
+    : parseCustomSections(existing?.custom_sections_json);
+  const customSectionsJson = JSON.stringify(customSections);
 
   const ts = nowIso();
   const publishedAt = active ? existing?.published_at || ts : existing?.published_at || null;
@@ -599,9 +647,15 @@ storeRouter.put('/me', async (req, res) => {
   });
 
   const origin = requestOrigin(req);
+  const removedStoreMedia: unknown[] = [];
+  if (existing?.logo_url && existing.logo_url !== updated.logo_url) removedStoreMedia.push(existing.logo_url);
+  if (existing?.banner_url && existing.banner_url !== updated.banner_url) removedStoreMedia.push(existing.banner_url);
+  if (removedStoreMedia.length) {
+    void cleanupOrphanProductMedia(String(merchant.id), removedStoreMedia).catch(() => {});
+  }
   emitMerchantSync(String(merchant.id), 'store', 'store.updated', String(updated.slug), syncSource(req));
   res.json({
-    store: updated,
+    store: { ...updated, custom_sections: parseCustomSections(updated.custom_sections_json) },
     storefront_url: `${origin}/t/${updated.slug}`,
     legacy_storefront_url: `${origin}/tienda/${updated.slug}`,
     ucp_url: `${origin}/api/v1/ucp/stores/${updated.slug}`,
@@ -638,6 +692,170 @@ storeRouter.get('/me/products', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const items = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.json({ items });
+});
+
+// Kuota v5.6 · Carga masiva transaccional de productos (hasta 100 ítems en una sola transacción)
+storeRouter.post('/me/products/bulk', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const rawItems = Array.isArray(req.body?.items) ? req.body.items : [];
+  if (!rawItems.length || rawItems.length > 100) {
+    return fail(res, 422, 'BULK_ITEMS_INVALID', 'Envía entre 1 y 100 productos por lote.');
+  }
+  const upsert = req.body?.upsert !== false;
+  const ts = nowIso();
+
+  const existingRows = (await db
+    .prepare(
+      `SELECT p.id, p.name, sp.sku
+       FROM products p
+       LEFT JOIN store_products sp ON sp.product_id = p.id
+       WHERE p.merchant_id = ? AND p.deleted_at IS NULL`
+    )
+    .all(merchant.id)) as Array<{ id: string; name: string; sku: string | null }>;
+
+  const bySku = new Map<string, string>();
+  const byName = new Map<string, string>();
+  for (const r of existingRows) {
+    if (r.sku) bySku.set(r.sku.trim().toLowerCase(), r.id);
+    if (r.name) byName.set(r.name.trim().toLowerCase(), r.id);
+  }
+
+  let created = 0;
+  let updated = 0;
+  const errors: Array<{ row: number; message: string }> = [];
+  const touchedIds: string[] = [];
+
+  await db.tx(async () => {
+    for (let i = 0; i < rawItems.length; i++) {
+      const b = (rawItems[i] ?? {}) as Record<string, any>;
+      const name = typeof b.name === 'string' && b.name.trim().length >= 2 ? b.name.trim().slice(0, 120) : '';
+      const priceCents =
+        b.price_cents !== undefined && Number.isFinite(Number(b.price_cents)) && Number(b.price_cents) > 0
+          ? Math.round(Number(b.price_cents))
+          : b.price_soles !== undefined && Number.isFinite(Number(b.price_soles)) && Number(b.price_soles) > 0
+            ? Math.round(Number(b.price_soles) * 100)
+            : 0;
+
+      if (!name) {
+        errors.push({ row: i + 1, message: 'Nombre requerido (mín. 2 caracteres).' });
+        continue;
+      }
+      if (!Number.isFinite(priceCents) || priceCents <= 0 || priceCents > 50_000_000) {
+        errors.push({ row: i + 1, message: `Precio inválido para "${name}".` });
+        continue;
+      }
+
+      const sku = typeof b.sku === 'string' && b.sku.trim() ? b.sku.trim().slice(0, 60) : null;
+      const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim().slice(0, 50) : 'General';
+      const description = typeof b.description === 'string' ? b.description.trim().slice(0, 1200) : '';
+      const stock =
+        b.stock === null || b.stock === '' || b.stock === undefined
+          ? null
+          : Math.max(0, Math.min(99999, Math.floor(Number(b.stock))));
+      const status = ['PUBLISHED', 'DRAFT', 'ARCHIVED'].includes(String(b.status || '').toUpperCase())
+        ? String(b.status).toUpperCase()
+        : 'PUBLISHED';
+      const visible = status === 'PUBLISHED';
+
+      const matchId = upsert
+        ? (sku ? bySku.get(sku.toLowerCase()) : undefined) || byName.get(name.toLowerCase())
+        : undefined;
+
+      if (matchId) {
+        await db
+          .prepare('UPDATE products SET name = ?, price_cents = ?, stock = ?, barcode = COALESCE(?, barcode), updated_at = ? WHERE id = ? AND merchant_id = ?')
+          .run(name, priceCents, stock, sku ? sku.slice(0, 48) : null, ts, matchId, merchant.id);
+        await db
+          .prepare(
+            `INSERT INTO store_products (id, merchant_id, product_id, description, category, stock, visible, status, sku, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT (product_id) DO UPDATE SET
+               description = CASE WHEN excluded.description <> '' THEN excluded.description ELSE store_products.description END,
+               category = excluded.category,
+               stock = excluded.stock,
+               visible = excluded.visible,
+               status = excluded.status,
+               sku = COALESCE(excluded.sku, store_products.sku),
+               updated_at = excluded.updated_at`
+          )
+          .run(randomId('sp', 8), merchant.id, matchId, description, category, stock, visible, status, sku, ts);
+        updated += 1;
+        touchedIds.push(matchId);
+      } else {
+        const productId = 'prd_' + uuidv4().substring(0, 10);
+        await db
+          .prepare('INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, barcode, stock, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, 0, ?, ?, 0, ?, ?)')
+          .run(productId, merchant.id, name, priceCents, sku ? sku.slice(0, 48) : null, stock, ts, ts);
+        await db
+          .prepare(
+            `INSERT INTO store_products (
+               id, merchant_id, product_id, description, rich_description_html, photos_json, category,
+               collections_json, tags_json, variants_json, stock, visible, status, hidden_from_storefront,
+               compare_at_price_cents, weight_grams, weight_unit, sku, track_inventory, agent_excluded, updated_at
+             ) VALUES (?, ?, ?, ?, '', '[]', ?, '[]', '[]', '[]', ?, ?, ?, FALSE, NULL, 0, 'g', ?, TRUE, FALSE, ?)`
+          )
+          .run(randomId('sp', 8), merchant.id, productId, description, category, stock, visible, status, sku, ts);
+        if (sku) bySku.set(sku.toLowerCase(), productId);
+        byName.set(name.toLowerCase(), productId);
+        created += 1;
+        touchedIds.push(productId);
+      }
+    }
+  });
+
+  if (touchedIds.length) {
+    void reindexMerchantCatalogEmbeddings(String(merchant.id)).catch(() => {});
+    emitMerchantSync(String(merchant.id), 'catalog', 'products.bulk_upserted', String(touchedIds.length), syncSource(req));
+  }
+
+  res.status(201).json({
+    created,
+    updated,
+    failed: errors.length,
+    total_processed: created + updated,
+    errors
+  });
+});
+
+// Kuota v5.6 · Actualización masiva de stock (botón "Guardar todo" en Inventario)
+storeRouter.put('/me/inventory/bulk', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const updates = Array.isArray(req.body?.updates) ? req.body.updates : [];
+  if (!updates.length || updates.length > 200) {
+    return fail(res, 422, 'INVENTORY_UPDATES_INVALID', 'Envía entre 1 y 200 productos para actualizar stock.');
+  }
+  const ts = nowIso();
+  let updatedCount = 0;
+
+  await db.tx(async () => {
+    for (const u of updates) {
+      const productId = typeof u?.product_id === 'string' ? u.product_id.trim() : '';
+      if (!productId) continue;
+      const stock =
+        u.stock === null || u.stock === '' || u.stock === undefined
+          ? null
+          : Math.max(0, Math.min(99999, Math.floor(Number(u.stock))));
+      if (stock !== null && !Number.isFinite(stock)) continue;
+      const r = await db
+        .prepare('UPDATE products SET stock = ?, updated_at = ? WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
+        .run(stock, ts, productId, merchant.id);
+      if (r.changes > 0) {
+        await db
+          .prepare(
+            `INSERT INTO store_products (id, merchant_id, product_id, stock, updated_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (product_id) DO UPDATE SET stock = excluded.stock, updated_at = excluded.updated_at`
+          )
+          .run(randomId('sp', 8), merchant.id, productId, stock, ts);
+        updatedCount += 1;
+      }
+    }
+  });
+
+  if (updatedCount > 0) {
+    emitMerchantSync(String(merchant.id), 'catalog', 'inventory.bulk_updated', String(updatedCount), syncSource(req));
+  }
+  res.json({ updated: updatedCount });
 });
 
 // T2 + Desktop Studio · Crear producto completo (Mi catálogo + store_products en una sola llamada)
@@ -792,6 +1010,13 @@ storeRouter.put('/me/products/:productId', async (req, res) => {
       );
   });
 
+  const prevPhotos: string[] = prevSp?.photos_json ? JSON.parse(String(prevSp.photos_json)) : [];
+  const nextPhotoSet = new Set(photos);
+  const removedPhotos = prevPhotos.filter((u) => !nextPhotoSet.has(u));
+  if (removedPhotos.length) {
+    void cleanupOrphanProductMedia(String(merchant.id), removedPhotos).catch(() => {});
+  }
+
   emitMerchantSync(String(merchant.id), 'catalog', 'product.updated', prod.id, syncSource(req));
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.json({ product: all.find((p) => p.product_id === prod.id) ?? null });
@@ -800,10 +1025,23 @@ storeRouter.put('/me/products/:productId', async (req, res) => {
 storeRouter.delete('/me/products/:productId', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const ts = nowIso();
+  const prevSp = (await db
+    .prepare('SELECT photos_json FROM store_products WHERE product_id = ? AND merchant_id = ?')
+    .get(req.params.productId, merchant.id)) as { photos_json?: string | null } | undefined;
   const upd = await db
     .prepare('UPDATE products SET deleted_at = ?, updated_at = ? WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
     .run(ts, ts, req.params.productId, merchant.id);
   if (upd.changes === 0) return fail(res, 404, 'PRODUCT_NOT_FOUND', 'Producto no encontrado.');
+  if (prevSp?.photos_json) {
+    try {
+      const removed = JSON.parse(prevSp.photos_json);
+      if (Array.isArray(removed) && removed.length) {
+        void cleanupOrphanProductMedia(String(merchant.id), removed).catch(() => {});
+      }
+    } catch {
+      /* noop */
+    }
+  }
   emitMerchantSync(String(merchant.id), 'catalog', 'product.deleted', String(req.params.productId), syncSource(req));
   res.json({ deleted: true, product_id: req.params.productId });
 });
@@ -929,12 +1167,58 @@ storeRouter.put('/me/agents', async (req, res) => {
   res.json({ agents_mode: agentsMode, agent_max_order_cents: maxCents, updated: true });
 });
 
-// O1 · Pedidos del comercio (filtrable por estado/canal, con datos de pago 360 Pay y devoluciones)
+// O1 · Pedidos del comercio (paginado, filtrable por estado/canal/búsqueda/fechas, con datos 360 Pay y devoluciones)
 storeRouter.get('/me/orders', async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   await releaseExpiredReservations(String(merchant.id));
   const statusFilter = typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status.toUpperCase() : null;
   const channelFilter = typeof req.query.channel === 'string' && req.query.channel !== 'ALL' ? req.query.channel.toUpperCase() : null;
+  const searchQ = typeof req.query.q === 'string' ? req.query.q.split(String.fromCharCode(0)).join('').trim().slice(0, 80) : '';
+  const fromDate = typeof req.query.from === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.from) ? `${req.query.from}T00:00:00.000Z` : null;
+  const toDate = typeof req.query.to === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.to) ? `${req.query.to}T23:59:59.999Z` : null;
+  const limit = Math.max(1, Math.min(200, Math.floor(Number(req.query.limit || 50)) || 50));
+  const offset = Math.max(0, Math.floor(Number(req.query.offset || 0)) || 0);
+
+  const whereParts: string[] = ['o.merchant_id = ?'];
+  const params: unknown[] = [merchant.id];
+
+  if (statusFilter) {
+    if (statusFilter === 'PAID_WAIT') {
+      whereParts.push("o.status = 'PAID'");
+    } else if (statusFilter === 'IN_PROGRESS') {
+      whereParts.push("o.status IN ('ACCEPTED', 'SHIPPED')");
+    } else if (statusFilter === 'DONE') {
+      whereParts.push("o.status IN ('DELIVERED', 'FULFILLED')");
+    } else if (statusFilter === 'CLOSED') {
+      whereParts.push("o.status IN ('CANCELLED', 'REJECTED', 'REFUNDED')");
+    } else {
+      whereParts.push('o.status = ?');
+      params.push(statusFilter);
+    }
+  }
+  if (channelFilter) {
+    whereParts.push('o.channel = ?');
+    params.push(channelFilter);
+  }
+  if (fromDate) {
+    whereParts.push('o.created_at >= ?');
+    params.push(fromDate);
+  }
+  if (toDate) {
+    whereParts.push('o.created_at <= ?');
+    params.push(toDate);
+  }
+  if (searchQ) {
+    const needle = `%${searchQ.replace(/[!%_]/g, (c) => '!' + c)}%`;
+    whereParts.push("(o.id ILIKE ? ESCAPE '!' OR coalesce(o.buyer_name, '') ILIKE ? ESCAPE '!' OR coalesce(o.buyer_phone, '') ILIKE ? ESCAPE '!' OR coalesce(o.boleta_number, '') ILIKE ? ESCAPE '!')");
+    params.push(needle, needle, needle, needle);
+  }
+
+  const whereSql = whereParts.join(' AND ');
+  const countRow = (await db
+    .prepare(`SELECT count(*)::int AS cnt FROM store_orders o WHERE ${whereSql}`)
+    .get(...params)) as { cnt: number } | undefined;
+  const total = Number(countRow?.cnt || 0);
 
   const rows = (await db
     .prepare(
@@ -943,11 +1227,11 @@ storeRouter.get('/me/orders', async (req, res) => {
               op.paid_at AS payment_paid_at, op.settled_at AS payment_settled_at, op.pay360_fee_cents, op.kuota_fee_cents
        FROM store_orders o
        LEFT JOIN order_payments op ON op.order_id = o.id
-       WHERE o.merchant_id = ?
+       WHERE ${whereSql}
        ORDER BY CASE WHEN o.status = 'PAID' THEN 0 ELSE 1 END, o.created_at DESC
-       LIMIT 80`
+       LIMIT ? OFFSET ?`
     )
-    .all(merchant.id)) as Array<Record<string, any>>;
+    .all(...params, limit, offset)) as Array<Record<string, any>>;
 
   const refunds = (await db
     .prepare('SELECT * FROM order_refunds WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 60')
@@ -959,25 +1243,119 @@ storeRouter.get('/me/orders', async (req, res) => {
     refundsByOrder.set(String(rf.order_id), list);
   }
 
-  const items = rows
-    .filter((r) => (!statusFilter || String(r.status) === statusFilter) && (!channelFilter || String(r.channel) === channelFilter))
-    .map((r) => ({
-      ...formatOrderRow(r),
-      payment: r.payment_code
-        ? {
-            payment_code: r.payment_code,
-            status: r.payment_status,
-            expires_at: r.payment_expires_at,
-            paid_at: r.payment_paid_at,
-            settled_at: r.payment_settled_at,
-            pay360_fee_cents: Number(r.pay360_fee_cents || 382),
-            kuota_fee_cents: Number(r.kuota_fee_cents || 500)
-          }
-        : null,
-      refunds: refundsByOrder.get(String(r.id)) || []
-    }));
+  const items = rows.map((r) => ({
+    ...formatOrderRow(r),
+    payment: r.payment_code
+      ? {
+          payment_code: r.payment_code,
+          status: r.payment_status,
+          expires_at: r.payment_expires_at,
+          paid_at: r.payment_paid_at,
+          settled_at: r.payment_settled_at,
+          pay360_fee_cents: Number(r.pay360_fee_cents || 382),
+          kuota_fee_cents: Number(r.kuota_fee_cents || 500)
+        }
+      : null,
+    refunds: refundsByOrder.get(String(r.id)) || []
+  }));
 
-  res.json({ items, refunds });
+  res.json({ items, refunds, total, limit, offset, has_more: offset + items.length < total });
+});
+
+// Kuota v5.6 · Analítica de ventas de Tienda por rango de días (serie diaria + top productos)
+storeRouter.get('/me/analytics', async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const rawDays = Math.floor(Number(req.query.days || 30));
+  const days = [7, 14, 30, 90].includes(rawDays) ? rawDays : 30;
+  const now = Date.now();
+  const startMs = now - (days - 1) * 86_400_000;
+  const cutoffIso = new Date(startMs - 86_400_000).toISOString();
+
+  const orders = (await db
+    .prepare(
+      `SELECT id, channel, status, total_cents, items_json, created_at, paid_at
+       FROM store_orders
+       WHERE merchant_id = ? AND created_at >= ?
+       ORDER BY created_at ASC`
+    )
+    .all(merchant.id, cutoffIso)) as Array<Record<string, any>>;
+
+  const seriesMap = new Map<string, { date: string; revenue_cents: number; web_cents: number; agents_cents: number; orders: number }>();
+  for (let i = days - 1; i >= 0; i--) {
+    const d = limaDate(new Date(now - i * 86_400_000));
+    seriesMap.set(d, { date: d, revenue_cents: 0, web_cents: 0, agents_cents: 0, orders: 0 });
+  }
+
+  const PAID = new Set(['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED']);
+  const byChannel = { web_cents: 0, whatsapp_cents: 0, kuota_agent_cents: 0, external_agent_cents: 0 };
+  const productTotals = new Map<string, { name: string; qty: number; revenue_cents: number }>();
+  let totalOrders = 0;
+  let paidOrders = 0;
+  let revenueCents = 0;
+
+  for (const o of orders) {
+    const dt = parseTime(String(o.paid_at || o.created_at || ''));
+    const dayKey = limaDate(dt ?? new Date());
+    const bucket = seriesMap.get(dayKey);
+    if (!bucket) continue;
+    totalOrders += 1;
+    if (!PAID.has(String(o.status))) continue;
+
+    const amt = Number(o.total_cents || 0);
+    paidOrders += 1;
+    revenueCents += amt;
+    bucket.revenue_cents += amt;
+    bucket.orders += 1;
+
+    const ch = String(o.channel || 'WEB');
+    if (ch === 'WEB' || ch === 'WEB_STORE') {
+      byChannel.web_cents += amt;
+      bucket.web_cents += amt;
+    } else if (ch === 'WHATSAPP' || ch === 'WHATSAPP_CATALOG') {
+      byChannel.whatsapp_cents += amt;
+      bucket.agents_cents += amt;
+    } else if (ch === 'KUOTA_AGENT' || ch === 'BUYER_AGENT') {
+      byChannel.kuota_agent_cents += amt;
+      bucket.agents_cents += amt;
+    } else {
+      byChannel.external_agent_cents += amt;
+      bucket.agents_cents += amt;
+    }
+
+    try {
+      const its = JSON.parse(String(o.items_json || '[]'));
+      if (Array.isArray(its)) {
+        for (const it of its) {
+          const pname = String(it?.name || 'Producto').trim();
+          const qty = Math.max(1, Number(it?.qty || 1));
+          const rev = Number(it?.price_cents || 0) * qty;
+          const prev = productTotals.get(pname) || { name: pname, qty: 0, revenue_cents: 0 };
+          prev.qty += qty;
+          prev.revenue_cents += rev;
+          productTotals.set(pname, prev);
+        }
+      }
+    } catch {
+      /* noop */
+    }
+  }
+
+  const series = Array.from(seriesMap.values());
+  const topProducts = Array.from(productTotals.values())
+    .sort((a, b) => b.revenue_cents - a.revenue_cents)
+    .slice(0, 6);
+
+  res.json({
+    days,
+    total_orders: totalOrders,
+    paid_orders: paidOrders,
+    revenue_cents: revenueCents,
+    avg_ticket_cents: paidOrders > 0 ? Math.round(revenueCents / paidOrders) : 0,
+    conversion_pct: totalOrders > 0 ? Math.round((paidOrders / totalOrders) * 100) : 0,
+    by_channel: byChannel,
+    series,
+    top_products: topProducts
+  });
 });
 
 // O2 · Transiciones del pedido (Aceptar, Rechazar con motivo, En camino/Listo, Entregado con código de entrega, Cancelar)
@@ -1158,6 +1536,7 @@ storeRouter.get('/public/:slug', async (req, res) => {
       facebook_url: row.facebook_url ?? null,
       seo_title: row.seo_title ?? null,
       seo_description: row.seo_description ?? null,
+      custom_sections: parseCustomSections(row.custom_sections_json),
       accept_ai_agents: Boolean(row.accept_ai_agents),
       business_name: row.business_name,
       category: row.category,

@@ -25,6 +25,7 @@ export function requestTracing() {
       const entry = {
         ts: new Date().toISOString(),
         level,
+        message: `${req.method} ${pathOnly} -> ${res.statusCode} (${ms}ms)`,
         event: 'http_request',
         req_id: reqId,
         method: req.method,
