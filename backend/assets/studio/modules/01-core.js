@@ -34,6 +34,79 @@
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
 
+  const RING_CIRC = 50.265;
+  function renderLetterLimitHtml(limitId, currentLen, maxLen) {
+    const pct = Math.min(1, Math.max(0, currentLen / maxLen));
+    const offset = (RING_CIRC * (1 - pct)).toFixed(2);
+    const cls = currentLen > maxLen ? ' is-over' : pct >= 0.8 ? ' is-warn' : '';
+    const rem = maxLen - currentLen;
+    return (
+      '<span class="letter-limit' + cls + '" id="' + esc(limitId) + '" aria-live="polite">' +
+      '<span class="letter-count">' + (rem < 0 ? rem : currentLen + '/' + maxLen) + '</span>' +
+      '<svg class="letter-ring" viewBox="0 0 20 20" aria-hidden="true">' +
+      '<circle class="letter-ring-track" cx="10" cy="10" r="8" />' +
+      '<circle class="letter-ring-fill" cx="10" cy="10" r="8" stroke-dasharray="' + RING_CIRC.toFixed(2) + '" stroke-dashoffset="' + offset + '" />' +
+      '</svg></span>'
+    );
+  }
+
+  function bindLetterLimit(inputId, limitId, maxLen) {
+    const inp = document.getElementById(inputId);
+    const wrap = document.getElementById(limitId);
+    if (!inp || !wrap) return;
+    const countEl = wrap.querySelector('.letter-count');
+    const circle = wrap.querySelector('.letter-ring-fill');
+    const update = () => {
+      const len = (inp.value || '').length;
+      const pct = Math.min(1, Math.max(0, len / maxLen));
+      const rem = maxLen - len;
+      if (countEl) countEl.textContent = rem < 0 ? String(rem) : len + '/' + maxLen;
+      if (circle) circle.setAttribute('stroke-dashoffset', (RING_CIRC * (1 - pct)).toFixed(2));
+      wrap.classList.toggle('is-over', len > maxLen);
+      wrap.classList.toggle('is-warn', len <= maxLen && pct >= 0.8);
+    };
+    inp.addEventListener('input', update);
+    update();
+  }
+
+  function mountOdometer(el, finalText) {
+    if (!el) return;
+    const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduced) {
+      el.textContent = finalText;
+      return;
+    }
+    const chars = Array.from(String(finalText));
+    const digitIndices = [];
+    let html = '<span class="odo-wrap" aria-label="' + esc(finalText) + '">';
+    chars.forEach((ch, idx) => {
+      if (/[0-9]/.test(ch)) {
+        digitIndices.push({ idx, digit: Number(ch) });
+        html +=
+          '<span class="odo-slot" aria-hidden="true">' +
+          '<span class="odo-strip odo-d-0" data-odo-target="' + ch + '">' +
+          '<span>0</span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span>' +
+          '</span></span>';
+      } else {
+        html += '<span class="odo-static" aria-hidden="true">' + esc(ch) + '</span>';
+      }
+    });
+    html += '</span>';
+    el.innerHTML = html;
+    const strips = el.querySelectorAll('.odo-strip[data-odo-target]');
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        strips.forEach((strip, i) => {
+          const target = strip.getAttribute('data-odo-target') || '0';
+          setTimeout(() => {
+            strip.classList.remove('odo-d-0');
+            strip.classList.add('odo-d-' + target);
+          }, i * 32);
+        });
+      });
+    });
+  }
+
   /** Sanitiza HTML enriquecido en el cliente usando DOMParser antes de hidratar contenteditable. */
   function sanitizeRichClient(rawHtml) {
     if (!rawHtml || typeof rawHtml !== 'string') return '';
@@ -481,6 +554,7 @@
     dirtyInventory: {},
     previewMode: 'desktop',
     previewBump: Date.now(),
+    prodDensity: 'cozy',
     syncLive: false
   };
 

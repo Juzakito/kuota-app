@@ -269,10 +269,58 @@
         const val = b.getAttribute('data-copy');
         if (val && navigator.clipboard) {
           navigator.clipboard.writeText(val);
+          if (!b.dataset.origLabel) b.dataset.origLabel = b.textContent || 'Copiar';
+          b.textContent = '✓ Copiado';
+          b.classList.add('is-copied');
+          clearTimeout(Number(b.dataset.copyTimer || 0));
+          b.dataset.copyTimer = String(
+            setTimeout(() => {
+              b.textContent = b.dataset.origLabel || 'Copiar';
+              b.classList.remove('is-copied');
+            }, 1600)
+          );
           showToast('Copiado al portapapeles');
         }
       });
     });
+
+    // Densidad de tabla de productos (Cómodo / Compacto)
+    document.querySelectorAll('[data-prod-density]').forEach((b) => {
+      b.addEventListener('click', () => {
+        const mode = b.getAttribute('data-prod-density') === 'compact' ? 'compact' : 'cozy';
+        state.prodDensity = mode;
+        const tbl = document.getElementById('prodTable');
+        if (tbl) tbl.classList.toggle('table-compact', mode === 'compact');
+        document.querySelectorAll('[data-prod-density]').forEach((o) => {
+          o.classList.toggle('active', o.getAttribute('data-prod-density') === mode);
+        });
+      });
+    });
+
+    // Letter Limit Rings (Producto + SEO)
+    bindLetterLimit('peTitle', 'peTitleLimit', 120);
+    bindLetterLimit('mkSeoTitle', 'mkSeoTitleLimit', 90);
+    bindLetterLimit('mkSeoDesc', 'mkSeoDescLimit', 200);
+
+    // Slug Claim live sanitizer + preview
+    const slugInp = document.getElementById('stSlug');
+    if (slugInp) {
+      slugInp.addEventListener('input', () => {
+        const clean = slugInp.value
+          .toLowerCase()
+          .normalize('NFD')
+          .replace(/[\u0300-\u036f]/g, '')
+          .replace(/[^a-z0-9-]+/g, '-')
+          .replace(/^-+/, '')
+          .slice(0, 48);
+        if (slugInp.value !== clean) slugInp.value = clean;
+        const fullUrl = window.location.origin + '/t/' + (clean || 'tu-tienda');
+        const prev = document.getElementById('stSlugPreview');
+        if (prev) prev.textContent = fullUrl;
+        const copyBtn = document.getElementById('btnCopySlugClaim');
+        if (copyBtn) copyBtn.setAttribute('data-copy', fullUrl);
+      });
+    }
 
     ['productEditorForm', 'themeEditorForm', 'settingsEditorForm', 'marketingEditorForm'].forEach((id) => {
       const form = document.getElementById(id);
@@ -816,26 +864,20 @@
       });
     });
 
-    // KPI counter animation
-    if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-      document.querySelectorAll('[data-count-pen], [data-count-int]').forEach((el) => {
-        const isPen = el.hasAttribute('data-count-pen');
-        const target = Number(el.getAttribute(isPen ? 'data-count-pen' : 'data-count-int') || 0);
-        if (!Number.isFinite(target) || target <= 0) return;
-        const start = performance.now();
-        const dur = 480;
-        const tick = (now) => {
-          const p = Math.min(1, (now - start) / dur);
-          const eased = 1 - Math.pow(1 - p, 3);
-          const v = Math.round(target * eased);
-          el.textContent = isPen ? fmt(v) : String(v);
-          if (p < 1) requestAnimationFrame(tick);
-        };
-        requestAnimationFrame(tick);
-      });
-    }
+    // KPI Vertical Slot Odometer (tabular-nums, respeta prefers-reduced-motion)
+    document.querySelectorAll('[data-count-pen], [data-count-int]').forEach((el) => {
+      const isPen = el.hasAttribute('data-count-pen');
+      const target = Number(el.getAttribute(isPen ? 'data-count-pen' : 'data-count-int') || 0);
+      if (!Number.isFinite(target)) return;
+      const formatted = isPen ? fmt(target) : String(target);
+      if (target <= 0) {
+        el.textContent = formatted;
+        return;
+      }
+      mountOdometer(el, formatted);
+    });
 
-    // Agentic Simulator
+    // Agentic Workflow Blueprint Simulator (Thinking Sphere + Live Tool Rail)
     const simBox = document.getElementById('agentSimBox');
     let simTimers = [];
     function runAgentSim() {
@@ -846,29 +888,69 @@
       const pName = firstProd ? firstProd.name : 'Producto de tu catálogo';
       const pPrice = firstProd ? fmt(firstProd.price_cents) : 'S/ 89.00';
       const stName = state.storeData?.store?.title || state.storeData?.merchant_name || 'Tu tienda Kuota';
-      simBox.innerHTML = '';
+      const slugName = state.storeData?.store?.slug || 'tu-tienda';
+      simBox.innerHTML =
+        '<div class="agent-bp">' +
+        '<div class="agent-bp-head">' +
+        '<div class="agent-bp-brand">' +
+        '<div class="agent-orb" id="simOrb" aria-hidden="true"><span class="agent-orb-core"></span></div>' +
+        '<div><div class="agent-bp-title">Agente de Compras · UCP + MCP</div><div class="agent-bp-sub">Ejecución en vivo contra /t/' + esc(slugName) + '</div></div>' +
+        '</div>' +
+        '<span class="agent-status-pill" id="simStatusPill"><span class="agent-status-dot"></span><span id="simStatusTxt">Ejecutando…</span></span>' +
+        '</div>' +
+        '<div class="agent-rail" id="simRail"></div>' +
+        '</div>';
+
       const steps = [
-        { delay: 120, cls: 'user', html: 'Hola, busco <strong>' + esc(pName) + '</strong> para entrega hoy en Lima.' },
-        { delay: 750, typing: true },
-        { delay: 1450, cls: 'agent', html: '<strong>' + esc(stName) + '</strong> tiene disponible <strong>' + esc(pName) + '</strong> a <strong>' + esc(pPrice) + '</strong> (stock verificado vía MCP). ¿Confirmas el pedido?' },
-        { delay: 2350, cls: 'user', html: 'Sí, confirmar pedido y pagar con Yape / 360 Pay.' },
-        { delay: 3000, cls: 'sys', html: 'Pedido confirmado · Código 360 Pay generado · Boleta electrónica automática · Stock actualizado en tu app Kuota' }
+        {
+          delay: 140,
+          chip: 'intent://buyer',
+          lat: '0.1s',
+          status: 'Analizando pedido…',
+          body: 'Cliente solicita <strong>' + esc(pName) + '</strong> con entrega hoy en Lima.'
+        },
+        {
+          delay: 820,
+          chip: 'mcp://catalog.search',
+          lat: '184ms',
+          status: 'Verificando stock MCP…',
+          body: '<strong>' + esc(stName) + '</strong> confirma stock real de <strong>' + esc(pName) + '</strong> a <strong>' + esc(pPrice) + '</strong> (IGV incluido).'
+        },
+        {
+          delay: 1620,
+          chip: 'ucp://checkout.create',
+          lat: '240ms',
+          status: 'Emitiendo código 360 Pay…',
+          body: 'Sesión UCP creada sin custodia · Link de pago Yape/Plin/tarjeta enviado al comprador.'
+        },
+        {
+          delay: 2480,
+          chip: 'sunat://boleta.settled',
+          lat: '✓ 420ms',
+          status: 'Pedido liquidado',
+          done: true,
+          body: 'Pago confirmado · Boleta electrónica emitida · Stock descontado al instante en tu app Kuota.'
+        }
       ];
+
       steps.forEach((st) => {
         simTimers.push(
           setTimeout(() => {
-            if (!document.getElementById('agentSimBox')) return;
-            simBox.querySelectorAll('.typing-dots').forEach((n) => n.remove());
-            if (st.typing) {
-              const t = document.createElement('div');
-              t.className = 'typing-dots';
-              t.innerHTML = '<span></span><span></span><span></span>';
-              simBox.appendChild(t);
-            } else {
-              const d = document.createElement('div');
-              d.className = 'sim-msg ' + st.cls;
-              d.innerHTML = st.html;
-              simBox.appendChild(d);
+            const rail = document.getElementById('simRail');
+            if (!rail) return;
+            const node = document.createElement('div');
+            node.className = 'agent-step' + (st.done ? ' step-done' : '');
+            node.innerHTML =
+              '<div class="agent-step-top"><span class="agent-tool-chip">' + esc(st.chip) + '</span><span class="agent-step-lat">' + esc(st.lat) + '</span></div>' +
+              '<div class="agent-step-body">' + st.body + '</div>';
+            rail.appendChild(node);
+            const pillTxt = document.getElementById('simStatusTxt');
+            const pill = document.getElementById('simStatusPill');
+            const orb = document.getElementById('simOrb');
+            if (pillTxt) pillTxt.textContent = st.status;
+            if (st.done) {
+              if (pill) pill.classList.add('ok');
+              if (orb) orb.classList.add('settled');
             }
           }, st.delay)
         );

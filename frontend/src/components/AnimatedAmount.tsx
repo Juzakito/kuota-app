@@ -5,58 +5,85 @@ interface AnimatedAmountProps {
   cents: number;
   prefix?: string;
   durationMs?: number;
+  decimals?: 0 | 2;
   className?: string;
 }
 
-const formatPen = (cents: number, prefix: string) =>
+const DIGITS = ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'];
+
+const formatPen = (cents: number, prefix: string, decimals: 0 | 2) =>
   `${prefix}${(cents / 100).toLocaleString('es-PE', {
-    minimumFractionDigits: 2,
-    maximumFractionDigits: 2
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
   })}`;
 
 /**
- * Contador numérico suave para montos en soles (60fps con rAF, respeta prefers-reduced-motion).
+ * Odómetro numérico vertical por dígitos (60/120fps vía GPU transform, tabular-nums).
+ * Respeta prefers-reduced-motion renderizando el monto directo sin desplazamiento.
  */
 export const AnimatedAmount: React.FC<AnimatedAmountProps> = ({
   cents,
   prefix = 'S/ ',
-  durationMs = 420,
+  durationMs = 520,
+  decimals = 2,
   className = ''
 }) => {
   const reduced = useReducedMotion();
   const safeTarget = Number.isFinite(cents) ? cents : 0;
-  const [display, setDisplay] = useState<number>(safeTarget);
-  const prevRef = useRef<number>(safeTarget);
+  const formatted = formatPen(safeTarget, prefix, decimals);
+  const [mounted, setMounted] = useState(false);
+  const prevLenRef = useRef(formatted.length);
 
   useEffect(() => {
-    if (reduced) {
-      prevRef.current = safeTarget;
-      return;
-    }
-    const from = prevRef.current;
-    const to = safeTarget;
-    if (from === to) return;
+    prevLenRef.current = formatted.length;
+    if (reduced) return;
+    const id = requestAnimationFrame(() => setMounted(true));
+    return () => cancelAnimationFrame(id);
+  }, [formatted.length, reduced]);
 
-    let rafId = 0;
-    const start = performance.now();
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / durationMs);
-      // Cubic ease-out: rápido al inicio, aterrizaje limpio y preciso
-      const eased = 1 - Math.pow(1 - t, 3);
-      setDisplay(Math.round(from + (to - from) * eased));
-      if (t < 1) {
-        rafId = requestAnimationFrame(step);
-      } else {
-        prevRef.current = to;
-        setDisplay(to);
-      }
-    };
-    rafId = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(rafId);
-      prevRef.current = to;
-    };
-  }, [safeTarget, durationMs, reduced]);
+  if (reduced) {
+    return <span className={`tabular-nums ${className}`}>{formatted}</span>;
+  }
 
-  return <span className={`tabular-nums ${className}`}>{formatPen(reduced ? safeTarget : display, prefix)}</span>;
+  const chars = Array.from(formatted);
+  return (
+    <span className={`inline-flex items-baseline tabular-nums leading-[1.15] ${className}`} aria-label={formatted}>
+      {chars.map((ch, idx) => {
+        const isDigit = ch >= '0' && ch <= '9';
+        if (!isDigit) {
+          return (
+            <span key={`s-${idx}-${ch}`} aria-hidden="true" className="inline-block whitespace-pre">
+              {ch}
+            </span>
+          );
+        }
+        const digit = mounted ? Number(ch) : 0;
+        const delayMs = Math.min(180, idx * 24);
+        return (
+          <span
+            key={`d-${chars.length - idx}`}
+            aria-hidden="true"
+            className="inline-block h-[1.15em] overflow-hidden align-bottom"
+          >
+            <span
+              className="flex flex-col will-change-transform"
+              style={{
+                transform: `translate3d(0, -${digit * 1.15}em, 0)`,
+                transitionProperty: 'transform',
+                transitionDuration: `${durationMs}ms`,
+                transitionTimingFunction: 'cubic-bezier(0.22, 1, 0.36, 1)',
+                transitionDelay: `${delayMs}ms`
+              }}
+            >
+              {DIGITS.map((d) => (
+                <span key={d} className="block h-[1.15em] leading-[1.15em] text-center">
+                  {d}
+                </span>
+              ))}
+            </span>
+          </span>
+        );
+      })}
+    </span>
+  );
 };

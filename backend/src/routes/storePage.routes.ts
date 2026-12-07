@@ -325,9 +325,13 @@ storePageRouter.get('/:slug', async (req, res) => {
   </header>
 
   <main class="wrap">
-    <!-- W1 · Buscador, colecciones y categorías -->
+    <!-- W1 · Buscador, densidad, colecciones y categorías -->
     <div class="search-row">
       <input id="searchInput" type="search" aria-label="Buscar productos" placeholder="Buscar productos, etiquetas o colecciones en ${esc(store.title)}…" />
+      <div class="density-pill" role="group" aria-label="Densidad de catálogo">
+        <button type="button" class="density-opt on" data-density="cozy">Cómodo</button>
+        <button type="button" class="density-opt" data-density="compact">Compacto</button>
+      </div>
     </div>
     <div class="chips hidden" id="colChips"></div>
     <div class="chips" id="catChips"></div>

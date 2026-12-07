@@ -424,11 +424,19 @@
 
     const cat = t.getAttribute('data-cat');
     const col = t.getAttribute('data-col');
+    const dens = t.getAttribute('data-density');
     const inc = t.getAttribute('data-inc');
     const dec = t.getAttribute('data-dec');
     const openPid = t.getAttribute('data-open');
     if (cat) { activeCat = cat; renderCats(); renderCatalog(); }
     if (col) { activeCol = col; renderCollections(); renderCatalog(); }
+    if (dens) {
+      const isCompact = dens === 'compact';
+      document.getElementById('catalog')?.classList.toggle('is-compact', isCompact);
+      document.querySelectorAll('[data-density]').forEach((o) => {
+        o.classList.toggle('on', o.getAttribute('data-density') === dens);
+      });
+    }
     if (inc) { cart[inc] = Math.min(50, (cart[inc] || 0) + 1); renderCatalog(); }
     if (dec) { cart[dec] = Math.max(0, (cart[dec] || 0) - 1); if (!cart[dec]) delete cart[dec]; renderCatalog(); }
     if (openPid) openProductW2(openPid);

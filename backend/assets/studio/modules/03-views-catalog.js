@@ -110,8 +110,12 @@
       '<div class="card">' +
       '<div class="table-toolbar">' +
       '<input class="input input-search" id="prodSearch" placeholder="Buscar por nombre, SKU, categoría o etiqueta…" aria-label="Buscar productos" />' +
+      '<div class="density-switch" role="group" aria-label="Densidad de tabla">' +
+      '<button type="button" class="density-btn ' + (state.prodDensity !== 'compact' ? 'active' : '') + '" data-prod-density="cozy">Cómodo</button>' +
+      '<button type="button" class="density-btn ' + (state.prodDensity === 'compact' ? 'active' : '') + '" data-prod-density="compact">Compacto</button>' +
       '</div>' +
-      '<div class="table-wrap"><table>' +
+      '</div>' +
+      '<div class="table-wrap"><table id="prodTable" class="' + (state.prodDensity === 'compact' ? 'table-compact' : '') + '">' +
       '<thead><tr><th>Producto</th><th>Estado</th><th>Precio</th><th>Stock</th><th>Colecciones / Tags</th><th class="col-right">Acción</th></tr></thead>' +
       '<tbody id="prodTbody">' +
       (!items.length
@@ -184,7 +188,7 @@
       '<div class="stack-col">' +
       '<div class="card card-pad">' +
       '<div class="card-label">Producto</div>' +
-      '<div class="field"><label for="peTitle">Título</label>' +
+      '<div class="field"><div class="field-head-row"><label for="peTitle">Título</label>' + renderLetterLimitHtml('peTitleLimit', (p?.name || '').length, 120) + '</div>' +
       '<input class="input" id="peTitle" placeholder="Ej. Casaca Denim Oversize Azul" value="' + esc(p?.name || '') + '" /></div>' +
       '<div class="field field-last">' +
       '<div class="row-between mb-12"><label for="peRichEditor">Descripción</label>' +
@@ -210,6 +214,7 @@
       '<div class="card-label card-label-tight">Multimedia (Object Storage S3)</div>' +
       '<button type="button" class="btn btn-ghost-link btn-sm" id="btnAddMediaUrl">+ Agregar media desde URL</button>' +
       '</div>' +
+      '<div class="storage-meter" id="mediaStorageMeter">' + renderStorageMeterInner() + '</div>' +
       '<div class="media-box" id="mediaGallery">' + renderMediaGalleryInner() + '</div>' +
       '<div class="help-text">Arrastra y suelta o sube hasta 8 imágenes en WebP/JPEG alojadas en Kuota. Usa ← / → para elegir la portada.</div>' +
       '</div>' +

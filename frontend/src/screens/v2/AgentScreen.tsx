@@ -566,9 +566,20 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
       {view === 'G3' && (
         <>
           <div className="flex items-center justify-between">
-            <div>
-              <h1 className="text-xl font-black text-[#0b2545]">{overview.config.agent_name}</h1>
-              <p className="text-[11px] text-[#4a5f7e]">Plan {overview.plan.name} · {overview.config.whatsapp_phone || 'Sin vincular'}</p>
+            <div className="flex items-center gap-3">
+              {!overview.paused ? (
+                <span className="kuota-agent-orb" aria-hidden="true">
+                  <Bot size={14} className="text-white" />
+                </span>
+              ) : (
+                <span className="w-7 h-7 rounded-full bg-slate-200 text-slate-500 inline-flex items-center justify-center shrink-0" aria-hidden="true">
+                  <Bot size={14} />
+                </span>
+              )}
+              <div>
+                <h1 className="text-xl font-black text-[#0b2545]">{overview.config.agent_name}</h1>
+                <p className="text-[11px] text-[#4a5f7e]">Plan {overview.plan.name} · {overview.config.whatsapp_phone || 'Sin vincular'}</p>
+              </div>
             </div>
             <button
               type="button"

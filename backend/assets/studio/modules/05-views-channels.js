@@ -234,8 +234,8 @@
       '<div class="stack-col">' +
       '<div class="card card-pad stagger-1">' +
       '<div class="card-label">Posicionamiento SEO (Google y Redes)</div>' +
-      '<div class="field"><label for="mkSeoTitle">Título SEO (meta title)</label><input class="input" id="mkSeoTitle" placeholder="' + esc(st.title || '') + ' · Tienda oficial" value="' + esc(st.seo_title || '') + '" /></div>' +
-      '<div class="field field-last"><label for="mkSeoDesc">Descripción SEO (meta description)</label><textarea class="textarea" id="mkSeoDesc" rows="3" placeholder="Compra online con Yape, Plin o tarjeta y boleta automática…">' + esc(st.seo_description || '') + '</textarea></div>' +
+      '<div class="field"><div class="field-head-row"><label for="mkSeoTitle">Título SEO (meta title)</label>' + renderLetterLimitHtml('mkSeoTitleLimit', (st.seo_title || '').length, 90) + '</div><input class="input" id="mkSeoTitle" placeholder="' + esc(st.title || '') + ' · Tienda oficial" value="' + esc(st.seo_title || '') + '" /></div>' +
+      '<div class="field field-last"><div class="field-head-row"><label for="mkSeoDesc">Descripción SEO (meta description)</label>' + renderLetterLimitHtml('mkSeoDescLimit', (st.seo_description || '').length, 200) + '</div><textarea class="textarea" id="mkSeoDesc" rows="3" placeholder="Compra online con Yape, Plin o tarjeta y boleta automática…">' + esc(st.seo_description || '') + '</textarea></div>' +
       '</div>' +
       '<div class="card card-pad stagger-2">' +
       '<div class="row-between mb-12">' +
@@ -312,20 +312,26 @@
             .join('')) +
       '</tbody></table></div></div>' +
       '<div class="card card-pad">' +
-      '<div class="card-label">Bitácora de actividad de Agentes IA</div>' +
-      '<div class="table-wrap"><table><thead><tr><th>Herramienta</th><th>Resumen</th><th>Agente</th><th>Fecha</th></tr></thead><tbody>' +
+      '<div class="row-between mb-12"><div class="card-label card-label-tight">Bitácora de actividad de Agentes IA</div><span class="pill pill-gray">' + activity.length + ' eventos</span></div>' +
       (!activity.length
-        ? '<tr><td colspan="4" class="empty-cell">Aquí aparecerá cada producto, carga masiva, foto o pedido gestionado desde tus LLMs.</td></tr>'
-        : activity
+        ? '<div class="empty-cell">Aquí aparecerá cada producto, carga masiva, foto o pedido gestionado desde tus LLMs.</div>'
+        : '<div class="mcp-timeline">' +
+          activity
             .map(
               (a) =>
-                '<tr><td><code class="mono-sm">' + esc(a.tool_name) + '</code></td>' +
-                '<td>' + esc(a.summary) + '</td>' +
-                '<td class="muted-sm">' + esc(a.client_name) + '</td>' +
-                '<td class="muted-xs">' + esc(new Date(a.created_at).toLocaleString('es-PE')) + '</td></tr>'
+                '<div class="mcp-tl-item">' +
+                '<div class="mcp-tl-main">' +
+                '<span class="pill pill-purple"><code class="mono-sm">' + esc(a.tool_name) + '</code></span>' +
+                '<div class="mcp-tl-summary">' + esc(a.summary) + '</div>' +
+                '</div>' +
+                '<div class="col-right">' +
+                '<div class="muted-sm"><strong>' + esc(a.client_name) + '</strong></div>' +
+                '<div class="muted-xs">' + esc(new Date(a.created_at).toLocaleString('es-PE')) + '</div>' +
+                '</div></div>'
             )
-            .join('')) +
-      '</tbody></table></div></div></div>' +
+            .join('') +
+          '</div>') +
+      '</div></div>' +
       '<div class="stack-sm">' +
       '<div class="card card-pad">' +
       '<div class="card-label">Token manual (CLI / scripts sin OAuth)</div>' +
@@ -366,10 +372,10 @@
       '</div>' +
       renderRucBanner(sd) +
       '<div class="kpi-grid">' +
-      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Cobrado hoy</div><div class="kpi-val kpi-val-green">' + fmt(ov.today_paid_cents || 0) + '</div></div>' +
-      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Por abonar (48 h)</div><div class="kpi-val">' + fmt(ov.pending_48h_cents || 0) + '</div></div>' +
-      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Links activos</div><div class="kpi-val">' + Number(ov.counts?.ACTIVE || 0) + '</div></div>' +
-      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Links pagados</div><div class="kpi-val kpi-val-green">' + Number(ov.counts?.PAID || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Cobrado hoy</div><div class="kpi-val kpi-val-green" data-count-pen="' + Number(ov.today_paid_cents || 0) + '">' + fmt(ov.today_paid_cents || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Por abonar (48 h)</div><div class="kpi-val" data-count-pen="' + Number(ov.pending_48h_cents || 0) + '">' + fmt(ov.pending_48h_cents || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Links activos</div><div class="kpi-val" data-count-int="' + Number(ov.counts?.ACTIVE || 0) + '">' + Number(ov.counts?.ACTIVE || 0) + '</div></div>' +
+      '<div class="card card-pad card-lift"><div class="card-label card-label-tight">Links pagados</div><div class="kpi-val kpi-val-green" data-count-int="' + Number(ov.counts?.PAID || 0) + '">' + Number(ov.counts?.PAID || 0) + '</div></div>' +
       '</div>' +
       '<div class="editor-grid mb-14">' +
       '<div class="card card-pad">' +
@@ -474,7 +480,16 @@
       '<div class="card card-pad">' +
       '<div class="card-label">Identidad y Enlace</div>' +
       '<div class="field"><label for="stTitle">Nombre de la tienda</label><input class="input" id="stTitle" value="' + esc(st.title || sd?.merchant_name || '') + '" /></div>' +
-      '<div class="field"><label for="stSlug">Enlace público (/t/...)</label><input class="input" id="stSlug" value="' + esc(st.slug || sd?.suggested_slug || '') + '" /></div>' +
+      '<div class="field"><label for="stSlug">Reclama tu enlace público (/t/...)</label>' +
+      '<div class="slug-claim">' +
+      '<span class="slug-prefix">' + esc(window.location.host) + '/t/</span>' +
+      '<input class="slug-input" id="stSlug" autocomplete="off" spellcheck="false" value="' + esc(st.slug || sd?.suggested_slug || '') + '" />' +
+      '<button type="button" class="btn btn-outline btn-sm" id="btnCopySlugClaim" data-copy="' + esc(window.location.origin + '/t/' + (st.slug || sd?.suggested_slug || '')) + '">Copiar</button>' +
+      '</div>' +
+      '<div class="slug-claim-meta">' +
+      '<span class="slug-preview-url" id="stSlugPreview">' + esc(window.location.origin + '/t/' + (st.slug || sd?.suggested_slug || 'tu-tienda')) + '</span>' +
+      '<span class="pill ' + (st.status === 'LIVE' ? 'pill-green' : 'pill-purple') + '" id="stSlugBadge">' + (st.status === 'LIVE' ? 'En vivo' : 'Listo para reclamar') + '</span>' +
+      '</div></div>' +
       '<div class="field"><label for="stTagline">Descripción corta (tagline)</label><input class="input" id="stTagline" value="' + esc(st.tagline || '') + '" /></div>' +
       '<div class="field"><label for="stLogo">Logo (URL o subir imagen)</label>' +
       '<div class="row-nowrap"><input class="input" id="stLogo" placeholder="https://..." value="' + esc(st.logo_url || '') + '" />' +

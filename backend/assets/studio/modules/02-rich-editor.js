@@ -163,6 +163,32 @@
     );
   }
 
+  function renderStorageMeterInner(uploadStatus) {
+    const count = state.draftPhotos.length;
+    const free = Math.max(0, 8 - count);
+    const pillText =
+      uploadStatus === 'uploading'
+        ? 'Subiendo a S3…'
+        : uploadStatus === 'done'
+          ? '✓ Alojado en S3'
+          : count >= 8
+            ? 'Capacidad completa'
+            : free + (free === 1 ? ' espacio libre' : ' espacios libres');
+    const pillCls =
+      uploadStatus === 'done' ? 'pill-green' : uploadStatus === 'uploading' ? 'pill-purple' : count >= 8 ? 'pill-amber' : 'pill-gray';
+    let segs = '';
+    for (let i = 0; i < 8; i++) {
+      segs += '<span class="storage-seg' + (i < count ? ' filled' + (i === 0 ? ' cover' : '') : '') + '"></span>';
+    }
+    return (
+      '<div class="storage-meter-top">' +
+      '<span>Cuota multimedia S3 · <strong>' + count + ' / 8</strong> fotos</span>' +
+      '<span class="pill ' + pillCls + '">' + esc(pillText) + '</span>' +
+      '</div>' +
+      '<div class="storage-segs" role="progressbar" aria-valuenow="' + count + '" aria-valuemin="0" aria-valuemax="8" aria-label="Fotos subidas">' + segs + '</div>'
+    );
+  }
+
   function renderTagsInner() {
     return state.draftTags
       .map(
@@ -179,6 +205,8 @@
       .filter((f) => f && /^image\//i.test(f.type || 'image/'))
       .slice(0, Math.max(0, 8 - state.draftPhotos.length));
     if (!files.length) return;
+    const meter = document.getElementById('mediaStorageMeter');
+    if (meter) meter.innerHTML = renderStorageMeterInner('uploading');
     showToast('Subiendo ' + files.length + (files.length === 1 ? ' imagen…' : ' imágenes…'));
     let uploaded = 0;
     for (const f of files) {
@@ -187,19 +215,30 @@
         state.draftPhotos = [...state.draftPhotos, url].slice(0, 8);
         uploaded += 1;
         state.dirty = true;
-        syncMediaGalleryDom();
+        syncMediaGalleryDom(uploaded === files.length ? 'done' : 'uploading');
       } catch (ex) {
         showToast(ex.message || 'No se pudo subir una imagen');
       }
     }
-    if (uploaded > 0) showToast(uploaded === 1 ? 'Foto alojada en Kuota' : uploaded + ' fotos alojadas en Kuota');
+    if (uploaded > 0) {
+      showToast(uploaded === 1 ? 'Foto alojada en Kuota' : uploaded + ' fotos alojadas en Kuota');
+      setTimeout(() => {
+        const m = document.getElementById('mediaStorageMeter');
+        if (m) m.innerHTML = renderStorageMeterInner();
+      }, 2200);
+    } else if (meter) {
+      meter.innerHTML = renderStorageMeterInner();
+    }
   }
 
-  function syncMediaGalleryDom() {
+  function syncMediaGalleryDom(uploadStatus) {
     const box = document.getElementById('mediaGallery');
-    if (!box) return;
-    box.innerHTML = renderMediaGalleryInner();
-    bindMediaGalleryEvents();
+    if (box) {
+      box.innerHTML = renderMediaGalleryInner();
+      bindMediaGalleryEvents();
+    }
+    const meter = document.getElementById('mediaStorageMeter');
+    if (meter) meter.innerHTML = renderStorageMeterInner(uploadStatus);
   }
 
   function bindMediaGalleryEvents() {

@@ -269,3 +269,75 @@ button[aria-busy='true'] {
   cursor: progress;
   opacity: 0.75;
 }
+
+/* Visor QR Scan Viewfinder (4 esquinas + haz suave, zona silenciosa blanca en modo oscuro) */
+.kuota-qr-frame {
+  background-color: #ffffff !important;
+  border: 1px solid rgba(26, 59, 176, 0.14);
+  overflow: hidden;
+}
+.kuota-qr-corner {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: #1a3bb0;
+  border-style: solid;
+  pointer-events: none;
+  z-index: 2;
+}
+.kuota-qr-corner.tl { top: 4px; left: 4px; border-width: 2.5px 0 0 2.5px; border-top-left-radius: 6px; }
+.kuota-qr-corner.tr { top: 4px; right: 4px; border-width: 2.5px 2.5px 0 0; border-top-right-radius: 6px; }
+.kuota-qr-corner.bl { bottom: 4px; left: 4px; border-width: 0 0 2.5px 2.5px; border-bottom-left-radius: 6px; }
+.kuota-qr-corner.br { bottom: 4px; right: 4px; border-width: 0 2.5px 2.5px 0; border-bottom-right-radius: 6px; }
+.kuota-qr-beam {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 10px;
+  height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(26, 59, 176, 0.78), rgba(16, 185, 129, 0.85), transparent);
+  box-shadow: 0 0 10px rgba(26, 59, 176, 0.45);
+  pointer-events: none;
+  z-index: 3;
+  animation: kuotaQrSweep 2.8s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes kuotaQrSweep {
+  0%, 100% { transform: translateY(0); opacity: 0.18; }
+  12% { opacity: 0.92; }
+  50% { transform: translateY(calc(100% + 128px)); opacity: 0.92; }
+  62% { opacity: 0.2; }
+}
+
+/* Thinking Sphere compacta para Agente IA en vivo */
+.kuota-agent-orb {
+  position: relative;
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: radial-gradient(circle at 35% 30%, #60a5fa 0%, #1a3bb0 60%, #00248b 100%);
+  box-shadow: 0 0 12px rgba(26, 59, 176, 0.35);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.kuota-agent-orb::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 999px;
+  border: 1.5px dashed rgba(26, 59, 176, 0.5);
+  animation: kuotaOrbSpin 5s linear infinite;
+}
+@keyframes kuotaOrbSpin {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kuota-qr-beam,
+  .kuota-agent-orb::before {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}

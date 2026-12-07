@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { v2Api, type V2ProductItem } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
+import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { useDialog } from '../../hooks/useDialog';
 import {
   ArrowLeft,
@@ -337,31 +338,47 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               </button>
             </div>
 
-            {/* Selector Mensual / Anual (implementación presencial solo en anual) */}
-            <div className="grid grid-cols-2 gap-2 p-1 bg-[#eff3ff] rounded-2xl">
+            {/* Selector Mensual / Anual con píldora deslizante + insignia de ahorro */}
+            <div className="relative grid grid-cols-2 p-1 bg-[#eff3ff] rounded-2xl border border-[#dbe6ff]">
+              <span
+                aria-hidden="true"
+                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                  billingCycle === 'ANNUAL' ? 'translate-x-full' : 'translate-x-0'
+                }`}
+              />
               <button
                 type="button"
                 onClick={() => setBillingCycle('MONTHLY')}
-                className={`py-2 rounded-xl text-xs font-black cursor-pointer ${billingCycle === 'MONTHLY' ? 'bg-white text-[#00248b] shadow-xs' : 'text-[#4a5f7e]'}`}
+                aria-pressed={billingCycle === 'MONTHLY'}
+                className={`relative z-10 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
+                  billingCycle === 'MONTHLY' ? 'text-[#00248b]' : 'text-[#4a5f7e]'
+                }`}
               >
                 Mensual
               </button>
               <button
                 type="button"
                 onClick={() => setBillingCycle('ANNUAL')}
-                className={`py-2 rounded-xl text-xs font-black cursor-pointer ${billingCycle === 'ANNUAL' ? 'bg-white text-[#00248b] shadow-xs' : 'text-[#4a5f7e]'}`}
+                aria-pressed={billingCycle === 'ANNUAL'}
+                className={`relative z-10 py-2.5 rounded-xl text-xs font-black cursor-pointer flex items-center justify-center gap-1.5 transition-colors ${
+                  billingCycle === 'ANNUAL' ? 'text-[#00248b]' : 'text-[#4a5f7e]'
+                }`}
               >
-                Anual · 2 meses gratis
+                <span>Anual</span>
+                <span className="px-1.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                  2 meses gratis
+                </span>
               </button>
             </div>
 
             {billingCycle === 'ANNUAL' && (
-              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800">
-                Beneficio anual: incluye implementación presencial para tu comercio.
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 flex items-center gap-2">
+                <Sparkles size={14} className="text-emerald-600 shrink-0" />
+                <span>Beneficio anual: ahorras 17% e incluye implementación presencial para tu comercio.</span>
               </div>
             )}
 
-            {/* Chips horizontales de planes */}
+            {/* Chips horizontales de planes con odómetro vertical */}
             <div className="flex gap-2">
               {(activating.plans ?? []).map((plan: any) => {
                 const locked = plan.requires_formal && !isFormal;
@@ -373,16 +390,16 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                     type="button"
                     disabled={locked}
                     onClick={() => setChosenPlan(plan.id)}
-                    className={`flex-1 p-3 rounded-2xl border-2 text-left transition cursor-pointer disabled:opacity-50 ${
-                      active ? 'border-[#1a3bb0] bg-[#eff3ff]' : 'border-[#e1e8f8] bg-white'
+                    className={`flex-1 p-3 rounded-2xl border-2 text-left transition-all duration-200 cursor-pointer disabled:opacity-50 ${
+                      active ? 'border-[#1a3bb0] bg-[#eff3ff] shadow-xs' : 'border-[#e1e8f8] bg-white'
                     }`}
                   >
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-black text-[#0b2545]">{plan.name}</span>
                       {locked && <Lock size={12} className="text-amber-600" />}
                     </div>
-                    <p className="text-sm font-black text-[#1a3bb0] mt-1">
-                      S/ {(priceCents / 100).toLocaleString('es-PE', { maximumFractionDigits: 0 })}
+                    <p className="text-sm font-black text-[#1a3bb0] mt-1 flex items-baseline gap-0.5">
+                      <AnimatedAmount cents={priceCents} decimals={0} durationMs={440} />
                       <span className="text-[10px] font-bold text-[#4a5f7e]">
                         {billingCycle === 'ANNUAL' ? '/año' : '/mes'}
                       </span>
