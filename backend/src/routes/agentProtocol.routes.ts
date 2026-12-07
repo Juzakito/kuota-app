@@ -9,6 +9,7 @@
 //   7. order.cancel
 import { Router, type Request } from 'express';
 import { db } from '../db/database.js';
+import { KUOTA_API_VERSION } from '../version.js';
 import { randomId, randomToken, sha256Hex } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { fail, headerString } from '../security/http.js';
@@ -812,7 +813,7 @@ wellKnownUcpRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   res.json({
     protocol: 'ucp/2026-01',
-    version: '5.5.0',
+    version: KUOTA_API_VERSION,
     platform: 'Kuota Agentic Commerce',
     country: 'PE',
     currency: 'PEN',
@@ -1088,7 +1089,7 @@ mcpRouter.get('/', (req, res) => {
   res.setHeader('MCP-Protocol-Version', '2025-06-18');
   res.json({
     server: 'kuota-agentic-commerce-mcp',
-    version: '5.5.0',
+    version: KUOTA_API_VERSION,
     protocolVersion: '2025-06-18',
     transport: 'streamable-http',
     oauth21: true,
@@ -1132,7 +1133,7 @@ async function handleMcpRpcItem(
             resources: { listChanged: false },
             prompts: { listChanged: false }
           },
-          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: '5.5.0' },
+          serverInfo: { name: 'kuota-agentic-commerce-mcp', version: KUOTA_API_VERSION },
           instructions:
             'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, completar checkouts (360 Pay o mandatos AP2) y, tras iniciar sesión con tu cuenta de comercio por OAuth 2.1 (/mcp/store), crear, editar o eliminar productos y gestionar pedidos de tu tienda directamente desde cualquier LLM.'
         }
@@ -1188,7 +1189,7 @@ async function handleMcpRpcItem(
                 mimeType: 'application/json',
                 text: JSON.stringify({
                   protocol: 'ucp/2026-01',
-                  version: '5.5.0',
+                  version: KUOTA_API_VERSION,
                   platform: 'Kuota Agentic Commerce',
                   country: 'PE',
                   currency: 'PEN',

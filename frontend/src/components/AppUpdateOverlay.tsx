@@ -1,16 +1,20 @@
 import React, { useEffect, useState } from 'react';
+import { App as NativeApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
 import { Download, ShieldAlert, X } from 'lucide-react';
-import { API_BASE, CURRENT_APP_VERSION_CODE, type AppUpdateNotice } from '../api/client';
+import { API_BASE, CURRENT_APP_VERSION_CODE, setRuntimeAppVersionCode, type AppUpdateNotice } from '../api/client';
 
 /**
- * Kuota v3.9 · Manejo real de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión APK.
+ * Kuota v5.7 · Manejo real de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión APK.
+ * Lee el versionCode real instalado desde el paquete Android (NativeApp.getInfo) para evitar
+ * falsos avisos cuando la constante JS difiere de build.gradle.
  */
 export const AppUpdateOverlay: React.FC = () => {
   const [mandatory, setMandatory] = useState<AppUpdateNotice | null>(null);
   const [softNotice, setSoftNotice] = useState<AppUpdateNotice | null>(null);
 
   useEffect(() => {
+    let cancelled = false;
     const onRequired = (ev: Event) => {
       const detail = (ev as CustomEvent<AppUpdateNotice>).detail;
       if (detail) setMandatory(detail);
@@ -19,36 +23,48 @@ export const AppUpdateOverlay: React.FC = () => {
 
     // Chequeo silencioso de versión al abrir la app nativa
     if (Capacitor.isNativePlatform()) {
-      fetch(`${API_BASE}/health`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((h) => {
-          if (!h) return;
-          const minCode = Number(h.min_app_version_code || 0);
-          const latestCode = Number(h.latest_app_version_code || 0);
-          const downloadUrl = String(h.download_url || 'https://github.com/Kuota-inc/kuota-app/releases');
-          if (minCode > CURRENT_APP_VERSION_CODE) {
-            setMandatory({
-              mandatory: true,
-              message: 'Tu versión de Kuota ya no es compatible. Actualiza para seguir operando con seguridad.',
-              min_version_code: minCode,
-              latest_version_code: latestCode,
-              latest_version_name: h.version,
-              download_url: downloadUrl
-            });
-          } else if (latestCode > CURRENT_APP_VERSION_CODE) {
-            setSoftNotice({
-              mandatory: false,
-              message: `Kuota v${h.version || 'nueva'} disponible`,
-              latest_version_code: latestCode,
-              latest_version_name: h.version,
-              download_url: downloadUrl
-            });
-          }
-        })
-        .catch(() => {});
+      void Promise.all([
+        NativeApp.getInfo().catch(() => null),
+        fetch(`${API_BASE}/health`)
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null)
+      ]).then(([appInfo, h]) => {
+        if (cancelled) return;
+        const nativeBuild = Number(appInfo?.build || 0);
+        const installedCode = Number.isFinite(nativeBuild) && nativeBuild > 0 ? nativeBuild : CURRENT_APP_VERSION_CODE;
+        setRuntimeAppVersionCode(installedCode);
+        if (!h) return;
+
+        const minCode = Number(h.min_app_version_code || 0);
+        const latestCode = Number(h.latest_app_version_code || 0);
+        const latestName = String(h.latest_app_version_name || h.version || '').trim();
+        const downloadUrl = String(h.download_url || 'https://github.com/Kuota-inc/kuota-app/releases/latest');
+
+        if (minCode > installedCode) {
+          setMandatory({
+            mandatory: true,
+            message: 'Tu versión de Kuota ya no es compatible. Actualiza para seguir operando con seguridad.',
+            min_version_code: minCode,
+            latest_version_code: latestCode,
+            latest_version_name: latestName || undefined,
+            download_url: downloadUrl
+          });
+        } else if (latestCode > installedCode) {
+          setSoftNotice({
+            mandatory: false,
+            message: latestName ? `Kuota v${latestName} disponible` : 'Nueva versión de Kuota disponible',
+            latest_version_code: latestCode,
+            latest_version_name: latestName || undefined,
+            download_url: downloadUrl
+          });
+        }
+      });
     }
 
-    return () => window.removeEventListener('kuota:app-update-required', onRequired);
+    return () => {
+      cancelled = true;
+      window.removeEventListener('kuota:app-update-required', onRequired);
+    };
   }, []);
 
   if (mandatory) {

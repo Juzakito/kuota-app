@@ -142,7 +142,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
+          'X-App-Version-Code': String(getAppVersionCode()),
           'X-Device-Id': deviceId()
         },
         signal: controller.signal,
@@ -165,7 +165,21 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 32;
+export const CURRENT_APP_VERSION_CODE = 34;
+
+let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
+
+/** Sincroniza el versionCode real reportado por el APK nativo (App.getInfo().build). */
+export function setRuntimeAppVersionCode(code: number) {
+  if (Number.isFinite(code) && code > 0) {
+    runtimeAppVersionCode = Math.trunc(code);
+  }
+}
+
+/** Devuelve el versionCode efectivo de esta app (nativo si ya se leyó, o el compilado). */
+export function getAppVersionCode(): number {
+  return runtimeAppVersionCode;
+}
 
 export interface AppUpdateNotice {
   mandatory: boolean;
@@ -183,7 +197,7 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   const hasBody = options.body !== undefined && options.body !== null;
   const headers: Record<string, string> = {
     ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
-    'X-App-Version-Code': String(CURRENT_APP_VERSION_CODE),
+    'X-App-Version-Code': String(getAppVersionCode()),
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),

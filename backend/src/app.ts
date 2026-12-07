@@ -37,6 +37,7 @@ import { serverErrorTracker } from './services/errorMonitor.service.js';
 import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
 import { getMediaStorageProvider } from './services/mediaStorage.service.js';
 import { getOutboxMetrics } from './services/resilience.service.js';
+import { KUOTA_API_VERSION, KUOTA_LATEST_APP_VERSION_CODE } from './version.js';
 
 export async function createApp() {
   assertProductionEnv(); // P0-9: falla antes de aceptar tráfico si faltan vars críticas
@@ -100,7 +101,8 @@ export async function createApp() {
   app.use('/api/v1', rateLimit({ name: 'api', windowMs: 60_000, max: 600 }));
 
   // D6 / P0: versión mínima del APK forzada cuando se configura KUOTA_MIN_APP_VERSION_CODE (ej. rotación de pins TLS).
-  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || 33);
+  const latestAppVersionCode = Number(process.env.KUOTA_LATEST_APP_VERSION_CODE || KUOTA_LATEST_APP_VERSION_CODE);
+  const latestAppVersionName = (process.env.KUOTA_LATEST_APP_VERSION_NAME || '').trim() || KUOTA_API_VERSION;
   const apkDownloadUrl =
     (process.env.KUOTA_APK_DOWNLOAD_URL || '').trim() || 'https://github.com/Kuota-inc/kuota-app/releases/latest';
 
@@ -117,6 +119,7 @@ export async function createApp() {
             message: 'Actualiza la app de Kuota a la última versión para continuar operando con seguridad.',
             min_version_code: minCode,
             latest_version_code: latestAppVersionCode,
+            latest_version_name: latestAppVersionName,
             download_url: apkDownloadUrl
           }
         });
@@ -171,9 +174,10 @@ export async function createApp() {
     res.status(dbOk ? 200 : 503).json({
       status,
       app: 'Kuota Backend API',
-      version: '5.5.0',
+      version: KUOTA_API_VERSION,
       min_app_version_code: Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 1),
       latest_app_version_code: latestAppVersionCode,
+      latest_app_version_name: latestAppVersionName,
       download_url: apkDownloadUrl,
       db: dbOk ? 'ok' : 'down',
       db_latency_ms: dbLatencyMs,
@@ -218,7 +222,7 @@ export async function createApp() {
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
       status: allDbOk ? 'ok' : 'degraded',
-      version: '5.5.0',
+      version: KUOTA_API_VERSION,
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },

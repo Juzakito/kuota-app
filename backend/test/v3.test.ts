@@ -20,6 +20,7 @@ process.env.NODE_ENV = 'test';
 const { useTestDatabase } = await import('./helpers.js');
 const dropTestDatabase = await useTestDatabase();
 const { createApp } = await import('../src/app.js');
+const { KUOTA_API_VERSION, KUOTA_LATEST_APP_VERSION_CODE } = await import('../src/version.js');
 const { closeDatabases } = await import('../src/db/database.js');
 const { db } = await import('../src/db/database.js');
 const { closeAllPaymentStreams } = await import('../src/services/paymentEventsBus.js');
@@ -1571,7 +1572,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 1. Health con verificación real de Postgres + /health/deep
     const h = await call('GET', '/health');
     assert.equal(h.status, 200);
-    assert.equal(h.body.version, '5.5.0');
+    assert.equal(h.body.version, KUOTA_API_VERSION);
+    assert.equal(h.body.latest_app_version_name, KUOTA_API_VERSION);
+    assert.equal(h.body.latest_app_version_code, KUOTA_LATEST_APP_VERSION_CODE);
     assert.equal(h.body.db, 'ok');
     assert.equal(typeof h.body.db_latency_ms, 'number');
 
@@ -2207,7 +2210,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wk = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(wk.status, 200);
     const wkJson = (await wk.json()) as Json;
-    assert.equal(wkJson.version, '5.5.0');
+    assert.equal(wkJson.version, KUOTA_API_VERSION);
     assert.equal(wkJson.capabilities?.ap2_delegated_mandates, true);
     assert.equal(wkJson.capabilities?.stateful_checkouts, true);
     assert.equal(wkJson.capabilities?.byo_agent_mcp, true);
@@ -2712,7 +2715,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     // 5. Telemetría profunda en /api/v1/health/deep
     const deep = await call('GET', '/health/deep');
     assert.equal(deep.status, 200);
-    assert.equal(deep.body.version, '5.5.0');
+    assert.equal(deep.body.version, KUOTA_API_VERSION);
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
     assert.equal(deep.body.checks?.mcp?.tools, 25);
@@ -2895,7 +2898,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'claude-ai', version: '1.0' } }
     });
     assert.equal(initStore.status, 200);
-    assert.equal(initStore.body.result.serverInfo.version, '5.5.0');
+    assert.equal(initStore.body.result.serverInfo.version, KUOTA_API_VERSION);
 
     const notifStore = await oauthMcpCall({ jsonrpc: '2.0', method: 'notifications/initialized' });
     assert.equal(notifStore.status, 202);
@@ -3321,10 +3324,11 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const ver2 = await call('GET', '/merchants/me/sync/version', undefined, s2FreshHeaders);
     assert.equal(ver2.body.version, ver1.body.version);
 
-    // 7. /api/v1/health unificado en versión 5.5.0
+    // 7. /api/v1/health unificado en la versión vigente
     const health = await call('GET', '/health');
     assert.equal(health.status, 200);
-    assert.equal(health.body.version, '5.5.0');
+    assert.equal(health.body.version, KUOTA_API_VERSION);
+    assert.equal(health.body.latest_app_version_name, KUOTA_API_VERSION);
 
     // 8. KUOTA_MIN_APP_VERSION_CODE no bloquea a Studio web con 426
     const prevMin = process.env.KUOTA_MIN_APP_VERSION_CODE;
