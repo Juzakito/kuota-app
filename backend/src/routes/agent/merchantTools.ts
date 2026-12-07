@@ -11,7 +11,7 @@ import {
   transitionAgenticOrder
 } from '../../services/agenticCommerce.service.js';
 import { emitMerchantSync } from '../../services/paymentEventsBus.js';
-import { extForMime, isObjectStorageConfigured, putMediaObject } from '../../services/mediaStorage.service.js';
+import { extForMime, getMediaStorageProvider, isObjectStorageConfigured, putMediaObject } from '../../services/mediaStorage.service.js';
 import { upsertProductEmbedding } from '../../services/semanticSearch.service.js';
 import {
   getMerchantReconciliationOverview,
@@ -101,14 +101,14 @@ export async function saveValidatedProductMedia(
   const token = crypto.randomBytes(16).toString('hex'); // 32 hex chars
   const ts = nowIso();
   const s3Key = `merchants/${merchantId}/media/${token}.${extForMime(mime)}`;
-  let storageProvider: 'S3' | 'POSTGRES' = 'POSTGRES';
+  let storageProvider: 'S3' | 'VERCEL_BLOB' | 'POSTGRES' = 'POSTGRES';
   let storageKey: string | null = null;
   let storedB64 = '';
 
   if (isObjectStorageConfigured()) {
     const uploaded = await putMediaObject(s3Key, buf, mime);
     if (uploaded) {
-      storageProvider = 'S3';
+      storageProvider = getMediaStorageProvider() === 'vercel_blob' ? 'VERCEL_BLOB' : 'S3';
       storageKey = s3Key;
     } else {
       storedB64 = buf.toString('base64');

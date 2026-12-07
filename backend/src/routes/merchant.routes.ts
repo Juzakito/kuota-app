@@ -443,6 +443,7 @@ merchantRouter.get(
     res.setHeader('Connection', 'keep-alive');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders?.();
+    if (!res.writableEnded) res.write('retry: 2000\n\n');
 
     const writeEvent = (event: string, data: unknown) => {
       if (res.writableEnded) return;
@@ -464,12 +465,21 @@ merchantRouter.get(
       if (!res.writableEnded) res.write(': ping\n\n');
     }, 25_000);
     heartbeat.unref?.();
+    // En Vercel serverless cerramos suavemente a los 48s (< maxDuration 60s) para reconexión sin 504.
+    const serverlessRecycle = process.env.VERCEL
+      ? setTimeout(() => {
+          if (!res.writableEnded) res.write(': reconnect\n\n');
+          cleanup();
+        }, 48_000)
+      : null;
+    serverlessRecycle?.unref?.();
 
     let closed = false;
     function cleanup() {
       if (closed) return;
       closed = true;
       clearInterval(heartbeat);
+      if (serverlessRecycle) clearTimeout(serverlessRecycle);
       unsubSync();
       unsubShut();
       if (!res.writableEnded) res.end();

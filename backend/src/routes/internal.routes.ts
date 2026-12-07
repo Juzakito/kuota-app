@@ -17,6 +17,7 @@ import { randomId } from '../security/crypto.js';
 import { notifyComplaintResponded } from '../services/complaints.js';
 import { errorMonitorReport } from '../services/errorMonitor.service.js';
 import { mailEnabled } from '../services/mailer.js';
+import { runMaintenanceCycle } from '../services/maintenance.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
 export const internalRouter = Router();
@@ -48,6 +49,11 @@ internalRouter.post('/reconciliation/run', async (req, res) => {
 // Disparador para cron diario (Railway Cron, curl, etc.): corre la conciliación interna sin reporte de 360pay.
 internalRouter.post('/reconciliation/scheduled', async (_req, res) => {
   res.json(await runReconciliation());
+});
+
+// Ejecución manual o programada de las 7 tareas de mantenimiento (outbox, reaper, daily close, watchdog, prune, complaints, audit).
+internalRouter.post('/maintenance/run', async (_req, res) => {
+  res.json(await runMaintenanceCycle());
 });
 
 internalRouter.get('/reconciliation/runs', async (_req, res) => {

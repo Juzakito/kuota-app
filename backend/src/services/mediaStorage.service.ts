@@ -25,8 +25,18 @@ export function getS3Config(): S3Config | null {
   return { endpoint, bucket, region, accessKeyId, secretAccessKey, urlStyle };
 }
 
+export function isVercelBlobConfigured(): boolean {
+  return Boolean(String(process.env.BLOB_READ_WRITE_TOKEN || '').trim());
+}
+
+export function getMediaStorageProvider(): 's3' | 'vercel_blob' | 'postgres' {
+  if (getS3Config() !== null) return 's3';
+  if (isVercelBlobConfigured()) return 'vercel_blob';
+  return 'postgres';
+}
+
 export function isObjectStorageConfigured(): boolean {
-  return getS3Config() !== null;
+  return getS3Config() !== null || isVercelBlobConfigured();
 }
 
 function sha256HexBuf(data: Buffer | string): string {
@@ -113,63 +123,109 @@ export function extForMime(mime: string): string {
 
 export async function putMediaObject(key: string, buffer: Buffer, contentType: string): Promise<boolean> {
   const cfg = getS3Config();
-  if (!cfg) return false;
-  const { url, headers } = signS3Request({
-    cfg,
-    method: 'PUT',
-    key,
-    body: buffer,
-    contentType,
-    cacheControl: 'public, max-age=31536000, immutable'
-  });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12_000);
-  try {
-    const res = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(buffer), signal: ctrl.signal });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => '');
-      console.warn('[mediaStorage] S3 PUT failed', res.status, txt.slice(0, 180));
+  if (cfg) {
+    const { url, headers } = signS3Request({
+      cfg,
+      method: 'PUT',
+      key,
+      body: buffer,
+      contentType,
+      cacheControl: 'public, max-age=31536000, immutable'
+    });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12_000);
+    try {
+      const res = await fetch(url, { method: 'PUT', headers, body: new Uint8Array(buffer), signal: ctrl.signal });
+      if (!res.ok) {
+        const txt = await res.text().catch(() => '');
+        console.warn('[mediaStorage] S3 PUT failed', res.status, txt.slice(0, 180));
+        return false;
+      }
+      return true;
+    } catch (err) {
+      console.warn('[mediaStorage] S3 PUT error', err instanceof Error ? err.message : String(err));
+      return false;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  if (isVercelBlobConfigured()) {
+    try {
+      const { put } = await import('@vercel/blob');
+      await put(key, buffer, {
+        access: 'private',
+        addRandomSuffix: false,
+        allowOverwrite: true,
+        contentType
+      });
+      return true;
+    } catch (err) {
+      console.warn('[mediaStorage] Vercel Blob PUT error', err instanceof Error ? err.message : String(err));
       return false;
     }
-    return true;
-  } catch (err) {
-    console.warn('[mediaStorage] S3 PUT error', err instanceof Error ? err.message : String(err));
-    return false;
-  } finally {
-    clearTimeout(timer);
   }
+  return false;
 }
 
 export async function getMediaObject(key: string): Promise<{ buffer: Buffer; contentType: string | null } | null> {
   const cfg = getS3Config();
-  if (!cfg) return null;
-  const { url, headers } = signS3Request({ cfg, method: 'GET', key });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12_000);
-  try {
-    const res = await fetch(url, { method: 'GET', headers, signal: ctrl.signal });
-    if (!res.ok) return null;
-    const arr = await res.arrayBuffer();
-    return { buffer: Buffer.from(arr), contentType: res.headers.get('content-type') };
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
+  if (cfg) {
+    const { url, headers } = signS3Request({ cfg, method: 'GET', key });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12_000);
+    try {
+      const res = await fetch(url, { method: 'GET', headers, signal: ctrl.signal });
+      if (!res.ok) return null;
+      const arr = await res.arrayBuffer();
+      return { buffer: Buffer.from(arr), contentType: res.headers.get('content-type') };
+    } catch {
+      return null;
+    } finally {
+      clearTimeout(timer);
+    }
   }
+  if (isVercelBlobConfigured()) {
+    try {
+      const { get } = await import('@vercel/blob');
+      const res = await get(key, { access: 'private' });
+      if (!res || res.statusCode !== 200 || !res.stream) return null;
+      const chunks: Buffer[] = [];
+      const reader = res.stream.getReader();
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (value) chunks.push(Buffer.from(value));
+      }
+      return { buffer: Buffer.concat(chunks), contentType: res.blob?.contentType ?? null };
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 export async function deleteMediaObject(key: string): Promise<void> {
   const cfg = getS3Config();
-  if (!cfg) return;
-  const { url, headers } = signS3Request({ cfg, method: 'DELETE', key });
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 8_000);
-  try {
-    await fetch(url, { method: 'DELETE', headers, signal: ctrl.signal });
-  } catch {
-    // Limpieza best-effort
-  } finally {
-    clearTimeout(timer);
+  if (cfg) {
+    const { url, headers } = signS3Request({ cfg, method: 'DELETE', key });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8_000);
+    try {
+      await fetch(url, { method: 'DELETE', headers, signal: ctrl.signal });
+    } catch {
+      // Limpieza best-effort
+    } finally {
+      clearTimeout(timer);
+    }
+    return;
+  }
+  if (isVercelBlobConfigured()) {
+    try {
+      const { del } = await import('@vercel/blob');
+      await del(key);
+    } catch {
+      // Limpieza best-effort
+    }
   }
 }
 
@@ -221,7 +277,7 @@ export async function cleanupOrphanProductMedia(merchantId: string, candidateUrl
         .get(merchantId, token)) as { id: string; storage_provider?: string | null; storage_key?: string | null } | undefined;
       if (!row) continue;
 
-      if (row.storage_provider === 'S3' && row.storage_key) {
+      if ((row.storage_provider === 'S3' || row.storage_provider === 'VERCEL_BLOB') && row.storage_key) {
         await deleteMediaObject(row.storage_key);
       }
       await db.prepare('DELETE FROM store_product_media WHERE id = ? AND merchant_id = ?').run(row.id, merchantId);

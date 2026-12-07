@@ -7,9 +7,23 @@
     "api/index.mjs": {
       "maxDuration": 60,
       "includeFiles": "{dist,migrations,assets}/**"
+    },
+    "api/maintenance.mjs": {
+      "maxDuration": 60,
+      "includeFiles": "{dist,migrations}/**",
+      "experimentalTriggers": [
+        { "type": "schedule/v1beta" }
+      ]
+    }
+  },
+  "schedules": {
+    "kuota-maintenance": {
+      "schedule": "*/15 * * * *",
+      "timezone": "America/Lima",
+      "function": "api/maintenance"
     }
   },
   "rewrites": [
-    { "source": "/(.*)", "destination": "/api/index" }
+    { "source": "/((?!api/maintenance).*)", "destination": "/api/index" }
   ]
 }

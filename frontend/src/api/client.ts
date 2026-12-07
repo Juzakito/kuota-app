@@ -1,9 +1,9 @@
 import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
 
-// URL del backend: VITE_API_BASE o Railway en producción.
+// URL del backend: VITE_API_BASE o Vercel Fluid Compute en producción (con dominio personalizado app.kuota.pro).
 // Para desarrollo local: VITE_API_BASE=http://<ip-pc>:3001/api/v1 en .env.local
-export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || 'https://kuota-app-production.up.railway.app/api/v1').replace(/\/+$/, '');
+export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || 'https://kuota-studio.vercel.app/api/v1').replace(/\/+$/, '');
 /** Origen del backend (sin /api/v1): sirve las páginas legales y el Libro de Reclamaciones. */
 export const API_ORIGIN = (() => {
   try {
@@ -14,7 +14,7 @@ export const API_ORIGIN = (() => {
 })();
 
 /** URL oficial de Kuota Studio (escritorio web: tienda, catálogo, pedidos, conciliación y agentes IA MCP). */
-export const KUOTA_STUDIO_URL = `${API_ORIGIN || 'https://kuota-app-production.up.railway.app'}/studio`;
+export const KUOTA_STUDIO_URL = `${API_ORIGIN || 'https://kuota-studio.vercel.app'}/studio`;
 
 // Sin timeout, un backend inalcanzable (celular fuera de la red) dejaría las
 // pantallas cargando indefinidamente.

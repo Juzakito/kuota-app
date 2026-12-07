@@ -2,6 +2,7 @@
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../dist/app.js';
+import { startRealtimeEventBridge } from '../dist/services/paymentEventsBus.js';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 if (!process.env.KUOTA_MIGRATIONS_DIR) {
@@ -11,7 +12,13 @@ if (!process.env.KUOTA_MIGRATIONS_DIR) {
 let appPromise = null;
 function getApp() {
   if (!appPromise) {
-    appPromise = createApp().catch((err) => {
+    appPromise = (async () => {
+      const app = await createApp();
+      await startRealtimeEventBridge().catch((e) => {
+        console.warn('[kuota-vercel-handler] realtime bridge skipped:', e instanceof Error ? e.message : e);
+      });
+      return app;
+    })().catch((err) => {
       appPromise = null;
       throw err;
     });

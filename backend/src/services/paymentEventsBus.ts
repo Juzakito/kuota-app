@@ -92,7 +92,10 @@ async function connectPgListener(databaseUrl: string) {
   if (pgBridgeStopped) return;
   try {
     const { default: pg } = await import('pg');
-    const client = new pg.Client({ connectionString: databaseUrl });
+    const client = new pg.Client({
+      connectionString: databaseUrl,
+      ...(/sslmode=require|neon\.tech/i.test(databaseUrl) ? { ssl: { rejectUnauthorized: false } } : {})
+    });
     client.on('error', (err: Error) => {
       console.error('[realtime-bus] pg listener error:', err.message);
       scheduleReconnect(databaseUrl);
@@ -147,7 +150,9 @@ function scheduleReconnect(databaseUrl: string) {
 
 /** Inicia el puente multi-réplica PG LISTEN/NOTIFY si DATABASE_URL está configurado (producción/staging). */
 export async function startRealtimeEventBridge(): Promise<void> {
-  const url = (process.env.DATABASE_URL || '').trim();
+  const rawUrl = (process.env.DATABASE_URL || '').trim();
+  const unpooledUrl = (process.env.DATABASE_URL_UNPOOLED || process.env.POSTGRES_URL_NON_POOLING || '').trim();
+  const url = /-pooler\./i.test(rawUrl) && unpooledUrl ? unpooledUrl : rawUrl;
   if (!url || process.env.NODE_ENV === 'test' || process.env.KUOTA_DISABLE_PG_LISTEN === '1') return;
   pgBridgeStopped = false;
   await connectPgListener(url);

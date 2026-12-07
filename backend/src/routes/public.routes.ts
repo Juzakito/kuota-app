@@ -108,7 +108,7 @@ publicRouter.get('/product-media/:token', rateLimit({ name: 'public-product-medi
   if (!row) return res.status(404).end();
 
   let buf: Buffer | null = null;
-  if (row.storage_provider === 'S3' && row.storage_key) {
+  if ((row.storage_provider === 'S3' || row.storage_provider === 'VERCEL_BLOB') && row.storage_key) {
     const obj = await getMediaObject(row.storage_key);
     if (obj) buf = obj.buffer;
   }

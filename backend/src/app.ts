@@ -35,7 +35,7 @@ import { httpCompression } from './security/compression.js';
 import { requestTracing } from './security/observability.js';
 import { serverErrorTracker } from './services/errorMonitor.service.js';
 import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
-import { isObjectStorageConfigured } from './services/mediaStorage.service.js';
+import { getMediaStorageProvider } from './services/mediaStorage.service.js';
 import { getOutboxMetrics } from './services/resilience.service.js';
 
 export async function createApp() {
@@ -223,7 +223,7 @@ export async function createApp() {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
         openwa_gateway: { status: openwa },
-        media_storage: { provider: isObjectStorageConfigured() ? 's3' : 'postgres' },
+        media_storage: { provider: getMediaStorageProvider() },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,
         mcp: {
