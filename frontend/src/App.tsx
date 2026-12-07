@@ -526,6 +526,8 @@ function AppShell() {
         setAppMode('commerce');
         goTo('dashboard');
         setActiveTab('agente');
+      } else if (tab === 'cobros') {
+        void handleCenterCharge();
       } else if (tab === 'counter') {
         setAppMode('commerce');
         goTo('dashboard');
@@ -548,7 +550,7 @@ function AppShell() {
         setActiveTab('inicio');
       }
     },
-    [goTo]
+    [goTo, handleCenterCharge]
   );
 
   useEffect(() => {

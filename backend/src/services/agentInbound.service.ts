@@ -7,7 +7,14 @@ import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
 import { createAgenticOrder, getEnrichedStoreCatalog, transitionAgenticOrder } from '../services/agenticCommerce.service.js';
-import { evaluateBusinessHours, evaluateContactPolicy, generateAgentDecision } from '../services/agentBrain.service.js';
+import {
+  evaluateBusinessHours,
+  evaluateContactPolicy,
+  generateAgentDecision,
+  type AgentCustomerContext,
+  type AgentDeliveryOption,
+  type AgentStoreContext
+} from '../services/agentBrain.service.js';
 import { ingestPaymentVoucher, parseWhatsAppVoucherText } from '../services/reconciliation.service.js';
 import { analyzeVoucherScreenshot, type IncomingVoucherMedia } from '../services/voucherVision.service.js';
 import {
@@ -84,15 +91,38 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     .prepare('SELECT * FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
     .get(merchant.id, customerE164)) as Record<string, any> | undefined;
 
-  // Catálogo unificado v3.2 (cargado antes del filtro para detectar menciones de productos)
+  // Catálogo unificado v3.2 + metadatos completos de tienda para personalización automática v5.6
   const liveStore = (await db
     .prepare(
-      `SELECT slug, title, active, status
+      `SELECT slug, title, tagline, active, status, announcement_bar, announcement_enabled, return_policy_text, return_window_days
        FROM merchant_stores
        WHERE merchant_id = ? AND (status = 'LIVE' OR (active = TRUE AND status <> 'PAUSED'))
        LIMIT 1`
     )
-    .get(merchant.id)) as { slug: string; title: string; active: boolean; status: string } | undefined;
+    .get(merchant.id)) as
+    | {
+        slug: string;
+        title: string;
+        tagline?: string | null;
+        active: boolean;
+        status: string;
+        announcement_bar?: string | null;
+        announcement_enabled?: boolean;
+        return_policy_text?: string | null;
+        return_window_days?: number | null;
+      }
+    | undefined;
+
+  const storeContext: AgentStoreContext | null = liveStore
+    ? {
+        title: liveStore.title,
+        tagline: liveStore.tagline ?? null,
+        announcement_bar: liveStore.announcement_bar ?? null,
+        announcement_enabled: liveStore.announcement_enabled !== false,
+        return_policy_text: liveStore.return_policy_text ?? null,
+        return_window_days: liveStore.return_window_days ?? 7
+      }
+    : null;
 
   const storeUrl = liveStore ? `${origin}/t/${liveStore.slug}` : null;
 
@@ -420,23 +450,90 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     }
   }
 
-  // Cargar historial reciente + métodos de envío para contextualizar al cerebro IA
+  // Cargar historial reciente (12 turnos), métodos de envío con zonas y memoria de pedidos del cliente (v5.6)
   const historyRows = (await db
-    .prepare('SELECT sender, body FROM agent_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 9')
+    .prepare('SELECT sender, body FROM agent_messages WHERE conversation_id = ? ORDER BY created_at DESC LIMIT 13')
     .all(conv.id)) as Array<{ sender: string; body: string }>;
   const history = historyRows.slice(1).reverse();
 
   const deliveryRows = (await db
-    .prepare('SELECT type, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
-    .all(merchant.id)) as Array<{ type: string; fee_cents: number; eta_text: string | null }>;
-  const deliverySummary = deliveryRows.length
-    ? deliveryRows
-        .map((d) => {
-          const label = d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia';
-          return `${label} (${Number(d.fee_cents) > 0 ? formatSoles(Number(d.fee_cents)) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`;
-        })
+    .prepare('SELECT type, label, zones_json, fee_cents, eta_text FROM delivery_methods WHERE merchant_id = ? AND active = TRUE')
+    .all(merchant.id)) as Array<{
+    type: string;
+    label: string | null;
+    zones_json: string | null;
+    fee_cents: number;
+    eta_text: string | null;
+  }>;
+  const deliveryMethods: AgentDeliveryOption[] = deliveryRows.map((d) => {
+    let zones: string[] = [];
+    if (typeof d.zones_json === 'string' && d.zones_json.trim()) {
+      try {
+        const parsed = JSON.parse(d.zones_json);
+        if (Array.isArray(parsed)) zones = parsed.map((z) => String(z));
+      } catch {
+        /* ignorar */
+      }
+    }
+    return {
+      type: d.type,
+      label: d.label || (d.type === 'PICKUP' ? 'Recojo en tienda' : d.type === 'LOCAL' ? 'Envío local' : 'Envío a provincia'),
+      zones,
+      fee_cents: Number(d.fee_cents || 0),
+      eta_text: d.eta_text
+    };
+  });
+  const deliverySummary = deliveryMethods.length
+    ? deliveryMethods
+        .map(
+          (d) =>
+            `${d.label} (${d.fee_cents > 0 ? formatSoles(d.fee_cents) : 'gratis'}${d.eta_text ? `, ${d.eta_text}` : ''})`
+        )
         .join(' · ')
     : null;
+
+  // Memoria de pedidos previos/activos del cliente para seguimiento inteligente y saludo personalizado
+  const recentOrderRows = (await db
+    .prepare(
+      `SELECT o.id, o.status, o.total_cents, o.items_json, o.delivery_code, o.boleta_number, o.created_at,
+              op.payment_code AS pay360_code
+       FROM store_orders o
+       LEFT JOIN order_payments op ON op.order_id = o.id
+       WHERE o.merchant_id = ?
+         AND right(regexp_replace(coalesce(o.buyer_phone, ''), '[^0-9]', '', 'g'), 9) = ?
+       ORDER BY o.created_at DESC
+       LIMIT 5`
+    )
+    .all(merchant.id, sender9)) as Array<Record<string, any>>;
+
+  const customerContext: AgentCustomerContext = {
+    isReturning: recentOrderRows.length > 0 || history.length > 2,
+    pastOrdersCount: recentOrderRows.length,
+    recentOrders: recentOrderRows.map((o) => {
+      let itemsSummary = 'Pedido';
+      try {
+        const arr = JSON.parse(String(o.items_json || '[]')) as Array<{ name?: string; qty?: number }>;
+        if (Array.isArray(arr) && arr.length > 0) {
+          itemsSummary = arr
+            .slice(0, 3)
+            .map((it) => `${Number(it.qty || 1) > 1 ? `${it.qty}x ` : ''}${it.name || 'Producto'}`)
+            .join(', ');
+        }
+      } catch {
+        /* fallback */
+      }
+      return {
+        id: String(o.id),
+        status: String(o.status),
+        total_cents: Number(o.total_cents || 0),
+        items_summary: itemsSummary,
+        pay360_code: o.pay360_code ? String(o.pay360_code) : null,
+        delivery_code: o.delivery_code ? String(o.delivery_code) : null,
+        boleta_number: o.boleta_number ? String(o.boleta_number) : null,
+        created_at: String(o.created_at)
+      };
+    })
+  };
 
   const decision = await generateAgentDecision({
     cfg,
@@ -446,7 +543,10 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     buttonReplyId: resolvedButtonReplyId,
     catalog,
     storeUrl,
+    storeContext,
     deliverySummary,
+    deliveryMethods,
+    customerContext,
     history,
     isAfterHoursNote: !hoursEval.isOpen && hoursEval.mode === 'AUTO_REPLY'
   });
@@ -490,6 +590,9 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
   let buttons: Array<{ id: string; title: string }> = decision.buttons.length ? decision.buttons : [];
 
   const matchedOutOfStock = Boolean(matched && matched.available_stock !== null && matched.available_stock <= 0);
+  const matchedInsufficientStock = Boolean(
+    matched && buyIntent && matched.available_stock !== null && matched.available_stock > 0 && orderQty > matched.available_stock
+  );
   const inStockCatalog = catalog.filter((p) => p.available_stock === null || p.available_stock > 0);
 
   if (matched && matchedOutOfStock) {
@@ -499,7 +602,7 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       .slice(0, 2);
     if (alternatives.length > 0) {
       const altLines = alternatives.map((a) => `• ${a.name}: ${formatSoles(a.price_cents)}`).join('\n');
-      replyText = `${greet} En este momento *${matched.name}* está agotado. Te propongo estas alternativas disponibles ahora:\n${altLines}${storeUrl ? `\n🛍️ Ver tienda: ${storeUrl}` : ''}`;
+      replyText = `${greet} En este momento *${matched.name}* está agotado. Te propongo estas alternativas disponibles ahora:\n${altLines}${storeUrl ? `\nVer tienda: ${storeUrl}` : ''}`;
       buttons = [
         ...alternatives.map((a) => ({ id: `ORDER:${a.product_id}`, title: a.name.slice(0, 20) })),
         { id: 'HUMAN', title: 'Hablar con asesor' }
@@ -508,9 +611,17 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       replyText = `${greet} En este momento *${matched.name}* está agotado y no tenemos otras unidades en stock. ¿Quieres que te avise un asesor cuando repongamos?`;
       buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
     }
+  } else if (matched && matchedInsufficientStock) {
+    const avail = Number(matched.available_stock);
+    replyText = `${greet} Actualmente nos quedan *${avail}* unidad${avail === 1 ? '' : 'es'} disponible${avail === 1 ? '' : 's'} de *${matched.name}* (${formatSoles(matched.price_cents)} c/u). ¿Deseas pedir ${avail === 1 ? 'esa unidad' : `las ${avail} unidades`} (${formatSoles(matched.price_cents * avail)}) o prefieres coordinar con un asesor?`;
+    buttons = [
+      { id: `ORDER:${matched.product_id}`, title: `Pedir ${avail} und.`.slice(0, 20) },
+      { id: 'HUMAN', title: 'Hablar con asesor' }
+    ];
   } else if (matched && buyIntent) {
     const lineTotalCents = matched.price_cents * orderQty;
-    const itemLabel = orderQty > 1 ? `${orderQty}x ${matched.name}` : matched.name;
+    const variantSuffix = decision.selectedVariant ? ` (${decision.selectedVariant})` : '';
+    const itemLabel = `${orderQty > 1 ? `${orderQty}x ` : ''}${matched.name}${variantSuffix}`;
     if (isFormal && liveStore && cfg.accept_kuota_payments) {
       const created = await createAgenticOrder({
         slug: liveStore.slug,
@@ -569,19 +680,21 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       replyText = `${greet} Reservamos ${itemLabel} por *${formatSoles(lineTotalCents)}*. Para confirmar tu pedido, ${payHint}. Apenas llegue el pago te confirmamos al instante aquí en WhatsApp.`;
       buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
     }
-  } else if (matched) {
+  } else if (matched && decision.intent !== 'QUOTE' && decision.intent !== 'OFFERS' && decision.intent !== 'CATALOG') {
     if (cfg.auto_send_photos !== false && matched.photos?.[0] && /^https:\/\//i.test(matched.photos[0])) {
       await sendMerchantWhatsAppImage(cfg, customerE164, matched.photos[0], `${matched.name} · ${formatSoles(matched.price_cents)}`).catch(() => {});
     }
     const stockNote = matched.available_stock !== null ? ` (Stock disponible: ${matched.available_stock})` : '';
     replyText =
       decision.reply ||
-      `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo responde "1" o "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\n🛍️ Tienda: ${storeUrl}` : ''}`;
-    buttons = [
-      { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}` },
-      { id: 'CATALOG', title: 'Ver catálogo' },
-      { id: 'HUMAN', title: 'Hablar con asesor' }
-    ];
+      `${greet} Tenemos *${matched.name}* a *${formatSoles(matched.price_cents)}*${stockNote}.${matched.description ? `\n${matched.description}` : ''}\nSi deseas pedirlo responde "1" o "Quiero ${matched.name}" y ${payHint}.${storeUrl ? `\nTienda: ${storeUrl}` : ''}`;
+    buttons = decision.buttons.length
+      ? decision.buttons
+      : [
+          { id: `ORDER:${matched.product_id}`, title: `Pedir ${formatSoles(matched.price_cents)}`.slice(0, 20) },
+          { id: 'CATALOG', title: 'Ver catálogo' },
+          { id: 'HUMAN', title: 'Hablar con asesor' }
+        ];
   } else if (decision.reply) {
     replyText = decision.reply;
     if (!buttons.length) {
