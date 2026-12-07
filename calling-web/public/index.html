@@ -1,0 +1,800 @@
+<!doctype html>
+<html lang="es" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="robots" content="noindex, nofollow" />
+  <title>Kuota · Llamadas</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%231A3BB0'/%3E%3Cpath d='M20 16h8v14l13-14h10L36 32l16 16H41L28 34v14h-8V16z' fill='%23FFFEFF'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/cx/assets/cx.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- SIDEBAR FIJO ESTILO KUOTA STUDIO -->
+    <aside class="sidebar">
+      <div class="brand-row">
+        <svg class="brand-mark" viewBox="0 0 64 64" fill="none" aria-label="Kuota">
+          <rect width="64" height="64" rx="16" fill="#1A3BB0"/>
+          <path d="M19 16h8.5v13.5L40 16h10.5L36.5 31.5 52 48H41.2L27.5 33.5V48H19V16Z" fill="#FFFEFF"/>
+        </svg>
+        <div>
+          <div class="brand-name">Kuota</div>
+          <div class="brand-sub">Consola de llamadas</div>
+        </div>
+      </div>
+
+      <button type="button" class="cmd-trigger" id="btn-open-cmd">
+        <span>Buscar lead...</span>
+        <span class="kbd">Ctrl K</span>
+      </button>
+
+      <nav class="nav-list">
+        <button type="button" class="nav-item active" data-tab="desk">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.12.96.35 1.9.68 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.91.33 1.85.56 2.81.68A2 2 0 0 1 22 16.92z"/></svg>
+            Escritorio
+          </span>
+          <span class="nav-count tnum" id="cnt-desk"></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="lists">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+            Base de Leads
+          </span>
+          <span class="nav-count tnum" id="cnt-lists"></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="campaigns">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Campañas
+          </span>
+        </button>
+        <button type="button" class="nav-item" data-tab="wallboard">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>
+            Métricas
+          </span>
+          <span class="nav-count tnum" id="cnt-wb"></span>
+        </button>
+        <button type="button" class="nav-item" data-tab="cdr">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+            Historial
+          </span>
+        </button>
+        <button type="button" class="nav-item" data-tab="infra">
+          <span class="nav-left">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09"/></svg>
+            Configuración
+          </span>
+        </button>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="conn-row">
+          <span><span class="dot" id="sse-dot"></span> <span id="sse-label">Conectando</span></span>
+          <span class="mono" id="txt-provider" style="font-size:11px">—</span>
+        </div>
+        <select id="sel-active-agent" title="Asesor activo" style="padding:7px 9px;font-size:12px"></select>
+        <div class="row" style="gap:6px">
+          <select id="sel-agent-status" title="Estado" style="flex:1;padding:7px 9px;font-size:12px">
+            <option value="AVAILABLE">Disponible</option>
+            <option value="ON_CALL">En llamada</option>
+            <option value="WRAP_UP">Post-llamada</option>
+            <option value="BREAK">Descanso</option>
+            <option value="OFFLINE">Desconectado</option>
+          </select>
+          <button type="button" class="icon-btn" id="btn-theme" title="Tema claro / oscuro">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+          </button>
+          <button type="button" class="icon-btn" id="btn-open-settings" title="Conexión">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1"><circle cx="12" cy="12" r="3"/><path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83"/></svg>
+          </button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- CONTENIDO PRINCIPAL -->
+    <div class="workspace">
+      <!-- Banner global de llamada ENTRANTE (Inbound SIP LiveKit) -->
+      <div id="inbound-banner" class="inbound-banner hidden">
+        <div class="row" style="gap:10px">
+          <span class="badge b-ok">ENTRANTE</span>
+          <div>
+            <strong id="inbound-caller-name">—</strong>
+            <div class="muted mono" id="inbound-caller-meta" style="font-size:12px">—</div>
+          </div>
+        </div>
+        <div class="row" style="gap:7px">
+          <button type="button" class="btn btn-ok btn-sm" id="btn-inbound-answer">Contestar</button>
+          <button type="button" class="btn btn-bad btn-sm" id="btn-inbound-reject">Rechazar</button>
+        </div>
+      </div>
+
+      <!-- Barra de supervisión LiveKit en vivo -->
+      <div id="supervisor-bar" class="supervisor-bar hidden">
+        <div class="row" style="gap:8px">
+          <span class="badge b-warn" id="sup-bar-mode">ESCUCHANDO</span>
+          <strong id="sup-bar-label">Supervisión en vivo</strong>
+        </div>
+        <button type="button" class="btn btn-bad btn-sm" id="btn-sup-leave">Salir de escucha</button>
+      </div>
+
+      <!-- Cinta persistente de llamada activa -->
+      <div id="active-call-ribbon" class="call-ribbon hidden">
+        <div class="row" style="gap:10px">
+          <span class="badge b-ok" id="ribbon-status">EN LLAMADA</span>
+          <span class="rec-pill hidden" id="ribbon-rec"><span class="rec-dot"></span> REC</span>
+          <button type="button" class="btn btn-warn btn-sm hidden" id="ribbon-amd-btn">Posible buzón · Marcar</button>
+          <strong id="ribbon-target">—</strong>
+          <span class="mono" id="ribbon-timer">00:00</span>
+        </div>
+        <div class="row" style="gap:6px">
+          <button type="button" class="btn btn-ghost btn-sm" id="ribbon-mute" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.2)">Silenciar</button>
+          <button type="button" class="btn btn-ghost btn-sm" id="ribbon-hold" style="background:rgba(255,255,255,0.12);color:#fff;border-color:rgba(255,255,255,0.2)">Retener</button>
+          <button type="button" class="btn btn-bad btn-sm" id="ribbon-hangup">Colgar</button>
+          <button type="button" class="btn btn-soft btn-sm" id="ribbon-go-desk">Escritorio</button>
+        </div>
+      </div>
+
+      <main class="main-inner">
+        <!-- TAB 1: ESCRITORIO -->
+        <section id="tab-desk">
+          <div class="card" style="padding:10px 14px;margin-bottom:14px">
+            <div class="row" style="gap:8px;flex-wrap:wrap">
+              <select id="desk-campaign" style="flex:1;min-width:210px;padding:7px 10px"></select>
+              <button type="button" class="btn btn-soft btn-sm" id="btn-pull-next">Siguiente <span class="kbd">Alt+N</span></button>
+              <button type="button" class="btn btn-primary btn-sm btn-keycap" id="btn-pull-dial">Siguiente y Marcar</button>
+              <button type="button" class="focus-toggle" id="btn-focus-mode" aria-pressed="false" title="Oculta paneles secundarios para enfocarte en la llamada (Alt+F)">
+                <span class="focus-dot"></span>
+                <span id="focus-mode-label">Modo enfoque</span>
+              </button>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-seed-demo">+5 Demo</button>
+            </div>
+          </div>
+
+          <div class="desk-grid">
+            <!-- COL 1: COLA PRIORITARIA EN VIVO -->
+            <div class="card desk-queue-col" style="padding:12px">
+              <div class="between" style="margin-bottom:8px">
+                <h3 class="card-title" style="margin:0">Cola prioritaria</h3>
+                <span class="muted tnum" id="desk-queue-count">0</span>
+              </div>
+              <input id="desk-queue-search" placeholder="Filtrar nombre, RUC o teléfono..." style="padding:7px 10px;margin-bottom:8px;font-size:12.5px" />
+              <div id="desk-queue-list" class="queue-list"></div>
+            </div>
+
+            <!-- COL 2: FICHA 360 + TIPIFICACIÓN + WHATSAPP -->
+            <div>
+              <div class="card">
+                <div class="between" style="margin-bottom:10px">
+                  <h3 class="card-title" style="margin:0">Ficha del contacto</h3>
+                  <span class="badge b-gray" id="ctc-status-badge">Sin selección</span>
+                </div>
+                <div id="desk-contact-body" class="muted">Selecciona un contacto de la cola o pulsa <strong>Siguiente</strong>.</div>
+              </div>
+
+              <div class="card">
+                <div class="between" style="margin-bottom:10px">
+                  <h3 class="card-title" style="margin:0">Resultado de llamada</h3>
+                  <span class="badge b-warn hidden tnum" id="acw-timer-pill">Post-llamada 00:00</span>
+                </div>
+                <div id="quick-disp-chips" class="disp-chips"></div>
+                <form id="disposition-form">
+                  <div class="form-grid">
+                    <div>
+                      <label for="disp-code">Tipificación</label>
+                      <select id="disp-code" required></select>
+                    </div>
+                    <div>
+                      <label for="disp-callback">Rellamada</label>
+                      <input id="disp-callback" type="datetime-local" />
+                    </div>
+                  </div>
+                  <div class="between" style="margin-top:8px;margin-bottom:4px">
+                    <label for="disp-notes" style="margin:0">Notas</label>
+                    <span class="cx-letter-limit" id="disp-notes-limit" aria-live="polite">
+                      <span class="cx-ll-count">0/320</span>
+                      <svg class="cx-ll-ring" viewBox="0 0 20 20" aria-hidden="true">
+                        <circle class="cx-ll-track" cx="10" cy="10" r="8"></circle>
+                        <circle class="cx-ll-fill" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"></circle>
+                      </svg>
+                    </span>
+                  </div>
+                  <textarea id="disp-notes" style="min-height:58px" placeholder="Acuerdos o seguimiento..."></textarea>
+                  <div class="between" style="margin-top:10px">
+                    <label class="chk-pill danger">
+                      <input type="checkbox" id="disp-dnc" />
+                      Bloquear DNC
+                    </label>
+                    <button type="submit" class="btn btn-primary btn-sm btn-keycap" id="btn-save-disposition" disabled>Guardar resultado</button>
+                  </div>
+                </form>
+              </div>
+
+              <div class="grid-2">
+                <div class="card" style="margin-bottom:0">
+                  <div class="between" style="margin-bottom:8px">
+                    <h3 class="card-title" style="margin:0">WhatsApp</h3>
+                    <div class="row" style="gap:6px">
+                      <span class="cx-letter-limit" id="wa-msg-limit" aria-live="polite">
+                        <span class="cx-ll-count">0/500</span>
+                        <svg class="cx-ll-ring" viewBox="0 0 20 20" aria-hidden="true">
+                          <circle class="cx-ll-track" cx="10" cy="10" r="8"></circle>
+                          <circle class="cx-ll-fill" cx="10" cy="10" r="8" stroke-dasharray="50.27" stroke-dashoffset="50.27"></circle>
+                        </svg>
+                      </span>
+                      <span class="kbd">Alt+W</span>
+                    </div>
+                  </div>
+                  <textarea id="wa-message" style="min-height:70px" placeholder="Mensaje al cliente..."></textarea>
+                  <div class="row" style="margin-top:8px">
+                    <button type="button" class="btn btn-ok btn-sm btn-keycap" style="flex:1" id="btn-send-wa" disabled>Enviar</button>
+                    <a id="lnk-wa-direct" href="#" target="_blank" rel="noopener" class="btn btn-soft btn-sm">Abrir WA</a>
+                  </div>
+                </div>
+
+                <div>
+                  <details class="fold" open style="margin-top:0;background:var(--surface)">
+                    <summary><span>Guion <span class="muted" id="script-name-label" style="font-weight:400;margin-left:4px"></span></span></summary>
+                    <div class="fold-body" id="desk-script-body"><span class="muted">Se autocompleta al seleccionar un cliente.</span></div>
+                  </details>
+
+                  <details class="fold" style="background:var(--surface)">
+                    <summary>Link 360pay / KYC</summary>
+                    <div class="fold-body">
+                      <div class="form-grid">
+                        <div><label for="pay-soles">Monto S/</label><input id="pay-soles" type="number" step="0.5" min="0" value="0" /></div>
+                        <div><label for="pay-concept">Concepto</label><input id="pay-concept" type="text" value="Activación Kuota" /></div>
+                      </div>
+                      <label class="chk-pill" style="margin-top:8px">
+                        <input type="checkbox" id="pay-send-wa" checked />
+                        Enviar por WhatsApp
+                      </label>
+                      <button type="button" class="btn btn-primary btn-sm" style="width:100%;margin-top:9px" id="btn-issue-link" disabled>Generar link</button>
+                      <div id="issued-link-box" class="hidden" style="margin-top:8px;padding:8px;background:var(--ok-soft);border-radius:10px;font-size:12px;word-break:break-all"></div>
+                    </div>
+                  </details>
+
+                  <details class="fold" style="background:var(--surface)">
+                    <summary>Calidad y transcripción</summary>
+                    <div class="fold-body">
+                      <button type="button" class="btn btn-soft btn-sm" id="btn-run-qa" disabled style="margin-bottom:8px">Analizar llamada</button>
+                      <div id="desk-qa-box" class="muted">Sin análisis aún.</div>
+                    </div>
+                  </details>
+                </div>
+              </div>
+            </div>
+
+            <!-- COL 3: SOFTPHONE KUOTA LIMPIO (STICKY) -->
+            <div class="desk-sticky">
+              <div class="sp-card">
+                <div class="between" style="padding-bottom:9px;border-bottom:1px solid var(--line)">
+                  <span id="sp-ext" class="muted mono" style="font-weight:600">Ext. 1001</span>
+                  <div class="row" style="gap:5px">
+                    <span class="rec-pill hidden" id="sp-rec-badge"><span class="rec-dot"></span> REC</span>
+                    <span class="badge b-blue" id="sp-call-badge">LISTO</span>
+                  </div>
+                </div>
+
+                <div class="sp-timer tnum" id="sp-timer">00:00</div>
+                <div class="sp-target truncate" id="sp-target">Listo para llamar</div>
+
+                <div class="row" style="gap:6px;margin-top:10px">
+                  <input id="sp-manual-phone" class="mono" placeholder="+51 9XXXXXXXX" style="flex:1;padding:8px 10px" />
+                  <button type="button" class="btn btn-primary btn-sm btn-keycap" id="btn-sp-dial">Marcar</button>
+                </div>
+
+                <!-- Audio WebRTC -->
+                <div id="webrtc-box" class="sp-webrtc">
+                  <div class="between">
+                    <span style="font-size:11.5px;font-weight:700;color:var(--ink)">Micrófono WebRTC</span>
+                    <span class="badge b-gray" id="webrtc-status-badge">OFF</span>
+                  </div>
+                  <div id="webrtc-substatus" class="muted" style="margin-top:2px">Llamadas desde el navegador</div>
+                  <div class="vu-track"><div id="webrtc-vu-fill" class="vu-fill"></div></div>
+                  <div class="row" style="gap:5px;margin-top:8px">
+                    <button type="button" class="btn btn-ok btn-sm" style="flex:1" id="btn-webrtc-connect">Conectar Mic</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-webrtc-test-local" title="Eco local Asterisk">Eco *43</button>
+                    <button type="button" class="btn btn-ghost btn-sm" id="btn-webrtc-test-zadarma" title="Prueba gratuita Zadarma">4444</button>
+                  </div>
+                  <div id="webrtc-incoming-bar" class="hidden" style="margin-top:8px;padding:8px;border-radius:10px;background:var(--ok-soft);border:1px solid var(--ok-solid)">
+                    <div style="font-size:12px;font-weight:700;margin-bottom:6px" id="webrtc-incoming-label">Entrante...</div>
+                    <div class="row" style="gap:6px">
+                      <button type="button" class="btn btn-ok btn-sm" style="flex:1" id="btn-webrtc-accept">Contestar</button>
+                      <button type="button" class="btn btn-bad btn-sm" style="flex:1" id="btn-webrtc-reject">Rechazar</button>
+                    </div>
+                  </div>
+                  <audio id="cx-remote-audio" autoplay playsinline></audio>
+                </div>
+
+                <div class="sp-controls">
+                  <button type="button" class="btn btn-ok btn-sm" id="btn-sp-answer" disabled>Contestó</button>
+                  <button type="button" class="btn btn-warn btn-sm" id="btn-sp-voicemail" disabled>Buzón</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-sp-hold" disabled>Retener</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-sp-mute" disabled>Silenciar</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-sp-rec" disabled>Grabar audio</button>
+                  <button type="button" class="btn btn-bad btn-sm" id="btn-sp-hangup" disabled>Colgar (Alt+H)</button>
+                </div>
+
+                <details class="fold">
+                  <summary>Celular · QR · SIP</summary>
+                  <div class="fold-body">
+                    <div class="row" style="gap:6px">
+                      <a id="lnk-mobile-dial" href="#" class="btn btn-ok btn-sm" style="flex:1">Celular</a>
+                      <button type="button" class="btn btn-soft btn-sm" id="btn-toggle-qr">QR</button>
+                      <a id="lnk-linphone-dial" href="#" class="btn btn-ghost btn-sm">SIP</a>
+                    </div>
+                    <div id="qr-panel" class="qr-panel hidden">
+                      <div class="cx-qr-frame">
+                        <span class="cx-qr-c tl" aria-hidden="true"></span>
+                        <span class="cx-qr-c tr" aria-hidden="true"></span>
+                        <span class="cx-qr-c bl" aria-hidden="true"></span>
+                        <span class="cx-qr-c br" aria-hidden="true"></span>
+                        <div id="qr-svg-wrap" style="display:flex;justify-content:center"></div>
+                        <span class="cx-qr-beam" aria-hidden="true"></span>
+                      </div>
+                      <div id="qr-phone-caption" class="mono" style="font-size:12px;font-weight:700;margin-top:6px;color:var(--primary)"></div>
+                    </div>
+                  </div>
+                </details>
+
+                <details class="fold">
+                  <summary>Teclado numérico</summary>
+                  <div class="keypad" id="sp-keypad">
+                    <button type="button" data-dtmf="1">1</button><button type="button" data-dtmf="2">2</button><button type="button" data-dtmf="3">3</button>
+                    <button type="button" data-dtmf="4">4</button><button type="button" data-dtmf="5">5</button><button type="button" data-dtmf="6">6</button>
+                    <button type="button" data-dtmf="7">7</button><button type="button" data-dtmf="8">8</button><button type="button" data-dtmf="9">9</button>
+                    <button type="button" data-dtmf="*">*</button><button type="button" data-dtmf="0">0</button><button type="button" data-dtmf="#">#</button>
+                  </div>
+                </details>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: BASE DE LEADS -->
+        <section id="tab-lists" class="hidden">
+          <div class="grid-2">
+            <div class="card">
+              <div class="between" style="margin-bottom:8px">
+                <h3 class="card-title" style="margin:0">Bases de contactos</h3>
+                <div class="row" style="gap:6px">
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-dl-tpl-xlsx">Plantilla .XLSX</button>
+                  <button type="button" class="btn btn-ghost btn-sm" id="btn-dl-tpl-csv">.CSV</button>
+                </div>
+              </div>
+              <form id="create-list-form" style="padding-bottom:12px;border-bottom:1px solid var(--line)">
+                <div class="grid-2" style="gap:10px">
+                  <div><label>Nombre</label><input id="lst-name" placeholder="ej. Ferreterías Lima" required /></div>
+                  <div>
+                    <label>Origen</label>
+                    <select id="lst-source">
+                      <option value="EXCEL_CSV">Excel / CSV</option>
+                      <option value="KUOTA_KYC_PENDING">Kuota · KYC Pendiente</option>
+                      <option value="KUOTA_AGENTIC_LEADS">Kuota · Leads Agentic</option>
+                      <option value="KUOTA_MERCHANTS">Kuota · Comercios</option>
+                      <option value="KUOTA_PROVIDERS">Kuota · Proveedores</option>
+                      <option value="KUOTA_COLLECTIONS">Kuota · Cobranza</option>
+                    </select>
+                  </div>
+                </div>
+                <label>Regla de duplicados</label>
+                <div class="between" style="gap:8px">
+                  <div class="seg-group" data-seg-for="lst-strategy">
+                    <button type="button" class="seg-btn active" data-val="UPSERT_PHONE">Teléfono</button>
+                    <button type="button" class="seg-btn" data-val="UPSERT_DOC">RUC/DNI</button>
+                    <button type="button" class="seg-btn" data-val="APPEND">Añadir</button>
+                    <button type="button" class="seg-btn" data-val="REPLACE_PENDING">Reemplazar</button>
+                  </div>
+                  <input type="hidden" id="lst-strategy" value="UPSERT_PHONE" />
+                  <button type="submit" class="btn btn-primary btn-sm">Crear base</button>
+                </div>
+              </form>
+              <div class="tbl-wrap" style="margin-top:10px">
+                <table>
+                  <thead><tr><th>Base</th><th>Origen</th><th>Válidos</th><th>Acciones</th></tr></thead>
+                  <tbody id="lists-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <div>
+              <div class="card">
+                <h3 class="card-title">Importar Excel / CSV</h3>
+                <div class="form-grid">
+                  <div><label>Base</label><select id="imp-list-select"></select></div>
+                  <div>
+                    <label>Modo</label>
+                    <select id="imp-strategy">
+                      <option value="UPSERT_PHONE">Actualizar por teléfono</option>
+                      <option value="UPSERT_DOC">Por RUC/DNI</option>
+                      <option value="APPEND">Añadir nuevos</option>
+                      <option value="REPLACE_PENDING">Reemplazar pendientes</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="dropzone" id="excel-dropzone" style="margin-top:12px">
+                  <input type="file" id="excel-file-input" accept=".xlsx,.csv,.tsv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" class="hidden" />
+                  <div style="font-weight:700;color:var(--primary)">Arrastra o selecciona .xlsx / .csv</div>
+                  <div id="excel-file-label" style="margin-top:5px;font-weight:600;color:var(--ok)"></div>
+                </div>
+                <div id="excel-preview-panel" class="hidden" style="margin-top:12px">
+                  <div class="between">
+                    <strong id="preview-summary"></strong>
+                    <button type="button" class="btn btn-ok btn-sm" id="btn-commit-import">Importar</button>
+                  </div>
+                  <div id="mapping-grid" class="form-grid" style="margin-top:8px"></div>
+                  <div class="tbl-wrap" style="margin-top:8px;max-height:190px;overflow-y:auto">
+                    <table>
+                      <thead><tr><th>Nombre</th><th>Teléfono</th><th>RUC</th><th>Estado</th></tr></thead>
+                      <tbody id="preview-tbody"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <h3 class="card-title">Sincronizar con Kuota</h3>
+                <div class="form-grid">
+                  <select id="sync-kuota-source">
+                    <option value="KUOTA_KYC_PENDING">KYC Pendiente</option>
+                    <option value="KUOTA_AGENTIC_LEADS">Leads Agentic</option>
+                    <option value="KUOTA_MERCHANTS">Comercios</option>
+                    <option value="KUOTA_PROVIDERS">Proveedores</option>
+                    <option value="KUOTA_COLLECTIONS">Cobranza</option>
+                  </select>
+                  <button type="button" class="btn btn-primary btn-sm" id="btn-sync-kuota">Sincronizar</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="between" style="margin-bottom:10px">
+              <h3 class="card-title" style="margin:0">Contactos</h3>
+              <div class="row" style="gap:7px">
+                <input id="ctc-search" placeholder="Buscar..." style="width:210px;padding:7px 10px" />
+                <select id="ctc-filter-status" style="width:130px;padding:7px 9px">
+                  <option value="">Todos</option>
+                  <option value="NEW">NEW</option>
+                  <option value="QUEUED">QUEUED</option>
+                  <option value="CALLBACK">CALLBACK</option>
+                  <option value="CONTACTED">CONTACTED</option>
+                  <option value="CONVERTED">CONVERTED</option>
+                  <option value="DNC">DNC</option>
+                </select>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-search-contacts">Filtrar</button>
+              </div>
+            </div>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Cliente</th><th>Prioridad</th><th>Teléfono</th><th>RUC</th><th>Rubro</th><th>Estado</th><th></th></tr></thead>
+                <tbody id="contacts-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: CAMPAÑAS -->
+        <section id="tab-campaigns" class="hidden">
+          <div class="card">
+            <h3 class="card-title">Campañas activas</h3>
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Campaña</th><th>Modo</th><th>Avance</th><th>Estado</th><th>Controles</th></tr></thead>
+                <tbody id="campaigns-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3 class="card-title">Nueva campaña</h3>
+            <form id="create-campaign-form">
+              <div class="grid-2" style="gap:12px">
+                <div>
+                  <label>Nombre de campaña</label>
+                  <input id="cmp-name" placeholder="ej. Ferreterías Lima" required />
+                </div>
+                <div>
+                  <label>Base de contactos</label>
+                  <select id="cmp-list" required></select>
+                </div>
+              </div>
+
+              <div class="grid-2" style="gap:12px;margin-top:4px">
+                <div>
+                  <label>Objetivo</label>
+                  <div class="seg-group" data-seg-for="cmp-usecase">
+                    <button type="button" class="seg-btn active" data-val="SALES_ACQUISITION">Ventas</button>
+                    <button type="button" class="seg-btn" data-val="KYC_ACTIVATION">KYC</button>
+                    <button type="button" class="seg-btn" data-val="PROVIDER_OUTREACH">Proveedores</button>
+                    <button type="button" class="seg-btn" data-val="COLLECTIONS">Cobranza</button>
+                  </div>
+                  <input type="hidden" id="cmp-usecase" value="SALES_ACQUISITION" />
+                </div>
+                <div>
+                  <label>Modo de marcación</label>
+                  <div class="seg-group" data-seg-for="cmp-mode">
+                    <button type="button" class="seg-btn active" data-val="PREVIEW">Preview</button>
+                    <button type="button" class="seg-btn" data-val="PROGRESSIVE">Progresivo</button>
+                    <button type="button" class="seg-btn" data-val="POWER">Power</button>
+                    <button type="button" class="seg-btn" data-val="PREDICTIVE">Predictivo</button>
+                  </div>
+                  <input type="hidden" id="cmp-mode" value="PREVIEW" />
+                </div>
+              </div>
+
+              <div class="form-grid" style="margin-top:6px">
+                <div><label>Cola</label><select id="cmp-queue" required></select></div>
+                <div><label>Guion</label><select id="cmp-script"></select></div>
+                <div><label>Ratio marcación</label><input id="cmp-ratio" type="number" step="0.1" min="1" max="5" value="1.8" /></div>
+                <div><label>Tope abandono %</label><input id="cmp-abandon" type="number" step="0.5" min="0.5" max="10" value="3.0" /></div>
+              </div>
+
+              <div class="row" style="margin-top:14px">
+                <label class="chk-pill"><input type="checkbox" id="cmp-amd" checked /> Detectar buzón</label>
+                <label class="chk-pill"><input type="checkbox" id="cmp-hours" /> Horario Perú</label>
+                <label class="chk-pill"><input type="checkbox" id="cmp-autowa" /> Auto-WhatsApp</label>
+                <button type="submit" class="btn btn-primary btn-sm" style="margin-left:auto">Crear campaña</button>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <!-- TAB 4: MÉTRICAS AVANZADAS -->
+        <section id="tab-wallboard" class="hidden">
+          <div class="grid-6" id="wb-kpis" style="margin-bottom:14px"></div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Embudo de conversión</h3>
+              <div id="wb-funnel"></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Llamadas por hora</h3>
+              <div id="wb-svg-chart"></div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Rendimiento por asesor</h3>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Asesor</th><th>Estado</th><th>Llam.</th><th>ASR</th><th>Cierres</th><th>Prom.</th></tr></thead>
+                  <tbody id="wb-agents-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Segmentación por zona y tier</h3>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Zona</th><th>Tier</th><th>Leads</th><th>Marcados</th><th>Conv.</th></tr></thead>
+                  <tbody id="wb-segments-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Top leads prioritarios</h3>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Lead</th><th>Prob.</th><th>Señales</th><th>Asesor</th><th></th></tr></thead>
+                  <tbody id="wb-routing-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div>
+              <div class="card">
+                <h3 class="card-title">Troncales SIP (Failover)</h3>
+                <div id="wb-trunks-list"></div>
+              </div>
+              <div class="card">
+                <h3 class="card-title">Supervisión en curso</h3>
+                <div class="tbl-wrap">
+                  <table>
+                    <thead><tr><th>ID</th><th>Destino</th><th>Asesor</th><th>Estado</th><th></th></tr></thead>
+                    <tbody id="wb-active-tbody"></tbody>
+                  </table>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 5: HISTORIAL & GRABACIONES -->
+        <section id="tab-cdr" class="hidden">
+          <div class="card">
+            <div class="between" style="margin-bottom:12px">
+              <div>
+                <h3 class="card-title" style="margin:0">Historial y grabaciones</h3>
+                <div class="muted tnum" id="cdr-count-label">0 llamadas</div>
+              </div>
+              <div class="row" style="gap:7px">
+                <div class="seg-group" data-seg-for="cdr-filter-days">
+                  <button type="button" class="seg-btn" data-val="1">Hoy</button>
+                  <button type="button" class="seg-btn" data-val="7">7 días</button>
+                  <button type="button" class="seg-btn" data-val="30">30 días</button>
+                  <button type="button" class="seg-btn active" data-val="0">Todo</button>
+                </div>
+                <input type="hidden" id="cdr-filter-days" value="0" />
+                <button type="button" class="btn btn-ghost btn-sm" id="btn-export-cdr-csv">Exportar .CSV</button>
+                <button type="button" class="btn btn-soft btn-sm" id="btn-reload-cdr">Actualizar</button>
+              </div>
+            </div>
+
+            <div class="filter-bar">
+              <input id="cdr-filter-q" placeholder="Buscar cliente, teléfono, RUC o notas..." />
+              <select id="cdr-filter-status">
+                <option value="">Todos los resultados</option>
+                <option value="SALE_WON">Venta cerrada</option>
+                <option value="KYC_ACTIVATED">KYC activado</option>
+                <option value="INTERESTED_SEND_WA">Interesado + WA</option>
+                <option value="PAYMENT_PROMISE">Promesa de pago</option>
+                <option value="CALLBACK">Rellamada</option>
+                <option value="NO_ANSWER">No contesta</option>
+                <option value="VOICEMAIL">Buzón de voz</option>
+                <option value="BUSY">Ocupado</option>
+                <option value="COMPLETED">Completada</option>
+                <option value="IN_PROGRESS">En curso</option>
+              </select>
+              <select id="cdr-filter-agent">
+                <option value="">Todos los asesores</option>
+              </select>
+              <select id="cdr-filter-media">
+                <option value="">Audio / QA (todos)</option>
+                <option value="REC">Solo con grabación</option>
+                <option value="QA">Solo con QA</option>
+              </select>
+            </div>
+
+            <div class="tbl-wrap">
+              <table>
+                <thead><tr><th>Fecha</th><th>Destino</th><th>Asesor</th><th>Resultado</th><th>Dur.</th><th>Audio</th><th>QA</th><th></th></tr></thead>
+                <tbody id="cdr-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="cdr-detail-card" class="card hidden">
+            <div class="between" style="margin-bottom:10px">
+              <h3 class="card-title" style="margin:0" id="cdr-detail-title">Detalle</h3>
+              <button type="button" class="btn btn-ghost btn-sm" id="btn-close-cdr-detail">Cerrar</button>
+            </div>
+            <div id="cdr-detail-body"></div>
+          </div>
+        </section>
+
+        <!-- TAB 6: CONFIGURACIÓN -->
+        <section id="tab-infra" class="hidden">
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Servicios y telefonía</h3>
+              <div id="infra-stack-list"></div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Equipo</h3>
+              <form id="agent-form" class="form-grid" style="margin-bottom:12px">
+                <input id="new-agt-name" placeholder="Nombre" required />
+                <input id="new-agt-code" placeholder="Código" />
+                <input id="new-agt-ext" placeholder="Ext. SIP" />
+                <select id="new-agt-role"><option value="AGENT">Asesor</option><option value="SUPERVISOR">Supervisor</option></select>
+                <button type="submit" class="btn btn-primary btn-sm">Agregar</button>
+              </form>
+              <div class="tbl-wrap">
+                <table>
+                  <thead><tr><th>Asesor</th><th>Ext.</th><th>Rol</th><th>Estado</th><th>Acceso</th></tr></thead>
+                  <tbody id="team-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <h3 class="card-title">Lista negra DNC</h3>
+              <form id="dnc-form" class="row" style="margin-bottom:10px">
+                <input id="dnc-phone" placeholder="+51 9XXXXXXXX" style="flex:1" required />
+                <input id="dnc-reason" placeholder="Motivo" style="flex:1.2" />
+                <button type="submit" class="btn btn-bad btn-sm">Bloquear</button>
+              </form>
+              <div class="tbl-wrap" style="max-height:210px;overflow-y:auto">
+                <table>
+                  <thead><tr><th>Teléfono</th><th>Motivo</th><th></th></tr></thead>
+                  <tbody id="dnc-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+            <div class="card">
+              <h3 class="card-title">Nuevo guion</h3>
+              <form id="script-form">
+                <div class="form-grid">
+                  <input id="new-scr-name" placeholder="Nombre" required />
+                  <select id="new-scr-cat"><option value="SALES_KYC">Ventas / KYC</option><option value="PROVIDERS">Proveedores</option><option value="COLLECTIONS">Cobranza</option></select>
+                </div>
+                <label>Saludo</label>
+                <input id="new-scr-greeting" required placeholder="Hola {{full_name}}..." />
+                <label>Puntos</label>
+                <textarea id="new-scr-body" required style="min-height:60px" placeholder="1. Contexto..."></textarea>
+                <label>WhatsApp</label>
+                <input id="new-scr-wa" placeholder="Hola {{full_name}}, enlace: {{payment_link}}" />
+                <button type="submit" class="btn btn-primary btn-sm" style="margin-top:10px">Guardar guion</button>
+              </form>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- Buscador rápido Ctrl+K -->
+  <div id="cmd-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="between" style="margin-bottom:8px">
+        <strong style="font-family:'Plus Jakarta Sans',sans-serif">Búsqueda rápida</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-close-cmd">Esc</button>
+      </div>
+      <input id="cmd-input" placeholder="Buscar lead, RUC, teléfono o acción..." autocomplete="off" />
+      <div id="cmd-results" class="cmd-results"></div>
+    </div>
+  </div>
+
+  <!-- Modal PIN / Acceso por asesor -->
+  <div id="pin-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="between" style="margin-bottom:10px">
+        <strong style="font-family:'Plus Jakarta Sans',sans-serif" id="pin-modal-title">Acceso de asesor</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-close-pin">Cerrar</button>
+      </div>
+      <form id="pin-form">
+        <input type="hidden" id="pin-agent-id" />
+        <input type="hidden" id="pin-mode" value="verify" />
+        <label id="pin-label">Ingresa el PIN (4 a 6 dígitos)</label>
+        <input id="pin-input" type="password" inputmode="numeric" maxlength="6" placeholder="••••" autocomplete="off" />
+        <div id="pin-supervisor-fields" class="hidden" style="margin-top:10px">
+          <label>Rol</label>
+          <select id="pin-role"><option value="AGENT">Asesor</option><option value="SUPERVISOR">Supervisor</option><option value="ADMIN">Admin</option></select>
+          <div style="margin-top:10px">
+            <label class="chk-pill"><input type="checkbox" id="pin-can-export" /> Permitir exportar bases/CSV</label>
+          </div>
+        </div>
+        <div class="between" style="margin-top:14px">
+          <button type="button" class="btn btn-ghost btn-sm hidden" id="btn-clear-pin">Quitar PIN</button>
+          <button type="submit" class="btn btn-primary btn-sm" id="btn-submit-pin">Confirmar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal conexión opcional -->
+  <div id="settings-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <div class="between" style="margin-bottom:10px">
+        <strong style="font-family:'Plus Jakarta Sans',sans-serif">Conexión de backend</strong>
+        <button type="button" class="btn btn-ghost btn-sm" id="btn-close-settings">Cerrar</button>
+      </div>
+      <form id="settings-form">
+        <label>URL del backend (vacío = actual)</label>
+        <input id="cfg-api-base" placeholder="https://..." />
+        <label>Token administrativo</label>
+        <input id="cfg-api-token" type="password" placeholder="Opcional" autocomplete="off" />
+        <div class="between" style="margin-top:14px">
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-reset-settings">Restaurar</button>
+          <button type="submit" class="btn btn-primary btn-sm">Guardar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/cx/assets/livekit-client.umd.min.js"></script>
+  <script src="/cx/assets/webrtc.js"></script>
+  <script src="/cx/assets/app.js"></script>
+</body>
+</html>
