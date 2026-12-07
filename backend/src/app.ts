@@ -262,6 +262,10 @@ export async function createApp() {
   // Fase 3 · Tienda pública Agentic Commerce (/t/:slug oficial ACTPRD + /tienda/:slug compatible)
   app.use('/t', storePageRouter);
   app.use('/tienda', storePageRouter);
+  // Raíz del dominio web (kuota-studio.vercel.app / app.kuota.pro) -> redirige directamente a Kuota Studio
+  app.get('/', (_req: Request, res: Response) => {
+    res.redirect(302, '/studio');
+  });
   // v4.9 · Kuota Store Studio de escritorio (/studio · editor visual de web, catálogo, colecciones y canales)
   app.use('/studio', studioPageRouter);
   // v5.0 · Kuota Agentic Commerce landing interactiva (/agentic · demo MCP/UCP/AP2 + alta de comercios)
