@@ -454,6 +454,7 @@ agenticLandingRouter.get('/', (req, res) => {
       </div>
       <div class="hero-actions">
         <button type="button" class="btn btn-emerald" id="btnFootLead">Conectar mi negocio</button>
+        <a class="btn btn-outline" style="background:#fff;color:var(--navy)" href="/agentic/sandbox">Probar Sandbox Interactivo →</a>
         <a class="btn btn-outline" style="background:#fff;color:var(--navy)" href="/studio">Abrir Kuota Studio PC</a>
       </div>
     </div>
@@ -465,6 +466,7 @@ agenticLandingRouter.get('/', (req, res) => {
       <span>© ${new Date().getFullYear()} Kuota · Infraestructura de Comercio Agéntico Perú</span>
     </div>
     <div class="site-foot-links">
+      <a href="/agentic/sandbox">Sandbox Cliente ↔ Comercio</a>
       <a href="/studio">Kuota Studio</a>
       <a href="/.well-known/ucp">UCP v5.0</a>
       <a href="/legal/privacidad">Privacidad</a>
@@ -761,6 +763,292 @@ agenticLandingRouter.get('/', (req, res) => {
     });
 
     runDemo();
+  </script>
+</body>
+</html>`);
+});
+
+// Kuota v5.8 · Sandbox HTML Interactivo embebible (Cliente <-> Comercio) + Comparador KuotaPay (Freemium / Basic / Pro · S/ 0 dic.)
+// Permite incrustarse vía <iframe> en kuota.pro o probarse directo en /agentic/sandbox sin iniciar sesión.
+agenticLandingRouter.get('/sandbox', (req, res) => {
+  const origin = requestOrigin(req);
+  res.setHeader('Content-Type', 'text/html; charset=utf-8');
+  res.setHeader('Referrer-Policy', 'no-referrer');
+  // Sobrescribe X-Frame-Options y CSP frame-ancestors para permitir embed directo en kuota.pro y landings
+  res.removeHeader('X-Frame-Options');
+  res.setHeader(
+    'Content-Security-Policy',
+    "default-src 'self'; font-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors *"
+  );
+
+  res.send(`<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Sandbox Interactivo · Kuota (Cliente ↔ Comercio)</title>
+  <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
+  <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
+  <style>
+    :root{--bg:#f7f9ff;--card:#fff;--navy:#00248b;--royal:#1a3bb0;--ink:#0b2545;--muted:#4a5f7e;--line:#dfe7fa;--soft:#eff3ff;--ok:#10b981;--ok-soft:#ecfdf5;--ok-ink:#065f46}
+    *{box-sizing:border-box}
+    body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+    h1,h2,h3,.num{font-family:'Plus Jakarta Sans','Inter',sans-serif}
+    .wrap{max-width:1120px;margin:0 auto;padding:20px 16px 40px}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+    .brand{display:flex;align-items:center;gap:10px}
+    .brand img{height:24px;width:auto}
+    .badge{font-size:11px;font-weight:800;padding:4px 10px;border-radius:999px;background:var(--ok-soft);color:var(--ok-ink);border:1px solid #a7f3d0}
+    .title{margin:0 0 6px;font-size:clamp(22px,3.2vw,30px);font-weight:800;letter-spacing:-.02em}
+    .sub{margin:0;font-size:13.5px;color:var(--muted)}
+    .controls{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+    .chip{border:1px solid var(--line);background:#fff;color:var(--ink);font:700 12px/1 'Inter',sans-serif;padding:8px 13px;border-radius:999px;cursor:pointer;transition:.15s}
+    .chip.on{background:var(--navy);color:#fff;border-color:var(--navy)}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start}
+    @media(max-width:860px){.grid{grid-template-columns:1fr}}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:18px;box-shadow:0 8px 28px rgba(11,37,69,.05)}
+    .panel-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:14px;padding-bottom:10px;border-bottom:1px solid var(--line)}
+    .panel-tag{font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:var(--royal)}
+    .prod-list{display:grid;gap:8px;margin-bottom:14px}
+    .prod{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:14px;background:var(--bg)}
+    .prod strong{display:block;font-size:13px}
+    .prod small{color:var(--muted);font-size:11.5px}
+    .prod button{border:0;background:var(--navy);color:#fff;font:700 11.5px/1 'Inter',sans-serif;padding:8px 12px;border-radius:10px;cursor:pointer}
+    .prod button.added{background:var(--ok)}
+    .pay-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:14px}
+    .pay-opt{border:1.5px solid var(--line);border-radius:12px;padding:10px;background:#fff;cursor:pointer;text-align:left}
+    .pay-opt.on{border-color:var(--royal);background:var(--soft)}
+    .pay-opt strong{display:block;font-size:12.5px}
+    .pay-opt span{font-size:11px;color:var(--muted)}
+    .cta{width:100%;border:0;border-radius:14px;padding:13px 16px;background:linear-gradient(135deg,var(--navy),var(--royal));color:#fff;font:800 13.5px/1 'Plus Jakarta Sans',sans-serif;cursor:pointer;box-shadow:0 8px 20px rgba(0,36,139,.22)}
+    .cta:disabled{opacity:.5;cursor:not-allowed}
+    .chat{margin-top:12px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;padding:12px;font-size:12px;line-height:1.5;min-height:76px}
+    .hero-kpi{background:linear-gradient(135deg,#00248b,#1a3bb0);color:#fff;border-radius:16px;padding:16px;margin-bottom:12px}
+    .hero-kpi small{opacity:.82;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+    .hero-kpi .big{font-size:28px;font-weight:800;margin:4px 0 8px}
+    .kpi-sub{display:flex;gap:14px;font-size:11.5px;opacity:.92;flex-wrap:wrap}
+    .feed{display:grid;gap:8px;min-height:140px}
+    .ev{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--bg);font-size:12px;display:flex;justify-content:space-between;align-items:center;gap:10px;animation:pop .24s ease}
+    .ev.ok{border-color:#a7f3d0;background:var(--ok-soft)}
+    .pill-code{font:800 11px/1 ui-monospace,monospace;padding:4px 8px;border-radius:8px;background:#047857;color:#fff}
+    @keyframes pop{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+    .pricing{margin-top:22px;background:#fff;border:1px solid var(--line);border-radius:20px;padding:18px}
+    .pricing-head{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+    .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+    @media(max-width:760px){.plans{grid-template-columns:1fr}}
+    .plan{border:1.5px solid var(--line);border-radius:16px;padding:14px;background:var(--bg)}
+    .plan.feat{border-color:var(--royal);background:var(--soft)}
+    .plan h3{margin:0 0 4px;font-size:15px}
+    .plan .price{font-size:22px;font-weight:800;color:var(--navy);margin:6px 0}
+    .plan .price s{font-size:13px;color:var(--muted);font-weight:600;margin-right:6px}
+    .plan p{margin:0 0 8px;font-size:11.5px;color:var(--muted)}
+    .plan ul{margin:0;padding-left:16px;font-size:12px;line-height:1.55;color:var(--ink)}
+    .calc{margin-top:14px;padding:12px 14px;border-radius:14px;background:var(--ok-soft);border:1px solid #a7f3d0;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;font-size:12.5px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="top">
+      <div class="brand">
+        <img src="/brand/KuotaLogotipo.png" alt="Kuota" />
+        <span class="badge">Sandbox Interactivo · Sin registro</span>
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap">
+        <a class="chip" href="/studio" target="_top" style="text-decoration:none">Abrir Kuota Studio ↗</a>
+        <a class="chip on" href="/agentic" target="_top" style="text-decoration:none">Volver a Agentic</a>
+      </div>
+    </div>
+    <h1 class="title">Prueba el flujo completo: Cliente ↔ Comercio en 30 segundos</h1>
+    <p class="sub">Elige un rubro, simula una compra real por WhatsApp o Tienda Web y mira cómo Kuota valida el pago, concilia al instante y emite la boleta electrónica SUNAT.</p>
+
+    <div class="controls" id="rubroBar">
+      <button type="button" class="chip on" data-rubro="moda">Tienda de Moda</button>
+      <button type="button" class="chip" data-rubro="bodega">Bodega / Minimarket</button>
+      <button type="button" class="chip" data-rubro="restaurante">Restaurante</button>
+    </div>
+
+    <div class="grid">
+      <!-- LADO CLIENTE -->
+      <section class="panel" aria-label="Vista del cliente">
+        <div class="panel-head">
+          <div>
+            <div class="panel-tag">1 · Vista del Cliente</div>
+            <strong id="storeName" style="font-size:15px">Moda Lima Studio</strong>
+          </div>
+          <span class="badge" style="background:var(--soft);color:var(--navy);border-color:var(--line)" id="channelBadge">WhatsApp IA + Web</span>
+        </div>
+        <div class="prod-list" id="prodList"></div>
+        <div class="pay-row">
+          <button type="button" class="pay-opt on" data-pay="YAPE"><strong>Yape / Plin</strong><span>Validación automática Kotlin</span></button>
+          <button type="button" class="pay-opt" data-pay="PAY360"><strong>Tarjeta / 360 Pay</strong><span>1 % + IGV · Sin custodia</span></button>
+        </div>
+        <button type="button" class="cta" id="btnSimPay">Simular compra real →</button>
+        <div class="chat" id="clientLog">Selecciona uno o más productos y presiona <strong>Simular compra real</strong> para ver el flujo completo.</div>
+      </section>
+
+      <!-- LADO COMERCIO -->
+      <section class="panel" aria-label="Vista del comercio en Kuota">
+        <div class="panel-head">
+          <div>
+            <div class="panel-tag">2 · Vista del Comercio (App + Studio)</div>
+            <strong style="font-size:15px">Panel en Tiempo Real (SSE)</strong>
+          </div>
+          <span class="badge" id="liveState">En vivo · 0 ventas</span>
+        </div>
+        <div class="hero-kpi">
+          <small>Ventas validadas hoy</small>
+          <div class="big num" id="kpiTotal">S/ 0.00</div>
+          <div class="kpi-sub">
+            <span>Comisión Kuota: <strong id="kpiFee">S/ 0.00</strong></span>
+            <span>Ahorro vs POS 3.45%: <strong id="kpiSave">S/ 0.00</strong></span>
+          </div>
+        </div>
+        <div class="feed" id="merchantFeed">
+          <div class="ev"><span>Esperando el primer cobro simulado del cliente…</span><small style="color:var(--muted)">SSE listo</small></div>
+        </div>
+      </section>
+    </div>
+
+    <section class="pricing" aria-label="Planes KuotaPay">
+      <div class="pricing-head">
+        <div>
+          <h2 style="margin:0;font-size:18px">Planes KuotaPay · Transparencia total</h2>
+          <p class="sub">Comisión 1 % + IGV por cobro con tarjeta (mín. S/ 4.50 + IGV). Liquidación directa en 48 h hábiles.</p>
+        </div>
+        <span class="badge">Promo Early Adopter: S/ 0 suscripción en diciembre</span>
+      </div>
+      <div class="plans">
+        <article class="plan">
+          <h3>Freemium</h3>
+          <div class="price num">S/ 0 <small style="font-size:12px;color:var(--muted)">/mes</small></div>
+          <p>Para testear y negocios formales micro con cobros altos ocasionales.</p>
+          <ul>
+            <li>Hasta 3 ventas por día</li>
+            <li>Facturación automática (boleta SUNAT)</li>
+            <li>1 usuario</li>
+          </ul>
+        </article>
+        <article class="plan feat">
+          <h3>Basic</h3>
+          <div class="price num"><s>S/ 80</s> S/ 0 <small style="font-size:12px;color:var(--ok-ink)">dic. Early Adopter</small></div>
+          <p>Pequeños negocios que aceptan tarjetas con frecuencia mediana.</p>
+          <ul>
+            <li>1 usuario · Hasta S/ 5,000 por transacción</li>
+            <li>Liquidación en 48 horas hábiles</li>
+            <li>Validación de Yapes y Plin en el mismo lugar</li>
+          </ul>
+        </article>
+        <article class="plan">
+          <h3>Pro</h3>
+          <div class="price num"><s>S/ 120</s> S/ 0 <small style="font-size:12px;color:var(--ok-ink)">dic. Early Adopter</small></div>
+          <p>Negocios con montos altos, cobros frecuentes o varias sedes.</p>
+          <ul>
+            <li>Sin límite de monto por transacción (&gt; S/ 5,000)</li>
+            <li>Cobranza masiva con recordatorios automáticos</li>
+            <li>Hasta 5 usuarios y QRs únicos por sede/caja</li>
+          </ul>
+        </article>
+      </div>
+      <div class="calc">
+        <label style="display:flex;align-items:center;gap:10px;font-weight:700">
+          Ventas mensuales con tarjeta: <strong id="calcVolLbl" class="num">S/ 15,000</strong>
+          <input id="calcVol" type="range" min="2000" max="100000" step="1000" value="15000" />
+        </label>
+        <span>Ahorro estimado al mes frente a un POS tradicional (3.45%): <strong id="calcSave" class="num" style="color:var(--ok-ink);font-size:15px">S/ 340.50</strong></span>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const CATALOG = {
+      moda: { name: 'Moda Lima Studio', items: [
+        { id: 'm1', name: 'Casaca Bomber Lima (Talla M)', price: 89, stock: 6 },
+        { id: 'm2', name: 'Polo Pima Peruano Negro', price: 49, stock: 14 },
+        { id: 'm3', name: 'Zapatillas Urbanas Blancas', price: 159, stock: 4 }
+      ]},
+      bodega: { name: 'Minimarket Don Pepe', items: [
+        { id: 'b1', name: 'Pack Desayuno Familiar', price: 34, stock: 18 },
+        { id: 'b2', name: 'Aceite + Arroz 5 kg + Menestra', price: 52, stock: 12 },
+        { id: 'b3', name: 'Caja Bebidas 12 und.', price: 42, stock: 9 }
+      ]},
+      restaurante: { name: 'Brasa & Sazón Perú', items: [
+        { id: 'r1', name: 'Combo Pollo a la Brasa + Papas', price: 68, stock: 20 },
+        { id: 'r2', name: 'Lomo Saltado Clásico', price: 38, stock: 15 },
+        { id: 'r3', name: 'Ceviche Mixto + Chicha 1L', price: 54, stock: 11 }
+      ]}
+    };
+    let rubro = 'moda', payMethod = 'YAPE', cart = new Set(['m1']), totalPaid = 0, totalFee = 0, salesCount = 0, boletaNum = 141;
+    const fmt = (n) => 'S/ ' + Number(n).toLocaleString('es-PE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+    function renderCatalog() {
+      const cfg = CATALOG[rubro];
+      document.getElementById('storeName').textContent = cfg.name;
+      document.getElementById('prodList').innerHTML = cfg.items.map(it => {
+        const on = cart.has(it.id);
+        return '<div class="prod"><div><strong>' + it.name + '</strong><small>' + fmt(it.price) + ' · Stock real: ' + it.stock + '</small></div>' +
+          '<button type="button" class="' + (on ? 'added' : '') + '" data-add="' + it.id + '">' + (on ? 'En carrito ✓' : 'Agregar') + '</button></div>';
+      }).join('');
+      document.querySelectorAll('[data-add]').forEach(b => b.addEventListener('click', () => {
+        const id = b.getAttribute('data-add');
+        if (cart.has(id)) cart.delete(id); else cart.add(id);
+        renderCatalog();
+      }));
+    }
+
+    document.querySelectorAll('[data-rubro]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-rubro]').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      rubro = b.getAttribute('data-rubro');
+      cart = new Set([CATALOG[rubro].items[0].id]);
+      renderCatalog();
+    }));
+
+    document.querySelectorAll('[data-pay]').forEach(b => b.addEventListener('click', () => {
+      document.querySelectorAll('[data-pay]').forEach(x => x.classList.remove('on'));
+      b.classList.add('on');
+      payMethod = b.getAttribute('data-pay');
+    }));
+
+    document.getElementById('btnSimPay').addEventListener('click', () => {
+      const cfg = CATALOG[rubro];
+      const selected = cfg.items.filter(i => cart.has(i.id));
+      if (!selected.length) return;
+      const amount = selected.reduce((a, b) => a + b.price, 0);
+      const code = String(Math.floor(100 + Math.random() * 899));
+      const fee = payMethod === 'PAY360' ? Math.max(amount * 0.01, 4.5) * 1.18 : 0;
+      selected.forEach(i => { if (i.stock > 0) i.stock--; });
+      salesCount++; boletaNum++; totalPaid += amount; totalFee += fee;
+      const boleta = 'B001-000' + boletaNum;
+      const labels = selected.map(i => i.name).join(' + ');
+      document.getElementById('clientLog').innerHTML =
+        '<strong>Cliente:</strong> "Quiero ' + labels + '" → <strong>Pago ' + (payMethod === 'YAPE' ? 'Yape/Plin' : '360 Pay') + ' por ' + fmt(amount) + '</strong>.<br/>' +
+        '<strong>Agente Kuota:</strong> "¡Pago confirmado al instante! Aquí tienes tu boleta electrónica <code>' + boleta + '</code>."';
+      document.getElementById('kpiTotal').textContent = fmt(totalPaid);
+      document.getElementById('kpiFee').textContent = fmt(totalFee);
+      document.getElementById('kpiSave').textContent = fmt(Math.max(0, totalPaid * 0.0345 - totalFee));
+      document.getElementById('liveState').textContent = 'En vivo · ' + salesCount + (salesCount === 1 ? ' venta' : ' ventas');
+      const feed = document.getElementById('merchantFeed');
+      if (salesCount === 1) feed.innerHTML = '';
+      const row = document.createElement('div');
+      row.className = 'ev ok';
+      row.innerHTML = '<div><strong>' + (payMethod === 'YAPE' ? 'Yape/Plin validado (Kotlin)' : '360 Pay liquidación 48h') + ' · ' + fmt(amount) + '</strong><br/>' +
+        '<small style="color:var(--ok-ink)">' + labels + ' · Boleta ' + boleta + ' emitida · Stock actualizado</small></div>' +
+        '<span class="pill-code">COD ' + code + '</span>';
+      feed.prepend(row);
+      renderCatalog();
+    });
+
+    const volInp = document.getElementById('calcVol');
+    const updateCalc = () => {
+      const v = Number(volInp.value || 15000);
+      document.getElementById('calcVolLbl').textContent = 'S/ ' + v.toLocaleString('es-PE');
+      const posCost = v * 0.0345;
+      const kuotaCost = v * 0.0118;
+      document.getElementById('calcSave').textContent = fmt(Math.max(0, posCost - kuotaCost));
+    };
+    volInp.addEventListener('input', updateCalc);
+    updateCalc();
+    renderCatalog();
   </script>
 </body>
 </html>`);

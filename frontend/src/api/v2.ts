@@ -104,6 +104,7 @@ export interface V2ProductItem {
   requirements: string;
   bullets: string[];
   active_plan?: string | null;
+  early_adopter_promo?: { active: boolean; code: string; badge: string; label: string; subscription_price_cents: number; ends_at: string };
   plans?: Array<Record<string, any>>;
   interest_saved: boolean;
 }

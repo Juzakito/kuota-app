@@ -165,7 +165,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 34;
+export const CURRENT_APP_VERSION_CODE = 35;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -369,7 +369,7 @@ export const api = {
   getKuotearModal: () => apiRequest('/merchants/me/kuotear'),
   getWelcomeSummary: () => apiRequest('/merchants/me/welcome-summary'),
   getPlan: () => apiRequest('/merchants/me/plan'),
-  setPlan: (plan: 'BASIC' | 'PRO') => apiRequest('/merchants/me/plan', { method: 'POST', body: JSON.stringify({ plan }) }),
+  setPlan: (plan: 'FREEMIUM' | 'BASIC' | 'PRO') => apiRequest('/merchants/me/plan', { method: 'POST', body: JSON.stringify({ plan }) }),
   getProducts: () => apiRequest('/merchants/me/products'),
   addProduct: (product: { name: string; price_cents: number; is_frequent?: boolean; barcode?: string | null; stock?: number | null }) =>
     apiRequest('/merchants/me/products', {

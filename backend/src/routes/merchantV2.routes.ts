@@ -16,7 +16,7 @@ import { rateLimit } from '../security/guards.js';
 import { clientIp, fail } from '../security/http.js';
 import { avatarUrl } from '../security/links.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
-import { AGENT_PLANS, PLANS, TRADITIONAL_POS_FEE_PCT, agentPlanOf, computeFees, planOf, withIgv } from '../security/pricing.js';
+import { AGENT_PLANS, getEarlyAdopterPromo, PLANS, TRADITIONAL_POS_FEE_PCT, agentPlanOf, computeFees, planOf, withIgv } from '../security/pricing.js';
 import { RUC_IN_REVIEW, RUC_NOT_YOURS, rucOwnership } from '../security/rucOwnership.js';
 import { addHours, formatSoles, limaDate, limaDayStart, nowIso, parseTime } from '../security/time.js';
 import { sunatService } from '../services/sunat.service.js';
@@ -755,15 +755,27 @@ merchantV2Router.get('/v2/products', async (req, res) => {
       chip: !isFormal ? 'Requiere RUC' : posActive ? 'Activo' : 'Disponible',
       action: !isFormal ? 'FORMALIZE' : posActive ? 'CONFIGURE' : 'ACTIVATE',
       audience: 'Solo comercios formales (RUC 10 o 20)',
-      pricing_summary: 'Desde S/ 80 + IGV/mes + 1 % por cobro (mín. S/ 4.50 + IGV)',
+      pricing_summary: getEarlyAdopterPromo().active
+        ? 'Freemium S/ 0 · Basic/Pro S/ 0 suscripción en dic. (Early Adopter) + 1 % por cobro'
+        : 'Freemium S/ 0 (3 ventas/día) · Basic S/ 80 · Pro S/ 120 + IGV + 1 % por cobro',
       requirements: 'RUC activo y habido en SUNAT + cuenta bancaria',
       bullets: [
-        'Código de pago e instrucciones por WhatsApp + QR para bancos y billeteras.',
+        'Freemium S/ 0 (3 ventas/día), Basic hasta S/ 5,000/tx y Pro sin tope + cobranza masiva.',
         'Comisión del 1 % + IGV frente al 3.45 % de los POS tradicionales.',
-        'Boleta electrónica automática al confirmarse cada pago (V7).'
+        'Liquidación en 48 h hábiles, validación Yape/Plin unificada y boleta electrónica automática.'
       ],
+      early_adopter_promo: getEarlyAdopterPromo(),
       active_plan: posSub?.plan_code ?? (posActive ? merchant.plan || 'BASIC' : null),
-      plans: Object.values(PLANS).map((p) => ({ ...p, price_with_igv_cents: withIgv(p.price_cents) })),
+      plans: Object.values(PLANS).map((p) => {
+        const promo = getEarlyAdopterPromo();
+        return {
+          ...p,
+          price_with_igv_cents: withIgv(p.price_cents),
+          effective_price_cents: promo.active ? 0 : p.price_cents,
+          effective_price_with_igv_cents: promo.active ? 0 : withIgv(p.price_cents),
+          promo_badge: promo.active && p.price_cents > 0 ? promo.badge : null
+        };
+      }),
       interest_saved: false
     },
     {
@@ -880,10 +892,13 @@ merchantV2Router.post('/v2/subscriptions', async (req, res) => {
 
   let planCode: string;
   let priceCents: number;
+  const earlyPromo = getEarlyAdopterPromo();
   if (productCode === 'KUOTA_POS') {
     const plan = planOf(req.body?.plan_code);
     planCode = plan.id;
-    priceCents = billingCycle === 'ANNUAL' ? plan.annual_price_cents : plan.price_cents;
+    const basePrice = billingCycle === 'ANNUAL' ? plan.annual_price_cents : plan.price_cents;
+    // Promo Early Adopter: S/ 0 suscripción mensual durante diciembre 2026 (y S/ 0 siempre en Freemium).
+    priceCents = plan.id === 'FREEMIUM' || (earlyPromo.active && billingCycle === 'MONTHLY') ? 0 : basePrice;
   } else {
     const plan = agentPlanOf(req.body?.plan_code);
     if (plan.requires_formal && !isFormal) {

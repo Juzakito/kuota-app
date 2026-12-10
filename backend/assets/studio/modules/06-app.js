@@ -165,15 +165,21 @@
       '</button>' +
       '<div class="nav-sub ' + (state.catalogOpen ? '' : 'hidden') + '" id="catalogSubNav">' +
       '<button type="button" class="nav-item ' + (['products', 'product_editor'].includes(state.view) ? 'active' : '') + '" data-nav="products">Productos</button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'collections' ? 'active' : '') + '" data-nav="collections">Colecciones</button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'inventory' ? 'active' : '') + '" data-nav="inventory">Inventario</button>' +
+      (state.simpleMode
+        ? ''
+        : '<button type="button" class="nav-item ' + (state.view === 'collections' ? 'active' : '') + '" data-nav="collections">Colecciones</button>' +
+          '<button type="button" class="nav-item ' + (state.view === 'inventory' ? 'active' : '') + '" data-nav="inventory">Inventario</button>') +
       '<button type="button" class="nav-item ' + (state.view === 'orders' ? 'active' : '') + '" data-nav="orders"><span>Pedidos</span>' + (sd?.stats?.awaiting_accept_count ? '<span class="pill pill-purple">' + sd.stats.awaiting_accept_count + '</span>' : '') + '</button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'refunds' ? 'active' : '') + '" data-nav="refunds"><span>Devoluciones</span>' + (pendingRefunds ? '<span class="pill pill-amber">' + pendingRefunds + '</span>' : '') + '</button>' +
+      (state.simpleMode
+        ? ''
+        : '<button type="button" class="nav-item ' + (state.view === 'refunds' ? 'active' : '') + '" data-nav="refunds"><span>Devoluciones</span>' + (pendingRefunds ? '<span class="pill pill-amber">' + pendingRefunds + '</span>' : '') + '</button>') +
       '</div>' +
-      '<button type="button" class="nav-item ' + (state.view === 'finances' ? 'active' : '') + '" data-nav="finances"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 10c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.7-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1.1 1.7 2.5 1.7 2.5-.6 2.5-1.5"/></svg>Finanzas</span></button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'reconciliation' ? 'active' : '') + '" data-nav="reconciliation"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Conciliación</span>' + (state.recData?.summary?.duplicate_alerts_count ? '<span class="pill pill-red">' + state.recData.summary.duplicate_alerts_count + '</span>' : '') + '</button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'customers' ? 'active' : '') + '" data-nav="customers"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>Clientes</span></button>' +
-      '<button type="button" class="nav-item ' + (state.view === 'marketing' ? 'active' : '') + '" data-nav="marketing"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M7 14v5"/></svg>Marketing y SEO</span></button>' +
+      (state.simpleMode
+        ? ''
+        : '<button type="button" class="nav-item ' + (state.view === 'finances' ? 'active' : '') + '" data-nav="finances"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M9.5 10c0-1 1.1-1.5 2.5-1.5s2.5.6 2.5 1.7-1 1.5-2.5 1.8-2.5.8-2.5 1.8 1.1 1.7 2.5 1.7 2.5-.6 2.5-1.5"/></svg>Finanzas</span></button>' +
+          '<button type="button" class="nav-item ' + (state.view === 'reconciliation' ? 'active' : '') + '" data-nav="reconciliation"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M9 12l2 2 4-4"/><rect x="3" y="4" width="18" height="16" rx="2"/></svg>Conciliación</span>' + (state.recData?.summary?.duplicate_alerts_count ? '<span class="pill pill-red">' + state.recData.summary.duplicate_alerts_count + '</span>' : '') + '</button>' +
+          '<button type="button" class="nav-item ' + (state.view === 'customers' ? 'active' : '') + '" data-nav="customers"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 20c1.5-3.5 4.5-5 8-5s6.5 1.5 8 5"/></svg>Clientes</span></button>' +
+          '<button type="button" class="nav-item ' + (state.view === 'marketing' ? 'active' : '') + '" data-nav="marketing"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 11l18-5v12L3 13v-2z"/><path d="M7 14v5"/></svg>Marketing y SEO</span></button>') +
       '<div class="sb-sec">Canales de venta</div>' +
       '<div class="nav-row-wrap">' +
       '<button type="button" class="nav-item ' + (state.view === 'online_store' ? 'active' : '') + '" data-nav="online_store"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M3 9l1-5h16l1 5"/><path d="M4 9v11h16V9"/><path d="M9 20v-6h6v6"/></svg>Tienda Online</span></button>' +
@@ -183,6 +189,7 @@
       '</div>' +
       '<button type="button" class="nav-item ' + (state.view === 'mcp_agents' ? 'active' : '') + '" data-nav="mcp_agents"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="12" rx="3"/><path d="M9 20h6M12 16v4M9 10h.01M15 10h.01"/></svg>Agentes IA · MCP</span>' + (activeMcpCount ? '<span class="pill pill-purple">' + activeMcpCount + '</span>' : '') + '</button>' +
       '<button type="button" class="nav-item ' + (state.view === 'sell_link' ? 'active' : '') + '" data-nav="sell_link"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2.8-2.8a5 5 0 0 0-7.1-7.1L11 4.9"/><path d="M14 11a5 5 0 0 0-7.1 0L4.1 13.8a5 5 0 1 0 7.1 7.1L13 19.1"/></svg>Cobrar con Link</span></button>' +
+      '<button type="button" class="nav-item" id="btnToggleSimpleMode" style="margin-top:8px;opacity:.85;font-size:12px"><span class="nav-left">' + (state.simpleMode ? '+ Ver opciones avanzadas' : '− Vista simplificada') + '</span></button>' +
       '</nav>' +
       '<div class="sb-foot">' +
       '<button type="button" class="nav-item ' + (state.view === 'settings' ? 'active' : '') + '" data-nav="settings"><span class="nav-left"><svg class="nav-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09c-.66 0-1.25.4-1.51 1z"/></svg>Configuración</span></button>' +
@@ -195,6 +202,7 @@
       '<span class="sync-badge" id="syncStatusPill"><span class="sync-dot ' + (state.syncLive ? '' : 'wait') + '"></span>' + (state.syncLive ? 'Sincronizado en tiempo real' : 'Conectando sincronización…') + '</span>' +
       '</div>' +
       '<div class="topbar-right">' +
+      '<a class="btn btn-outline btn-sm" href="/agentic/sandbox" target="_blank" rel="noopener">Sandbox ↗</a>' +
       (sd?.storefront_url ? '<a class="btn btn-outline btn-sm" href="' + esc(sd.storefront_url) + '" target="_blank" rel="noopener">Ver web ↗</a>' : '') +
       '<div class="avatar-pill"><span class="avatar-sq">' + esc(initials) + '</span><span>' + esc(merchantName.slice(0, 24)) + '</span></div>' +
       '<button type="button" class="btn btn-outline btn-sm" id="btnLogout">Salir</button>' +
@@ -209,10 +217,15 @@
   }
 
   function bindEvents() {
-    // Drawer móvil/tablet
+    // Drawer móvil/tablet y modo vista simplificada (v5.8)
     document.getElementById('btnMenuToggle')?.addEventListener('click', () => toggleMobileDrawer(true));
     document.getElementById('btnMenuClose')?.addEventListener('click', () => toggleMobileDrawer(false));
     document.getElementById('sbBackdrop')?.addEventListener('click', () => toggleMobileDrawer(false));
+    document.getElementById('btnToggleSimpleMode')?.addEventListener('click', () => {
+      state.simpleMode = !state.simpleMode;
+      try { localStorage.setItem('kuota.studio.simple_mode', state.simpleMode ? '1' : '0'); } catch {}
+      render();
+    });
 
     // Verificación de RUC integrada
     document.querySelectorAll('[data-open-ruc]').forEach((b) => {

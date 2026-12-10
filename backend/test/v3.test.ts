@@ -3922,4 +3922,107 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(String(trackAsk.reply).includes(createdOrderId));
     assert.ok(String(trackAsk.reply).includes('Pendiente de pago'));
   });
+
+  test('v5.8 · Planes Freemium/Basic/Pro, promo Early Adopter, límite 3/día, Multi-POS (pos_label), Sandbox embebible y Studio simplificado', async () => {
+    const merchantFree = await createMerchant({
+      dni: '48192058',
+      phone: '988580123',
+      fullName: 'Lucía Vargas Freemium',
+      businessName: 'Bodega Lucía v58',
+      deviceId: 'dev_v58_freemium_01',
+      pin: PIN
+    });
+
+    // Registrar RUC 10 válido para habilitar ventas KuotaPay
+    const addRuc = await call('POST', '/merchants/me/ruc', { ruc: validRuc10ForDni('48192058') }, merchantFree.headers);
+    assert.equal(addRuc.status, 200);
+    assert.equal(addRuc.body.ruc_verified, true);
+
+    // 1. Verificar catálogo de 3 planes + promo Early Adopter
+    const planInit = await call('GET', '/merchants/me/plan', undefined, merchantFree.headers);
+    assert.equal(planInit.status, 200);
+    const planById = Object.fromEntries((planInit.body.plans as Json[]).map((p) => [p.id, p]));
+    assert.ok(planById.FREEMIUM);
+    assert.ok(planById.BASIC);
+    assert.ok(planById.PRO);
+    assert.equal(planById.FREEMIUM.max_daily_sales, 3);
+    assert.equal(planById.FREEMIUM.price_cents, 0);
+    assert.equal(planById.PRO.multi_pos_qr, true);
+    assert.equal(typeof planInit.body.early_adopter_promo?.active, 'boolean');
+
+    // 2. Activar ventas en plan FREEMIUM y abrir sesión Bearer para cobros
+    const actFree = await call('POST', '/merchants/me/sales/activate', { plan: 'FREEMIUM' }, merchantFree.headers);
+    assert.equal(actFree.status, 200);
+    assert.equal(actFree.body.current, 'FREEMIUM');
+
+    const sessFree = await call(
+      'POST',
+      '/auth/sessions',
+      { pin: PIN, phone: '988580123', device_id: 'dev_v58_freemium_01' },
+      merchantFree.headers
+    );
+    assert.equal(sessFree.status, 201);
+    const bearerFree: Record<string, string> = {
+      ...merchantFree.headers,
+      'X-Merchant-Token': sessFree.body.identity_token,
+      Authorization: `Bearer ${sessFree.body.access_token}`
+    };
+
+    for (let i = 1; i <= 3; i++) {
+      const okLink = await call(
+        'POST',
+        '/payment-links',
+        { amount_cents: 2500 + i * 100, concept: `Venta Free #${i}`, pos_label: 'Caja Principal' },
+        { ...bearerFree, 'Idempotency-Key': `idem-v58-free-000${i}` }
+      );
+      assert.equal(okLink.status, 201, `Link #${i} debería crearse en FREEMIUM: ${JSON.stringify(okLink.body)}`);
+      assert.equal(okLink.body.pos_label, 'Caja Principal');
+    }
+
+    const fourthBlocked = await call(
+      'POST',
+      '/payment-links',
+      { amount_cents: 3000, concept: 'Venta Free #4 bloqueada' },
+      { ...bearerFree, 'Idempotency-Key': 'idem-v58-free-0004' }
+    );
+    assert.equal(fourthBlocked.status, 422);
+    assert.equal(fourthBlocked.body.error?.code, 'PLAN_DAILY_LIMIT');
+
+    // 3. Upgrade a PRO -> desbloquea 4to cobro y soporta múltiples puntos POS (pos_label) + agregado GET /payment-links/pos-points
+    const upPro = await call('POST', '/merchants/me/plan', { plan: 'PRO' }, bearerFree);
+    assert.equal(upPro.status, 200);
+    assert.equal(upPro.body.current, 'PRO');
+
+    const branchLink = await call(
+      'POST',
+      '/payment-links',
+      { amount_cents: 8500, concept: 'Venta Miraflores', pos_label: 'Sede Miraflores' },
+      { ...bearerFree, 'Idempotency-Key': 'idem-v58-pro-0001' }
+    );
+    assert.equal(branchLink.status, 201);
+    assert.equal(branchLink.body.pos_label, 'Sede Miraflores');
+
+    const posPoints = await call('GET', '/payment-links/pos-points', undefined, bearerFree);
+    assert.equal(posPoints.status, 200);
+    const labels = (posPoints.body.points as Json[]).map((p) => p.pos_label);
+    assert.ok(labels.includes('Caja Principal'));
+    assert.ok(labels.includes('Sede Miraflores'));
+
+    // 4. Sandbox interactivo embebible (/agentic/sandbox) con CSP frame-ancestors * y sin X-Frame-Options
+    const sandboxRes = await fetch(`${origin}/agentic/sandbox`);
+    assert.equal(sandboxRes.status, 200);
+    assert.equal(sandboxRes.headers.get('x-frame-options'), null);
+    assert.ok((sandboxRes.headers.get('content-security-policy') || '').includes('frame-ancestors *'));
+    const sandboxHtml = await sandboxRes.text();
+    assert.ok(sandboxHtml.includes('Freemium'));
+    assert.ok(sandboxHtml.includes('Basic'));
+    assert.ok(sandboxHtml.includes('Pro'));
+    assert.ok(sandboxHtml.includes('Early Adopter'));
+
+    // 5. Kuota Studio expone modo simplificado y enlace directo al Sandbox
+    const studioBundle = await (await fetch(`${origin}/studio/assets/studio.js`)).text();
+    assert.ok(studioBundle.includes('btnToggleSimpleMode'));
+    assert.ok(studioBundle.includes('/agentic/sandbox'));
+    assert.ok(studioBundle.includes('kuota.studio.simple_mode'));
+  });
 });

@@ -1,10 +1,11 @@
 import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
+import { paymentsDb } from '../db/client.js';
 import crypto from 'node:crypto';
 import { config } from '../security/config.js';
 import { sunatService } from '../services/sunat.service.js';
-import { PLANS, planOf, withIgv } from '../security/pricing.js';
+import { getEarlyAdopterPromo, isValidPlanId, PLANS, planOf, withIgv } from '../security/pricing.js';
 import { RUC_IN_REVIEW, RUC_NOT_YOURS, rucOwnership } from '../security/rucOwnership.js';
 import { getMerchantProfile } from '../security/merchantContext.js';
 import { credentialFor } from '../security/auth.js';
@@ -26,26 +27,45 @@ import {
 export const merchantRouter = Router();
 
 
-// Planes de suscripción (Basic / Pro). El cobro de la suscripción se activa cuando haya banco real.
+// Planes de suscripción (Freemium / Basic / Pro) + Promo Early Adopter (S/ 0 en diciembre).
 const planView = (id: unknown) => {
   const current = planOf(id);
+  const promo = getEarlyAdopterPromo();
   return {
     current: current.id,
-    billing: 'PENDIENTE_BANCO',
-    plans: Object.values(PLANS).map((p) => ({ ...p, price_with_igv_cents: withIgv(p.price_cents) }))
+    billing: promo.active ? 'EARLY_ADOPTER_FREE_DEC' : 'PENDIENTE_BANCO',
+    early_adopter_promo: promo,
+    plans: Object.values(PLANS).map((p) => ({
+      ...p,
+      price_with_igv_cents: withIgv(p.price_cents),
+      effective_price_cents: promo.active ? 0 : p.price_cents,
+      effective_price_with_igv_cents: promo.active ? 0 : withIgv(p.price_cents)
+    }))
   };
 };
 
 merchantRouter.get('/plan', async (req, res) => {
   const merchant = await getMerchantProfile(req);
-  res.json(planView(merchant.plan));
+  const startIso = limaDayStart();
+  const dailyRow = (await paymentsDb
+    .prepare(
+      `SELECT COUNT(*)::int AS c FROM payment_links
+       WHERE merchant_id = ? AND status NOT IN ('CANCELLED', 'EXPIRED') AND created_at >= ?`
+    )
+    .get(merchant.id, startIso)) as { c?: number } | undefined;
+  const plan = planOf(merchant.plan);
+  res.json({
+    ...planView(merchant.plan),
+    daily_sales_used: Number(dailyRow?.c || 0),
+    max_daily_sales: plan.max_daily_sales
+  });
 });
 
 merchantRouter.post('/plan', async (req, res) => {
   const merchant = await getMerchantProfile(req);
   const wanted = req.body?.plan;
-  if (wanted !== 'BASIC' && wanted !== 'PRO') {
-    return res.status(422).json({ error: { code: 'PLAN_INVALID', message: 'Elige el plan Basic o Pro.' } });
+  if (!isValidPlanId(wanted)) {
+    return res.status(422).json({ error: { code: 'PLAN_INVALID', message: 'Elige el plan Freemium, Basic o Pro.' } });
   }
   await db.prepare('UPDATE merchant_profiles SET plan = ?, plan_changed_at = ? WHERE id = ?').run(wanted, new Date().toISOString(), merchant.id);
   res.json(planView(wanted));
@@ -125,7 +145,7 @@ merchantRouter.post('/sales/activate', async (req, res) => {
   if (m.ruc_verified !== true) {
     return res.status(409).json({ error: { code: 'RUC_REQUIRED', message: 'Agrega tu RUC para poder vender.' } });
   }
-  const wanted = req.body?.plan === 'PRO' ? 'PRO' : 'BASIC';
+  const wanted = isValidPlanId(req.body?.plan) ? req.body.plan : 'BASIC';
   await db.prepare('UPDATE merchant_profiles SET payments_active = TRUE, plan = ?, plan_changed_at = ? WHERE id = ?').run(wanted, new Date().toISOString(), m.id);
   res.json({ payments_active: true, ...planView(wanted) });
 });

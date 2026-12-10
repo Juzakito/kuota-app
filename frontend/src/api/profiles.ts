@@ -66,7 +66,7 @@ export const profilesApi = {
   access: () => apiRequest<ProfileAccess>('/merchants/me/profile-access'),
   lookupRuc: (ruc: string) => apiRequest<{ ruc: string; razon_social: string; direccion: string | null }>(`/merchants/me/ruc/lookup/${encodeURIComponent(ruc)}`),
   addRuc: (ruc: string) => apiRequest<{ ruc_verified: boolean; ruc_masked: string; business_name: string; review?: 'PENDING'; message?: string }>('/merchants/me/ruc', { method: 'POST', body: JSON.stringify({ ruc }) }),
-  activateSales: (plan: 'BASIC' | 'PRO' = 'BASIC') =>
+  activateSales: (plan: 'FREEMIUM' | 'BASIC' | 'PRO' = 'BASIC') =>
     apiRequest<{ payments_active: boolean }>('/merchants/me/sales/activate', { method: 'POST', body: JSON.stringify({ plan }) }),
   createProvider: () =>
     apiRequest<{ provider_id: string; provider_token: string; business_name: string | null }>('/merchants/me/provider-profile', { method: 'POST' })

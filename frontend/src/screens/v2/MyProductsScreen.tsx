@@ -371,6 +371,13 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               </button>
             </div>
 
+            {activating.early_adopter_promo?.active && activating.code === 'KUOTA_POS' && (
+              <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-900 flex items-center gap-2">
+                <Sparkles size={14} className="text-emerald-600 shrink-0" />
+                <span>{activating.early_adopter_promo.label}</span>
+              </div>
+            )}
+
             {billingCycle === 'ANNUAL' && (
               <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] font-bold text-emerald-800 flex items-center gap-2">
                 <Sparkles size={14} className="text-emerald-600 shrink-0" />
@@ -378,25 +385,27 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               </div>
             )}
 
-            {/* Chips horizontales de planes con odómetro vertical */}
-            <div className="flex gap-2">
+            {/* Tarjetas de planes (Freemium / Basic / Pro o Agente) con odómetro vertical */}
+            <div className={`grid gap-2 ${(activating.plans ?? []).length >= 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
               {(activating.plans ?? []).map((plan: any) => {
                 const locked = plan.requires_formal && !isFormal;
                 const active = chosenPlan === plan.id;
-                const priceCents = billingCycle === 'ANNUAL' ? plan.annual_price_cents : plan.price_cents;
+                const regularCents = billingCycle === 'ANNUAL' ? plan.annual_price_cents : plan.price_cents;
+                const promoFree = activating.code === 'KUOTA_POS' && billingCycle === 'MONTHLY' && plan.effective_price_cents === 0 && plan.price_cents > 0;
+                const priceCents = promoFree ? 0 : regularCents;
                 return (
                   <button
                     key={plan.id}
                     type="button"
                     disabled={locked}
                     onClick={() => setChosenPlan(plan.id)}
-                    className={`flex-1 p-3 rounded-2xl border-2 text-left transition-all duration-200 cursor-pointer disabled:opacity-50 ${
+                    className={`p-2.5 rounded-2xl border-2 text-left transition-all duration-200 cursor-pointer disabled:opacity-50 ${
                       active ? 'border-[#1a3bb0] bg-[#eff3ff] shadow-xs' : 'border-[#e1e8f8] bg-white'
                     }`}
                   >
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-black text-[#0b2545]">{plan.name}</span>
-                      {locked && <Lock size={12} className="text-amber-600" />}
+                    <div className="flex items-center justify-between gap-1">
+                      <span className="text-xs font-black text-[#0b2545] truncate">{plan.name}</span>
+                      {locked && <Lock size={12} className="text-amber-600 shrink-0" />}
                     </div>
                     <p className="text-sm font-black text-[#1a3bb0] mt-1 flex items-baseline gap-0.5">
                       <AnimatedAmount cents={priceCents} decimals={0} durationMs={440} />
@@ -404,8 +413,13 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                         {billingCycle === 'ANNUAL' ? '/año' : '/mes'}
                       </span>
                     </p>
-                    {activating.code === 'KUOTA_POS' && (
-                      <p className="text-[10px] text-[#4a5f7e]">+ IGV y 1% por cobro</p>
+                    {promoFree && (
+                      <p className="text-[9px] font-black text-emerald-700">S/ 0 dic. (reg. S/ {(regularCents / 100).toFixed(0)})</p>
+                    )}
+                    {!promoFree && activating.code === 'KUOTA_POS' && (
+                      <p className="text-[10px] text-[#4a5f7e]">
+                        {plan.id === 'FREEMIUM' ? '3 ventas/día · 1%' : '+ IGV y 1% cobro'}
+                      </p>
                     )}
                     {plan.usd_reference && (
                       <p className="text-[10px] text-[#4a5f7e]">Ref. US$ {plan.usd_reference}/mes</p>
@@ -420,14 +434,19 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               const selPlan = (activating.plans ?? []).find((p: any) => p.id === chosenPlan);
               if (!selPlan) return null;
               return (
-                <ul className="space-y-1.5 text-xs text-[#0b2545] bg-[#f7f9ff] p-3.5 rounded-2xl border border-[#e1e8f8]">
-                  {(selPlan.features ?? []).map((f: string) => (
-                    <li key={f} className="flex items-start gap-2">
-                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
+                <div className="space-y-2 bg-[#f7f9ff] p-3.5 rounded-2xl border border-[#e1e8f8]">
+                  {selPlan.tagline && (
+                    <p className="text-[11px] font-bold text-[#4a5f7e] leading-snug">{selPlan.tagline}</p>
+                  )}
+                  <ul className="space-y-1.5 text-xs text-[#0b2545]">
+                    {(selPlan.features ?? []).map((f: string) => (
+                      <li key={f} className="flex items-start gap-2">
+                        <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                        <span>{f}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               );
             })()}
 

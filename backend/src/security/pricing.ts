@@ -24,38 +24,105 @@ export function computeFees(amountCents: number, feeBps: number = config.feeBps)
   return { base, igv, fee, net: amountCents - fee };
 }
 
-export type PlanId = 'BASIC' | 'PRO';
+export interface EarlyAdopterPromo {
+  active: boolean;
+  code: string;
+  badge: string;
+  label: string;
+  subscription_price_cents: number;
+  ends_at: string;
+}
+
+/** Promo Early Adopter: S/ 0 de suscripción durante diciembre 2026 (controlable por KUOTA_EARLY_ADOPTER_PROMO=0|1). */
+export function getEarlyAdopterPromo(now: Date = new Date()): EarlyAdopterPromo {
+  const override = String(process.env.KUOTA_EARLY_ADOPTER_PROMO || '').trim().toLowerCase();
+  const endsAt = '2026-12-31T23:59:59-05:00';
+  const defaultActive = now.getTime() <= Date.parse(endsAt);
+  const active = override === '0' || override === 'false' ? false : override === '1' || override === 'true' ? true : defaultActive;
+  return {
+    active,
+    code: 'EARLY_ADOPTER_DEC',
+    badge: 'Early Adopter · S/ 0 en dic.',
+    label: '0 suscripción durante diciembre para comercios early adopter (solo comisión 1% + IGV por cobro).',
+    subscription_price_cents: 0,
+    ends_at: endsAt
+  };
+}
+
+export type PlanId = 'FREEMIUM' | 'BASIC' | 'PRO';
 export interface Plan {
   id: PlanId;
   name: string;
-  /** Suscripción mensual sin IGV. */
+  tagline: string;
+  /** Suscripción mensual regular sin IGV (en céntimos). */
   price_cents: number;
-  /** Suscripción anual sin IGV (10 meses = 2 meses gratis + implementación presencial). */
+  /** Suscripción anual regular sin IGV (10 meses = 2 meses gratis + implementación presencial). */
   annual_price_cents: number;
   /** Tope por transacción (null = sin tope). */
   max_tx_cents: number | null;
+  /** Tope de ventas/cobros con tarjeta por día calendario Lima (null = ilimitadas). */
+  max_daily_sales: number | null;
   users: number;
+  multi_pos_qr: boolean;
+  bulk_collections: boolean;
   features: string[];
 }
 
 export const PLANS: Record<PlanId, Plan> = {
+  FREEMIUM: {
+    id: 'FREEMIUM',
+    name: 'Freemium',
+    tagline: 'Para testear y negocios formales micro con cobros altos ocasionales',
+    price_cents: 0,
+    annual_price_cents: 0,
+    max_tx_cents: null,
+    max_daily_sales: 3,
+    users: 1,
+    multi_pos_qr: false,
+    bulk_collections: false,
+    features: [
+      'S/ 0 suscripción mensual (solo 1 % + IGV por cobro)',
+      'Hasta 3 ventas por día',
+      'Facturación automática (boleta electrónica)',
+      '1 usuario'
+    ]
+  },
   BASIC: {
     id: 'BASIC',
     name: 'Basic',
+    tagline: 'Pequeños negocios que aceptan pagos con tarjetas: montos y frecuencia mediana',
     price_cents: 8000,
     annual_price_cents: 80000,
     max_tx_cents: 500_000,
+    max_daily_sales: null,
     users: 1,
-    features: ['Hasta S/ 5,000 por transacción', 'Cobro por QR y código de pago', 'Boleta automática al confirmar pago', 'Liquidación en 48 h hábiles']
+    multi_pos_qr: false,
+    bulk_collections: false,
+    features: [
+      '1 usuario',
+      'Hasta S/ 5,000 por transacción',
+      'Liquidación en 48 horas hábiles',
+      'Validación de Yapes y Plin en el mismo lugar',
+      'Boleta automática al confirmar pago'
+    ]
   },
   PRO: {
     id: 'PRO',
     name: 'Pro',
+    tagline: 'Pequeño-medio negocios que aceptan pagos con tarjetas: montos altos y frecuentes',
     price_cents: 12000,
     annual_price_cents: 120000,
     max_tx_cents: null,
+    max_daily_sales: null,
     users: 5,
-    features: ['Más de S/ 5,000 por transacción', 'Cobranza masiva', 'Hasta 5 usuarios', 'Boleta automática al confirmar pago']
+    multi_pos_qr: true,
+    bulk_collections: true,
+    features: [
+      'Todo lo del plan Basic',
+      'Sin límite de monto por transacción (más de S/ 5,000)',
+      'Cobranza masiva con recordatorios automáticos',
+      'Hasta 5 usuarios y múltiples puntos de venta (QRs únicos por sede)'
+    ]
   }
 };
 
@@ -82,7 +149,7 @@ export const AGENT_PLANS: Record<AgentPlanId, AgentPlan> = {
     usd_reference: 5,
     monthly_conversations: 150,
     requires_formal: false,
-    features: ['Vende y confirma pagos por QR de Yape o Plin', 'Hasta 150 conversaciones al mes', 'Conciliación automática en Ventas']
+    features: ['Vende y confirma pagos por QR de Yape o Plin (sin riel bancario)', 'Hasta 150 conversaciones al mes', 'Conciliación automática en Ventas']
   },
   AGENT_STORE: {
     id: 'AGENT_STORE',
@@ -96,6 +163,7 @@ export const AGENT_PLANS: Record<AgentPlanId, AgentPlan> = {
   }
 };
 
-export const planOf = (id: unknown): Plan => (id === 'PRO' ? PLANS.PRO : PLANS.BASIC);
+export const isValidPlanId = (id: unknown): id is PlanId => id === 'FREEMIUM' || id === 'BASIC' || id === 'PRO';
+export const planOf = (id: unknown): Plan => (id === 'PRO' ? PLANS.PRO : id === 'FREEMIUM' ? PLANS.FREEMIUM : PLANS.BASIC);
 export const agentPlanOf = (id: unknown): AgentPlan => (id === 'AGENT_STORE' ? AGENT_PLANS.AGENT_STORE : AGENT_PLANS.AGENT_QR);
 export const withIgv = (cents: number) => cents + Math.ceil((cents * IGV_BPS) / 10_000);

@@ -20,6 +20,7 @@ export interface LinkRow {
   fee_bps: number;
   currency: string | null;
   concept: string | null;
+  pos_label?: string | null;
   product_id: string | null;
   quantity: number | null;
   customer_name: string | null;
@@ -169,6 +170,7 @@ export async function ownerView(l: LinkRow) {
     net_cents: link.net_cents,
     currency: link.currency ?? 'PEN',
     concept: link.concept,
+    pos_label: link.pos_label ?? null,
     status: link.status,
     expires_at: link.expires_at,
     created_at: link.created_at,

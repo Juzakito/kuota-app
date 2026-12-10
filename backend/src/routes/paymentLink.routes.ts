@@ -124,6 +124,7 @@ paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (re
   const amount = parseAmount(req.body?.amount_cents);
   if (!amount) return fail(res, 422, 'AMOUNT_INVALID', 'Ingresa un monto desde S/ 10.00.');
   const concept = cleanText(req.body?.concept, 80) ?? 'Cobro Kuota';
+  const posLabel = cleanText(req.body?.pos_label, 48);
   const productId = cleanText(req.body?.product_id, 40);
   const quantity = Number.isInteger(req.body?.quantity) && req.body.quantity > 0 && req.body.quantity <= 999 ? req.body.quantity : 1;
   const ip = clientIp(req);
@@ -140,6 +141,22 @@ paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (re
     const plan = planOf((merchant as { plan?: string }).plan);
     if (plan.max_tx_cents !== null && amount > plan.max_tx_cents) {
       return { kind: 'fail', status: 422, code: 'PLAN_LIMIT', message: `Tu plan ${plan.name} permite hasta ${formatSoles(plan.max_tx_cents)} por cobro. Cambia al plan Pro para cobrar montos mayores.` };
+    }
+    if (plan.max_daily_sales !== null) {
+      const todayLinks = (await db
+        .prepare(
+          `SELECT COUNT(*)::int AS c FROM payment_links
+           WHERE merchant_id = ? AND status NOT IN ('CANCELLED', 'EXPIRED') AND created_at >= ?`
+        )
+        .get(merchant.id, limaDayStart())) as { c?: number } | undefined;
+      if (Number(todayLinks?.c || 0) >= plan.max_daily_sales) {
+        return {
+          kind: 'fail',
+          status: 422,
+          code: 'PLAN_DAILY_LIMIT',
+          message: `Tu plan ${plan.name} permite hasta ${plan.max_daily_sales} ventas por día. Pasa a Basic o Pro para cobrar sin tope diario.`
+        };
+      }
     }
     const { problem, limits } = await checkLinkLimits(merchant, auth.deviceId, amount);
     if (problem) {
@@ -173,11 +190,11 @@ paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (re
     const status = risk.decision === 'REVIEW' ? 'ON_HOLD' : 'DRAFT';
 
     await db.prepare(`
-      INSERT INTO payment_links (id, merchant_id, token, amount_cents, fee_cents, net_cents, fee_bps, currency, concept, product_id,
+      INSERT INTO payment_links (id, merchant_id, token, amount_cents, fee_cents, net_cents, fee_bps, currency, concept, pos_label, product_id,
                                  quantity, status, expires_at, sig, device_id, risk_decision_id)
-      VALUES (@id, @merchant_id, @token, @amount_cents, @fee_cents, @net_cents, ${FEE_BPS}, @currency, @concept, @product_id,
+      VALUES (@id, @merchant_id, @token, @amount_cents, @fee_cents, @net_cents, ${FEE_BPS}, @currency, @concept, @pos_label, @product_id,
               @quantity, @status, @expires_at, @sig, @device_id, @risk_decision_id)
-    `).run({ ...fields, concept, product_id: productId, quantity, status, sig: signLink(fields), device_id: auth.deviceId, risk_decision_id: risk.id });
+    `).run({ ...fields, concept, pos_label: posLabel, product_id: productId, quantity, status, sig: signLink(fields), device_id: auth.deviceId, risk_decision_id: risk.id });
     await paymentEvent(fields.id, 'CREATED', { amount_cents: amount, risk: risk.decision, consent_id: consentId });
     if (status === 'ON_HOLD') {
       await db.prepare('INSERT INTO risk_reviews (link_id, decision_id, merchant_id, opened_at) VALUES (?, ?, ?, ?)').run(fields.id, risk.id, merchant.id, nowIso());
@@ -258,6 +275,39 @@ paymentLinkRouter.get('/overview', async (req, res) => {
     pending_48h_cents: pending48hCents,
     counts,
     items
+  });
+});
+
+// v5.8 · Puntos de venta múltiples (QRs únicos por sede/caja): desglose de cobros por pos_label.
+paymentLinkRouter.get('/pos-points', async (req, res) => {
+  const auth = req.auth!;
+  const rows = (await db
+    .prepare(
+      `SELECT COALESCE(NULLIF(trim(pos_label), ''), 'Principal') AS pos_label,
+              COUNT(*)::int AS total_links,
+              COUNT(*) FILTER (WHERE status = 'PAID')::int AS paid_count,
+              COALESCE(SUM(CASE WHEN status = 'PAID' THEN amount_cents ELSE 0 END), 0)::bigint AS paid_cents,
+              MAX(created_at) AS last_activity_at
+       FROM payment_links
+       WHERE merchant_id = ? AND status NOT IN ('CANCELLED', 'EXPIRED')
+       GROUP BY COALESCE(NULLIF(trim(pos_label), ''), 'Principal')
+       ORDER BY paid_cents DESC, total_links DESC`
+    )
+    .all(auth.merchantId)) as Array<{
+    pos_label: string;
+    total_links: number;
+    paid_count: number;
+    paid_cents: number;
+    last_activity_at: string | null;
+  }>;
+  res.json({
+    points: rows.map((r) => ({
+      pos_label: r.pos_label,
+      total_links: Number(r.total_links || 0),
+      paid_count: Number(r.paid_count || 0),
+      paid_cents: Number(r.paid_cents || 0),
+      last_activity_at: r.last_activity_at ?? null
+    }))
   });
 });
 

@@ -526,6 +526,7 @@
     booting: true,
     view: 'home',
     catalogOpen: true,
+    simpleMode: localStorage.getItem('kuota.studio.simple_mode') !== '0',
     mobileMenuOpen: false,
     loading: false,
     dirty: false,
