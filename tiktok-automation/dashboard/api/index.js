@@ -2,6 +2,7 @@
 // Lee Supabase en el servidor con la clave secreta (nunca llega al navegador) y protege la página con un login propio:
 // POST con la contraseña -> cookie HttpOnly firmada con HMAC (30 días). Cambiar DASHBOARD_PASSWORD cierra todas las sesiones.
 const crypto = require("crypto");
+const FEATURES_TRACKER = require("./features-tracker.json");
 
 const DAYS = 30;
 const same = (a, b) => {
@@ -74,8 +75,17 @@ module.exports = async (req, res) => {
   }
   if (!session(req, KEY)) return html(res, 401, LOGIN.replace("__ERROR__", ""));
 
+  // Feature Tracker JSON endpoint for Sales CRM / agents (authenticated via session cookie)
+  const reqUrl = new URL(req.url, "http://x");
+  if (reqUrl.searchParams.get("features") !== null) {
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    return res.end(JSON.stringify(FEATURES_TRACKER, null, 2));
+  }
+
   // The research is fetched one idea at a time: sending all of it on every visit would burn the free plan's egress.
-  const id = new URL(req.url, "http://x").searchParams.get("detalle");
+  const id = reqUrl.searchParams.get("detalle");
   if (id !== null) {
     const d = /^\d+$/.test(id) && await db(`id=eq.${id}&select=detalle`);
     const [row] = d && d.ok ? await d.json() : [];
@@ -101,7 +111,7 @@ module.exports = async (req, res) => {
     rows("select=*&order=fecha.desc", "metricas"), rows("select=*&order=fecha.desc&limit=60", "metricas_cuenta")]);
   const json = v => JSON.stringify(v).replace(/</g, "\\u003c"); // safe inside <script>
   const data = json(await r.json());
-  html(res, 200, PAGE.replace("__DATA__", () => data).replace("__FOTOS__", () => json(fotos)).replace("__CUENTA__", () => json(cuenta)));
+  html(res, 200, PAGE.replace("__DATA__", () => data).replace("__FOTOS__", () => json(fotos)).replace("__CUENTA__", () => json(cuenta)).replace("__FEATURES__", () => json(FEATURES_TRACKER)));
 };
 
 const LOGIN = `<!DOCTYPE html>
@@ -203,7 +213,14 @@ td.t{max-width:520px;color:var(--silver)}
 .dim{color:var(--muted)}
 .pill{display:inline-flex;align-items:center;gap:7px;padding:3px 10px;border-radius:9999px;border:1px solid var(--edge-subtle);font:400 12px/16px var(--sans);color:var(--silver);white-space:nowrap}
 .pill i{width:6px;height:6px;border-radius:50%;background:#6b6f72}
-.s-investigado i,.s-guion i{background:#e0a84f}.s-renderizado i{background:#38bdf8}.s-programado i{background:#f59e0b}.s-borrador i{background:#94a3b8}.s-redactado i{background:var(--violet)}.s-subido i,.s-publicado i{background:#3fb27f}
+.s-investigado i,.s-guion i{background:#e0a84f}.s-renderizado i{background:#38bdf8}.s-programado i,.s-enprogreso i{background:#f59e0b}.s-borrador i{background:#94a3b8}.s-redactado i,.s-planificado i{background:var(--violet)}.s-subido i,.s-publicado i,.s-produccion i{background:#3fb27f}
+.ft-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:20px}
+.ft-meta{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+.ft-actions{display:flex;flex-wrap:wrap;gap:8px}
+.ft-btn{height:38px;padding:0 14px;cursor:pointer;font:500 13px var(--sans);color:var(--silver);background:var(--glass);border:1px solid var(--edge);border-radius:12px;transition:all .15s var(--ease)}
+.ft-btn:hover,.ft-btn:focus-visible{border-color:var(--violet);color:#fff;outline:none}
+.ft-sub{display:block;margin-top:4px;font-size:12px;line-height:1.45;color:var(--muted)}
+.ft-code{font:500 12px/16px ui-monospace,SFMono-Regular,Menlo,monospace;color:#c9c2ff}
 .office-wrap{border:3px solid #1b1422;border-radius:16px;background:#131826;padding:14px;overflow:hidden;box-shadow:0 16px 40px rgba(0,0,0,.55)}
 .office-head{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:12px}
 .office-head h3{margin:0;font:600 15px/20px var(--sans);color:#fff}
@@ -278,6 +295,7 @@ footer{padding:32px 0 48px;color:var(--muted);font:400 12px/16px var(--sans)}
   <button role="tab" data-t="video" aria-selected="false">Redes</button>
   <button role="tab" data-t="equipo" aria-selected="false">Equipo</button>
   <button role="tab" data-t="oficina" aria-selected="false">Oficina 🎮</button>
+  <button role="tab" data-t="features" aria-selected="false">Features</button>
  </div>
  <div class="filters">
   <input id="q" type="search" placeholder="Buscar tema" aria-label="Buscar tema">
@@ -299,6 +317,25 @@ footer{padding:32px 0 48px;color:var(--muted);font:400 12px/16px var(--sans)}
   </div>
  </div>
 </section>
+<section id="features" aria-label="Feature Tracker oficial de Kuota" hidden>
+ <div class="ft-head">
+  <div class="ft-meta">
+   <span class="status"><i></i><span id="ftVer">Kuota v5.8.0</span></span>
+   <span class="dim" id="ftUpdated">Fuente única en Git · features-tracker.json</span>
+  </div>
+  <div class="ft-actions">
+   <div class="filters">
+    <input id="ftQ" type="search" placeholder="Buscar feature o módulo" aria-label="Buscar feature">
+    <select id="ftMod" aria-label="Módulo"></select>
+    <select id="ftEst" aria-label="Estado"></select>
+   </div>
+   <button type="button" class="ft-btn" id="ftCopy">Copiar JSON (Sales CRM)</button>
+   <button type="button" class="ft-btn" id="ftDl">Descargar JSON</button>
+  </div>
+ </div>
+ <div class="metrics" id="ftKpis" aria-label="Resumen de features"></div>
+ <div class="frame"><div class="scroll"><table><thead><tr><th>ID</th><th>Funcionalidad</th><th>Módulo</th><th>Release</th><th>Estado</th><th>Linear</th><th>Enlace</th></tr></thead><tbody id="ftRows"></tbody></table></div></div>
+</section>
 <div class="fade" aria-hidden="true"></div>
 <div class="horizon" aria-hidden="true"><svg viewBox="0 0 1232 265" preserveAspectRatio="xMidYMax meet">
  <text x="616" y="250" text-anchor="middle" font-family="Inter,system-ui,sans-serif" font-weight="700" font-size="330" letter-spacing="-18" fill="rgba(255,255,255,.05)">Kuota</text></svg></div>
@@ -308,6 +345,7 @@ footer{padding:32px 0 48px;color:var(--muted);font:400 12px/16px var(--sans)}
 <script>
 const DATA = __DATA__;
 const FOTOS = __FOTOS__, CUENTA = __CUENTA__; // TikTok history, newest first
+const FEATURES_TRACKER = __FEATURES__;
 const ORDER = {idea:["Idea","Reservada","Guion","Renderizado","Programado","Publicado"], blog:["Pendiente","Investigado","Redactado","Subido"], video:["Pendiente","Guion","Renderizado","Programado","Borrador","Publicado"]};
 const FUENTES = {noticia:"Noticia", consejo:"Consejo"};
 // An idea's state is the furthest state of the videos made from it, so nobody has to mark it twice.
@@ -574,15 +612,56 @@ $("pokeCanvas").onclick = ev => {
   $("pokeMsg").textContent = (k ? k[4] + " · Entrega: " + k[5] : "Agente CRM de Kuota sincronizado con Supabase y TikTok.");
 };
 
+function drawFeatures() {
+  const ft = FEATURES_TRACKER || { version: "5.8.0", app_version_code: 35, features: [] };
+  const all = Array.isArray(ft.features) ? ft.features : [];
+  $("ftVer").textContent = "Kuota v" + (ft.version || "5.8.0") + " · build " + (ft.app_version_code || 35);
+  $("ftUpdated").textContent = "Sincronizado en Git (features-tracker.json) · " + (ft.updated_at ? fecha(ft.updated_at) : "hoy");
+  const mods = [...new Set(all.map(x => x.module).filter(Boolean))].sort();
+  const ests = ["Producción", "En progreso", "Planificado"].filter(s => all.some(x => x.status === s));
+  if (!$("ftMod").options.length) opts($("ftMod"), "Todos los módulos", mods);
+  if (!$("ftEst").options.length) opts($("ftEst"), "Todos los estados", ests);
+  const k = [
+    ["Total features", all.length],
+    ["Producción", all.filter(x => x.status === "Producción").length],
+    ["En progreso", all.filter(x => x.status === "En progreso").length],
+    ["Planificado", all.filter(x => x.status === "Planificado").length],
+  ];
+  $("ftKpis").innerHTML = k.map(([l, n]) => '<div class="metric"><span>' + esc(l) + '</span><b>' + n + '</b></div>').join("");
+  const q = $("ftQ").value.toLowerCase(), m = $("ftMod").value, s = $("ftEst").value;
+  const xs = all.filter(x => (!m || x.module === m) && (!s || x.status === s) &&
+    (!q || (x.id + " " + x.title + " " + x.summary + " " + x.module + " " + (x.linear_id || "")).toLowerCase().includes(q)));
+  $("ftRows").innerHTML = xs.map(x => '<tr><td class="ft-code">' + esc(x.id) + '</td><td class="t">' + esc(x.title) +
+    '<span class="ft-sub">' + esc(x.summary || "") + '</span></td><td class="dim">' + esc(x.module) +
+    '</td><td class="ft-code">' + esc(x.release || "—") + '</td><td><span class="pill ' + cls(x.status) + '"><i></i>' + esc(x.status) +
+    '</span></td><td>' + (x.linear_id ? '<a class="ft-code" href="https://linear.app/juzaki/issue/' + esc(x.linear_id) + '" target="_blank" rel="noopener">' + esc(x.linear_id) + '</a>' : '<span class="dim">—</span>') +
+    '</td><td>' + link(x.url) + '</td></tr>').join("") || '<tr><td colspan="7" class="empty">Sin features con ese filtro</td></tr>';
+}
+["ftQ", "ftMod", "ftEst"].forEach(id => $(id).oninput = drawFeatures);
+$("ftCopy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(JSON.stringify(FEATURES_TRACKER, null, 2));
+    $("ftCopy").textContent = "JSON copiado ✓";
+    setTimeout(() => { $("ftCopy").textContent = "Copiar JSON (Sales CRM)"; }, 2200);
+  } catch { window.open("/?features=1", "_blank", "noopener"); }
+};
+$("ftDl").onclick = () => {
+  const blob = new Blob([JSON.stringify(FEATURES_TRACKER, null, 2)], { type: "application/json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "features-tracker.json"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+};
+
 function setup() {
-  const team = tipo === "equipo", dash = tipo === "metricas", off = tipo === "oficina";
+  const team = tipo === "equipo", dash = tipo === "metricas", off = tipo === "oficina", feat = tipo === "features";
   $("team").hidden = !team;
   $("dash").hidden = !dash;
   $("office").hidden = !off;
+  $("features").hidden = !feat;
   if (pokeRaf) { cancelAnimationFrame(pokeRaf); pokeRaf = null; }
   if (off) drawPokeOffice();
-  [document.querySelector(".filters"), $("kpis"), document.querySelector(".frame"), document.querySelector(".fade")].forEach(el => el.hidden = team || dash || off);
-  if (team || dash || off) return;
+  if (feat) drawFeatures();
+  [document.querySelector(".filters"), $("kpis"), document.querySelector(".frame"), document.querySelector(".fade")].forEach(el => el.hidden = team || dash || off || feat);
+  if (team || dash || off || feat) return;
   const xs = list();
   const estados = [...new Set([...ORDER[tipo], ...xs.map(x => x.estado)])].filter(e => xs.some(x => x.estado === e));
   opts($("pilar"), tipo === "idea" ? "Todas las fuentes" : "Todos los pilares", [...new Set(xs.map(group).filter(Boolean))].sort());
