@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-07 19:54 UTC  
+> **Generado:** 2026-12-10 03:18 UTC  
 > **Versión de la app en el código:** v4.7.0 (2026-12-03)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,10 +10,10 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **322** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 308 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **324** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 310 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **56** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **57** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **15** / **1** | n/d | |
 
 ### Endpoints por archivo de rutas
@@ -26,7 +26,7 @@
 | `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
 | `agentProtocol.routes.ts` | 20 |
-| `paymentLink.routes.ts` | 15 |
+| `paymentLink.routes.ts` | 16 |
 | `mcpOAuth.routes.ts` | 14 |
 | `onboarding.routes.ts` | 14 |
 | `dailyCloseAndPush.routes.ts` | 10 |
@@ -43,7 +43,7 @@
 | `storePage.routes.ts` | 5 |
 | `cashierPage.routes.ts` | 4 |
 | `agentMetaSignup.routes.ts` | 3 |
-| `agenticLandingPage.routes.ts` | 2 |
+| `agenticLandingPage.routes.ts` | 3 |
 | `payPage.routes.ts` | 2 |
 | `studioPage.routes.ts` | 2 |
 | `opsPage.routes.ts` | 1 |
@@ -117,12 +117,13 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `DELETE` | `/` |
 | `POST` | `/` |
 
-### `agenticLandingPage.routes.ts` (2)
+### `agenticLandingPage.routes.ts` (3)
 
 | Método | Ruta |
 | :--- | :--- |
 | `POST` | `/agentic-leads` |
 | `GET` | `/` |
+| `GET` | `/sandbox` |
 
 ### `buyer.routes.ts` (38)
 
@@ -373,7 +374,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/:code/og.svg` |
 | `GET` | `/:code` |
 
-### `paymentLink.routes.ts` (15)
+### `paymentLink.routes.ts` (16)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -383,6 +384,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/` |
 | `GET` | `/` |
 | `GET` | `/overview` |
+| `GET` | `/pos-points` |
 | `POST` | `/bulk` |
 | `GET` | `/:id/detail` |
 | `POST` | `/:id/reminders` |
