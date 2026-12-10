@@ -30,7 +30,7 @@ import { evaluateRisk } from '../security/risk.js';
 import { annulCoupon, ensureCoupon } from '../security/pay360Links.js';
 import { Pay360Error } from '../integrations/pay360.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
-import { addHours, formatSoles, limaDayStart, nowIso, parseTime } from '../security/time.js';
+import { addHours, formatSoles, limaDayStart, nowIso, parseTime, sqlTime } from '../security/time.js';
 
 export const paymentLinkRouter = Router();
 const reminderLimiter = rateLimit({ name: 'pos-reminders', windowMs: 60_000, max: 20 });
@@ -148,7 +148,7 @@ paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (re
           `SELECT COUNT(*)::int AS c FROM payment_links
            WHERE merchant_id = ? AND status NOT IN ('CANCELLED', 'EXPIRED') AND created_at >= ?`
         )
-        .get(merchant.id, limaDayStart())) as { c?: number } | undefined;
+        .get(merchant.id, sqlTime(limaDayStart()))) as { c?: number } | undefined;
       if (Number(todayLinks?.c || 0) >= plan.max_daily_sales) {
         return {
           kind: 'fail',

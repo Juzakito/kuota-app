@@ -71,7 +71,9 @@ jobs:
             echo "::error title=Falta VERCEL_TOKEN::El portal NO se publicó. Crea un token en https://vercel.com/account/tokens y guárdalo como secret VERCEL_TOKEN en GitHub (Settings > Secrets and variables > Actions)."
             exit 1
           fi
-          npx vercel "docs/auditoria-archify" --prod --yes --token="$VERCEL_TOKEN"
+          # El proyecto auditoria-archify en Vercel ya define rootDirectory=docs/auditoria-archify;
+          # desplegar desde la raíz evita la doble concatenación docs/auditoria-archify/docs/auditoria-archify.
+          npx vercel --prod --yes --token="$VERCEL_TOKEN"
 
       - name: Verify the live portal matches this commit
         if: github.ref == 'refs/heads/main'

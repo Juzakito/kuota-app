@@ -37,6 +37,9 @@
     "tsx": "^4.19.3",
     "typescript": "^7.0.2"
   },
+  "overrides": {
+    "zod": "^4.6.7"
+  },
   "engines": {
     "node": ">=22"
   }

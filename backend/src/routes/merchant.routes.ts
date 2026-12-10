@@ -14,7 +14,7 @@ import { computeScore } from '../services/scoring.service.js';
 import { rateLimit } from '../security/guards.js';
 import { clientIp } from '../security/http.js';
 import { avatarUrl } from '../security/links.js';
-import { limaDate, limaDayStart, parseTime } from '../security/time.js';
+import { limaDate, limaDayStart, parseTime, sqlTime } from '../security/time.js';
 import { getNotificationState, markSeen, parsePreferences, savePreferences, unreadCount } from './notifications.js';
 import { merchantV2Router } from './merchantV2.routes.js';
 import {
@@ -46,13 +46,13 @@ const planView = (id: unknown) => {
 
 merchantRouter.get('/plan', async (req, res) => {
   const merchant = await getMerchantProfile(req);
-  const startIso = limaDayStart();
+  const startSql = sqlTime(limaDayStart());
   const dailyRow = (await paymentsDb
     .prepare(
       `SELECT COUNT(*)::int AS c FROM payment_links
        WHERE merchant_id = ? AND status NOT IN ('CANCELLED', 'EXPIRED') AND created_at >= ?`
     )
-    .get(merchant.id, startIso)) as { c?: number } | undefined;
+    .get(merchant.id, startSql)) as { c?: number } | undefined;
   const plan = planOf(merchant.plan);
   res.json({
     ...planView(merchant.plan),
