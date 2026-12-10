@@ -1,5 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "git": {
+    "deploymentEnabled": {
+      "main": false,
+      "tiktok_video_automation": false
+    }
+  },
   "functions": {
     "api/calling.mjs": {
       "maxDuration": 30,
