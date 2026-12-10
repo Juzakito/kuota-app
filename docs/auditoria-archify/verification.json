@@ -1,13 +1,13 @@
 {
-  "generado": "2026-12-07 19:54 UTC",
+  "generado": "2026-12-10 03:18 UTC",
   "version_app": "v4.7.0",
   "fecha_version": "2026-12-03",
-  "endpoints_en_codigo": 322,
+  "endpoints_en_codigo": 324,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
     "agentProtocol.routes.ts": 20,
-    "agenticLandingPage.routes.ts": 2,
+    "agenticLandingPage.routes.ts": 3,
     "buyer.routes.ts": 38,
     "cashierPage.routes.ts": 4,
     "credit.routes.ts": 9,
@@ -22,7 +22,7 @@
     "onboarding.routes.ts": 14,
     "opsPage.routes.ts": 1,
     "payPage.routes.ts": 2,
-    "paymentLink.routes.ts": 15,
+    "paymentLink.routes.ts": 16,
     "provider.routes.ts": 25,
     "providerPayments.routes.ts": 1,
     "public.routes.ts": 5,
@@ -38,7 +38,7 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 56,
+  "migraciones": 57,
   "pruebas_backend": 15,
   "pruebas_frontend": 1,
   "hallazgos": [
