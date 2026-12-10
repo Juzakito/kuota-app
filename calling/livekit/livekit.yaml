@@ -1,0 +1,18 @@
+# Kuota CX · LiveKit WebRTC SFU Configuration (github.com/livekit/livekit)
+port: 7880
+rtc:
+  port_range_start: 50000
+  port_range_end: 50200
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+redis:
+  address: redis:6379
+keys:
+  devkey: secret_kuota_cx_livekit_32chars_min
+logging:
+  level: info
+webhook:
+  api_key: devkey
+  urls:
+    - http://host.docker.internal:3001/api/v1/calling/webhooks/livekit

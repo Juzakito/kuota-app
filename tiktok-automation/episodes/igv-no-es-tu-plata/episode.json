@@ -1,0 +1,594 @@
+{
+  "slug": "igv-no-es-tu-plata",
+  "episodeNum": 12,
+  "season": 2,
+  "title": "El IGV prestado",
+  "titleLines": [
+    "EL IGV",
+    "PRESTADO"
+  ],
+  "objetivo": "Separa el 18% de IGV el mismo día que cobras una factura para no quedarte sin liquidez frente a SUNAT.",
+  "caption": "El IGV prestado — Cobras S/ 1,180 con factura y te gastas todo… pero S/ 180 son de SUNAT. Separa tu bolsillo tributario el mismo día y evita multas con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#IGV",
+    "#SUNAT",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#NegociosPeru",
+    "#ImpuestosPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · BOLSILLO SUNAT",
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 12",
+    "headlineLines": [
+      "EL IGV",
+      "PRESTADO"
+    ],
+    "badge": "S/ 180 DE CADA S/ 1,180 SON SUNAT",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "SEPARA TU IGV HOY · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/igv-no-es-tu-plata.md",
+  "fuente": "consejos-financieros/2026-12-08.md#12",
+  "duration": 66.09,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 1.9,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "sunat",
+        "prop": "sunat_alert",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.9,
+      "t1": 8.55,
+      "kind": "counter_two",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "sunat_alert",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 8.55,
+      "t1": 11.87,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 11.87,
+      "t1": 18.09,
+      "kind": "pepe_carla",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 18.09,
+      "t1": 22.11,
+      "kind": "rocki_explode",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 22.11,
+      "t1": 23.61,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "sunat_alert"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 23.61,
+      "t1": 25.11,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "price_tag_trap"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 25.11,
+      "t1": 26.61,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 26.61,
+      "t1": 28.34,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 28.34,
+      "t1": 30.27,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 30.27,
+      "t1": 32.87,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "FONDO PARA SUNAT",
+        "from": 1440,
+        "to": 0,
+        "total": 1440
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 32.87,
+      "t1": 36.27,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 36.27,
+      "t1": 40.14,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 40.14,
+      "t1": 42.74,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 42.74,
+      "t1": 45.54,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 45.54,
+      "t1": 51.19,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "FACTURA S/ 1,180 COBRADA",
+          "leftLabel": "TU VENTA: S/ 1,000",
+          "leftFrac": 0.82,
+          "rightShort": "S/ 180",
+          "rightLabel": "SEPARA EL IGV EL MISMO DÍA"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 51.19,
+      "t1": 54.79,
+      "kind": "temptation",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "sunat"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 54.79,
+      "t1": 56.19,
+      "kind": "time_skip",
+      "world": "importadora_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 56.19,
+      "t1": 59.39,
+      "kind": "counter_two",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 59.39,
+      "t1": 61.59,
+      "kind": "phone_insert",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 61.59,
+      "t1": 66.09,
+      "kind": "title_card",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 1.98,
+    "l02": 4.757,
+    "l03": 8.63,
+    "l04": 11.95,
+    "l05": 14.284,
+    "l06": 15.866,
+    "l07": 18.17,
+    "l08": 22.19,
+    "l09": 23.69,
+    "l10": 25.19,
+    "l11": 26.69,
+    "l12": 28.42,
+    "l13": 32.95,
+    "l14": 36.35,
+    "l15": 40.22,
+    "l16": 42.82,
+    "l17": 45.62,
+    "l18": 51.27,
+    "l19": 56.27,
+    "l20": 59.47,
+    "l21": 61.67
+  },
+  "wipes": [
+    [
+      18.09,
+      0.16
+    ],
+    [
+      22.11,
+      0.14
+    ],
+    [
+      30.27,
+      0.16
+    ],
+    [
+      32.87,
+      0.16
+    ],
+    [
+      45.54,
+      0.18
+    ],
+    [
+      51.19,
+      0.16
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 22.16,
+      "t1": 23.61,
+      "title": "FACTURA S/ 1,180",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 23.66,
+      "t1": 25.11,
+      "title": "GASTAS TODO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 25.16,
+      "t1": 26.61,
+      "title": "LLEGA EL 15",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 26.668,
+      "t1": 28.34,
+      "title": "MULTA SUNAT",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 28.394,
+      "t1": 30.27,
+      "title": "PATO CONTADOR",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 42.84,
+      "t1": 45.44,
+      "title": "MUNDO KUOTA",
+      "sub": "T2 EPISODIO 12",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 45.641,
+      "t1": 50.988,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.8,
+      "text": "COBRAS S/ 1,180 · S/ 180 SON SUNAT",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 8.678,
+      "t1": 11.742,
+      "text": "META: CERO MULTAS SUNAT",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 36.384,
+      "t1": 39.912,
+      "text": "EL IGV NO ES TU GANANCIA",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 51.39,
+      "t1": 54.59,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 56.39,
+      "t1": 59.19,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 59.49,
+      "t1": 61.39,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.209
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 8.55,
+      "t1": 18.09
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.11,
+      "t1": 30.27
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 32.87,
+      "t1": 36.27
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 40.14,
+      "t1": 42.74
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 45.54,
+      "t1": 51.19
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 51.19,
+      "t1": 54.79
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 56.19,
+      "t1": 66.09,
+      "hit": 61.59
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.519
+    },
+    {
+      "type": "blip",
+      "t": 8.678
+    },
+    {
+      "type": "kraa",
+      "t": 18.32
+    },
+    {
+      "type": "clothesBoom",
+      "t": 18.492
+    },
+    {
+      "type": "sadTrombone",
+      "t": 30.42
+    },
+    {
+      "type": "drop",
+      "t": 40.54
+    },
+    {
+      "type": "portalOpen",
+      "t": 42.94
+    },
+    {
+      "type": "calcKeys",
+      "t": 45.843
+    },
+    {
+      "type": "lock",
+      "t": 50.585
+    },
+    {
+      "type": "ding",
+      "t": 53.99
+    },
+    {
+      "type": "whoosh",
+      "t": 54.89
+    },
+    {
+      "type": "dingGold",
+      "t": 56.39
+    },
+    {
+      "type": "cashRegister",
+      "t": 59.59
+    },
+    {
+      "type": "slam",
+      "t": 61.646
+    },
+    {
+      "type": "slam",
+      "t": 62.096,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    18.09,
+    22.11,
+    23.61,
+    25.11,
+    26.61,
+    28.34,
+    30.27,
+    32.87,
+    45.54,
+    51.19,
+    54.79,
+    56.19,
+    61.59
+  ]
+}

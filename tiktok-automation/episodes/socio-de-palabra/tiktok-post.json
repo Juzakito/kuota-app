@@ -1,0 +1,35 @@
+{
+  "slug": "socio-de-palabra",
+  "episodeNum": 16,
+  "season": 2,
+  "title": "El socio de palabra",
+  "caption": "El socio de palabra — Poner S/ 10,000 con un amigo \"de confianza\" sin acuerdo escrito de roles y sueldos rompe el negocio y la amistad. Firma estas 4 reglas antes de empezar.",
+  "hashtags": [
+    "#Kuota",
+    "#Socios",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#EmpresaPeru",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 16",
+    "headlineLines": [
+      "EL SOCIO",
+      "DE PALABRA"
+    ],
+    "badge": "S/ 10,000 SIN ACUERDO ❌",
+    "badgeBg": "#d62839",
+    "prop": "tcea_contract",
+    "subtitle": "4 REGLAS POR ESCRITO · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#16",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\socio-de-palabra\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

@@ -1,0 +1,9 @@
+# Kuota TikTok Automation — Python 3.12 toolchain
+# Core audio/video synthesis, lip-sync, contact sheets, and growth-agents Excel/Supabase scripts
+numpy>=1.26
+scipy>=1.13
+soundfile>=0.12
+soxr>=0.5
+pillow>=10.4
+edge-tts>=7.0
+openpyxl>=3.1

@@ -1,0 +1,34 @@
+{
+  "slug": "tope-rus-yape-sunat",
+  "title": "El Yape invisible",
+  "caption": "El Yape invisible — Creer que 'Yape y Plin no cuentan para el tope del Nuevo RUS' puede traerte multas al buzón SOL. Lleva tu control semanal en soles con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#SUNAT",
+    "#NuevoRUS",
+    "#YapePlin",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#MYPESPeru",
+    "#NegociosPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 74.17,
+  "coverSec": 72.17,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 7 SUNAT",
+    "headlineLines": [
+      "EL YAPE",
+      "INVISIBLE"
+    ],
+    "badge": "TOPE RUS: S/ 8,000 / MES",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "CONTROLA TUS VENTAS · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\tope-rus-yape-sunat\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

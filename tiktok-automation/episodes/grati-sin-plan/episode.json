@@ -1,0 +1,594 @@
+{
+  "slug": "grati-sin-plan",
+  "episodeNum": 13,
+  "season": 2,
+  "title": "La grati voladora",
+  "titleLines": [
+    "LA GRATI",
+    "VOLADORA"
+  ],
+  "objetivo": "Divide tu gratificación o bono de campaña el mismo día con la regla 50/30/20 para no quedarte en cero en 7 días.",
+  "caption": "La grati voladora — Te caen S/ 2,500 de grati o campaña y en 7 días queda S/ 0. Aplica la regla 50/30/20 el mismo día y haz que tu plata rinda con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#Gratificacion",
+    "#FinanzasPersonales",
+    "#AhorroPeru",
+    "#Regla503020",
+    "#EducacionFinanciera",
+    "#FinanzasPeru",
+    "#Peru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · REGLA 50/30/20",
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 13",
+    "headlineLines": [
+      "LA GRATI",
+      "VOLADORA"
+    ],
+    "badge": "S/ 2,500 EN 7 DÍAS → S/ 0",
+    "badgeBg": "#d62839",
+    "prop": "timer_48h",
+    "subtitle": "REGLA 50 / 30 / 20 · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/grati-sin-plan.md",
+  "fuente": "consejos-financieros/2026-12-08.md#13",
+  "duration": 66.49,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 1.9,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "flash_sale",
+        "prop": "timer_48h",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.9,
+      "t1": 7.83,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "timer_48h",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 7.83,
+      "t1": 11.0,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 11.0,
+      "t1": 18.01,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 18.01,
+      "t1": 22.32,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 22.32,
+      "t1": 23.82,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "timer_48h"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 23.82,
+      "t1": 25.32,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 25.32,
+      "t1": 26.87,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "price_tag_trap"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 26.87,
+      "t1": 28.51,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 28.51,
+      "t1": 30.79,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 30.79,
+      "t1": 33.39,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "SALDO DE TU GRATI",
+        "from": 2500,
+        "to": 0,
+        "total": 2500
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 33.39,
+      "t1": 36.79,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 36.79,
+      "t1": 40.59,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 40.59,
+      "t1": 43.19,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 43.19,
+      "t1": 45.99,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 45.99,
+      "t1": 51.59,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "GRATI / CAMPAÑA S/ 2,500",
+          "leftLabel": "DEUDA Y FONDO: S/ 1,250",
+          "leftFrac": 0.5,
+          "rightShort": "S/ 500",
+          "rightLabel": "50/30/20: DISFRUTAS SIN QUEBRAR"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 51.59,
+      "t1": 55.19,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "flash_sale"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 55.19,
+      "t1": 56.59,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 56.59,
+      "t1": 59.79,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 59.79,
+      "t1": 61.99,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 61.99,
+      "t1": 66.49,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 1.98,
+    "l02": 4.111,
+    "l03": 7.91,
+    "l04": 11.08,
+    "l05": 13.069,
+    "l06": 15.704,
+    "l07": 18.09,
+    "l08": 22.4,
+    "l09": 23.9,
+    "l10": 25.4,
+    "l11": 26.95,
+    "l12": 28.59,
+    "l13": 33.47,
+    "l14": 36.87,
+    "l15": 40.67,
+    "l16": 43.27,
+    "l17": 46.07,
+    "l18": 51.67,
+    "l19": 56.67,
+    "l20": 59.87,
+    "l21": 62.07
+  },
+  "wipes": [
+    [
+      18.01,
+      0.16
+    ],
+    [
+      22.32,
+      0.14
+    ],
+    [
+      30.79,
+      0.16
+    ],
+    [
+      33.39,
+      0.16
+    ],
+    [
+      45.99,
+      0.18
+    ],
+    [
+      51.59,
+      0.16
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 22.37,
+      "t1": 23.82,
+      "title": "CAYÓ LA GRATI",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 23.87,
+      "t1": 25.32,
+      "title": "ZAPATILLAS HOY",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 25.372,
+      "t1": 26.87,
+      "title": "CENA Y SALIDA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 26.925,
+      "t1": 28.51,
+      "title": "DÍA 7 EN CERO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 28.573,
+      "t1": 30.79,
+      "title": "PATO VIP",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 43.29,
+      "t1": 45.89,
+      "title": "MUNDO KUOTA",
+      "sub": "T2 EPISODIO 13",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 46.09,
+      "t1": 51.39,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.8,
+      "text": "GRATI S/ 2,500 → 7 DÍAS → S/ 0 ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 7.952,
+      "t1": 10.878,
+      "text": "META: QUE LA GRATI SÍ RINDA",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 36.902,
+      "t1": 40.366,
+      "text": "50 % DEUDA · 30 % META · 20 % GUSTO",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 51.79,
+      "t1": 54.99,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 56.79,
+      "t1": 59.59,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 59.89,
+      "t1": 61.79,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.176
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 7.83,
+      "t1": 18.01
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.32,
+      "t1": 30.79
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 33.39,
+      "t1": 36.79
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 40.59,
+      "t1": 43.19
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 45.99,
+      "t1": 51.59
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 51.59,
+      "t1": 55.19
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 56.59,
+      "t1": 66.49,
+      "hit": 61.99
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.452
+    },
+    {
+      "type": "blip",
+      "t": 7.952
+    },
+    {
+      "type": "kraa",
+      "t": 18.256
+    },
+    {
+      "type": "clothesBoom",
+      "t": 18.441
+    },
+    {
+      "type": "sadTrombone",
+      "t": 30.94
+    },
+    {
+      "type": "drop",
+      "t": 40.99
+    },
+    {
+      "type": "portalOpen",
+      "t": 43.39
+    },
+    {
+      "type": "calcKeys",
+      "t": 46.29
+    },
+    {
+      "type": "lock",
+      "t": 50.99
+    },
+    {
+      "type": "ding",
+      "t": 54.39
+    },
+    {
+      "type": "whoosh",
+      "t": 55.29
+    },
+    {
+      "type": "dingGold",
+      "t": 56.79
+    },
+    {
+      "type": "cashRegister",
+      "t": 59.99
+    },
+    {
+      "type": "slam",
+      "t": 62.046
+    },
+    {
+      "type": "slam",
+      "t": 62.496,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    18.01,
+    22.32,
+    23.82,
+    25.32,
+    26.87,
+    28.51,
+    30.79,
+    33.39,
+    45.99,
+    51.59,
+    55.19,
+    56.59,
+    61.99
+  ]
+}

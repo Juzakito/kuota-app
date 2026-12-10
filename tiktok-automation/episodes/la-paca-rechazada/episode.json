@@ -1,0 +1,820 @@
+{
+  "slug": "la-paca-rechazada",
+  "title": "La paca rechazada",
+  "titleLines": [
+    "LA PACA",
+    "RECHAZADA"
+  ],
+  "objetivo": "Separa el costo de reponer mercadería antes de gastar un sol.",
+  "cta": "DESCARGA KUOTA · ORDENA TU PLATA",
+  "sourceScript": "Videos_redes/Guiones/la-paca-rechazada.md",
+  "duration": 88.42,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0,
+      "t1": 1.5,
+      "kind": "pos_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "posState": "red",
+        "posLabel": "RECHAZADA",
+        "shake": 8,
+        "zoom0": 1.85,
+        "zoom1": 2.25
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.5,
+      "t1": 5.55,
+      "kind": "counter_two",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "posState": "red",
+        "posLabel": "RECHAZADA",
+        "shoulderPaca": true,
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 5.55,
+      "t1": 8.05,
+      "kind": "pos_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "posState": "green",
+        "posLabel": "S/ 1.00 OK",
+        "cardSwipe": true,
+        "zoom0": 1.8,
+        "zoom1": 2.1
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 8.05,
+      "t1": 9.55,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s05",
+      "t0": 9.55,
+      "t1": 13.13,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "hugPaca": true,
+        "zoom": 1.72,
+        "lid": 0.42
+      }
+    },
+    {
+      "id": "s06",
+      "t0": 13.13,
+      "t1": 16.63,
+      "kind": "carla_trip",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s07",
+      "t0": 16.63,
+      "t1": 21.45,
+      "kind": "pepe_carla",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s08",
+      "t0": 21.45,
+      "t1": 22.95,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.52,
+        "brow": -0.35
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 22.95,
+      "t1": 25.95,
+      "kind": "rocki_explode",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s10",
+      "t0": 25.95,
+      "t1": 28.45,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "point": true,
+        "jeanOnCrest": true,
+        "scream": true
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 28.45,
+      "t1": 31.95,
+      "kind": "flashback_two",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "prop": "jeans_tower"
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 31.95,
+      "t1": 34.95,
+      "kind": "flashback_two",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "prop": "casacas_tower"
+      }
+    },
+    {
+      "id": "s13a",
+      "t0": 34.95,
+      "t1": 35.65,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "flashback",
+      "params": {
+        "prop": "lentes3d"
+      }
+    },
+    {
+      "id": "s13b",
+      "t0": 35.65,
+      "t1": 36.35,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "flashback",
+      "params": {
+        "prop": "paraguas"
+      }
+    },
+    {
+      "id": "s13c",
+      "t0": 36.35,
+      "t1": 37.05,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "flashback",
+      "params": {
+        "prop": "gorros"
+      }
+    },
+    {
+      "id": "s13d",
+      "t0": 37.05,
+      "t1": 37.75,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "flashback",
+      "params": {
+        "prop": "maniqui"
+      }
+    },
+    {
+      "id": "s13e",
+      "t0": 37.75,
+      "t1": 38.45,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "flashback",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 38.45,
+      "t1": 40.45,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "VENDIDOS",
+        "from": 100,
+        "to": 5,
+        "total": 100
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 40.45,
+      "t1": 44.56,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "fanJean": true,
+        "sweat": true,
+        "shake": 10,
+        "scream": true,
+        "nerv": 0.7
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 44.56,
+      "t1": 47.56,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "lookAway": true,
+        "touchChain": true
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 47.56,
+      "t1": 50.98,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "calm": true,
+        "zoom": 1.9
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 50.98,
+      "t1": 53.48,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 53.48,
+      "t1": 55.98,
+      "kind": "pos_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "posState": "portal",
+        "posLabel": "PORTAL!",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.35,
+        "zoom1": 1.65
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 55.98,
+      "t1": 62.66,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": false
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 62.66,
+      "t1": 67.88,
+      "kind": "rocki_cu",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "punchCount": 3,
+        "scream": true,
+        "zoom": 1.48,
+        "fallingNums": [
+          {
+            "text": "S/ 800 / DÍA",
+            "x": 740,
+            "y": 290,
+            "delay": 0.25,
+            "bg": "#1A3BB0",
+            "rot": -0.04
+          },
+          {
+            "text": "S/ 5,600 / SEM",
+            "x": 1120,
+            "y": 390,
+            "delay": 1.15,
+            "bg": "#f2541b",
+            "rot": 0.03
+          },
+          {
+            "text": "INTOCABLE",
+            "x": 960,
+            "y": 495,
+            "delay": 2.05,
+            "bg": "#ff334b",
+            "rot": -0.02
+          }
+        ]
+      }
+    },
+    {
+      "id": "s22",
+      "t0": 67.88,
+      "t1": 70.88,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true
+      }
+    },
+    {
+      "id": "s23",
+      "t0": 70.88,
+      "t1": 73.46,
+      "kind": "temptation",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s24",
+      "t0": 73.46,
+      "t1": 74.56,
+      "kind": "time_skip",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s25",
+      "t0": 74.56,
+      "t1": 80.82,
+      "kind": "counter_two",
+      "world": "importadora_warm",
+      "amb": "importadora_warm",
+      "params": {
+        "posState": "green",
+        "posLabel": "APROBADA",
+        "warm": true,
+        "shades": true,
+        "shoulderPaca": false
+      }
+    },
+    {
+      "id": "s26",
+      "t0": 80.82,
+      "t1": 83.62,
+      "kind": "street_finale",
+      "world": "calle",
+      "amb": "calle",
+      "params": {}
+    },
+    {
+      "id": "s27",
+      "t0": 83.62,
+      "t1": 88.42,
+      "kind": "title_card",
+      "world": "importadora_warm",
+      "amb": "calle",
+      "params": {}
+    }
+  ],
+  "vo": {
+    "l01": 1.58,
+    "l02": 3.643,
+    "l03": 5.63,
+    "l04": 9.63,
+    "l05": 13.21,
+    "l06": 16.71,
+    "l07": 20.357,
+    "l08": 21.53,
+    "l09": 23.03,
+    "l10": 26.03,
+    "l11": 28.53,
+    "l12": 30.176,
+    "l13": 32.03,
+    "l14": 33.418,
+    "l15a": 35.03,
+    "l15b": 35.73,
+    "l15c": 36.43,
+    "l15d": 37.13,
+    "l15e": 37.83,
+    "l16": 40.53,
+    "l17": 44.64,
+    "l18": 47.64,
+    "l19": 51.06,
+    "l20": 53.56,
+    "l21": 56.06,
+    "l22": 62.74,
+    "l23": 67.96,
+    "l24": 70.96,
+    "l25": 72.558,
+    "l26": 74.64,
+    "l27": 77.711,
+    "l28": 79.675,
+    "l29": 80.9,
+    "l30": 83.7
+  },
+  "wipes": [
+    [
+      28.45,
+      0.2
+    ],
+    [
+      31.95,
+      0.16
+    ],
+    [
+      38.45,
+      0.18
+    ],
+    [
+      40.45,
+      0.18
+    ],
+    [
+      55.98,
+      0.22
+    ],
+    [
+      70.88,
+      0.2
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 26.15,
+      "t1": 28.35,
+      "title": "DESCUENTAZO.exe",
+      "sub": "LA SEMANA PASADA",
+      "bg": "#5a3a2a",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 28.6,
+      "t1": 31.85,
+      "title": "MUNDO 1: 100 JEANS",
+      "sub": "PRECIO DE AMIGO",
+      "bg": "#5a3a2a",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 32.1,
+      "t1": 34.85,
+      "title": "MUNDO 2: 50 CASACAS",
+      "sub": "OFERTA DE INVIERNO",
+      "bg": "#5a3a2a",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 34.97,
+      "t1": 35.63,
+      "title": "LENTES 3D",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#b8f03c"
+    },
+    {
+      "t0": 35.67,
+      "t1": 36.33,
+      "title": "PARAGUAS",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 36.37,
+      "t1": 37.03,
+      "title": "GORROS",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ff70a6"
+    },
+    {
+      "t0": 37.07,
+      "t1": 37.73,
+      "title": "MANIQUÍ",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#6fffe9"
+    },
+    {
+      "t0": 37.77,
+      "t1": 38.43,
+      "title": "PATO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffd60a"
+    },
+    {
+      "t0": 56.266,
+      "t1": 70.78,
+      "title": "MUNDO 3: TU SEMANA",
+      "sub": "CALCULADORA REAL",
+      "bg": "#1c5e3a",
+      "fg": "#f1dfb5"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.45,
+      "text": "X RECHAZADA",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 6,
+      "t1": 7.95,
+      "text": "APROBADA · S/ 1.00",
+      "bg": "#1f9a52",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 9.848,
+      "t1": 12.891,
+      "text": "META: REPONER",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 40.861,
+      "t1": 44.286,
+      "text": "VERANO: 34 °C",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 47.97,
+      "t1": 50.706,
+      "text": "SALDO: S/ 0.00",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 56.934,
+      "t1": 62.278,
+      "text": "20 x S/ 40 = S/ 800/DÍA",
+      "bg": "#1A3BB0",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 65.046,
+      "t1": 67.731,
+      "text": "S/ 5,600 = INTOCABLE",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 68.78,
+      "t1": 70.78,
+      "text": "GANANCIA REAL: S/ 1,400",
+      "bg": "#1f9a52",
+      "fg": "#ffe066",
+      "big": true
+    },
+    {
+      "t0": 75.082,
+      "t1": 80.124,
+      "text": "APROBADA · 4 PACAS",
+      "bg": "#1f9a52",
+      "fg": "#ffffff"
+    }
+  ],
+  "cues": [
+    {
+      "name": "hook_surf",
+      "kind": "surf_sting",
+      "t0": 0,
+      "t1": 1.5,
+      "gain": 1
+    },
+    {
+      "name": "main_theme",
+      "kind": "theme",
+      "t0": 9.55,
+      "t1": 21.129,
+      "gain": 0.95
+    },
+    {
+      "name": "polka_m1",
+      "kind": "polka",
+      "t0": 28.45,
+      "t1": 31.95,
+      "gain": 1.05
+    },
+    {
+      "name": "toy_m2",
+      "kind": "toypiano",
+      "t0": 31.95,
+      "t1": 34.95,
+      "gain": 1.1
+    },
+    {
+      "name": "rafaga_cue",
+      "kind": "montage",
+      "t0": 34.95,
+      "t1": 38.45,
+      "gain": 1.05,
+      "hits": [
+        34.95,
+        35.65,
+        36.35,
+        37.05,
+        37.75
+      ]
+    },
+    {
+      "name": "panic_34c",
+      "kind": "tremolo",
+      "t0": 40.45,
+      "t1": 44.56,
+      "gain": 1.05
+    },
+    {
+      "name": "dead_air",
+      "kind": "silence",
+      "t0": 47.51,
+      "t1": 53.53
+    },
+    {
+      "name": "calc_funk",
+      "kind": "calculator",
+      "t0": 55.98,
+      "t1": 70.88,
+      "gain": 0.95
+    },
+    {
+      "name": "final_theme",
+      "kind": "finale",
+      "t0": 74.56,
+      "t1": 88.42,
+      "gain": 1.05,
+      "hit": 83.62
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.06
+    },
+    {
+      "type": "chain",
+      "t": 3.39
+    },
+    {
+      "type": "ding",
+      "t": 6.4
+    },
+    {
+      "type": "blip",
+      "t": 8.25
+    },
+    {
+      "type": "trip",
+      "t": 14.23
+    },
+    {
+      "type": "crickets",
+      "t": 21.5
+    },
+    {
+      "type": "clothesBoom",
+      "t": 23.4
+    },
+    {
+      "type": "kraa",
+      "t": 23.45
+    },
+    {
+      "type": "whoosh",
+      "t": 28.1
+    },
+    {
+      "type": "sadTrombone",
+      "t": 38.55
+    },
+    {
+      "type": "drop",
+      "t": 51.63
+    },
+    {
+      "type": "portalOpen",
+      "t": 53.93
+    },
+    {
+      "type": "calcKeys",
+      "t": 56.648
+    },
+    {
+      "type": "punch",
+      "t": 63.033
+    },
+    {
+      "type": "punch",
+      "t": 64.375
+    },
+    {
+      "type": "punch",
+      "t": 65.717
+    },
+    {
+      "type": "lock",
+      "t": 66.239
+    },
+    {
+      "type": "cashRegister",
+      "t": 68.88
+    },
+    {
+      "type": "scratch",
+      "t": 71.977
+    },
+    {
+      "type": "whoosh",
+      "t": 73.51
+    },
+    {
+      "type": "dingGold",
+      "t": 74.908
+    },
+    {
+      "type": "motor",
+      "t": 80.87
+    },
+    {
+      "type": "kraa",
+      "t": 81.42
+    },
+    {
+      "type": "slam",
+      "t": 83.62
+    },
+    {
+      "type": "slam",
+      "t": 84,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    21.45,
+    28.45,
+    31.95,
+    34.95,
+    35.65,
+    36.35,
+    37.05,
+    37.75,
+    38.45,
+    40.45,
+    50.98,
+    55.98,
+    70.88,
+    73.46,
+    74.56,
+    83.62
+  ],
+  "cover": {
+    "headlineLines": [
+      "LA PACA",
+      "RECHAZADA"
+    ],
+    "badge": "S/ 5,600 INTOCABLE",
+    "eyebrow": "KUOTA · FINANZAS MYPE",
+    "subtitle": "PEPE · CARLA · ROCKI"
+  }
+}

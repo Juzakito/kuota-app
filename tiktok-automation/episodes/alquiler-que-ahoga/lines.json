@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Esta esquina en avenida está solo tres mil quinientos al mes.",
+    "say": "Esta esquina en avenida está solo tres mil quinientos al mes."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "¡Qué fachón! Se paga sola con la gente que pasa.",
+    "say": "¡Qué fachón! Se paga sola con la gente que pasa."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero un local que me haga ganar, no sufrir fin de mes.",
+    "say": "Quiero un local que me haga ganar, no sufrir fin de mes."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Cuánto vendes al mes? Nueve mil soles.",
+    "say": "¿Cuánto vendes al mes? Nueve mil soles."
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Nueve mil es más que tres mil quinientos, sobra.",
+    "say": "Nueve mil es más que tres mil quinientos, sobra."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Estás dando el treinta y nueve por ciento solo en alquiler.",
+    "say": "Estás dando el treinta y nueve por ciento solo en alquiler."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Trabajas veintiséis días solo para pagarle al dueño!",
+    "say": "¡Kraa! ¡Pepe! ¡Trabajas veintiséis días solo para pagarle al dueño!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Alquiler gigante!",
+    "say": "¡Alquiler gigante!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Luz comercial cara!",
+    "say": "¡Luz comercial cara!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Cero plata para stock!",
+    "say": "¡Cero plata para stock!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Local lindo pero en rojo!",
+    "say": "¡Local lindo pero en rojo!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Pero tiene vitrina para el pato.",
+    "say": "Pero tiene vitrina para el pato."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Si me mudo a una calle interna, nadie entra.",
+    "say": "Si me mudo a una calle interna, nadie entra."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Un alquiler mayor al quince por ciento de tus ventas mata tu margen cada mes.",
+    "say": "Un alquiler mayor al quince por ciento de tus ventas mata tu margen cada mes."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cuál es el tope sano de alquiler?",
+    "say": "¿Cuál es el tope sano de alquiler?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Entre diez y quince por ciento de tus ventas!",
+    "say": "¡Entre diez y quince por ciento de tus ventas!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "O negocias mejor renta o subes ventas con pedidos por WhatsApp y delivery antes de firmar otro año.",
+    "say": "O negocias mejor renta o subes ventas con pedidos por whats app y delivery antes de firmar otro año."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Renegocio renta y activo ventas por WhatsApp hoy.",
+    "say": "Renegocio renta y activo ventas por whats app hoy."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Alquiler en doce por ciento y caja libre cada mes.",
+    "say": "Alquiler en doce por ciento y caja libre cada mes."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Ahora el local trabaja para ti.",
+    "say": "Ahora el local trabaja para ti."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Mide tus gastos fijos al día con Kuota!",
+    "say": "¡Kraaa! ¡Mide tus gastos fijos al día con Kuota!"
+  }
+]

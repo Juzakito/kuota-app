@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Pepe, ya te transferí los mil ciento ochenta de la factura.",
+    "say": "Pepe, ya te transferí los mil ciento ochenta de la factura."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "¡Genial! Hoy pago la fiesta y renuevo celular.",
+    "say": "¡Genial! Hoy pago la fiesta y renuevo celular."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero crecer formal sin llevarme sustos con impuestos.",
+    "say": "Quiero crecer formal sin llevarme sustos con impuestos."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Ya separaste los ciento ochenta soles del IGV?",
+    "say": "¿Ya separaste los ciento ochenta soles del i ge ve?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Eso lo veo a fin de mes.",
+    "say": "Eso lo veo a fin de mes."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "El quince vence SUNAT y tu cuenta está en cero.",
+    "say": "El quince vence sunat y tu cuenta está en cero."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Te estás gastando la plata de SUNAT!",
+    "say": "¡Kraa! ¡Pepe! ¡Te estás gastando la plata de sunat!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Cobras mil ciento ochenta!",
+    "say": "¡Cobras mil ciento ochenta!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Crees que todo es tuyo!",
+    "say": "¡Crees que todo es tuyo!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Llega el quince del mes!",
+    "say": "¡Llega el quince del mes!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Intereses moratorios y multa!",
+    "say": "¡Intereses moratorios y multa!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "El pato dijo que prescribía.",
+    "say": "El pato dijo que prescribía."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Si entró a mi banco, es mi plata.",
+    "say": "Si entró a mi banco, es mi plata."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Solo eres recaudador del IGV: esos ciento ochenta nunca fueron tuyos.",
+    "say": "Solo eres recaudador del i ge ve: esos ciento ochenta nunca fueron tuyos."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cómo evito quedarme seco el quince?",
+    "say": "¿Cómo evito quedarme seco el quince?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Mueve tu IGV a un bolsillo aparte el mismo día!",
+    "say": "¡Mueve tu i ge ve a un bolsillo aparte el mismo día!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Factura cobrada, dieciocho por ciento separado al toque. Así declaras en dos clics y sin estrés.",
+    "say": "Factura cobrada, dieciocho por ciento separado al toque. Así declaras en dos clics y sin estrés."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Ciento ochenta al bolsillo SUNAT hoy mismo.",
+    "say": "Ciento ochenta al bolsillo sunat hoy mismo."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Declaración pagada puntual y cero multas.",
+    "say": "Declaración pagada puntual y cero multas."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Al fin duermes tranquilo.",
+    "say": "Al fin duermes tranquilo."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Separa tus impuestos al toque con Kuota!",
+    "say": "¡Kraaa! ¡Separa tus impuestos al toque con Kuota!"
+  }
+]

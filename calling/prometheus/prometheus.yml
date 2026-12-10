@@ -1,0 +1,15 @@
+global:
+  scrape_interval: 10s
+  evaluation_interval: 10s
+
+scrape_configs:
+  - job_name: 'kuota-cx-calling'
+    metrics_path: '/api/v1/calling/metrics'
+    authorization:
+      type: Bearer
+      credentials: 'kuota_cx_prom_local_token_32chars_ok'
+    static_configs:
+      - targets: ['host.docker.internal:3001']
+        labels:
+          service: 'kuota-cx'
+          region: 'pe-lima'

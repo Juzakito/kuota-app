@@ -1,0 +1,594 @@
+{
+  "slug": "alquiler-que-ahoga",
+  "episodeNum": 17,
+  "season": 2,
+  "title": "El local vacío",
+  "titleLines": [
+    "EL LOCAL",
+    "VACÍO"
+  ],
+  "objetivo": "Mantén el alquiler de tu local debajo del 10% a 15% de tus ventas mensuales para que los gastos fijos no ahoguen tu negocio.",
+  "caption": "El local vacío — Si pagas S/ 3,500 de alquiler y vendes S/ 9,000, el 39 % de tus ventas se va solo en paredes. Regla sana: tu alquiler nunca debe pasar del 15 %.",
+  "hashtags": [
+    "#Kuota",
+    "#AlquilerComercial",
+    "#GastosFijos",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#NegociosPeru",
+    "#BodegaPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · CONTROLA FIJOS",
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 17",
+    "headlineLines": [
+      "EL LOCAL",
+      "VACÍO"
+    ],
+    "badge": "ALQUILER > 15 % = ALERTA",
+    "badgeBg": "#d62839",
+    "prop": "price_tag_trap",
+    "subtitle": "REGLA DEL 10-15 % · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/alquiler-que-ahoga.md",
+  "fuente": "consejos-financieros/2026-12-08.md#17",
+  "duration": 60,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0,
+      "t1": 1.9,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "price_trap",
+        "prop": "price_tag_trap",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.9,
+      "t1": 6.2,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "price_tag_trap",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 6.2,
+      "t1": 8.8,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 8.8,
+      "t1": 14.5,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 14.5,
+      "t1": 18,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 18,
+      "t1": 19.5,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "price_tag_trap"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 19.5,
+      "t1": 21,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 21,
+      "t1": 22.5,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 22.5,
+      "t1": 24,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "casacas_tower"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 24,
+      "t1": 25.8,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 25.8,
+      "t1": 28.4,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "DÍAS TRABAJANDO PARA EL LOCAL",
+        "from": 26,
+        "to": 4,
+        "total": 30
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 28.4,
+      "t1": 31.8,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 31.8,
+      "t1": 35.2,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 35.2,
+      "t1": 37.8,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 37.8,
+      "t1": 40.6,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 40.6,
+      "t1": 46.2,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "PESO DEL ALQUILER SOBRE VENTAS",
+          "leftLabel": "HOY: 39 % TE AHOGA",
+          "leftFrac": 0.85,
+          "rightShort": "≤ 15 %",
+          "rightLabel": "RENEGOCIA O VENDE POR WHATSAPP"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 46.2,
+      "t1": 49.8,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "price_trap"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 49.8,
+      "t1": 51.2,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 51.2,
+      "t1": 54.4,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 54.4,
+      "t1": 56.6,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 56.6,
+      "t1": 60.6,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 1.98,
+    "l02": 4.1,
+    "l03": 6.28,
+    "l04": 8.88,
+    "l05": 10.9,
+    "l06": 12.7,
+    "l07": 14.58,
+    "l08": 18.08,
+    "l09": 19.58,
+    "l10": 21.08,
+    "l11": 22.58,
+    "l12": 24.08,
+    "l13": 28.48,
+    "l14": 31.88,
+    "l15": 35.28,
+    "l16": 37.88,
+    "l17": 40.68,
+    "l18": 46.28,
+    "l19": 51.28,
+    "l20": 54.48,
+    "l21": 56.68
+  },
+  "wipes": [
+    [
+      14.5,
+      0.16
+    ],
+    [
+      18,
+      0.14
+    ],
+    [
+      25.8,
+      0.16
+    ],
+    [
+      28.4,
+      0.16
+    ],
+    [
+      40.6,
+      0.18
+    ],
+    [
+      46.2,
+      0.16
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 18.05,
+      "t1": 19.5,
+      "title": "ESQUINA VIP",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 19.55,
+      "t1": 21,
+      "title": "S/ 3,500 MES",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 21.05,
+      "t1": 22.5,
+      "title": "VENTAS S/ 9,000",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 22.55,
+      "t1": 24,
+      "title": "TRABAJAS PAL DUEÑO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.05,
+      "t1": 25.8,
+      "title": "PATO INQUILINO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 37.9,
+      "t1": 40.5,
+      "title": "MUNDO KUOTA",
+      "sub": "T2 EPISODIO 17",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 40.7,
+      "t1": 46,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.8,
+      "text": "ALQUILER S/ 3,500 · VENTAS S/ 9,000 ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 6.3,
+      "t1": 8.7,
+      "text": "META: ALQUILER ≤ 15 % VENTAS",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 31.9,
+      "t1": 35,
+      "text": "39 % EN ALQUILER TE DEJA SIN CAJA",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 46.4,
+      "t1": 49.6,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 51.4,
+      "t1": 54.2,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 54.5,
+      "t1": 56.4,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0,
+      "t1": 2.1
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 6.2,
+      "t1": 14.5
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 18,
+      "t1": 25.8
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 28.4,
+      "t1": 31.8
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 35.2,
+      "t1": 37.8
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 40.6,
+      "t1": 46.2
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 46.2,
+      "t1": 49.8
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 51.2,
+      "t1": 60.6,
+      "hit": 56.6
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.3
+    },
+    {
+      "type": "blip",
+      "t": 6.3
+    },
+    {
+      "type": "kraa",
+      "t": 14.7
+    },
+    {
+      "type": "clothesBoom",
+      "t": 14.85
+    },
+    {
+      "type": "sadTrombone",
+      "t": 25.95
+    },
+    {
+      "type": "drop",
+      "t": 35.6
+    },
+    {
+      "type": "portalOpen",
+      "t": 38
+    },
+    {
+      "type": "calcKeys",
+      "t": 40.9
+    },
+    {
+      "type": "lock",
+      "t": 45.6
+    },
+    {
+      "type": "ding",
+      "t": 49
+    },
+    {
+      "type": "whoosh",
+      "t": 49.9
+    },
+    {
+      "type": "dingGold",
+      "t": 51.4
+    },
+    {
+      "type": "cashRegister",
+      "t": 54.6
+    },
+    {
+      "type": "slam",
+      "t": 56.65
+    },
+    {
+      "type": "slam",
+      "t": 57.05,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    14.5,
+    18,
+    19.5,
+    21,
+    22.5,
+    24,
+    25.8,
+    28.4,
+    40.6,
+    46.2,
+    49.8,
+    51.2,
+    56.6
+  ]
+}

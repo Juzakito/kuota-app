@@ -1,0 +1,16 @@
+{
+  "name": "kuota-cx-web",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kuota CX — Consola Contact Center & Backend Serverless (Vercel Fluid + Neon Postgres + Vercel Blob + LiveKit Cloud)",
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@vercel/blob": "^2.3.1",
+    "@vercel/functions": "^3.4.3",
+    "express": "^5.3.0",
+    "pg": "^8.23.1"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "slug": "el-cuaderno-fiado",
+  "title": "El cuaderno del fiado",
+  "caption": "El cuaderno del fiado — Deja de regalar tu capital con el clásico 'mañana te yapeo'. Pon un tope del 10 % al fiado y cobra al toque con link o QR por WhatsApp en Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#BodegaPeru",
+    "#CobrosQR",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 66.29,
+  "coverSec": 64.29,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 3 MYPE",
+    "headlineLines": [
+      "EL CUADERNO",
+      "DEL FIADO"
+    ],
+    "badge": "S/ 3,500 EN LA CALLE",
+    "badgeBg": "#d62839",
+    "prop": "cuaderno_fiado",
+    "subtitle": "COBRA CON LINK Y QR · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\el-cuaderno-fiado\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

@@ -1,0 +1,9 @@
+{
+  "git": {
+    "deploymentEnabled": {
+      "tiktok_video_automation": false,
+      "genesys_calling_system_opensource": false
+    }
+  },
+  "rewrites": [{ "source": "/((?!favicon\\.(?:png|ico)$).*)", "destination": "/api/index" }]
+}

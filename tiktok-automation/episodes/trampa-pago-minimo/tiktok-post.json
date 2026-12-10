@@ -1,0 +1,34 @@
+{
+  "slug": "trampa-pago-minimo",
+  "title": "La trampa del mínimo",
+  "caption": "La trampa del mínimo — Pagar solo el 'pago mínimo' durante 14 meses casi no baja tu deuda: se va en puros intereses. Paga el total del mes y ordena tu plata con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#TarjetaDeCredito",
+    "#PagoMinimo",
+    "#FinanzasPeru",
+    "#EducacionFinanciera",
+    "#DeudasPeru",
+    "#EmprendedoresPeru",
+    "#FinanzasPersonales",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 73.15,
+  "coverSec": 71.15,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 8 TARJETAS",
+    "headlineLines": [
+      "LA TRAMPA",
+      "DEL MÍNIMO"
+    ],
+    "badge": "14 MESES → DEBES S/ 1,780",
+    "badgeBg": "#d62839",
+    "prop": "min_card",
+    "subtitle": "PAGA EL TOTAL DEL MES · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\trampa-pago-minimo\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

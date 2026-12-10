@@ -1,0 +1,17 @@
+{
+  "cleanUrls": true,
+  "git": {
+    "deploymentEnabled": {
+      "tiktok_video_automation": false,
+      "genesys_calling_system_opensource": false
+    }
+  },
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store" }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,593 @@
+{
+  "slug": "precio-sin-gastos-fijos",
+  "episodeNum": 5,
+  "title": "El precio trampa",
+  "titleLines": [
+    "EL PRECIO",
+    "TRAMPA"
+  ],
+  "objetivo": "Calcula tu precio incluyendo alquiler, luz y merma, no solo el costo del proveedor.",
+  "caption": "El precio trampa — Comprar a S/ 20 y vender a S/ 25 NO significa ganar S/ 5 limpios si olvidas alquiler, luz y merma. Calcula tus costos reales con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#EmprendedoresPeru",
+    "#PreciosMYPE",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#CostosYPrecios",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · CALCULA TU MARGEN",
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 5 MYPE",
+    "headlineLines": [
+      "EL PRECIO",
+      "TRAMPA"
+    ],
+    "badge": "PIERDES S/ 1.50 CADA VENTA",
+    "badgeBg": "#d62839",
+    "prop": "price_tag_trap",
+    "subtitle": "COSTO + GASTO FIJO + MARGEN · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/precio-sin-gastos-fijos.md",
+  "fuente": "consejos-financieros/2026-12-06.md#5",
+  "duration": 73.82,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "fiado_chat",
+        "prop": "price_tag_trap",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 2.0,
+      "t1": 7.9,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "price_tag_trap",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 7.9,
+      "t1": 11.49,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 11.49,
+      "t1": 18.4,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 18.4,
+      "t1": 22.59,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 22.59,
+      "t1": 24.0,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "price_tag_trap"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 24.0,
+      "t1": 25.84,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 25.84,
+      "t1": 28.01,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "wifi_down"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 28.01,
+      "t1": 30.19,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "cuaderno_fiado"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 30.19,
+      "t1": 31.73,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 31.73,
+      "t1": 34.73,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "UTILIDAD REAL MES",
+        "from": 4250,
+        "to": 0,
+        "total": 4250
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 34.73,
+      "t1": 38.73,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 38.73,
+      "t1": 42.23,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 42.23,
+      "t1": 45.23,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 45.23,
+      "t1": 48.23,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 48.23,
+      "t1": 54.39,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "GASTOS FIJOS: S/ 1,700 ÷ 850 UNID.",
+          "leftLabel": "COSTO + FIJOS + MERMA",
+          "leftFrac": 0.78,
+          "rightShort": "+S/ 2",
+          "rightLabel": "SUMA S/ 2 FIJOS ANTES DE MARGEN"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 54.39,
+      "t1": 59.32,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "fiado_chat"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 59.32,
+      "t1": 61.02,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 61.02,
+      "t1": 65.32,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 65.32,
+      "t1": 68.32,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 68.32,
+      "t1": 73.82,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 5.638,
+    "l03": 7.98,
+    "l04": 11.57,
+    "l05": 12.999,
+    "l06": 16.716,
+    "l07": 18.48,
+    "l08": 22.67,
+    "l09": 24.08,
+    "l10": 25.92,
+    "l11": 28.09,
+    "l12": 30.27,
+    "l13": 34.81,
+    "l14": 38.81,
+    "l15": 42.31,
+    "l16": 45.31,
+    "l17": 48.31,
+    "l18": 54.47,
+    "l19": 61.1,
+    "l20": 65.4,
+    "l21": 68.4
+  },
+  "wipes": [
+    [
+      18.4,
+      0.18
+    ],
+    [
+      22.59,
+      0.16
+    ],
+    [
+      31.73,
+      0.18
+    ],
+    [
+      34.73,
+      0.18
+    ],
+    [
+      48.23,
+      0.2
+    ],
+    [
+      54.39,
+      0.18
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 22.618,
+      "t1": 24.0,
+      "title": "ALQUILER S/ 1,200",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.037,
+      "t1": 25.84,
+      "title": "LUZ Y AGUA S/ 250",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 25.883,
+      "t1": 28.01,
+      "title": "INTERNET Y PASAJE",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 28.054,
+      "t1": 30.19,
+      "title": "BOLSAS Y MERMA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 30.211,
+      "t1": 31.73,
+      "title": "REGALITO AL CASERO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 45.33,
+      "t1": 48.13,
+      "title": "MUNDO KUOTA",
+      "sub": "EPISODIO 5 MYPE",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 48.333,
+      "t1": 54.185,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.9,
+      "text": "COMPRO S/ 20 · VENDO S/ 25 ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 8.139,
+      "t1": 11.37,
+      "text": "META: GANAR EN CADA VENTA",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 38.93,
+      "t1": 42.03,
+      "text": "GASTOS FIJOS: S/ 1,700 / MES",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 54.76,
+      "t1": 59.073,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 61.22,
+      "t1": 65.02,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 65.52,
+      "t1": 68.12,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.295
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 7.9,
+      "t1": 18.4
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.59,
+      "t1": 31.73
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 34.73,
+      "t1": 38.73
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 42.23,
+      "t1": 45.23
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 48.23,
+      "t1": 54.39
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 54.39,
+      "t1": 59.32
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 61.02,
+      "t1": 73.82,
+      "hit": 68.32
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.516
+    },
+    {
+      "type": "blip",
+      "t": 8.044
+    },
+    {
+      "type": "kraa",
+      "t": 18.819
+    },
+    {
+      "type": "clothesBoom",
+      "t": 18.939
+    },
+    {
+      "type": "sadTrombone",
+      "t": 31.88
+    },
+    {
+      "type": "drop",
+      "t": 42.88
+    },
+    {
+      "type": "portalOpen",
+      "t": 45.58
+    },
+    {
+      "type": "calcKeys",
+      "t": 48.487
+    },
+    {
+      "type": "lock",
+      "t": 53.671
+    },
+    {
+      "type": "ding",
+      "t": 57.964
+    },
+    {
+      "type": "whoosh",
+      "t": 59.197
+    },
+    {
+      "type": "dingGold",
+      "t": 61.27
+    },
+    {
+      "type": "cashRegister",
+      "t": 65.67
+    },
+    {
+      "type": "slam",
+      "t": 68.37
+    },
+    {
+      "type": "slam",
+      "t": 68.77,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    18.4,
+    22.59,
+    24.0,
+    25.84,
+    28.01,
+    30.19,
+    31.73,
+    34.73,
+    48.23,
+    54.39,
+    59.32,
+    61.02,
+    68.32
+  ]
+}

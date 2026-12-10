@@ -1,0 +1,45 @@
+{
+  "name": "kuota-tiktok-automation",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Sistema completo de automatización de contenido y videos TikTok (Sci-Fi Sitcom Toon) para Kuota: integra Kuota growth-agents + Lemo-Opuscar",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "setup:fonts": "node engine/pipeline/fetch_fonts.mjs",
+    "parse": "python engine/pipeline/parse_script.py",
+    "render:tiktok": "node engine/pipeline/auto_tiktok.mjs --format tiktok",
+    "render:landscape": "node engine/pipeline/auto_tiktok.mjs --format landscape",
+    "render:both": "node engine/pipeline/auto_tiktok.mjs --format both",
+    "render:pilot": "node engine/pipeline/auto_tiktok.mjs --episode la-paca-rechazada --format both",
+    "batch": "node engine/pipeline/auto_tiktok.mjs --batch --format tiktok",
+    "cover": "node engine/pipeline/generate_cover.mjs",
+    "tiktok:connect": "node engine/pipeline/connect_tiktok_business.mjs",
+    "tiktok:auth": "node engine/pipeline/tiktok_auth.mjs --provider business",
+    "tiktok:auth:business": "node engine/pipeline/tiktok_auth.mjs --provider business",
+    "tiktok:auth:creator": "node engine/pipeline/tiktok_auth.mjs --provider creator",
+    "tiktok:status": "node engine/pipeline/tiktok_auth.mjs --status",
+    "tiktok:dry-run": "node engine/pipeline/tiktok_publisher.mjs --mode business --dry-run",
+    "tiktok:business": "node engine/pipeline/tiktok_publisher.mjs --mode business --register",
+    "tiktok:inbox": "node engine/pipeline/tiktok_publisher.mjs --mode inbox --register",
+    "tiktok:upload": "node engine/pipeline/tiktok_publisher.mjs --mode api --register",
+    "tiktok:studio": "node engine/pipeline/tiktok_publisher.mjs --mode studio --register",
+    "tiktok:studio:auto": "node engine/pipeline/tiktok_publisher.mjs --mode studio --publish --register",
+    "tiktok:metrics": "node engine/pipeline/fetch_tiktok_metrics.mjs",
+    "schedule:plan": "node engine/pipeline/scheduler.mjs plan",
+    "schedule:status": "node engine/pipeline/scheduler.mjs status",
+    "schedule:run": "node engine/pipeline/scheduler.mjs run",
+    "schedule:daemon": "node engine/pipeline/scheduler.mjs daemon",
+    "crm:sync": "node engine/pipeline/sync_crm.mjs",
+    "office": "node office/server.mjs",
+    "office:deploy": "node engine/pipeline/prepare_office_vercel.mjs && cd office-vercel && vercel deploy --prod --yes",
+    "demo:video": "node engine/pipeline/record_api_demo.mjs",
+    "registro": "node -e \"import('child_process').then(c=>c.execFileSync('.venv/Scripts/python.exe',['-X','utf8','.claude/scripts/blogcontent.py','registro','video'],{stdio:'inherit'}))\"",
+    "test": "node -e \"import('child_process').then(c=>c.execFileSync('.venv/Scripts/python.exe',['-X','utf8','.claude/scripts/test_blogcontent.py'],{stdio:'inherit'}))\""
+  },
+  "dependencies": {
+    "playwright-core": "^1.52.0"
+  }
+}

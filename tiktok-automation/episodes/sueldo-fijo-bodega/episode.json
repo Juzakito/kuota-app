@@ -1,0 +1,407 @@
+{
+  "slug": "la-caja-sin-fondo",
+  "title": "La caja sin fondo",
+  "titleLines": [
+    "La caja",
+    "sin fondo"
+  ],
+  "objetivo": "que el dueño de una bodega o mype se pague un sueldo fijo y deje de sacar plata de la caja para gastos personales.",
+  "cta": "DESCARGA KUOTA · ORDENA TU PLATA",
+  "sourceScript": "Videos_redes\\Guiones\\sueldo-fijo-bodega.md",
+  "duration": 58.06,
+  "shots": [
+    {
+      "id": "s1",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "pos_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "posState": "red",
+        "cardSwipe": false
+      }
+    },
+    {
+      "id": "s2",
+      "t0": 2.0,
+      "t1": 6.0,
+      "kind": "flashback_two",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "prop": "jeans_tower"
+      }
+    },
+    {
+      "id": "s3",
+      "t0": 6.0,
+      "t1": 9.06,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "hugPaca": false
+      }
+    },
+    {
+      "id": "s4",
+      "t0": 9.06,
+      "t1": 13.06,
+      "kind": "pepe_carla",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s5",
+      "t0": 13.06,
+      "t1": 17.06,
+      "kind": "rocki_explode",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s6",
+      "t0": 17.06,
+      "t1": 22.06,
+      "kind": "flashback_two",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "prop": "jeans_tower"
+      }
+    },
+    {
+      "id": "s7",
+      "t0": 22.06,
+      "t1": 25.06,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {}
+    },
+    {
+      "id": "s8",
+      "t0": 25.06,
+      "t1": 29.06,
+      "kind": "pepe_rocki",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "lookAway": false
+      }
+    },
+    {
+      "id": "s9",
+      "t0": 29.06,
+      "t1": 33.06,
+      "kind": "rocki_cu",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "shake": 0,
+        "fanJean": false,
+        "sweat": false,
+        "calm": false,
+        "point": false
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 33.06,
+      "t1": 36.06,
+      "kind": "pepe_rocki",
+      "world": "flashback",
+      "amb": "silence",
+      "params": {
+        "silence": true
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 36.06,
+      "t1": 39.06,
+      "kind": "pos_insert",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "posState": "portal",
+        "rockiHit": true,
+        "portalRush": true
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 39.06,
+      "t1": 45.06,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": false
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 45.06,
+      "t1": 47.06,
+      "kind": "time_skip",
+      "world": "importadora_warm",
+      "amb": "importadora_warm",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 47.06,
+      "t1": 52.06,
+      "kind": "flashback_two",
+      "world": "importadora_warm",
+      "amb": "importadora_warm",
+      "params": {
+        "prop": "jeans_tower"
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 52.06,
+      "t1": 58.06,
+      "kind": "title_card",
+      "world": "importadora_warm",
+      "amb": "importadora_warm",
+      "params": {}
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 3.819,
+    "l03": 6.08,
+    "l04": 9.14,
+    "l05": 10.42,
+    "l06": 13.14,
+    "l07": 17.14,
+    "l08": 25.14,
+    "l09": 29.14,
+    "l10": 33.14,
+    "l11": 36.14,
+    "l12": 39.14,
+    "l13": 47.14,
+    "l14": 52.14
+  },
+  "wipes": [
+    [
+      13.06,
+      0.2
+    ],
+    [
+      17.06,
+      0.2
+    ],
+    [
+      22.06,
+      0.2
+    ],
+    [
+      36.06,
+      0.2
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 17.16,
+      "t1": 22.06,
+      "title": "MUNDO 1",
+      "sub": "GASTO HORMIGA",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 36.16,
+      "t1": 39.06,
+      "title": "MUNDO 2",
+      "sub": "TU SUELDO",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.12,
+      "t1": 1.92,
+      "text": "SALDO: S/ 600",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 6.122,
+      "t1": 8.978,
+      "text": "Meta: stock lleno",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 22.18,
+      "t1": 24.98,
+      "text": "QUEDA: S/ 600",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 29.18,
+      "t1": 32.98,
+      "text": "S/ 1,500 FUGADOS",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 39.18,
+      "t1": 44.98,
+      "text": "S/ 450 / LUNES",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 47.18,
+      "t1": 51.98,
+      "text": "APROBADA",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 52.18,
+      "t1": 57.98,
+      "text": "DESCARGA KUOTA · ORDENA TU PLATA",
+      "bg": "#f2541b",
+      "fg": "#ffffff",
+      "big": false
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_1",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.4
+    },
+    {
+      "name": "theme_3",
+      "kind": "theme",
+      "t0": 6.0,
+      "t1": 11.56
+    },
+    {
+      "name": "polka_6",
+      "kind": "polka",
+      "t0": 17.06,
+      "t1": 22.06
+    },
+    {
+      "name": "sil_9",
+      "kind": "silence",
+      "t0": 29.06,
+      "t1": 33.06
+    },
+    {
+      "name": "sil_10",
+      "kind": "silence",
+      "t0": 33.06,
+      "t1": 36.06
+    },
+    {
+      "name": "theme_14",
+      "kind": "theme",
+      "t0": 47.06,
+      "t1": 54.56
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 48.06,
+      "t1": 58.06,
+      "hit": 52.06
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.05
+    },
+    {
+      "type": "chain",
+      "t": 2.35
+    },
+    {
+      "type": "blip",
+      "t": 6.122
+    },
+    {
+      "type": "kraa",
+      "t": 13.51
+    },
+    {
+      "type": "clothesBoom",
+      "t": 13.46
+    },
+    {
+      "type": "sadTrombone",
+      "t": 22.16
+    },
+    {
+      "type": "drop",
+      "t": 33.76
+    },
+    {
+      "type": "portalOpen",
+      "t": 36.46
+    },
+    {
+      "type": "punch",
+      "t": 39.31
+    },
+    {
+      "type": "punch",
+      "t": 40.11
+    },
+    {
+      "type": "punch",
+      "t": 40.91
+    },
+    {
+      "type": "lock",
+      "t": 44.46
+    },
+    {
+      "type": "whoosh",
+      "t": 46.71
+    },
+    {
+      "type": "dingGold",
+      "t": 47.21
+    },
+    {
+      "type": "slam",
+      "t": 52.11
+    },
+    {
+      "type": "slam",
+      "t": 52.48,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    13.06,
+    17.06,
+    22.06,
+    36.06
+  ]
+}

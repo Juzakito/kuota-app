@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Pepe, ¿cuánto vendió tu bodega esta semana?",
+    "say": "Pepe, ¿cuánto vendió tu bodega esta semana?"
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "Mira mi Yape… entre el pollo a la brasa y las ventas, ni idea.",
+    "say": "Mira mi yape, entre el pollo a la brasa y las ventas, ni idea."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero saber cuánto produce realmente mi negocio.",
+    "say": "Quiero saber cuánto produce realmente mi negocio."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Sigues pagando tu Netflix desde el Yape de la tienda?",
+    "say": "¿Sigues pagando tu netflix desde el yape de la tienda?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Igual toda la plata es mía.",
+    "say": "Igual toda la plata es mía."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Por eso el banco no entiende tus ingresos.",
+    "say": "Por eso el banco no entiende tus ingresos."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Tu estado de cuenta es una ensalada!",
+    "say": "¡Kraa! ¡Pepe! ¡Tu estado de cuenta es una ensalada!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Venta de cien soles!",
+    "say": "¡Venta de cien soles!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Menú de quince!",
+    "say": "¡Menú de quince!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Taxi de veinte!",
+    "say": "¡Taxi de veinte!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Y el banco dice: rechazado!",
+    "say": "¡Y el banco dice: rechazado!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "También yapeé un patito.",
+    "say": "También yapeé un patito."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Tener dos cuentas da mucha flojera.",
+    "say": "Tener dos cuentas da mucha flojera."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Cinco minutos para abrir una cuenta aparte te ahorran años de desorden y observaciones.",
+    "say": "Cinco minutos para abrir una cuenta aparte te ahorran años de desorden y observaciones."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cómo lo ordeno hoy mismo?",
+    "say": "¿Cómo lo ordeno hoy mismo?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Una billetera solo para el negocio y tu sueldo a la personal!",
+    "say": "¡Una billetera solo para el negocio y tu sueldo a la personal!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Todo cobro de cliente entra a la cuenta negocio. Una vez por semana transfieres tu sueldo fijo a tu cuenta personal.",
+    "say": "Todo cobro de cliente entra a la cuenta negocio. Una vez por semana transfieres tu sueldo fijo a tu cuenta personal."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Listo: cuenta de bodega aparte desde hoy.",
+    "say": "Listo: cuenta de bodega aparte desde hoy."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Ahora veo mis ventas limpias en dos segundos.",
+    "say": "Ahora veo mis ventas limpias en dos segundos."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Y el banco feliz con tu orden.",
+    "say": "Y el banco feliz con tu orden."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Ordena tus cobros en soles con Kuota!",
+    "say": "¡Kraaa! ¡Ordena tus cobros en soles con Kuota!"
+  }
+]

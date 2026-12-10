@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Maestro, el arreglo de tu moto sale novecientos soles hoy.",
+    "say": "Maestro, el arreglo de tu moto sale novecientos soles hoy."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "No tengo… sacaré efectivo de la tarjeta.",
+    "say": "No tengo, sacaré efectivo de la tarjeta."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Solo quiero trabajar tranquilo sin temblar por cada susto.",
+    "say": "Solo quiero trabajar tranquilo sin temblar por cada susto."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Tu fondo de emergencia es la tarjeta de crédito?",
+    "say": "¿Tu fondo de emergencia es la tarjeta de crédito?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Ahorrar ciento cincuenta al mes no sirve de nada.",
+    "say": "Ahorrar ciento cincuenta al mes no sirve de nada."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "¿Sabes cuánto cobra el retiro de efectivo?",
+    "say": "¿Sabes cuánto cobra el retiro de efectivo?"
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Más de ochenta por ciento de TCEA!",
+    "say": "¡Kraa! ¡Pepe! ¡Más de ochenta por ciento de te ce e a!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Se malogra la moto en plena chamba!",
+    "say": "¡Se malogra la moto en plena chamba!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Retiras de la tarjeta a ochenta por ciento!",
+    "say": "¡Retiras de la tarjeta a ochenta por ciento!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Terminas pagando intereses todo el año!",
+    "say": "¡Terminas pagando intereses todo el año!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Por vivir en cero cada quincena!",
+    "say": "¡Por vivir en cero cada quincena!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Compré un pato para la suerte.",
+    "say": "Compré un pato para la suerte."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Pero con ciento cincuenta soles al mes no junto nada.",
+    "say": "Pero con ciento cincuenta soles al mes no junto nada."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Ciento cincuenta al mes ya son novecientos en seis meses: pagaba tu moto al contado.",
+    "say": "Ciento cincuenta al mes ya son novecientos en seis meses: pagaba tu moto al contado."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cuánto necesito en mi fondo entonces?",
+    "say": "Y, ¿cuánto necesito en mi fondo entonces?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Tres meses de tus gastos básicos!",
+    "say": "¡Tres meses de tus gastos básicos!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Si gastas mil quinientos al mes, tu meta son cuatro mil quinientos aparte. Empieza separando diez por ciento el día que cobras.",
+    "say": "Si gastas mil quinientos al mes, tu meta son cuatro mil quinientos aparte. Empieza separando diez por ciento el día que cobras."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Primero va mi diez por ciento al fondo. Después gasto.",
+    "say": "Primero va mi diez por ciento al fondo. Después gasto."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Arreglo pagado al contado y cero intereses abusivos.",
+    "say": "Arreglo pagado al contado y cero intereses abusivos."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Así da gusto manejar.",
+    "say": "Así da gusto manejar."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Arma tu colchón financiero con Kuota!",
+    "say": "¡Kraaa! ¡Arma tu colchón financiero con Cuota!"
+  }
+]

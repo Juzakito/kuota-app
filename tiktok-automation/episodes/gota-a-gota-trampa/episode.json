@@ -1,0 +1,594 @@
+{
+  "slug": "gota-a-gota-trampa",
+  "episodeNum": 11,
+  "season": 2,
+  "title": "El préstamo diario",
+  "titleLines": [
+    "EL PRÉSTAMO",
+    "DIARIO"
+  ],
+  "objetivo": "Nunca tomes un préstamo gota a gota diario al 20% mensual: construye historial formal y ahorra más del doble.",
+  "caption": "El préstamo diario — Pedir S/ 2,000 al 20 % mensual \"sin papeles\" te hace devolver más de S/ 4,400 y seca tu caja cada tarde. Ordena tus ventas para acceder a crédito formal con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#GotaAGota",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#CreditosPeru",
+    "#BodegaPeru",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · HISTORIAL FORMAL",
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 11",
+    "headlineLines": [
+      "EL PRÉSTAMO",
+      "DIARIO"
+    ],
+    "badge": "S/ 2,000 → PAGAS S/ 4,400",
+    "badgeBg": "#d62839",
+    "prop": "tcea_contract",
+    "subtitle": "CERO GOTA A GOTA · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/gota-a-gota-trampa.md",
+  "fuente": "consejos-financieros/2026-12-08.md#11",
+  "duration": 64.18,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 1.9,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "tcea_calc",
+        "prop": "tcea_contract",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.9,
+      "t1": 7.2,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "tcea_contract",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 7.2,
+      "t1": 9.8,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 9.8,
+      "t1": 15.96,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 15.96,
+      "t1": 19.72,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 19.72,
+      "t1": 21.27,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "tcea_contract"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 21.27,
+      "t1": 22.86,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 22.86,
+      "t1": 24.44,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 24.44,
+      "t1": 26.29,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "wifi_down"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 26.29,
+      "t1": 28.2,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 28.2,
+      "t1": 30.8,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "CAJA CADA TARDE",
+        "from": 2000,
+        "to": 90,
+        "total": 2000
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 30.8,
+      "t1": 34.2,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 34.2,
+      "t1": 37.6,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 37.6,
+      "t1": 40.2,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 40.2,
+      "t1": 43.18,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 43.18,
+      "t1": 48.78,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "PRÉSTAMO DIARIO 20 % MES",
+          "leftLabel": "INFORMAL: S/ 4,400",
+          "leftFrac": 0.86,
+          "rightShort": "S/ 2,000",
+          "rightLabel": "ORDENA 90 DÍAS → CRÉDITO SBS"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 48.78,
+      "t1": 52.88,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "tcea_calc"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 52.88,
+      "t1": 54.28,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 54.28,
+      "t1": 57.48,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 57.48,
+      "t1": 59.68,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 59.68,
+      "t1": 64.18,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 1.98,
+    "l02": 4.635,
+    "l03": 7.28,
+    "l04": 9.88,
+    "l05": 12.117,
+    "l06": 14.023,
+    "l07": 16.04,
+    "l08": 19.8,
+    "l09": 21.35,
+    "l10": 22.94,
+    "l11": 24.52,
+    "l12": 26.37,
+    "l13": 30.88,
+    "l14": 34.28,
+    "l15": 37.68,
+    "l16": 40.28,
+    "l17": 43.26,
+    "l18": 48.86,
+    "l19": 54.36,
+    "l20": 57.56,
+    "l21": 59.76
+  },
+  "wipes": [
+    [
+      15.96,
+      0.16
+    ],
+    [
+      19.72,
+      0.14
+    ],
+    [
+      28.2,
+      0.16
+    ],
+    [
+      30.8,
+      0.16
+    ],
+    [
+      43.18,
+      0.18
+    ],
+    [
+      48.78,
+      0.16
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 19.772,
+      "t1": 21.27,
+      "title": "SOLO S/ 90 HOY",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 21.323,
+      "t1": 22.86,
+      "title": "20 % AL MES",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 22.913,
+      "t1": 24.44,
+      "title": "SIN PAPELES",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.502,
+      "t1": 26.29,
+      "title": "DOBLE DEUDA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 26.343,
+      "t1": 28.2,
+      "title": "PATO FIADOR",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 40.306,
+      "t1": 43.074,
+      "title": "MUNDO KUOTA",
+      "sub": "T2 EPISODIO 11",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 43.28,
+      "t1": 48.58,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.8,
+      "text": "S/ 2,000 → PAGAS S/ 4,400 ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 7.3,
+      "t1": 9.7,
+      "text": "META: CRÉDITO FORMAL SANO",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 34.3,
+      "t1": 37.4,
+      "text": "240 % ANUAL EN INTERÉS",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 49.008,
+      "t1": 52.652,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 54.48,
+      "t1": 57.28,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 57.58,
+      "t1": 59.48,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.147
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 7.2,
+      "t1": 15.96
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 19.72,
+      "t1": 28.2
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 30.8,
+      "t1": 34.2
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 37.6,
+      "t1": 40.2
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 43.18,
+      "t1": 48.78
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 48.78,
+      "t1": 52.88
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 54.28,
+      "t1": 64.18,
+      "hit": 59.68
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.393
+    },
+    {
+      "type": "blip",
+      "t": 7.3
+    },
+    {
+      "type": "kraa",
+      "t": 16.175
+    },
+    {
+      "type": "clothesBoom",
+      "t": 16.336
+    },
+    {
+      "type": "sadTrombone",
+      "t": 28.35
+    },
+    {
+      "type": "drop",
+      "t": 38.0
+    },
+    {
+      "type": "portalOpen",
+      "t": 40.413
+    },
+    {
+      "type": "calcKeys",
+      "t": 43.48
+    },
+    {
+      "type": "lock",
+      "t": 48.18
+    },
+    {
+      "type": "ding",
+      "t": 51.969
+    },
+    {
+      "type": "whoosh",
+      "t": 52.98
+    },
+    {
+      "type": "dingGold",
+      "t": 54.48
+    },
+    {
+      "type": "cashRegister",
+      "t": 57.68
+    },
+    {
+      "type": "slam",
+      "t": 59.736
+    },
+    {
+      "type": "slam",
+      "t": 60.186,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    15.96,
+    19.72,
+    21.27,
+    22.86,
+    24.44,
+    26.29,
+    28.2,
+    30.8,
+    43.18,
+    48.78,
+    52.88,
+    54.28,
+    59.68
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "slug": "grati-sin-plan",
+  "title": "La grati voladora",
+  "caption": "La grati voladora — Te caen S/ 2,500 de grati o campaña y en 7 días queda S/ 0. Aplica la regla 50/30/20 el mismo día y haz que tu plata rinda con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#Gratificacion",
+    "#FinanzasPersonales",
+    "#AhorroPeru",
+    "#Regla503020",
+    "#EducacionFinanciera",
+    "#FinanzasPeru",
+    "#Peru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 66.49,
+  "coverSec": 64.49,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 13",
+    "headlineLines": [
+      "LA GRATI",
+      "VOLADORA"
+    ],
+    "badge": "S/ 2,500 EN 7 DÍAS → S/ 0",
+    "badgeBg": "#d62839",
+    "prop": "timer_48h",
+    "subtitle": "REGLA 50 / 30 / 20 · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\grati-sin-plan\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

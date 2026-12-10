@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "Tu café helado y delivery son solo veintiocho soles.",
+    "say": "Tu café helado y delivery son solo veintiocho soles."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "Veintiocho soles no hacen pobre a nadie.",
+    "say": "Veintiocho soles no hacen pobre a nadie."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero ahorrar cinco mil soles este año sin sufrir.",
+    "say": "Quiero ahorrar cinco mil soles este año sin sufrir."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Multiplicaste esos veintiocho soles por todo el año?",
+    "say": "¿Multiplicaste esos veintiocho soles por todo el año?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Serán unos quinientos soles, ¿no?",
+    "say": "Serán unos quinientos soles, ¿no?"
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Diez mil doscientos veinte soles exactos.",
+    "say": "Diez mil doscientos veinte soles exactos."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Te estás comiendo tu capital de negocio en delivery!",
+    "say": "¡Kraa! ¡Pepe! ¡Te estás comiendo tu capital de negocio en delivery!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Café diario doce!",
+    "say": "¡Café diario doce!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Envío y propina dieciséis!",
+    "say": "¡Envío y propina dieciséis!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Ochocientos cuarenta al mes!",
+    "say": "¡Ochocientos cuarenta al mes!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Diez mil soles al año!",
+    "say": "¡Diez mil soles al año!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Al menos el pato llegó calientito.",
+    "say": "Al menos el pato llegó calientito."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Solo vale ahorrar cuando sobran mil soles.",
+    "say": "Solo vale ahorrar cuando sobran mil soles."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Recortar la mitad de tus gastos hormiga te deja cinco mil cien soles limpios al año.",
+    "say": "Recortar la mitad de tus gastos hormiga te deja cinco mil cien soles limpios al año."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cómo los freno sin dejar mis gustos?",
+    "say": "¿Cómo los freno sin dejar mis gustos?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Fija un tope semanal de gustos en efectivo o app!",
+    "say": "¡Fija un tope semanal de gustos en efectivo o app!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Separa cien soles a la semana para gustos y mueve cuatrocientos veinticinco al mes directo a tu ahorro.",
+    "say": "Separa cien soles a la semana para gustos y mueve cuatrocientos veinticinco al mes directo a tu ahorro."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Tope semanal puesto. Nada de pedidos por aburrimiento.",
+    "say": "Tope semanal puesto. Nada de pedidos por aburrimiento."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Ya junté mis primeros mil quinientos sin darme cuenta.",
+    "say": "Ya junté mis primeros mil quinientos sin darme cuenta."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Y sigues tomando tu café feliz.",
+    "say": "Y sigues tomando tu café feliz."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Detecta tus gastos hormiga con Kuota!",
+    "say": "¡Kraaa! ¡Detecta tus gastos hormiga con Kuota!"
+  }
+]

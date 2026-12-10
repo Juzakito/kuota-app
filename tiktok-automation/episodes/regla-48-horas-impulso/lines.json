@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "¡Oferta flash! Solo por hoy: cuatrocientos cincuenta soles.",
+    "say": "¡Oferta flash! Solo por hoy: cuatrocientos cincuenta soles."
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "No sé para qué sirve… pero se acaba en cinco minutos.",
+    "say": "No sé para qué sirve, pero se acaba en cinco minutos."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero ahorrar sin sentir que me privo de todo.",
+    "say": "Quiero ahorrar sin sentir que me privo de todo."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Otra caja con etiqueta para tu clóset?",
+    "say": "¿Otra caja con etiqueta para tu clóset?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Me lo merezco, trabajé duro esta semana.",
+    "say": "Me lo merezco, trabajé duro esta semana."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "¿Cuántas horas de tu chamba cuesta eso?",
+    "say": "¿Cuántas horas de tu chamba cuesta eso?"
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Treinta horas enteras de tu trabajo!",
+    "say": "¡Kraa! ¡Pepe! ¡Treinta horas enteras de tu trabajo!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Última unidad en oferta flash!",
+    "say": "¡Última unidad en oferta flash!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Contador bajando para apurarte!",
+    "say": "¡Contador bajando para apurarte!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Clóset lleno con etiqueta puesta!",
+    "say": "¡Clóset lleno con etiqueta puesta!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Y malabares para el recibo de luz!",
+    "say": "¡Y malabares para el recibo de luz!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Este pato sí era inversión.",
+    "say": "Este pato sí era inversión."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Si no lo compro hoy, pierdo la oferta única.",
+    "say": "Si no lo compro hoy, pierdo la oferta única."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Si no lo necesitabas ayer, la oferta te está quitando plata.",
+    "say": "Si no lo necesitabas ayer, la oferta te está quitando plata."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Cómo freno el impulso antes de pagar?",
+    "say": "Y, ¿cómo freno el impulso antes de pagar?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Aplica la regla de cuarenta y ocho horas!",
+    "say": "¡Aplica la regla de cuarenta y ocho horas!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Toda compra mayor a ciento cincuenta soles la anotas y esperas dos días. Ocho de cada diez impulsos se pasan solos.",
+    "say": "Toda compra mayor a ciento cincuenta soles la anotas y esperas dos días. Ocho de cada diez impulsos se pasan solos."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Lo anoto hoy y en cuarenta y ocho horas decido.",
+    "say": "Lo anoto hoy y en cuarenta y ocho horas decido."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Ahorré quinientos soles este mes sin sufrir nada.",
+    "say": "Ahorré quinientos soles este mes sin sufrir nada."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Y tu recibo de luz pagado al toque.",
+    "say": "Y tu recibo de luz pagado al toque."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Cuida cada sol de tu trabajo con Kuota!",
+    "say": "¡Kraaa! ¡Cuida cada sol de tu trabajo con Cuota!"
+  }
+]

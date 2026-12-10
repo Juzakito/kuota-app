@@ -1,0 +1,593 @@
+{
+  "slug": "fondo-emergencia-moto",
+  "episodeNum": 6,
+  "title": "La moto varada",
+  "titleLines": [
+    "LA MOTO",
+    "VARADA"
+  ],
+  "objetivo": "Arma un fondo de emergencia de 3 meses antes de endeudarte por un imprevisto.",
+  "caption": "La moto varada — Un imprevisto de S/ 900 no debería empujarte al retiro de efectivo al 80 % de TCEA. Separa el 10 % el día que cobras y arma tu fondo de emergencia con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#FondoDeEmergencia",
+    "#FinanzasPeru",
+    "#AhorroPeru",
+    "#EmprendedoresPeru",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#FinanzasPersonales",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · ARMA TU FONDO",
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 6 AHORRO",
+    "headlineLines": [
+      "LA MOTO",
+      "VARADA"
+    ],
+    "badge": "EMERGENCIA S/ 900 HOY",
+    "badgeBg": "#d62839",
+    "prop": "moto_broken",
+    "subtitle": "FONDO 3 MESES · S/ 4,500 · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/fondo-emergencia-moto.md",
+  "fuente": "consejos-financieros/2026-12-06.md#6",
+  "duration": 75.67,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "tcea_calc",
+        "prop": "moto_broken",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 2.0,
+      "t1": 7.71,
+      "kind": "counter_two",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "moto_broken",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 7.71,
+      "t1": 11.21,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 11.21,
+      "t1": 18.46,
+      "kind": "pepe_carla",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 18.46,
+      "t1": 22.94,
+      "kind": "rocki_explode",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 22.94,
+      "t1": 24.83,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "moto_broken"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 24.83,
+      "t1": 27.16,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 27.16,
+      "t1": 29.19,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "tcea_contract"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 29.19,
+      "t1": 30.89,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "excuse_clock"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 30.89,
+      "t1": 32.8,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 32.8,
+      "t1": 35.8,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "AHORRO EN CUENTA",
+        "from": 1500,
+        "to": 0,
+        "total": 1500
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 35.8,
+      "t1": 39.8,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 39.8,
+      "t1": 44.14,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 44.14,
+      "t1": 47.14,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 47.14,
+      "t1": 50.14,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 50.14,
+      "t1": 57.08,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "GASTO BÁSICO S/ 1,500 × 3 MESES",
+          "leftLabel": "SIN FONDO: DEUDA 80% TCEA",
+          "leftFrac": 0.72,
+          "rightShort": "S/ 4,500",
+          "rightLabel": "SEPARA 10% EL DÍA QUE COBRAS"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 57.08,
+      "t1": 61.17,
+      "kind": "temptation",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "tcea_calc"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 61.17,
+      "t1": 62.87,
+      "kind": "time_skip",
+      "world": "importadora_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 62.87,
+      "t1": 67.17,
+      "kind": "counter_two",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 67.17,
+      "t1": 70.17,
+      "kind": "phone_insert",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 70.17,
+      "t1": 75.67,
+      "kind": "title_card",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 4.949,
+    "l03": 7.79,
+    "l04": 11.29,
+    "l05": 13.542,
+    "l06": 16.499,
+    "l07": 18.54,
+    "l08": 23.02,
+    "l09": 24.91,
+    "l10": 27.24,
+    "l11": 29.27,
+    "l12": 30.97,
+    "l13": 35.88,
+    "l14": 39.88,
+    "l15": 44.22,
+    "l16": 47.22,
+    "l17": 50.22,
+    "l18": 57.16,
+    "l19": 62.95,
+    "l20": 67.25,
+    "l21": 70.25
+  },
+  "wipes": [
+    [
+      18.46,
+      0.18
+    ],
+    [
+      22.94,
+      0.16
+    ],
+    [
+      32.8,
+      0.18
+    ],
+    [
+      35.8,
+      0.18
+    ],
+    [
+      50.14,
+      0.2
+    ],
+    [
+      57.08,
+      0.18
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 22.978,
+      "t1": 24.83,
+      "title": "SE MALOGRÓ LA MOTO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.877,
+      "t1": 27.16,
+      "title": "RETIRO DE TARJETA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 27.201,
+      "t1": 29.19,
+      "title": "PRÉSTAMO RÁPIDO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 29.224,
+      "t1": 30.89,
+      "title": "CUENTA EN CERO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 30.915,
+      "t1": 32.8,
+      "title": "PATO DE LA SUERTE",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 47.24,
+      "t1": 50.04,
+      "title": "MUNDO KUOTA",
+      "sub": "EPISODIO 6 MYPE",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 50.256,
+      "t1": 56.849,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.9,
+      "text": "ARREGLO MOTO: S/ 900 HOY ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 7.943,
+      "t1": 11.093,
+      "text": "META: 3 MESES DE RESPALDO",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 40.048,
+      "t1": 43.892,
+      "text": "RETIRO EFECTIVO: +80% TCEA",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 57.387,
+      "t1": 60.965,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 63.07,
+      "t1": 66.87,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 67.37,
+      "t1": 69.97,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.286
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 7.71,
+      "t1": 18.46
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.94,
+      "t1": 32.8
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 35.8,
+      "t1": 39.8
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 44.14,
+      "t1": 47.14
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 50.14,
+      "t1": 57.08
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 57.08,
+      "t1": 61.17
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 62.87,
+      "t1": 75.67,
+      "hit": 70.17
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.5
+    },
+    {
+      "type": "blip",
+      "t": 7.85
+    },
+    {
+      "type": "kraa",
+      "t": 18.908
+    },
+    {
+      "type": "clothesBoom",
+      "t": 19.036
+    },
+    {
+      "type": "sadTrombone",
+      "t": 32.95
+    },
+    {
+      "type": "drop",
+      "t": 44.79
+    },
+    {
+      "type": "portalOpen",
+      "t": 47.49
+    },
+    {
+      "type": "calcKeys",
+      "t": 50.429
+    },
+    {
+      "type": "lock",
+      "t": 56.27
+    },
+    {
+      "type": "ding",
+      "t": 60.045
+    },
+    {
+      "type": "whoosh",
+      "t": 61.068
+    },
+    {
+      "type": "dingGold",
+      "t": 63.12
+    },
+    {
+      "type": "cashRegister",
+      "t": 67.52
+    },
+    {
+      "type": "slam",
+      "t": 70.22
+    },
+    {
+      "type": "slam",
+      "t": 70.62,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    18.46,
+    22.94,
+    24.83,
+    27.16,
+    29.19,
+    30.89,
+    32.8,
+    35.8,
+    50.14,
+    57.08,
+    61.17,
+    62.87,
+    70.17
+  ]
+}

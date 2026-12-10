@@ -1,0 +1,593 @@
+{
+  "slug": "regla-48-horas-impulso",
+  "episodeNum": 10,
+  "title": "La regla de 48 horas",
+  "titleLines": [
+    "LA REGLA DE",
+    "48 HORAS"
+  ],
+  "objetivo": "Espera 48 horas y calcula cuántas horas de trabajo cuesta cualquier compra impulsiva mayor a S/ 150.",
+  "caption": "La regla de 48 horas — Antes de caer en una 'oferta flash' de S/ 450, espera 48 horas y calcula cuántas horas de tu chamba cuesta (30 horas enteras). Ahorra en soles con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#AhorroPeru",
+    "#ComprasImpulsivas",
+    "#FinanzasPersonales",
+    "#EducacionFinanciera",
+    "#FinanzasPeru",
+    "#EmprendedoresPeru",
+    "#Presupuesto",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · CUIDA TU PLATA",
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 10 FINALE",
+    "headlineLines": [
+      "LA REGLA DE",
+      "48 HORAS"
+    ],
+    "badge": "S/ 450 = 30 HORAS DE CHAMBA",
+    "badgeBg": "#1A3BB0",
+    "prop": "timer_48h",
+    "subtitle": "8 DE 10 IMPULSOS SE PASAN · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/regla-48-horas-impulso.md",
+  "fuente": "consejos-financieros/2026-12-06.md#10",
+  "duration": 73.01,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0.0,
+      "t1": 2.0,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "iphone",
+        "prop": "timer_48h",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 2.0,
+      "t1": 9.32,
+      "kind": "counter_two",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "timer_48h",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 9.32,
+      "t1": 12.32,
+      "kind": "pepe_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 12.32,
+      "t1": 18.88,
+      "kind": "pepe_carla",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 18.88,
+      "t1": 22.87,
+      "kind": "rocki_explode",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 22.87,
+      "t1": 24.59,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "lentes3d"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 24.59,
+      "t1": 26.22,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "timer_48h"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 26.22,
+      "t1": 27.98,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "gorros"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 27.98,
+      "t1": 29.85,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 29.85,
+      "t1": 31.77,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 31.77,
+      "t1": 34.77,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "IMPULSOS QUE SIGUEN",
+        "from": 10,
+        "to": 2,
+        "total": 10
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 34.77,
+      "t1": 38.77,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 38.77,
+      "t1": 42.27,
+      "kind": "rocki_cu",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 42.27,
+      "t1": 45.27,
+      "kind": "pepe_rocki",
+      "world": "bodega",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 45.27,
+      "t1": 48.27,
+      "kind": "phone_insert",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 48.27,
+      "t1": 54.51,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "COMPRA IMPULSIVA S/ 450 (S/ 15/HORA)",
+          "leftLabel": "8 DE 10 IMPULSOS SE PASAN EN 48H",
+          "leftFrac": 0.8,
+          "rightShort": "20%",
+          "rightLabel": "AHORRA S/ 300 A S/ 600 AL MES"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 54.51,
+      "t1": 58.51,
+      "kind": "temptation",
+      "world": "bodega",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "iphone"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 58.51,
+      "t1": 60.21,
+      "kind": "time_skip",
+      "world": "bodega_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 60.21,
+      "t1": 64.51,
+      "kind": "counter_two",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 64.51,
+      "t1": 67.51,
+      "kind": "phone_insert",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 67.51,
+      "t1": 73.01,
+      "kind": "title_card",
+      "world": "bodega_warm",
+      "amb": "bodega",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 2.08,
+    "l02": 6.031,
+    "l03": 9.4,
+    "l04": 12.4,
+    "l05": 14.306,
+    "l06": 17.044,
+    "l07": 18.96,
+    "l08": 22.95,
+    "l09": 24.67,
+    "l10": 26.3,
+    "l11": 28.06,
+    "l12": 29.93,
+    "l13": 34.85,
+    "l14": 38.85,
+    "l15": 42.35,
+    "l16": 45.35,
+    "l17": 48.35,
+    "l18": 54.59,
+    "l19": 60.29,
+    "l20": 64.59,
+    "l21": 67.59
+  },
+  "wipes": [
+    [
+      18.88,
+      0.18
+    ],
+    [
+      22.87,
+      0.16
+    ],
+    [
+      31.77,
+      0.18
+    ],
+    [
+      34.77,
+      0.18
+    ],
+    [
+      48.27,
+      0.2
+    ],
+    [
+      54.51,
+      0.18
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 22.904,
+      "t1": 24.59,
+      "title": "ÚLTIMA UNIDAD",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.623,
+      "t1": 26.22,
+      "title": "OFERTA FLASH",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 26.255,
+      "t1": 27.98,
+      "title": "CON ETIQUETA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 28.017,
+      "t1": 29.85,
+      "title": "ME LO MEREZCO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 29.876,
+      "t1": 31.77,
+      "title": "PATO PREMIUM",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 45.37,
+      "t1": 48.17,
+      "title": "MUNDO KUOTA",
+      "sub": "EPISODIO 10 MYPE",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 48.374,
+      "t1": 54.302,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.9,
+      "text": "OFERTA FLASH: S/ 450 HOY 🔥",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 9.52,
+      "t1": 12.22,
+      "text": "META: AHORRAR S/ 450 / MES",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 38.97,
+      "t1": 42.07,
+      "text": "S/ 450 = 30 HORAS DE CHAMBA",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 54.81,
+      "t1": 58.31,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 60.41,
+      "t1": 64.21,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 64.71,
+      "t1": 67.31,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0.0,
+      "t1": 2.366
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 9.32,
+      "t1": 18.88
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.87,
+      "t1": 31.77
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 34.77,
+      "t1": 38.77
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 42.27,
+      "t1": 45.27
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 48.27,
+      "t1": 54.51
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 54.51,
+      "t1": 58.51
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 60.21,
+      "t1": 73.01,
+      "hit": 67.51
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.641
+    },
+    {
+      "type": "blip",
+      "t": 9.44
+    },
+    {
+      "type": "kraa",
+      "t": 19.279
+    },
+    {
+      "type": "clothesBoom",
+      "t": 19.393
+    },
+    {
+      "type": "sadTrombone",
+      "t": 31.92
+    },
+    {
+      "type": "drop",
+      "t": 42.92
+    },
+    {
+      "type": "portalOpen",
+      "t": 45.62
+    },
+    {
+      "type": "calcKeys",
+      "t": 48.53
+    },
+    {
+      "type": "lock",
+      "t": 53.782
+    },
+    {
+      "type": "ding",
+      "t": 57.41
+    },
+    {
+      "type": "whoosh",
+      "t": 58.41
+    },
+    {
+      "type": "dingGold",
+      "t": 60.46
+    },
+    {
+      "type": "cashRegister",
+      "t": 64.86
+    },
+    {
+      "type": "slam",
+      "t": 67.56
+    },
+    {
+      "type": "slam",
+      "t": 67.96,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    18.88,
+    22.87,
+    24.59,
+    26.22,
+    27.98,
+    29.85,
+    31.77,
+    34.77,
+    48.27,
+    54.51,
+    58.51,
+    60.21,
+    67.51
+  ]
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "campana-sin-presupuesto",
+  "episodeNum": 19,
+  "season": 2,
+  "title": "La campaña a ciegas",
+  "caption": "La campaña a ciegas — Endeudarte en S/ 6,000 \"al ojo\" para campaña navideña o escolar te deja con cajas sin vender en enero. Compra en 2 tandas con datos en Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#CampanaMYPE",
+    "#InventarioMYPE",
+    "#Gamarra",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 19",
+    "headlineLines": [
+      "LA CAMPAÑA",
+      "A CIEGAS"
+    ],
+    "badge": "COMPRAS S/ 6,000 · VENDES S/ 2,800",
+    "badgeBg": "#d62839",
+    "prop": "casacas_tower",
+    "subtitle": "COMPRA EN 2 TANDAS · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#19",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\campana-sin-presupuesto\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

@@ -1,0 +1,35 @@
+{
+  "slug": "alquiler-que-ahoga",
+  "episodeNum": 17,
+  "season": 2,
+  "title": "El local vacío",
+  "caption": "El local vacío — Si pagas S/ 3,500 de alquiler y vendes S/ 9,000, el 39 % de tus ventas se va solo en paredes. Regla sana: tu alquiler nunca debe pasar del 15 %.",
+  "hashtags": [
+    "#Kuota",
+    "#AlquilerComercial",
+    "#GastosFijos",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#NegociosPeru",
+    "#BodegaPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 17",
+    "headlineLines": [
+      "EL LOCAL",
+      "VACÍO"
+    ],
+    "badge": "ALQUILER > 15 % = ALERTA",
+    "badgeBg": "#d62839",
+    "prop": "price_tag_trap",
+    "subtitle": "REGLA DEL 10-15 % · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#17",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\alquiler-que-ahoga\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

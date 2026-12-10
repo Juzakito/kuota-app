@@ -1,0 +1,34 @@
+{
+  "slug": "cuota-chiquita-tcea",
+  "title": "La cuota chiquita",
+  "caption": "La cuota chiquita — Antes de aceptar un crédito porque 'solo son S/ 210 al mes', multiplica todas las cuotas y revisa la TCEA. Ordena tus cuentas en soles con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#FinanzasPeru",
+    "#TCEA",
+    "#EducacionFinanciera",
+    "#EmprendedoresPeru",
+    "#CreditosPeru",
+    "#FinanzasPersonales",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 72.01,
+  "coverSec": 70.01,
+  "cover": {
+    "eyebrow": "KUOTA · EPISODIO 4 FINANZAS",
+    "headlineLines": [
+      "LA CUOTA",
+      "CHIQUITA"
+    ],
+    "badge": "PAGAS S/ 2,040 EXTRA",
+    "badgeBg": "#d62839",
+    "prop": "tcea_contract",
+    "subtitle": "MIRA SIEMPRE LA TCEA · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\cuota-chiquita-tcea\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

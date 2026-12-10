@@ -1,0 +1,83 @@
+{
+  "uid": "kuota-cx-wallboard",
+  "title": "Kuota CX · Contact Center Wallboard (Genesys-Grade)",
+  "tags": ["kuota", "cx", "calling", "contact-center"],
+  "timezone": "America/Lima",
+  "refresh": "5s",
+  "schemaVersion": 39,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Llamadas Activas",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
+      "targets": [{ "expr": "kuota_cx_active_calls", "refId": "A" }]
+    },
+    {
+      "id": 2,
+      "type": "gauge",
+      "title": "Tasa de Contacto ASR (%)",
+      "gridPos": { "h": 5, "w": 5, "x": 4, "y": 0 },
+      "targets": [{ "expr": "kuota_cx_asr_percent", "refId": "A" }],
+      "fieldConfig": { "defaults": { "min": 0, "max": 100, "unit": "percent" } }
+    },
+    {
+      "id": 3,
+      "type": "gauge",
+      "title": "Abandono Predictivo (%) · Límite ≤3%",
+      "gridPos": { "h": 5, "w": 5, "x": 9, "y": 0 },
+      "targets": [{ "expr": "kuota_cx_abandon_rate_percent", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "min": 0,
+          "max": 10,
+          "unit": "percent",
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              { "color": "green", "value": null },
+              { "color": "orange", "value": 2.2 },
+              { "color": "red", "value": 3.0 }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "AHT Promedio (s)",
+      "gridPos": { "h": 5, "w": 5, "x": 14, "y": 0 },
+      "targets": [{ "expr": "kuota_cx_aht_seconds", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "id": 5,
+      "type": "stat",
+      "title": "QA IA Promedio (0-100)",
+      "gridPos": { "h": 5, "w": 5, "x": 19, "y": 0 },
+      "targets": [{ "expr": "kuota_cx_qa_score_avg", "refId": "A" }]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Llamadas por Resultado (Total / Contestadas / Humanas / Convertidas / Buzón / DNC)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "targets": [{ "expr": "kuota_cx_calls_total", "legendFormat": "{{outcome}}", "refId": "A" }]
+    },
+    {
+      "id": 7,
+      "type": "bargauge",
+      "title": "Agentes por Estado Operativo",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "targets": [{ "expr": "kuota_cx_agents", "legendFormat": "{{status}}", "refId": "A" }]
+    },
+    {
+      "id": 8,
+      "type": "stat",
+      "title": "Acciones Omnicanal (WhatsApp + Links Kuota 360pay)",
+      "gridPos": { "h": 5, "w": 24, "x": 0, "y": 13 },
+      "targets": [{ "expr": "kuota_cx_omnichannel_total", "legendFormat": "{{channel}}", "refId": "A" }]
+    }
+  ]
+}

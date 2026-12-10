@@ -1,0 +1,26 @@
+# Dependencias y entornos locales
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+
+# Secretos locales (nunca versionar)
+.env
+.env.*
+!.env.example
+!.env.tiktok.example
+.claude/scripts/.env
+.claude/scripts/.env.tiktok
+.tiktok-session/
+.vercel/
+**/.vercel/
+
+# Temporales y renders pesados (los MP4/WAV generados no se versionan en Git)
+Videos_redes/Renders/
+episodes/*/out/
+episodes/*/voices/.cache/
+episodes/*/music/stems/
+*.mp4
+*.wav
+*.part.*
+*.lock
