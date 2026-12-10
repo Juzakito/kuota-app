@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "¡Pon veinte por ciento de descuento en todo y vendes el doble!",
+    "say": "¡Pon veinte por ciento de descuento en todo y vendes el doble!"
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "¡Genial! Hoy liquido toda la tienda.",
+    "say": "¡Genial! Hoy liquido toda la tienda."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero atraer más clientes sin regalar mi trabajo.",
+    "say": "Quiero atraer más clientes sin regalar mi trabajo."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿De cuánto es tu margen limpio en esas prendas?",
+    "say": "¿De cuánto es tu margen limpio en esas prendas?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Dieciocho por ciento… pero por volumen gano.",
+    "say": "Dieciocho por ciento, pero por volumen gano."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Dieciocho menos veinte es menos dos en cada venta.",
+    "say": "Dieciocho menos veinte es menos dos en cada venta."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Entre más vendes, más plata pierdes!",
+    "say": "¡Kraa! ¡Pepe! ¡Entre más vendes, más plata pierdes!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Veinte por ciento menos!",
+    "say": "¡Veinte por ciento menos!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Cola en la puerta!",
+    "say": "¡Cola en la puerta!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Cajas saliendo volando!",
+    "say": "¡Cajas saliendo volando!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Y menos plata para reponer!",
+    "say": "¡Y menos plata para reponer!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "Regalaba un pato en cada compra.",
+    "say": "Regalaba un pato en cada compra."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Si no hago descuento, el cliente se va al frente.",
+    "say": "Si no hago descuento, el cliente se va al frente."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Un descuento ciego del quince por ciento exige vender el doble solo para empatar.",
+    "say": "Un descuento ciego del quince por ciento exige vender el doble solo para empatar."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Qué promo sí me deja ganancia?",
+    "say": "¿Qué promo sí me deja ganancia?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Combos con productos de alto margen!",
+    "say": "¡Combos con productos de alto margen!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Junta tu producto estrella con un accesorio rentable: subes el ticket y proteges tu veinticinco por ciento de margen.",
+    "say": "Junta tu producto estrella con un accesorio rentable: subes el ticket y proteges tu veinticinco por ciento de margen."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Nada de descuentos al ojo. Armo combos rentables.",
+    "say": "Nada de descuentos al ojo. Armo combos rentables."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Vendí más ticket promedio y con utilidad limpia.",
+    "say": "Vendí más ticket promedio y con utilidad limpia."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Ahora sí sumas en cada venta.",
+    "say": "Ahora sí sumas en cada venta."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Calcula tus promociones reales con Kuota!",
+    "say": "¡Kraaa! ¡Calcula tus promociones reales con Kuota!"
+  }
+]

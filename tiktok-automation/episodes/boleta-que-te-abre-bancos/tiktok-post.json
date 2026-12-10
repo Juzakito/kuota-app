@@ -1,0 +1,35 @@
+{
+  "slug": "boleta-que-te-abre-bancos",
+  "episodeNum": 20,
+  "season": 2,
+  "title": "El negocio invisible",
+  "caption": "El negocio invisible — Vender S/ 15,000 al mes en puro efectivo sin registrar te cierra las puertas del banco cuando quieres crecer. Demuestra tus ingresos con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#FormalizacionMYPE",
+    "#CreditosMYPE",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#Bancarizacion",
+    "#NegociosPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 20 FINALE",
+    "headlineLines": [
+      "EL NEGOCIO",
+      "INVISIBLE"
+    ],
+    "badge": "SIN REGISTRO = TCEA 80 %",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "BANCARIZA Y CRECE · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#20",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\boleta-que-te-abre-bancos\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

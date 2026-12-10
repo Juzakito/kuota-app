@@ -1,5 +1,11 @@
 {
   "cleanUrls": true,
+  "git": {
+    "deploymentEnabled": {
+      "main": false,
+      "genesys_calling_system_opensource": false
+    }
+  },
   "headers": [
     {
       "source": "/api/(.*)",

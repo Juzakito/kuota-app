@@ -176,6 +176,7 @@ export function buildCrmState() {
       redirectUri: cfg.redirectUri,
     },
     summary: {
+      total: episodes.length,
       ideas: ideasCount,
       scripts: episodes.length,
       rendered: episodes.filter(e => e.hasRender).length,

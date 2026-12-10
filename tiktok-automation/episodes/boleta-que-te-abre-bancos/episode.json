@@ -1,0 +1,594 @@
+{
+  "slug": "boleta-que-te-abre-bancos",
+  "episodeNum": 20,
+  "season": 2,
+  "title": "El negocio invisible",
+  "titleLines": [
+    "EL NEGOCIO",
+    "INVISIBLE"
+  ],
+  "objetivo": "Formaliza y bancariza tus ventas con boleta y QR para demostrar ingresos y acceder a capital de trabajo barato.",
+  "caption": "El negocio invisible — Vender S/ 15,000 al mes en puro efectivo sin registrar te cierra las puertas del banco cuando quieres crecer. Demuestra tus ingresos con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#FormalizacionMYPE",
+    "#CreditosMYPE",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#Bancarizacion",
+    "#NegociosPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "cta": "DESCARGA KUOTA · CRECE FORMAL",
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 20 FINALE",
+    "headlineLines": [
+      "EL NEGOCIO",
+      "INVISIBLE"
+    ],
+    "badge": "SIN REGISTRO = TCEA 80 %",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "BANCARIZA Y CRECE · KUOTA"
+  },
+  "sourceScript": "Videos_redes/Guiones/boleta-que-te-abre-bancos.md",
+  "fuente": "consejos-financieros/2026-12-08.md#20",
+  "duration": 60,
+  "shots": [
+    {
+      "id": "s01",
+      "t0": 0,
+      "t1": 1.9,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "prop": "sunat_alert",
+        "shake": 9,
+        "zoom0": 1.15,
+        "zoom1": 1.38
+      }
+    },
+    {
+      "id": "s02",
+      "t0": 1.9,
+      "t1": 6.2,
+      "kind": "counter_two",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "posState": "none",
+        "shoulderPaca": false,
+        "prop": "sunat_alert",
+        "chainSwing": 7
+      }
+    },
+    {
+      "id": "s03",
+      "t0": 6.2,
+      "t1": 8.8,
+      "kind": "pepe_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "shrinkPupils": true,
+        "lid": 0.5,
+        "look": [
+          0.1,
+          0.05
+        ]
+      }
+    },
+    {
+      "id": "s04",
+      "t0": 8.8,
+      "t1": 14.5,
+      "kind": "pepe_carla",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s05",
+      "t0": 14.5,
+      "t1": 18,
+      "kind": "rocki_explode",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {}
+    },
+    {
+      "id": "s06",
+      "t0": 18,
+      "t1": 19.5,
+      "kind": "rafaga",
+      "world": "rafaga_0",
+      "amb": "rafaga_0",
+      "params": {
+        "prop": "sunat_alert"
+      }
+    },
+    {
+      "id": "s07",
+      "t0": 19.5,
+      "t1": 21,
+      "kind": "rafaga",
+      "world": "rafaga_1",
+      "amb": "rafaga_1",
+      "params": {
+        "prop": "tcea_contract"
+      }
+    },
+    {
+      "id": "s08",
+      "t0": 21,
+      "t1": 22.5,
+      "kind": "rafaga",
+      "world": "rafaga_2",
+      "amb": "rafaga_2",
+      "params": {
+        "prop": "wifi_down"
+      }
+    },
+    {
+      "id": "s09",
+      "t0": 22.5,
+      "t1": 24,
+      "kind": "rafaga",
+      "world": "rafaga_3",
+      "amb": "rafaga_3",
+      "params": {
+        "prop": "min_card"
+      }
+    },
+    {
+      "id": "s10",
+      "t0": 24,
+      "t1": 25.8,
+      "kind": "rafaga",
+      "world": "rafaga_4",
+      "amb": "rafaga_4",
+      "params": {
+        "prop": "pato"
+      }
+    },
+    {
+      "id": "s11",
+      "t0": 25.8,
+      "t1": 28.4,
+      "kind": "counter_drop",
+      "world": "flashback",
+      "amb": "flashback",
+      "params": {
+        "heading": "INGRESOS SUSTENTABLES",
+        "from": 15000,
+        "to": 0,
+        "total": 15000
+      }
+    },
+    {
+      "id": "s12",
+      "t0": 28.4,
+      "t1": 31.8,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "lookAway": true
+      }
+    },
+    {
+      "id": "s13",
+      "t0": 31.8,
+      "t1": 35.2,
+      "kind": "rocki_cu",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "calm": true,
+        "sweat": false
+      }
+    },
+    {
+      "id": "s14",
+      "t0": 35.2,
+      "t1": 37.8,
+      "kind": "pepe_rocki",
+      "world": "importadora",
+      "amb": "silence",
+      "params": {
+        "silence": true,
+        "calm": true
+      }
+    },
+    {
+      "id": "s15",
+      "t0": 37.8,
+      "t1": 40.6,
+      "kind": "phone_insert",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota_qr",
+        "rockiHit": true,
+        "portalRush": true,
+        "zoom0": 1.25,
+        "zoom1": 1.55
+      }
+    },
+    {
+      "id": "s16",
+      "t0": 40.6,
+      "t1": 46.2,
+      "kind": "calc_world",
+      "world": "calculadora",
+      "amb": "calculadora",
+      "params": {
+        "showBar": true,
+        "barConfig": {
+          "title": "CRÉDITO S/ 10,000 PARA CRECER",
+          "leftLabel": "INVISIBLE: TCEA 80 % O NO",
+          "leftFrac": 0.84,
+          "rightShort": "FORMAL",
+          "rightLabel": "BOLETA + QR = TASAS BAJAS SBS"
+        }
+      }
+    },
+    {
+      "id": "s17",
+      "t0": 46.2,
+      "t1": 49.8,
+      "kind": "temptation",
+      "world": "importadora",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota_qr"
+      }
+    },
+    {
+      "id": "s18",
+      "t0": 49.8,
+      "t1": 51.2,
+      "kind": "time_skip",
+      "world": "importadora_warm",
+      "amb": "silence",
+      "params": {
+        "text": "3 MESES DESPUÉS"
+      }
+    },
+    {
+      "id": "s19",
+      "t0": 51.2,
+      "t1": 54.4,
+      "kind": "counter_two",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "counterActor": "proveedor",
+        "warm": true,
+        "showQr": true,
+        "shades": true,
+        "shoulderPaca": false,
+        "chainSwing": 5
+      }
+    },
+    {
+      "id": "s20",
+      "t0": 54.4,
+      "t1": 56.6,
+      "kind": "phone_insert",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "phoneMode": "kuota",
+        "warm": true,
+        "zoom0": 1.25,
+        "zoom1": 1.48
+      }
+    },
+    {
+      "id": "s21",
+      "t0": 56.6,
+      "t1": 60.6,
+      "kind": "title_card",
+      "world": "importadora_warm",
+      "amb": "importadora",
+      "params": {
+        "warm": true
+      }
+    }
+  ],
+  "vo": {
+    "l01": 1.98,
+    "l02": 4.1,
+    "l03": 6.28,
+    "l04": 8.88,
+    "l05": 10.9,
+    "l06": 12.7,
+    "l07": 14.58,
+    "l08": 18.08,
+    "l09": 19.58,
+    "l10": 21.08,
+    "l11": 22.58,
+    "l12": 24.08,
+    "l13": 28.48,
+    "l14": 31.88,
+    "l15": 35.28,
+    "l16": 37.88,
+    "l17": 40.68,
+    "l18": 46.28,
+    "l19": 51.28,
+    "l20": 54.48,
+    "l21": 56.68
+  },
+  "wipes": [
+    [
+      14.5,
+      0.16
+    ],
+    [
+      18,
+      0.14
+    ],
+    [
+      25.8,
+      0.16
+    ],
+    [
+      28.4,
+      0.16
+    ],
+    [
+      40.6,
+      0.18
+    ],
+    [
+      46.2,
+      0.16
+    ]
+  ],
+  "tags": [
+    {
+      "t0": 18.05,
+      "t1": 19.5,
+      "title": "PURO EFECTIVO",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 19.55,
+      "t1": 21,
+      "title": "SIN BOLETA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 21.05,
+      "t1": 22.5,
+      "title": "PEDIDO GRANDE",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 22.55,
+      "t1": 24,
+      "title": "BANCO TE NIEGA",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 24.05,
+      "t1": 25.8,
+      "title": "PATO EN COLCHÓN",
+      "center": true,
+      "bg": "#1b1422",
+      "fg": "#ffe066"
+    },
+    {
+      "t0": 37.9,
+      "t1": 40.5,
+      "title": "MUNDO KUOTA",
+      "sub": "T2 EPISODIO 20",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff"
+    },
+    {
+      "t0": 40.7,
+      "t1": 46,
+      "title": "CUENTAS CLARAS",
+      "sub": "MUNDO CALCULADORA",
+      "bg": "#1c5e3a",
+      "fg": "#ffffff"
+    }
+  ],
+  "callouts": [
+    {
+      "t0": 0.1,
+      "t1": 1.8,
+      "text": "VENDES S/ 15,000 · BANCO DICE S/ 0 ❌",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 6.3,
+      "t1": 8.7,
+      "text": "META: CAPITAL BARATO PARA CRECER",
+      "bg": "#1A3BB0",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 31.9,
+      "t1": 35,
+      "text": "SI ERES INVISIBLE, EL CRÉDITO SALE CARÍSIMO",
+      "bg": "#ff334b",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 46.4,
+      "t1": 49.6,
+      "text": "REGLA APLICADA ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": false
+    },
+    {
+      "t0": 51.4,
+      "t1": 54.2,
+      "text": "CAJA EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    },
+    {
+      "t0": 54.5,
+      "t1": 56.4,
+      "text": "TODO EN ORDEN ✓",
+      "bg": "#1f9a52",
+      "fg": "#ffffff",
+      "big": true
+    }
+  ],
+  "cues": [
+    {
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0,
+      "t1": 2.1
+    },
+    {
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 6.2,
+      "t1": 14.5
+    },
+    {
+      "name": "montage",
+      "kind": "montage",
+      "t0": 18,
+      "t1": 25.8
+    },
+    {
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 28.4,
+      "t1": 31.8
+    },
+    {
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 35.2,
+      "t1": 37.8
+    },
+    {
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 40.6,
+      "t1": 46.2
+    },
+    {
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 46.2,
+      "t1": 49.8
+    },
+    {
+      "name": "finale",
+      "kind": "finale",
+      "t0": 51.2,
+      "t1": 60.6,
+      "hit": 56.6
+    }
+  ],
+  "sfx": [
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "chain",
+      "t": 2.3
+    },
+    {
+      "type": "blip",
+      "t": 6.3
+    },
+    {
+      "type": "kraa",
+      "t": 14.7
+    },
+    {
+      "type": "clothesBoom",
+      "t": 14.85
+    },
+    {
+      "type": "sadTrombone",
+      "t": 25.95
+    },
+    {
+      "type": "drop",
+      "t": 35.6
+    },
+    {
+      "type": "portalOpen",
+      "t": 38
+    },
+    {
+      "type": "calcKeys",
+      "t": 40.9
+    },
+    {
+      "type": "lock",
+      "t": 45.6
+    },
+    {
+      "type": "ding",
+      "t": 49
+    },
+    {
+      "type": "whoosh",
+      "t": 49.9
+    },
+    {
+      "type": "dingGold",
+      "t": 51.4
+    },
+    {
+      "type": "cashRegister",
+      "t": 54.6
+    },
+    {
+      "type": "slam",
+      "t": 56.65
+    },
+    {
+      "type": "slam",
+      "t": 57.05,
+      "v": 0.85
+    }
+  ],
+  "worldCuts": [
+    14.5,
+    18,
+    19.5,
+    21,
+    22.5,
+    24,
+    25.8,
+    28.4,
+    40.6,
+    46.2,
+    49.8,
+    51.2,
+    56.6
+  ]
+}

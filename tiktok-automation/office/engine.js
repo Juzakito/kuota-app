@@ -325,23 +325,23 @@ function renderDialogue() {
     const s = serverState.summary;
     if (e.id === 'kuota-crm') {
       msg = serverState.supabaseEnvExists
-        ? `CRM Supabase conectado. Tenemos ${s.published} videos publicados, ${s.rendered}/10 renderizados y ${s.scheduled} slots desiguales con hora Lima.`
-        : `¿Sincronizo el registro? Tengo ${s.published} publicados (22:40, 22:48, 00:06 Lima), ${s.rendered}/10 renderizados y 10 portadas listas. Falta .env de Josué para empujar a kuota-tracking.vercel.app.`;
+        ? `CRM Supabase conectado. Tenemos ${s.published}/${s.total} publicados, ${s.rendered}/${s.total} renderizados y ${s.scheduled} programados en franjas pico Lima (09:15 · 12:35 · 22:15).`
+        : `¿Sincronizo el registro? Tengo ${s.published} publicados, ${s.rendered}/${s.total} renderizados y ${s.covers} portadas listas.`;
     } else if (e.id === 'kuota-video-producer') {
       const nextUnrendered = serverState.episodes?.find(ep => !ep.hasRender);
       msg = nextUnrendered
-        ? `Llevamos ${s.rendered}/10 episodios renderizados (-14 LUFS) y 10/10 portadas 3:4. ¿Arranco el render de E${String(nextUnrendered.num).padStart(2, '0')} (${nextUnrendered.title})?`
-        : `¡Toda la Temporada 1 (10/10) está renderizada en 1080x1920 con QC -14 LUFS!`;
+        ? `Llevamos ${s.rendered}/${s.total} episodios renderizados (-14 LUFS) y ${s.covers}/${s.total} portadas 3:4. ¿Arranco el render de E${String(nextUnrendered.num).padStart(2, '0')} (${nextUnrendered.title})?`
+        : `¡Todos los episodios (${s.rendered}/${s.total}) están renderizados en 1080x1920 con QC -14 LUFS!`;
       if (nextUnrendered) {
-        e.actions = [{ label: `🎬 Render E${String(nextUnrendered.num).padStart(2, '0')}`, type: 'render_episode', slug: nextUnrendered.slug }, { label: '🎞 Ver Temporada 1', type: 'open_drawer_season' }];
+        e.actions = [{ label: `🎬 Render E${String(nextUnrendered.num).padStart(2, '0')}`, type: 'render_episode', slug: nextUnrendered.slug }, { label: '🎞 Ver Episodios', type: 'open_drawer_season' }];
       }
     } else if (e.id === 'kuota-tiktok-publisher') {
-      msg = `${s.published} episodios públicos en @kuota.pro con portadas 3:4 y hashtags. App Business "Kuota TikTok Publisher" (https://kuota.pro/callback) enviada y video demo 1080p listo.`;
+      msg = `${s.published} episodios públicos en @kuota.pro con portadas 3:4 y etiqueta IA. T1 completa (10/10) + Temporada 2 en marcha con tope sano de 3/día.`;
     } else if (e.id === 'kuota-scheduler') {
       const nextSlot = serverState.episodes?.find(ep => ep.status !== 'Publicado' && ep.scheduledAtLima);
       msg = nextSlot
-        ? `Cronograma desigual activo: próximo turno E${String(nextSlot.num).padStart(2, '0')} (${nextSlot.title}) a las ${nextSlot.scheduledAtLima} hora Lima. Luego +60m, +30m, +120m, +45m...`
-        : 'Todos los episodios publicados. ¿Genero un nuevo plan desigual?';
+        ? `Plan anti-saturación activo (máx. 3/día en 09:15 · 12:35 · 22:15 Lima): próximo turno E${String(nextSlot.num).padStart(2, '0')} (${nextSlot.title}) el ${nextSlot.scheduledAtLima} Lima.`
+        : 'Todos los episodios publicados. ¿Genero un nuevo plan?';
     }
   }
   if (e.fsm === 'working') msg = `Ejecutando ahora: ${e.liveTask}. Puedes seguir navegando la oficina mientras termino.`;
@@ -412,21 +412,25 @@ window.closeDrawer = () => document.getElementById('drawer').classList.remove('o
 function renderDrawerContent() {
   if (!serverState) return;
   const eps = serverState.episodes || [];
+  const sb = document.getElementById('seasonBtn');
+  if (sb) sb.textContent = `🎬 Episodios (${eps.length})`;
+  const st = document.getElementById('drSeasonTab');
+  if (st) st.textContent = `🎬 T1 + T2 (${eps.length})`;
   document.getElementById('drSeason').innerHTML = `<div class="ep-grid">${eps.map(e => `
     <div class="ep-card">
       <div class="ep-img">
         ${e.coverUrlLocal ? `<img src="${e.coverUrlLocal}" alt="${e.title}" loading="lazy">` : ''}
-        <span class="ep-num">EP ${String(e.num).padStart(2, '0')}</span>
+        <span class="ep-num">${e.num > 10 ? 'T2 · ' : 'T1 · '}E${String(e.num).padStart(2, '0')}</span>
         <span class="ep-st st-${e.status}">${e.status}</span>
       </div>
       <div class="ep-info">
         <b>${e.title}</b>
         <small>${e.status === 'Publicado' ? `Subido ${e.publishedAtLima} Lima` : `Prog. ${e.scheduledAtLima || '-'} Lima`}</small>
-        <small>${e.hasRender ? `MP4 ✓ (${e.sizeMb} MB)` : 'Guion + Portada ✓'}</small>
+        <small>${e.views != null ? `👁 ${e.views} vistas · ♥ ${e.likes ?? 0}` : (e.hasRender ? `MP4 ✓ (${e.sizeMb} MB)` : 'Guion + Portada ✓')}</small>
         <div class="ep-acts">
           ${e.url ? `<a href="${e.url}" target="_blank">TikTok ↗</a>` : ''}
-          ${e.videoUrlLocal ? `<a href="${e.videoUrlLocal}" target="_blank">▶ MP4</a>` : `<button onclick="runAction('render_episode','${e.slug}')">🎬 Render</button>`}
-          ${e.hasRender ? `<button onclick="runAction('dry_run_publish','${e.slug}')">API Plan</button>` : ''}
+          ${e.videoUrlLocal ? `<a href="${e.videoUrlLocal}" target="_blank">▶ MP4</a>` : (!serverState.cloudMode && !e.hasRender ? `<button onclick="runAction('render_episode','${e.slug}')">🎬 Render</button>` : '')}
+          ${!serverState.cloudMode && e.hasRender ? `<button onclick="runAction('dry_run_publish','${e.slug}')">API Plan</button>` : ''}
         </div>
       </div>
     </div>

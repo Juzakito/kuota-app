@@ -1,0 +1,34 @@
+{
+  "slug": "igv-no-es-tu-plata",
+  "title": "El IGV prestado",
+  "caption": "El IGV prestado — Cobras S/ 1,180 con factura y te gastas todo… pero S/ 180 son de SUNAT. Separa tu bolsillo tributario el mismo día y evita multas con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#IGV",
+    "#SUNAT",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#NegociosPeru",
+    "#ImpuestosPeru",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 66.09,
+  "coverSec": 64.09,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 12",
+    "headlineLines": [
+      "EL IGV",
+      "PRESTADO"
+    ],
+    "badge": "S/ 180 DE CADA S/ 1,180 SON SUNAT",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "SEPARA TU IGV HOY · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\igv-no-es-tu-plata\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

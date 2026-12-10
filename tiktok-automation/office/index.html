@@ -181,7 +181,7 @@
       <button class="px-btn green" onclick="spawnSubAgent()">+ Agente</button>
       <button class="px-btn" id="themeBtn" onclick="toggleTheme()">Tema: Pokémon</button>
       <button class="px-btn" id="sfxBtn" onclick="toggleSfx()">SFX: ON</button>
-      <button class="px-btn gold" onclick="openDrawer('season')">🎬 Temporada 1 (10)</button>
+      <button class="px-btn gold" id="seasonBtn" onclick="openDrawer('season')">🎬 Episodios</button>
       <button class="px-btn" onclick="openDrawer('crm')">📊 CRM & Horarios</button>
     </div>
   </div>
@@ -204,7 +204,7 @@
 <aside class="drawer" id="drawer">
   <div class="dr-head">
     <div class="dr-tabs">
-      <button class="dr-tab active" data-tab="season" onclick="openDrawer('season')">🎬 Temporada 1 (10)</button>
+      <button class="dr-tab active" data-tab="season" id="drSeasonTab" onclick="openDrawer('season')">🎬 Episodios</button>
       <button class="dr-tab" data-tab="crm" onclick="openDrawer('crm')">📊 CRM & Horarios Lima</button>
     </div>
     <button class="px-btn" onclick="closeDrawer()">✕</button>

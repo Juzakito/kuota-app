@@ -1,0 +1,34 @@
+{
+  "slug": "gota-a-gota-trampa",
+  "title": "El préstamo diario",
+  "caption": "El préstamo diario — Pedir S/ 2,000 al 20 % mensual \"sin papeles\" te hace devolver más de S/ 4,400 y seca tu caja cada tarde. Ordena tus ventas para acceder a crédito formal con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#GotaAGota",
+    "#FinanzasMYPE",
+    "#EmprendedoresPeru",
+    "#CreditosPeru",
+    "#BodegaPeru",
+    "#EducacionFinanciera",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "durationSec": 64.18,
+  "coverSec": 62.18,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 11",
+    "headlineLines": [
+      "EL PRÉSTAMO",
+      "DIARIO"
+    ],
+    "badge": "S/ 2,000 → PAGAS S/ 4,400",
+    "badgeBg": "#d62839",
+    "prop": "tcea_contract",
+    "subtitle": "CERO GOTA A GOTA · KUOTA"
+  },
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\gota-a-gota-trampa\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

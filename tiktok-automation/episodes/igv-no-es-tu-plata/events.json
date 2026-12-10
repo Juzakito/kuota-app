@@ -1,0 +1,348 @@
+{
+  "dur": 66.09,
+  "ev": [
+    {
+      "type": "cue",
+      "t": 0,
+      "name": "surf_hook",
+      "kind": "surf_sting",
+      "t0": 0,
+      "t1": 2.209
+    },
+    {
+      "type": "amb",
+      "t": 0,
+      "w": "importadora",
+      "d": 22.11
+    },
+    {
+      "type": "posError",
+      "t": 0.08
+    },
+    {
+      "type": "vo",
+      "t": 1.98,
+      "id": "l01"
+    },
+    {
+      "type": "chain",
+      "t": 2.519
+    },
+    {
+      "type": "vo",
+      "t": 4.757,
+      "id": "l02"
+    },
+    {
+      "type": "cue",
+      "t": 8.55,
+      "name": "theme_1",
+      "kind": "theme",
+      "t0": 8.55,
+      "t1": 18.09
+    },
+    {
+      "type": "vo",
+      "t": 8.63,
+      "id": "l03"
+    },
+    {
+      "type": "blip",
+      "t": 8.678
+    },
+    {
+      "type": "vo",
+      "t": 11.95,
+      "id": "l04"
+    },
+    {
+      "type": "vo",
+      "t": 14.284,
+      "id": "l05"
+    },
+    {
+      "type": "vo",
+      "t": 15.866,
+      "id": "l06"
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 17.93
+    },
+    {
+      "type": "vo",
+      "t": 18.17,
+      "id": "l07"
+    },
+    {
+      "type": "kraa",
+      "t": 18.32
+    },
+    {
+      "type": "clothesBoom",
+      "t": 18.492
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 21.95
+    },
+    {
+      "type": "cue",
+      "t": 22.11,
+      "name": "montage",
+      "kind": "montage",
+      "t0": 22.11,
+      "t1": 30.27
+    },
+    {
+      "type": "amb",
+      "t": 22.11,
+      "w": "rafaga_0",
+      "d": 1.5
+    },
+    {
+      "type": "vo",
+      "t": 22.19,
+      "id": "l08"
+    },
+    {
+      "type": "amb",
+      "t": 23.61,
+      "w": "rafaga_1",
+      "d": 1.5
+    },
+    {
+      "type": "vo",
+      "t": 23.69,
+      "id": "l09"
+    },
+    {
+      "type": "amb",
+      "t": 25.11,
+      "w": "rafaga_2",
+      "d": 1.5
+    },
+    {
+      "type": "vo",
+      "t": 25.19,
+      "id": "l10"
+    },
+    {
+      "type": "amb",
+      "t": 26.61,
+      "w": "rafaga_3",
+      "d": 1.73
+    },
+    {
+      "type": "vo",
+      "t": 26.69,
+      "id": "l11"
+    },
+    {
+      "type": "amb",
+      "t": 28.34,
+      "w": "rafaga_4",
+      "d": 1.93
+    },
+    {
+      "type": "vo",
+      "t": 28.42,
+      "id": "l12"
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 30.11
+    },
+    {
+      "type": "amb",
+      "t": 30.27,
+      "w": "flashback",
+      "d": 2.6
+    },
+    {
+      "type": "sadTrombone",
+      "t": 30.42
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 32.71
+    },
+    {
+      "type": "cue",
+      "t": 32.87,
+      "name": "trem_1",
+      "kind": "tremolo",
+      "t0": 32.87,
+      "t1": 36.27
+    },
+    {
+      "type": "amb",
+      "t": 32.87,
+      "w": "importadora",
+      "d": 7.27
+    },
+    {
+      "type": "vo",
+      "t": 32.95,
+      "id": "l13"
+    },
+    {
+      "type": "vo",
+      "t": 36.35,
+      "id": "l14"
+    },
+    {
+      "type": "cue",
+      "t": 40.14,
+      "name": "sil_1",
+      "kind": "silence",
+      "t0": 40.14,
+      "t1": 42.74
+    },
+    {
+      "type": "amb",
+      "t": 40.14,
+      "w": "silence",
+      "d": 2.6
+    },
+    {
+      "type": "vo",
+      "t": 40.22,
+      "id": "l15"
+    },
+    {
+      "type": "drop",
+      "t": 40.54
+    },
+    {
+      "type": "amb",
+      "t": 42.74,
+      "w": "importadora",
+      "d": 2.8
+    },
+    {
+      "type": "vo",
+      "t": 42.82,
+      "id": "l16"
+    },
+    {
+      "type": "portalOpen",
+      "t": 42.94
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 45.38
+    },
+    {
+      "type": "cue",
+      "t": 45.54,
+      "name": "calc_1",
+      "kind": "calc",
+      "t0": 45.54,
+      "t1": 51.19
+    },
+    {
+      "type": "amb",
+      "t": 45.54,
+      "w": "calculadora",
+      "d": 5.65
+    },
+    {
+      "type": "vo",
+      "t": 45.62,
+      "id": "l17"
+    },
+    {
+      "type": "calcKeys",
+      "t": 45.843
+    },
+    {
+      "type": "lock",
+      "t": 50.585
+    },
+    {
+      "type": "portalWhoosh",
+      "t": 51.03
+    },
+    {
+      "type": "cue",
+      "t": 51.19,
+      "name": "bossa_1",
+      "kind": "bossa",
+      "t0": 51.19,
+      "t1": 54.79
+    },
+    {
+      "type": "amb",
+      "t": 51.19,
+      "w": "importadora",
+      "d": 3.6
+    },
+    {
+      "type": "vo",
+      "t": 51.27,
+      "id": "l18"
+    },
+    {
+      "type": "ding",
+      "t": 53.99
+    },
+    {
+      "type": "amb",
+      "t": 54.79,
+      "w": "silence",
+      "d": 1.4
+    },
+    {
+      "type": "whoosh",
+      "t": 54.89
+    },
+    {
+      "type": "cue",
+      "t": 56.19,
+      "name": "finale",
+      "kind": "finale",
+      "t0": 56.19,
+      "t1": 66.09,
+      "hit": 61.59
+    },
+    {
+      "type": "amb",
+      "t": 56.19,
+      "w": "importadora",
+      "d": 9.9
+    },
+    {
+      "type": "vo",
+      "t": 56.27,
+      "id": "l19"
+    },
+    {
+      "type": "dingGold",
+      "t": 56.39
+    },
+    {
+      "type": "vo",
+      "t": 59.47,
+      "id": "l20"
+    },
+    {
+      "type": "cashRegister",
+      "t": 59.59
+    },
+    {
+      "type": "slam",
+      "t": 61.646
+    },
+    {
+      "type": "vo",
+      "t": 61.67,
+      "id": "l21"
+    },
+    {
+      "type": "slam",
+      "t": 62.096,
+      "v": 0.85
+    }
+  ]
+}

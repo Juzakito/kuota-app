@@ -17,41 +17,53 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '../..');
 const SCHEDULE_PATH = path.join(ROOT, 'Videos_redes/schedule.json');
 
-// Intervalos desiguales en minutos (exactamente para probar franjas distintas: mañana, mediodía, tarde, noche)
+// Franjas ganadoras verificadas con datos reales de Temporada 1 (America/Lima):
+// - Máximo 3 videos por día para evitar el freno algorítmico diario de TikTok (que frenó el 5.º–8.º video del 7 dic)
+// - 09:15 (mañana · ~139 vistas), 12:35 (almuerzo · ~135 vistas / 3.7% likes), 22:15 (noche prime · ~143 vistas / 4.3% likes!)
+const PEAK_LIMA_TIMES = ['09:15', '12:35', '22:15'];
 const UNEVEN_GAPS_MIN = [60, 30, 120, 45, 150, 75, 195, 90, 135];
 
-function defaultStartTimeUtc() {
-  // Si en Lima es madrugada (00:00..08:29), arrancamos a las 09:30 hora Lima de hoy para no desperdiciar alcance nocturno;
-  // si ya es de día/tarde, arrancamos +45 min desde ahora.
-  const now = new Date();
-  const limaHour = Number(new Intl.DateTimeFormat('en-US', {
-    timeZone: 'America/Lima',
-    hour: '2-digit',
-    hour12: false,
-  }).format(now)) % 24;
-  if (limaHour < 8) {
-    // Lima es UTC-5 => 09:30 Lima = 14:30 UTC del mismo día Lima
-    const limaDateStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(now); // YYYY-MM-DD
-    return new Date(`${limaDateStr}T09:30:00-05:00`);
+function generatePeakLimaSlots(count, startFromDate = new Date()) {
+  const out = [];
+  const limaNowDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(startFromDate);
+  const baseDay = new Date(`${limaNowDate}T00:00:00-05:00`);
+  for (let dayOffset = 0; out.length < count && dayOffset < 60; dayOffset++) {
+    const dayMs = baseDay.getTime() + dayOffset * 86400_000;
+    const dayStr = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(new Date(dayMs + 12 * 3600_000));
+    for (const hhmm of PEAK_LIMA_TIMES) {
+      const cand = new Date(`${dayStr}T${hhmm}:00-05:00`);
+      if (cand.getTime() > startFromDate.getTime() + 20 * 60 * 1000) {
+        out.push(cand);
+        if (out.length >= count) break;
+      }
+    }
   }
-  return new Date(now.getTime() + 45 * 60 * 1000);
+  return out;
 }
 
-export function planSchedule({ startIso = '', startInMin = null, gaps = UNEVEN_GAPS_MIN } = {}) {
+export function planSchedule({ startIso = '', startInMin = null, gaps = null } = {}) {
   const { state } = buildCrmState();
   const pending = state.episodes.filter(e => e.status !== 'Publicado');
 
-  let cursor;
-  if (startIso) cursor = new Date(startIso);
-  else if (startInMin != null) cursor = new Date(Date.now() + Number(startInMin) * 60 * 1000);
-  else cursor = defaultStartTimeUtc();
+  const usePeakDaily = !gaps && !startIso && startInMin == null;
+  const peakDates = usePeakDaily ? generatePeakLimaSlots(pending.length) : [];
+  let cursor = startIso ? new Date(startIso) : (startInMin != null ? new Date(Date.now() + Number(startInMin) * 60 * 1000) : new Date(Date.now() + 45 * 60 * 1000));
+  const gapArr = gaps || UNEVEN_GAPS_MIN;
 
   const slots = [];
   for (let i = 0; i < pending.length; i++) {
     const ep = pending[i];
-    const gapMin = i === 0 ? 0 : gaps[(i - 1) % gaps.length];
-    if (i > 0) cursor = new Date(cursor.getTime() + gapMin * 60 * 1000);
-    const iso = cursor.toISOString();
+    let slotDate;
+    let gapMin = 0;
+    if (usePeakDaily) {
+      slotDate = peakDates[i];
+      gapMin = i === 0 ? 0 : Math.round((slotDate.getTime() - peakDates[i - 1].getTime()) / 60000);
+    } else {
+      gapMin = i === 0 ? 0 : gapArr[(i - 1) % gapArr.length];
+      if (i > 0) cursor = new Date(cursor.getTime() + gapMin * 60 * 1000);
+      slotDate = cursor;
+    }
+    const iso = slotDate.toISOString();
     const lima = toLima(iso);
     slots.push({
       order: i + 1,
@@ -71,9 +83,10 @@ export function planSchedule({ startIso = '', startInMin = null, gaps = UNEVEN_G
   }
 
   const schedule = {
-    strategy: 'uneven-ab-testing-lima',
+    strategy: usePeakDaily ? 'peak-lima-max3-daily' : 'uneven-ab-testing-lima',
     timezone: 'America/Lima',
-    gapsMinutes: gaps,
+    peakSlotsLima: PEAK_LIMA_TIMES,
+    maxPerDay: 3,
     generatedAt: new Date().toISOString(),
     slots,
   };
@@ -220,7 +233,7 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   const has = k => argv.includes(k);
 
   if (cmd === 'plan') {
-    const customGaps = flag('--gaps', '') ? flag('--gaps', '').split(',').map(Number).filter(n => n > 0) : UNEVEN_GAPS_MIN;
+    const customGaps = flag('--gaps', '') ? flag('--gaps', '').split(',').map(Number).filter(n => n > 0) : null;
     planSchedule({ startIso: flag('--start-iso', ''), startInMin: flag('--start-in', null), gaps: customGaps });
     printStatus();
   } else if (cmd === 'status') {

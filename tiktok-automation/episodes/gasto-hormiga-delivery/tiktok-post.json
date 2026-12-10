@@ -1,0 +1,35 @@
+{
+  "slug": "gasto-hormiga-delivery",
+  "episodeNum": 18,
+  "season": 2,
+  "title": "El delivery diario",
+  "caption": "El delivery diario — S/ 12 de café y S/ 16 de delivery parecen nada… hasta que multiplicas por 365: S/ 10,220 al año. Pon tu tope semanal de gustos con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#GastosHormiga",
+    "#AhorroPeru",
+    "#FinanzasPersonales",
+    "#EducacionFinanciera",
+    "#FinanzasPeru",
+    "#Presupuesto",
+    "#Peru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 18",
+    "headlineLines": [
+      "EL DELIVERY",
+      "DIARIO"
+    ],
+    "badge": "S/ 28/DÍA = S/ 10,220 / AÑO",
+    "badgeBg": "#1A3BB0",
+    "prop": "timer_48h",
+    "subtitle": "PON TOPE SEMANAL · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#18",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\gasto-hormiga-delivery\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

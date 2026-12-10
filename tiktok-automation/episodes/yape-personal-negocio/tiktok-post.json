@@ -1,0 +1,35 @@
+{
+  "slug": "yape-personal-negocio",
+  "episodeNum": 15,
+  "season": 2,
+  "title": "El Yape mezclado",
+  "caption": "El Yape mezclado — Si cobras tu negocio y pagas el menú, el taxi y Netflix desde el mismo Yape, estás ciego ante bancos y SUNAT. Separa tus cuentas hoy con Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#Yape",
+    "#FinanzasMYPE",
+    "#BodegaPeru",
+    "#EmprendedoresPeru",
+    "#NegociosPeru",
+    "#OrdenFinanciero",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 15",
+    "headlineLines": [
+      "EL YAPE",
+      "MEZCLADO"
+    ],
+    "badge": "CUENTA NEGOCIO ≠ PERSONAL",
+    "badgeBg": "#1A3BB0",
+    "prop": "sunat_alert",
+    "subtitle": "SEPARA TUS BILLETERAS · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#15",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\yape-personal-negocio\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

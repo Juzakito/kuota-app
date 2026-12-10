@@ -86,6 +86,7 @@ export default async function handler(req, res) {
 
       snap.summary = {
         ...(snap.summary || {}),
+        total: episodes.length,
         published: episodes.filter(e => e.status === 'Publicado').length,
         scheduled: episodes.filter(e => e.status === 'Programado').length,
         ideas: Math.max(ideasCount, snap.summary?.ideas || 0),

@@ -1,0 +1,35 @@
+{
+  "slug": "descuento-sin-margen",
+  "episodeNum": 14,
+  "season": 2,
+  "title": "El 20 % suicida",
+  "caption": "El 20 % suicida — Poner \"20 % de descuento\" cuando tu margen es 18 % hace que pierdas plata en CADA venta. Protege tu utilidad con combos inteligentes y Kuota.",
+  "hashtags": [
+    "#Kuota",
+    "#MargenDeGanancia",
+    "#Descuentos",
+    "#EmprendedoresPeru",
+    "#FinanzasMYPE",
+    "#NegociosPeru",
+    "#Gamarra",
+    "#MYPESPeru",
+    "#TikTokPeru"
+  ],
+  "format": "1080x1920 (9:16 TikTok)",
+  "fps": 24,
+  "targetLufs": -14,
+  "cover": {
+    "eyebrow": "KUOTA · T2 EPISODIO 14",
+    "headlineLines": [
+      "EL 20 %",
+      "SUICIDA"
+    ],
+    "badge": "MARGEN 18 % − 20 % = PIERDES",
+    "badgeBg": "#d62839",
+    "prop": "price_tag_trap",
+    "subtitle": "HAZ COMBOS CON MARGEN · KUOTA"
+  },
+  "fuente": "consejos-financieros/2026-12-08.md#14",
+  "coverPath": "C:\\Users\\josem\\.gemini\\antigravity\\worktrees\\Kuota Android\\tiktok_video_automation\\tiktok-automation\\Videos_redes\\Renders\\descuento-sin-margen\\cover-tiktok.jpg",
+  "coverFile": "cover-tiktok.jpg"
+}

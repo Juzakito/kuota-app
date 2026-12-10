@@ -1,0 +1,128 @@
+[
+  {
+    "id": "l01",
+    "who": "PROVEEDOR",
+    "text": "¡Hermano, ponemos cinco mil cada uno y nos volvemos ricos!",
+    "say": "¡Hermano, ponemos cinco mil cada uno y nos volvemos ricos!"
+  },
+  {
+    "id": "l02",
+    "who": "PEPE",
+    "text": "¡Trato hecho! Entre patas no hace falta papel.",
+    "say": "¡Trato hecho! Entre patas no hace falta papel."
+  },
+  {
+    "id": "l03",
+    "who": "PEPE",
+    "text": "Quiero escalar con un socio sin peleas de plata.",
+    "say": "Quiero escalar con un socio sin peleas de plata."
+  },
+  {
+    "id": "l04",
+    "who": "CARLA",
+    "text": "¿Quién abre a las siete y cuánto ganará por trabajar?",
+    "say": "¿Quién abre a las siete y cuánto ganará por trabajar?"
+  },
+  {
+    "id": "l05",
+    "who": "PEPE",
+    "text": "Cuando haya ganancia ya vemos.",
+    "say": "Cuando haya ganancia ya vemos."
+  },
+  {
+    "id": "l06",
+    "who": "CARLA",
+    "text": "Eso siempre termina mal en tres meses.",
+    "say": "Eso siempre termina mal en tres meses."
+  },
+  {
+    "id": "l07",
+    "who": "ROCKI",
+    "text": "¡KRAA! ¡PEPE! ¡Vas a perder diez mil soles y a tu amigo!",
+    "say": "¡Kraa! ¡Pepe! ¡Vas a perder diez mil soles y a tu amigo!"
+  },
+  {
+    "id": "l08",
+    "who": "ROCKI",
+    "text": "¡Tú abres doce horas!",
+    "say": "¡Tú abres doce horas!"
+  },
+  {
+    "id": "l09",
+    "who": "ROCKI",
+    "text": "¡Él viene el sábado!",
+    "say": "¡Él viene el sábado!"
+  },
+  {
+    "id": "l10",
+    "who": "ROCKI",
+    "text": "¡Pide mitad de caja!",
+    "say": "¡Pide mitad de caja!"
+  },
+  {
+    "id": "l11",
+    "who": "ROCKI",
+    "text": "¡Pleito y negocio cerrado!",
+    "say": "¡Pleito y negocio cerrado!"
+  },
+  {
+    "id": "l12",
+    "who": "PEPE",
+    "text": "El pato era testigo de honor.",
+    "say": "El pato era testigo de honor."
+  },
+  {
+    "id": "l13",
+    "who": "PEPE",
+    "text": "Pedir un papel suena a desconfianza.",
+    "say": "Pedir un papel suena a desconfianza."
+  },
+  {
+    "id": "l14",
+    "who": "ROCKI",
+    "text": "Al revés: las reglas claras protegen la amistad cuando entra la plata.",
+    "say": "Al revés: las reglas claras protegen la amistad cuando entra la plata."
+  },
+  {
+    "id": "l15",
+    "who": "PEPE",
+    "text": "…¿Qué debemos firmar antes de poner un sol?",
+    "say": "¿Qué debemos firmar antes de poner un sol?"
+  },
+  {
+    "id": "l16",
+    "who": "ROCKI",
+    "text": "¡Cuatro reglas en una sola hoja!",
+    "say": "¡Cuatro reglas en una sola hoja!"
+  },
+  {
+    "id": "l17",
+    "who": "ROCKI",
+    "text": "Aporte exacto, horas de trabajo, sueldo separado de las utilidades y regla de salida si alguien se retira.",
+    "say": "Aporte exacto, horas de trabajo, sueldo separado de las utilidades y regla de salida si alguien se retira."
+  },
+  {
+    "id": "l18",
+    "who": "PEPE",
+    "text": "Antes de depositar, firmamos las cuatro reglas.",
+    "say": "Antes de depositar, firmamos las cuatro reglas."
+  },
+  {
+    "id": "l19",
+    "who": "PEPE",
+    "text": "Cuentas transparentes y sociedad creciendo fuerte.",
+    "say": "Cuentas transparentes y sociedad creciendo fuerte."
+  },
+  {
+    "id": "l20",
+    "who": "CARLA",
+    "text": "Cuentas claras conservan amistades.",
+    "say": "Cuentas claras conservan amistades."
+  },
+  {
+    "id": "l21",
+    "who": "ROCKI",
+    "text": "¡KRAAA! ¡Lleva las cuentas transparentes con Kuota!",
+    "say": "¡Kraaa! ¡Lleva las cuentas transparentes con Kuota!"
+  }
+]
