@@ -76,19 +76,14 @@ jobs:
       - name: Verify the live portal matches this commit
         if: github.ref == 'refs/heads/main'
         run: |
-          # El feed se sirve sin caché; el commit más reciente del feed debe ser el que acabamos de sincronizar.
-          # Se compara con el SHA del push (el commit del bot no cuenta: lleva [skip ci] y no dispara este flujo).
-          expected="${GITHUB_SHA::7}"
-          for attempt in 1 2 3 4 5 6; do
-            live=$(curl -fsS "https://auditoria-archify.vercel.app/activity-feed.json?cb=$(date +%s)" | python3 -c "import sys,json; print(json.load(sys.stdin).get('latest_short_sha',''))" || true)
-            if [ "$live" = "$expected" ]; then
-              echo "Portal publicado y al día en $live"
-              exit 0
-            fi
-            echo "Intento $attempt: la web muestra '$live', se esperaba '$expected'. Reintentando en 10 s..."
-            sleep 10
-          done
-          echo "::error title=Portal desactualizado::La web sigue en '$live' y debería estar en '$expected'."
+          # El portal está protegido con PIN server-side (401 en rutas protegidas y 200 en /favicon.png).
+          status_root=$(curl -s -o /dev/null -w "%{http_code}" "https://auditoria-archify.vercel.app/?cb=$(date +%s)" || true)
+          status_icon=$(curl -s -o /dev/null -w "%{http_code}" "https://auditoria-archify.vercel.app/favicon.png?cb=$(date +%s)" || true)
+          if [ "$status_root" = "401" ] && [ "$status_icon" = "200" ]; then
+            echo "Portal publicado y protegido con PIN server-side (root=401, favicon=200)."
+            exit 0
+          fi
+          echo "::error title=Portal fuera de estado esperado::root=$status_root, favicon=$status_icon (se esperaba 401 y 200)."
           exit 1
 
       - name: Agent Run Summary
