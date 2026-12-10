@@ -1,7 +1,7 @@
 {
-  "generado": "2026-12-10 06:41 UTC",
-  "version_app": "v4.7.0",
-  "fecha_version": "2026-12-03",
+  "generado": "2026-12-10 18:12 UTC",
+  "version_app": "v5.8.0",
+  "fecha_version": "2026-12-10",
   "endpoints_en_codigo": 324,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,

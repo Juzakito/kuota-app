@@ -2,6 +2,13 @@
 
 Formato libre por fecha, de lo más reciente a lo más antiguo. Los detalles están en `git log`.
 
+## v5.8.0 (versionCode 35) — 2026-12-10
+- **Infraestructura 100 % Vercel Fluid Compute + Supabase PostgreSQL:** migración completa de API (`kuota-studio.vercel.app`), portal de auditoría con PIN server-side (`auditoria-archify.vercel.app`), Growth CRM (`kuota-contenido.vercel.app`), Kuota Office (`kuota-growth-office.vercel.app`) y Kuota CX (`kuota-cx.vercel.app`).
+- **Planes KuotaPay v5.8 + Multi-POS (`0057_v5_8_pricing_and_pos_points.sql`):** Freemium (`S/ 0`, tope 3 ventas/día con `sqlTime(limaDayStart())`), Basic (`S/ 80 + IGV`, hasta `S/ 5,000/tx`), Pro (`S/ 120 + IGV`, sin límite, 5 usuarios y QRs por sede `pos_label`) + promo Early Adopter diciembre `S/ 0` suscripción.
+- **Agentic Commerce (UCP + MCP OAuth 2.1 + AP2) y Sandbox embebible:** 25 herramientas MCP, búsqueda semántica vectorial en PostgreSQL, mandatos delegados firmados y `/agentic/sandbox` embebido en `kuota.pro/agentic`.
+- **Kuota Studio PC + APK ligero (`3.45 MB`):** retiro de pantallas duplicadas en móvil (`-2,829` líneas), Modo Simplificado en Studio, sonido dedicado Audio v3 y widget rediseñado.
+- **Seguridad y CI 100 % en verde (`169/169` pruebas backend en 15 suites, `15/15` frontend, pentest automatizado `--safe`):** 0 vulnerabilidades `HIGH` (override `zod >= 4.6.7`, Dependabot #18 cerrada) y sincronización determinística sin commits bot duplicados entre `origin` y `vercel-mirror`.
+
 ## v4.7.0 (versionCode 28) — 2026-12-03
 - **Plazo de liquidación unificado a "48 h hábiles" (PR #39):** textos legales y de producto alineados en backend y app, citando el máximo legal del BCRP.
 - **Historial persistente de errores 5xx:** nueva tabla `public.server_error_events` (migración `0045`, sin PII, retención 30 días); `/api/v1/internal/ops/errors` y la pestaña **Errores 5xx** de `/ops` muestran 24 h, 7 días y rutas más afectadas aunque el servidor se reinicie o se despliegue.

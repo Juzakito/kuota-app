@@ -3199,7 +3199,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
               <tr><td><span class="method-tag method-put">PUT</span> <code>/api/v1/providers/settlement-account</code></td><td>Proveedor</td><td>Bearer + Step-Up Token</td><td><code>provider.routes.ts:L649</code></td></tr>
               <tr><td><span class="method-tag method-post">POST</span> <code>/api/v1/dev/settle-pending</code></td><td>Tester / Sandbox</td><td>Solo Sandbox (HTTP 403 en Prod)</td><td><code>dev.routes.ts:L86</code></td></tr>
               <tr><td><span class="method-tag method-post">POST</span> <code>/api/v1/internal/reconciliation/run</code></td><td>Admin / Cron Job</td><td>Token Admin Interno</td><td><code>internal.routes.ts:L210</code></td></tr>
-              <tr><td><span class="method-tag method-get">GET</span> <code>/api/v1/health</code></td><td>Público / Monitor Railway</td><td>Pública (Sin gate versión APK)</td><td><code>app.ts:L100</code></td></tr>
+              <tr><td><span class="method-tag method-get">GET</span> <code>/api/v1/health</code></td><td>Público / Monitor Vercel Fluid Compute</td><td>Pública (Sin gate versión APK)</td><td><code>app.ts:L100</code></td></tr>
             </tbody>
           </table>
         </div>

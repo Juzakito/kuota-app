@@ -17,6 +17,8 @@ permissions:
 jobs:
   sync-and-deploy:
     name: Autonomous Web & Portal Sync Agent
+    # Ejecutar solo en el repositorio canónico Kuota-inc/kuota-app para evitar commits bot divergentes en vercel-mirror.
+    if: github.repository == 'Kuota-inc/kuota-app'
     runs-on: ubuntu-latest
 
     steps:

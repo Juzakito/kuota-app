@@ -1,4 +1,10 @@
 {
+  "git": {
+    "deploymentEnabled": {
+      "tiktok_video_automation": false,
+      "genesys_calling_system_opensource": false
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",
