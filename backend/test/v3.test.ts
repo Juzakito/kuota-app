@@ -4154,7 +4154,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(f1Mand.status, 201);
     assert.equal(f1Mand.body.mandate.payment_rail, 'PAY360_COUPON');
 
-    // 6. Guardrail por compra en MCP: intentar crear checkout por Casaca S/ 220 (> tope S/ 150) debe fallar
+    // 6. Guardrail por compra en MCP: create_checkout y update_checkout sobre tope S/ 150 deben fallar
     const overOrderRes = await call(
       'POST',
       '/mcp',
@@ -4173,7 +4173,43 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(overOrderRes.body.result.isError, true);
     assert.equal(overOrderRes.body.result.structuredContent?.error?.code, 'BUYER_PER_ORDER_LIMIT_EXCEEDED');
 
-    // 7. Orden 360 Pay válida vía MCP + deduplicación idempotente automática (anti-loop IA en 5 min)
+    // Crear checkout pequeño (1 polo = S/ 45) y luego intentar inflar cantidad a 4 (= S/ 180 > S/ 150) vía update_checkout
+    const smallChk = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 9011,
+        method: 'tools/call',
+        params: {
+          name: 'create_checkout',
+          arguments: { slug: f1Slug, items: [{ product_id: f1Prod1Id, qty: 1 }], delivery_type: 'PICKUP' }
+        }
+      },
+      f1McpHeaders
+    );
+    assert.equal(smallChk.body.result.isError, false);
+    const smallChkId = String(smallChk.body.result.structuredContent.checkout_id);
+
+    const inflatedUpd = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 9012,
+        method: 'tools/call',
+        params: {
+          name: 'update_checkout',
+          arguments: { checkout_id: smallChkId, items: [{ product_id: f1Prod1Id, qty: 4 }] }
+        }
+      },
+      f1McpHeaders
+    );
+    assert.equal(inflatedUpd.status, 200);
+    assert.equal(inflatedUpd.body.result.isError, true);
+    assert.equal(inflatedUpd.body.result.structuredContent?.error?.code, 'BUYER_PER_ORDER_LIMIT_EXCEEDED');
+
+    // 7. Orden 360 Pay válida vía MCP + deduplicación idempotente automática (anti-loop IA en 5 min) + sin doble conteo en mandato AP2
     const ord1 = await call(
       'POST',
       '/mcp',
@@ -4217,12 +4253,81 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       ord1Retry.body.result.structuredContent.order.payment?.payment_code || ord1Retry.body.result.structuredContent.payment?.payment_code;
     assert.equal(ord1RetryPayCode, ord1PayCode);
 
+    // Completar smallChk (misma intención 1x Polo PICKUP) con mandato AP2 PAY360_COUPON debe rejugar idempotente SIN consumir spent_this_month_cents del mandato
+    const replayViaMandate = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 9031,
+        method: 'tools/call',
+        params: { name: 'complete_checkout', arguments: { checkout_id: smallChkId, mandate_id: f1Mand.body.mandate.id } }
+      },
+      f1McpHeaders
+    );
+    assert.equal(replayViaMandate.status, 200);
+    assert.equal(replayViaMandate.body.result.isError, false);
+    assert.equal(replayViaMandate.body.result.structuredContent.idempotent_replayed, true);
+    assert.equal(replayViaMandate.body.result.structuredContent.order.id, createdOrd1.id);
+
+    const mandatesCheck = await call('GET', '/buyer/mandates', undefined, f1BuyerHeaders);
+    const mF1AfterReplay = (mandatesCheck.body.items as Json[]).find((x) => x.id === f1Mand.body.mandate.id);
+    assert.equal(Number(mF1AfterReplay.spent_this_month_cents), 0, 'Replay idempotente no debe mutar spent_this_month_cents del mandato');
+
     // Verificar que la orden pendiente descuenta del cupo mensual/diario y cuenta como 1/3 pendientes
     const budgetAfterOrd1 = await call('GET', '/buyer/budget', undefined, f1BuyerHeaders);
     assert.equal(budgetAfterOrd1.status, 200);
     assert.equal(budgetAfterOrd1.body.pending_orders_count, 1);
     assert.equal(budgetAfterOrd1.body.pending_orders_cents, 4500);
     assert.equal(budgetAfterOrd1.body.remaining_today_cents, 15_500);
+
+    // 7b. Tope de 3 órdenes pendientes simultáneas (4ta orden bloqueada con 429 BUYER_TOO_MANY_PENDING_ORDERS)
+    const ord2 = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 904,
+        method: 'tools/call',
+        params: { name: 'order.create', arguments: { slug: f1Slug, items: [{ product_id: f1Prod1Id, qty: 2 }], delivery_type: 'PICKUP' } }
+      },
+      f1McpHeaders
+    );
+    assert.equal(ord2.body.result.isError, false);
+    const ord3 = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 905,
+        method: 'tools/call',
+        params: { name: 'order.create', arguments: { slug: f1Slug, items: [{ product_id: f1Prod1Id, qty: 1 }], delivery_type: 'LOCAL', delivery_district: 'Miraflores' } }
+      },
+      f1McpHeaders
+    );
+    assert.equal(ord3.body.result.isError, false);
+    // Ampliar tope diario para aislar el guardrail de 3 órdenes pendientes simultáneas
+    const bumpDaily = await call(
+      'PUT',
+      '/buyer/budget',
+      { monthly_cents: 50_000, per_order_max_cents: 15_000, daily_cents: 40_000, pin: f1Pin },
+      f1BuyerHeaders
+    );
+    assert.equal(bumpDaily.status, 200);
+    const ord4Blocked = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 906,
+        method: 'tools/call',
+        params: { name: 'order.create', arguments: { slug: f1Slug, items: [{ product_id: f1Prod1Id, qty: 1 }], delivery_type: 'LOCAL', delivery_district: 'Surco' } }
+      },
+      f1McpHeaders
+    );
+    assert.equal(ord4Blocked.status, 200);
+    assert.equal(ord4Blocked.body.result.isError, true);
+    assert.equal(ord4Blocked.body.result.structuredContent?.error?.code, 'BUYER_TOO_MANY_PENDING_ORDERS');
 
     // 8. Activación 1-toque Comercio -> Comprador (sin headers debe fallar 401; con comercio autenticado crea comprador reutilizando celular y PIN)
     const noAuthAct = await call('POST', '/buyer/activate-from-merchant', {});

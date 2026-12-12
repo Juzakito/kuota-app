@@ -1,5 +1,5 @@
-// Usuario final · "Quiero comprar" (U1–U8 · Fase 3 activa: Saldo Prepagado + Agente de Compras).
-// Modelo legal del saldo: crédito prepagado de circuito cerrado (sin retiro a efectivo, solo compras en comercios Kuota).
+// Usuario final · "Quiero comprar" (Kuota Agentic Commerce Fase 1 · 100 % órdenes de pago 360 Pay · Modo A cero custodia).
+// Guardrails obligatorios de gasto + idempotencia anti-loop IA + Red de Comercios Kuota Commerce.
 import { Router, type Request, type Response } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'node:crypto';
@@ -480,7 +480,12 @@ buyerRouter.post('/wallet/topup', walletLimiter, async (req, res) => {
   const buyer = await requireBuyer(req, res);
   if (!buyer) return;
   if (!config.sandboxEnabled) {
-    return fail(res, 503, 'TOPUP_GATEWAY_NOT_CONFIGURED', 'La recarga con pasarela real aún no está habilitada en este entorno.');
+    return fail(
+      res,
+      403,
+      'WALLET_TOPUP_DISABLED_PHASE1',
+      'En Fase 1 no se recarga saldo en Kuota; compra directo con órdenes de pago 360 Pay (cero custodia).'
+    );
   }
 
   const amountCents = Math.round(Number(req.body?.amount_cents));

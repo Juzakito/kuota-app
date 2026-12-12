@@ -1,4 +1,4 @@
-// Kuota App v2 · Shell principal unificado (Comercio informal/formal + Comprador en lista de espera).
+// Kuota App v5.9 · Shell principal unificado (Soy comercio [informal DNI + formal RUC] + Quiero comprar [Agentic Commerce 360 Pay]).
 // Pantallas de crédito v1 quedan congeladas fuera de la navegación activa (V2-018).
 import React, { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';

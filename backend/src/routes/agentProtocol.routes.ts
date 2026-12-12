@@ -479,6 +479,16 @@ async function runAgentOperation(
     });
     if (!qRes.ok) return { status: qRes.status, body: { error: { code: qRes.code, message: qRes.message } } };
 
+    // Kuota v5.9 · Re-validar guardrails del comprador al modificar cantidades/ítems en update_checkout
+    if (agent.buyerId) {
+      const guard = await enforceBuyerOrderGuardrails({
+        buyerId: agent.buyerId,
+        merchantId: String(sess.merchant_id),
+        amountCents: qRes.quote.total_cents
+      });
+      if (!guard.ok) return { status: guard.status, body: { error: { code: guard.code, message: guard.message } } };
+    }
+
     const ts = nowIso();
     await db
       .prepare(
@@ -554,31 +564,22 @@ async function runAgentOperation(
       ? args.mandate_id.trim()
       : sess.mandate_id ? String(sess.mandate_id) : null;
 
-    let autoPaidViaAp2 = false;
-    let walletBalanceAfter: number | null = null;
-    if (mandateId) {
-      if (!agent.buyerId) {
-        return { status: 401, body: { error: { code: 'BUYER_CONNECTOR_REQUIRED', message: 'Ejecutar un mandato AP2 requiere un conector personal de comprador (Bearer kbm_...).' } } };
-      }
-      const merchantRow = (await db.prepare('SELECT category FROM merchant_profiles WHERE id = ?').get(sess.merchant_id)) as { category?: string } | undefined;
-      const ap2 = await validateAndDebitAp2Mandate({
-        mandateId,
-        buyerId: agent.buyerId,
-        connectorId: agent.connectorId ?? null,
-        storeSlug: String(sess.store_slug),
-        merchantCategory: merchantRow?.category ?? null,
-        amountCents: Number(sess.total_cents)
-      });
-      if (!ap2.ok) return { status: ap2.status, body: { error: { code: ap2.code, message: ap2.message } } };
-      autoPaidViaAp2 = ap2.mandate.payment_rail === 'KUOTA_BALANCE';
-      walletBalanceAfter = ap2.walletBalanceAfterCents;
-    }
-
     const parsedItems = JSON.parse(String(sess.items_json || '[]'));
+
+    // Inspección de solo lectura del riel del mandato (antes de mutar spent_this_month_cents o billetera)
+    let mandateRail: string | null = null;
+    if (mandateId && agent.buyerId) {
+      const mRow = (await db
+        .prepare('SELECT payment_rail FROM buyer_payment_mandates WHERE id = ? AND buyer_id = ?')
+        .get(mandateId, agent.buyerId)) as { payment_rail?: string } | undefined;
+      mandateRail = mRow?.payment_rail ?? null;
+    }
+    const willUseWalletBalance = mandateRail === 'KUOTA_BALANCE';
+
     let orderIntentHash: string | null = null;
     if (agent.buyerId) {
-      // 1) Si NO usa mandato (o si el mandato es PAY360_COUPON), deduplicamos intentos repetidos en ventana de 5 min
-      if (!autoPaidViaAp2) {
+      // 1) Deduplicación idempotente automática (5 min) ANTES de mutar el mandato o emitir otro cupón 360 Pay
+      if (!willUseWalletBalance) {
         orderIntentHash = computeOrderIntentHash({
           buyerId: agent.buyerId,
           storeSlug: String(sess.store_slug),
@@ -607,14 +608,34 @@ async function runAgentOperation(
           };
         }
       }
-      // 2) Guardrail obligatorio de límites del comprador (tope/compra, mensual incluyendo pendientes, diario y máx. 3 pendientes)
+      // 2) Guardrail obligatorio de límites del comprador ANTES de mutar/debitar el mandato AP2
       const guard = await enforceBuyerOrderGuardrails({
         buyerId: agent.buyerId,
         merchantId: String(sess.merchant_id),
         amountCents: Number(sess.total_cents),
-        checkPendingCount: !autoPaidViaAp2
+        checkPendingCount: !willUseWalletBalance
       });
       if (!guard.ok) return { status: guard.status, body: { error: { code: guard.code, message: guard.message } } };
+    }
+
+    let autoPaidViaAp2 = false;
+    let walletBalanceAfter: number | null = null;
+    if (mandateId) {
+      if (!agent.buyerId) {
+        return { status: 401, body: { error: { code: 'BUYER_CONNECTOR_REQUIRED', message: 'Ejecutar un mandato AP2 requiere un conector personal de comprador (Bearer kbm_...).' } } };
+      }
+      const merchantRow = (await db.prepare('SELECT category FROM merchant_profiles WHERE id = ?').get(sess.merchant_id)) as { category?: string } | undefined;
+      const ap2 = await validateAndDebitAp2Mandate({
+        mandateId,
+        buyerId: agent.buyerId,
+        connectorId: agent.connectorId ?? null,
+        storeSlug: String(sess.store_slug),
+        merchantCategory: merchantRow?.category ?? null,
+        amountCents: Number(sess.total_cents)
+      });
+      if (!ap2.ok) return { status: ap2.status, body: { error: { code: ap2.code, message: ap2.message } } };
+      autoPaidViaAp2 = ap2.mandate.payment_rail === 'KUOTA_BALANCE';
+      walletBalanceAfter = ap2.walletBalanceAfterCents;
     }
 
     const created = await createAgenticOrder({
@@ -698,12 +719,19 @@ async function runAgentOperation(
       return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para operar pedidos.' } } };
     }
     const abuseErr = await checkAgentOpenOrdersLimit(agent.id);
-    if (abuseErr) return { status: 403, body: { error: { code: 'AGENT_SUSPENDED', message: abuseErr } } };
+    if (abuseErr && !agent.buyerId) return { status: 403, body: { error: { code: 'AGENT_SUSPENDED', message: abuseErr } } };
 
     let slug = String(args.slug || '').trim().toLowerCase();
     let items = Array.isArray(args.items) ? args.items : Array.isArray(args.productos) ? args.productos : [];
     let deliveryType = (args.delivery_type || 'LOCAL') as DeliveryType;
-    let deliveryDistrict = typeof args.district === 'string' ? args.district : typeof args.distrito === 'string' ? args.distrito : null;
+    let deliveryDistrict =
+      typeof args.delivery_district === 'string' && args.delivery_district.trim()
+        ? args.delivery_district.trim()
+        : typeof args.district === 'string' && args.district.trim()
+          ? args.district.trim()
+          : typeof args.distrito === 'string' && args.distrito.trim()
+            ? args.distrito.trim()
+            : null;
     const quoteId = typeof args.quote_id === 'string' ? args.quote_id.trim() : null;
 
     if (quoteId) {

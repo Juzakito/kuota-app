@@ -108,10 +108,11 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   const [refundPhoto, setRefundPhoto] = useState('');
   const [showRefundForm, setShowRefundForm] = useState(false);
 
-  // B7 Presupuesto (protegido con PIN · Fase 1 obligatorio con tope diario opcional)
+  // B7 Presupuesto (protegido con PIN · Fase 1 obligatorio con tope diario opcional + preferencias básicas)
   const [monthlyPen, setMonthlyPen] = useState('600');
   const [maxOrderPen, setMaxOrderPen] = useState('150');
   const [dailyPen, setDailyPen] = useState('');
+  const [quickCategories, setQuickCategories] = useState<string[]>(['Ropa y moda', 'Bodega y alimentos']);
   const [budgetPin, setBudgetPin] = useState('');
 
   // B9 BYO-Agent MCP (Claude / ChatGPT / Grok) + Mandatos Delegados AP2
@@ -309,6 +310,16 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         daily_cents: dailyCents,
         pin: budgetPin
       });
+      if (limitsLocked && quickCategories.length > 0) {
+        await v2Api
+          .updateBuyerPreferences({
+            categories: quickCategories,
+            brands_or_tastes: '',
+            restrictions: '',
+            frequency: 'WEEKLY'
+          })
+          .catch(() => {});
+      }
       setBudget(updated);
       setBudgetPin('');
       toast.success('¡Límites guardados! Tu agente de compras y 360 Pay están activos.');
@@ -1079,8 +1090,32 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </div>
           </div>
           {limitsLocked && (
-            <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 font-semibold">
-              Paso obligatorio: guarda tus límites con tu PIN para desbloquear tu agente de compras y conectores MCP.
+            <div className="space-y-2.5">
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 font-semibold">
+                Paso obligatorio: guarda tus límites y preferencias básicas con tu PIN para desbloquear tu agente de compras y conectores MCP.
+              </div>
+              <div className="space-y-1.5">
+                <p className="text-[11px] font-bold text-[#0b2545]">Preferencias básicas (¿qué sueles comprar?)</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {['Ropa y moda', 'Bodega y alimentos', 'Restaurantes y cafés', 'Calzado', 'Tecnología', 'Hogar y decoración'].map((cat) => {
+                    const active = quickCategories.includes(cat);
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        onClick={() =>
+                          setQuickCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]))
+                        }
+                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border cursor-pointer transition ${
+                          active ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]' : 'bg-[#f7f9ff] text-[#4a5f7e] border-[#dbe3f6]'
+                        }`}
+                      >
+                        {cat}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             </div>
           )}
           <div className="grid grid-cols-2 gap-2.5">
