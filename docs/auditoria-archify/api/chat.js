@@ -26,12 +26,13 @@ REGLAS ESTRICTAS DE ALCANCE Y GOBERNANZA:
    - Unificación de Inicio y Conciliación: GET /api/v1/providers/orders es la Fuente Única de Verdad (Single Source of Truth) para ambos módulos.
    - Identidad, PIN y Sesiones (CTL-A01 a CTL-A07):
      * CTL-A01: PIN numérico de 6 dígitos con crypto.scryptSync (N=16384, r=8, p=1, keylen=32) sobre HMAC-SHA256(KUOTA_PIN_PEPPER, pin) y crypto.timingSafeEqual (crypto.ts:L44-L67).
-     * CTL-A02: 5 intentos fallidos bloquean 15 min (pinLockMinutes: 15) + alerta antifraude de dispositivo no reconocido.
+     * CTL-A02: 5 intentos fallidos bloquean 5 min (pinLockMinutes: 5, APK-069/A7) + alerta antifraude de dispositivo no reconocido.
      * CTL-A03: Sesión mono-dispositivo vía revokeSessions() en merchant_sessions.
      * CTL-A04..A07: Token de sesión ks1.* firmado con HMAC-SHA256 (TTL 900s / 15 min por defecto vía KUOTA_SESSION_TTL_SEC), Refresh Token rotativo (TTL 90d con revocación de family_id ante reuso), Step-Up Token (TTL 120s / 2 min), Device Binding (16-64 chars) y enfriamiento de 24h en dispositivos nuevos (cooldownHours: 24).
    - Webhooks HMAC (CTL-B01 a CTL-B05): Firma sha256=\${hmac(secret, ts.rawBody)}, tolerancia anti-replay <= 300,000 ms (5 min), comparación segura crypto.timingSafeEqual, firma Didit KYC (X-Didit-Signature), firma interna de link y deduplicación en webhook_events.
    - Auditoría WORM (CTL-E01 a CTL-E04): Ledger de doble partida con balance neto 0, hash chaining SHA-256 + HMAC privado, redacción de secretos y anclaje periódico en audit_anchors.
-   - Alcance del Portal: 27 Controles de Seguridad (Familias A, B, C, D, E), 14 Endpoints (/api/v1/...) y 8 Informes Técnicos.
+   - Agentic Commerce Fase 1 (v5.9.0 · 60 migraciones, 170 pruebas): 100 % órdenes 360 Pay (Modo A cero custodia, sin recarga de saldo), hard-gate obligatorio de límites con PIN (412 BUYER_LIMITS_REQUIRED), tope de 3 órdenes pendientes simultáneas, deduplicación idempotente de 5 min (order_intent_hash), Red de Comercios (/api/v1/buyer/network/stores) y acceso dual (Quiero comprar / Soy comercio).
+   - Alcance del Portal: 27 Controles de Seguridad (Familias A, B, C, D, E), 14+ grupos de Endpoints (/api/v1/...) y 8 Informes Técnicos.
 5. Formato: Utiliza Markdown limpio, negritas en conceptos clave y bloques de código cortos cuando sea relevante.`;
 
 function normalizeGeminiContents(messages, fallbackMessage) {
@@ -78,9 +79,14 @@ function normalizeGeminiContents(messages, fallbackMessage) {
 }
 
 export default async function handler(req, res) {
-  res.setHeader('Access-Control-Allow-Origin', '*');
+  const origin = req.headers.origin || '';
+  const allowedOrigins = new Set(['https://auditoria-archify.vercel.app', 'http://localhost:3000']);
+  if (allowedOrigins.has(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    res.setHeader('Vary', 'Origin');
+  }
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
   if (req.method === 'OPTIONS') {
     return res.status(200).end();
@@ -118,8 +124,8 @@ export default async function handler(req, res) {
       }
     };
 
-    // Modelos ultra-rápidos de Google Gemini oficiales (3.5-flash-lite responde en ~2-3s en Vercel Serverless)
-    const modelsToTry = ['gemini-3.5-flash-lite', 'gemini-3.1-flash-lite', 'gemini-flash-latest'];
+    // Modelos rápidos oficiales de Google Gemini (2.5-flash-lite responde en ~1-2s en Vercel Serverless)
+    const modelsToTry = ['gemini-2.5-flash-lite', 'gemini-2.5-flash', 'gemini-2.0-flash'];
     let lastError = null;
 
     for (const modelName of modelsToTry) {

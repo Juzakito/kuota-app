@@ -2850,23 +2850,23 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
         </div>
       </div>
 
-      <!-- Diagramas Oficiales de Arquitectura Kuota v5.7 / v5.8 -->
+      <!-- Diagramas Oficiales de Arquitectura Kuota v5.9 -->
       <div style="margin-top: 2rem;">
-        <div class="section-eyebrow">Presentación &amp; Agentic Commerce &middot; Kuota v5.8.0</div>
+        <div class="section-eyebrow">Presentación &amp; Agentic Commerce &middot; Kuota v5.9.0</div>
         <h3 style="font-family: var(--font-display); font-size: 1.35rem; font-weight: 800; color: var(--text); margin: 0.25rem 0 0.5rem;">Diagramas Oficiales de Arquitectura (Alta Resolución 16:9)</h3>
         <p class="section-desc" style="margin-bottom: 1.25rem;">Láminas listas para reuniones ejecutivas, Google Drive e inversionistas: Agentic Commerce (UCP/MCP/AP2), arquitectura general y blueprint técnico.</p>
         <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 1.15rem;">
           <article style="background: var(--surface); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; box-shadow: var(--shadow-sm); display: flex; flex-direction: column;">
             <a href="assets/arquitectura-agentic-commerce.jpg" target="_blank" style="display: block; aspect-ratio: 16/9; overflow: hidden; background: var(--surface-soft);">
-              <img src="assets/arquitectura-agentic-commerce.jpg" alt="Arquitectura Agentic Commerce Kuota v5.8" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;">
+              <img src="assets/arquitectura-agentic-commerce.jpg" alt="Arquitectura Agentic Commerce Kuota v5.9" loading="lazy" style="width: 100%; height: 100%; object-fit: cover; display: block;">
             </a>
             <div style="padding: 1rem 1.1rem; display: flex; flex-direction: column; gap: 0.45rem; flex: 1;">
-              <div style="font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600; color: var(--kuota-persian-blue);">NUEVO &middot; KUOTA v5.8 &middot; UCP / MCP / AP2</div>
+              <div style="font-family: var(--font-mono); font-size: 0.7rem; font-weight: 600; color: var(--kuota-persian-blue);">NUEVO &middot; KUOTA v5.9 &middot; UCP / MCP / AP2</div>
               <h4 style="font-family: var(--font-display); font-size: 1rem; font-weight: 700; color: var(--text);">Agentic Commerce Architecture</h4>
               <p style="font-size: 0.84rem; color: var(--text-secondary); flex: 1;">Flujo de agentes IA externos (ChatGPT, Gemini, Claude, OpenWA) hacia /.well-known/ucp, MCP por comercio, checkout 360 Pay / Yape-Plin y boleta SUNAT.</p>
               <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;">
                 <a href="assets/arquitectura-agentic-commerce.jpg" target="_blank" class="reader-btn">Ver HD ↗</a>
-                <a href="assets/arquitectura-agentic-commerce.jpg" download="Kuota-Arquitectura-Agentic-Commerce-v5.8.jpg" class="reader-btn">Descargar JPG</a>
+                <a href="assets/arquitectura-agentic-commerce.jpg" download="Kuota-Arquitectura-Agentic-Commerce-v5.9.jpg" class="reader-btn">Descargar JPG</a>
               </div>
             </div>
           </article>
@@ -3133,7 +3133,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
             </thead>
             <tbody>
               <tr data-cat="A"><td><code>CTL-A01</code></td><td>A</td><td>Hashing de PIN de Comercio</td><td><code>scrypt</code> (N=16384, r=8, p=1) sobre HMAC-SHA256 con <code>pinPepper</code></td><td><code>crypto.ts:verifyPin:L44-L67</code></td></tr>
-              <tr data-cat="A"><td><code>CTL-A02</code></td><td>A</td><td>Bloqueo por Intentos Fallidos</td><td>5 intentos consecutivos bloquean 15 min + alerta de equipo nuevo</td><td><code>auth.ts:checkPin:L115-L160</code></td></tr>
+              <tr data-cat="A"><td><code>CTL-A02</code></td><td>A</td><td>Bloqueo por Intentos Fallidos</td><td>5 intentos consecutivos bloquean 5 min (<code>pinLockMinutes = 5</code>) + alerta de equipo nuevo</td><td><code>auth.ts:checkPin:L115-L160</code></td></tr>
               <tr data-cat="A"><td><code>CTL-A03</code></td><td>A</td><td>Sesión Mono-Dispositivo</td><td>Revocación forzosa en <code>merchant_sessions</code> vía <code>revokeSessions</code></td><td><code>auth.ts:revokeSessions:L284-L299</code></td></tr>
               <tr data-cat="A"><td><code>CTL-A04</code></td><td>A</td><td>Expiración de Access Token (<code>ks1</code>)</td><td>TTL 900s (15 min default vía <code>KUOTA_SESSION_TTL_SEC</code>)</td><td><code>config.ts:sessionTtlSec:L106</code></td></tr>
               <tr data-cat="A"><td><code>CTL-A05</code></td><td>A</td><td>Rotación de Refresh Tokens</td><td>TTL 90 días; reuso revoca la familia <code>family_id</code></td><td><code>auth.ts:issueRefreshToken:L306-L318</code></td></tr>
@@ -4707,7 +4707,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
         return {{
           text: '**Control de Sesión Mono-Dispositivo e Identidad (CTL-A01..A06):**\\n\\n' +
                 '• **PIN Seguro (CTL-A01):** Hash `scrypt` (`N=16384, r=8, p=1, keylen=32`) sobre `HMAC-SHA256(pinPepper, pin)` con `KUOTA_PIN_PEPPER` y verificación `crypto.timingSafeEqual`.\\n' +
-                '• **Bloqueo & Antifraude (CTL-A02):** 5 intentos fallidos bloquean el acceso durante **15 minutos** (`pinLockMinutes = 15`); cambio a dispositivo nuevo aplica cooldown de **24 horas**.\\n' +
+                '• **Bloqueo & Antifraude (CTL-A02):** 5 intentos fallidos bloquean el acceso durante **5 minutos** (`pinLockMinutes = 5`); cambio a dispositivo nuevo aplica cooldown de **24 horas**.\\n' +
                 '• **Mono-Dispositivo (CTL-A03):** Al autenticarse vía `POST /api/v1/auth/login`, el backend ejecuta `auth.ts:revokeSessions(exceptDeviceId)` revocando las sesiones previas.\\n' +
                 '• **Tokens `ks1` y Step-Up (CTL-A04..A06):** Access Token `ks1.*` firmado HMAC-SHA256 con TTL de **900s (15 min)**, rotación estricta de Refresh Token (TTL 90d con detección de reuso) y `step_up_token` de **120s (2 min)** para operaciones críticas.',
           action: {{
@@ -4737,7 +4737,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
         return {{
           text: '**Matriz de 27 Controles de Seguridad Kuota:**\\n\\n' +
                 'Organizada en 5 dominios auditados según Ley N° 29733 (Perú):\\n' +
-                '• **A. Identidad y Sesión (7):** PIN `scrypt` + pepper, bloqueo 5 intentos / 15 min, mono-dispositivo, token `ks1` 15 min (900s), rotación refresh 90d, step-up 120s, device binding.\\n' +
+                '• **A. Identidad y Sesión (7):** PIN `scrypt` + pepper, bloqueo 5 intentos / 5 min, mono-dispositivo, token `ks1` 15 min (900s), rotación refresh 90d, step-up 120s, device binding.\\n' +
                 '• **B. Webhooks e Integridad (5):** HMAC SHA-256 360Pay, anti-replay 5m, `timingSafeEqual`, firma Didit KYC, firma digital interna del link.\\n' +
                 '• **C. Idempotencia y ACID (4):** Deduplicación `event_id`, `Idempotency-Key` 24h, liquidación ACID, marcado atómico `PAID`.\\n' +
                 '• **D. Tarifas y Antifraude (7):** Tasa 1%, IGV 18% (`Math.ceil`), piso S/ 4.50, expiración 48h, sandbox 5m, tope Basic S/ 5,000, rate limiting.\\n' +

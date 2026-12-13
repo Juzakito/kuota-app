@@ -77,7 +77,7 @@ const AGENT_PROFILES = [
     proactive: '3 videos ya viven en @kuota.pro. App Business "Kuota TikTok Publisher" en revisión.',
     actions: [{ label: '🧪 Dry-Run Ep 4', type: 'dry_run_publish', slug: 'cuota-chiquita-tcea' }, { label: '↻ Sync Recibos', type: 'sync_crm' }] },
   { id: 'kuota-crm', name: 'CRM', hair: '#52341c', hairHi: '#7d5230', shirt: '#2b9c74', shirtShade: '#1c7053', accent: '#d8f3dc',
-    role: 'Mantiene actualizado el CRM de Kuota (Supabase + kuota-tracking.vercel.app) con URLs y horas Lima.',
+    role: 'Mantiene actualizado el CRM de Kuota (Supabase + kuota-contenido.vercel.app) con URLs y horas Lima.',
     alertShort: '! ¿Sincronizar CRM?',
     proactive: '¿Actualizo el CRM con los 3 videos publicados, sus horas Lima (22:40, 22:48, 00:06) y el cronograma desigual?',
     actions: [{ label: '↻ Sincronizar CRM ahora', type: 'sync_crm' }, { label: '📋 Ver estado CRM', type: 'open_drawer_crm' }] },

@@ -194,6 +194,14 @@ legalRouter.get('/libro-de-reclamaciones', (_req: Request, res: Response) => {
   res.redirect(301, '/reclamaciones');
 });
 
+legalRouter.get('/legal/libro-de-reclamaciones', (_req: Request, res: Response) => {
+  res.redirect(301, '/reclamaciones');
+});
+
+legalRouter.get('/legal/reclamaciones', (_req: Request, res: Response) => {
+  res.redirect(301, '/reclamaciones');
+});
+
 legalRouter.get('/reclamaciones', (_req: Request, res: Response) => {
   const c = company();
   send(

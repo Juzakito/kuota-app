@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-12 20:17 UTC  
+> **Generado:** 2026-12-13 03:42 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **326** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 312 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **328** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 314 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **60** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -31,11 +31,11 @@
 | `onboarding.routes.ts` | 14 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
+| `legal.routes.ts` | 9 |
 | `merchantErp.routes.ts` | 9 |
 | `fiadoExpenses.routes.ts` | 8 |
 | `seo.routes.ts` | 8 |
 | `agentOpenWa.routes.ts` | 7 |
-| `legal.routes.ts` | 7 |
 | `reconciliation.routes.ts` | 7 |
 | `webhook.routes.ts` | 6 |
 | `dev.routes.ts` | 5 |
@@ -269,13 +269,15 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/ops/db-stats` |
 | `GET` | `/ops/errors` |
 
-### `legal.routes.ts` (7)
+### `legal.routes.ts` (9)
 
 | Método | Ruta |
 | :--- | :--- |
 | `GET` | `/legal/privacidad` |
 | `GET` | `/legal/terminos` |
 | `GET` | `/libro-de-reclamaciones` |
+| `GET` | `/legal/libro-de-reclamaciones` |
+| `GET` | `/legal/reclamaciones` |
 | `GET` | `/reclamaciones` |
 | `POST` | `/api/v1/complaints` |
 | `GET` | `/legal/eliminar-cuenta` |

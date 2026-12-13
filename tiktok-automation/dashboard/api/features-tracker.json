@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "product": "Kuota",
-  "version": "5.8.0",
-  "app_version_code": 35,
-  "updated_at": "2026-12-10T03:00:00Z",
+  "version": "5.9.0",
+  "app_version_code": 36,
+  "updated_at": "2026-12-12T22:30:00Z",
   "source_repo": "https://github.com/Kuota-inc/kuota-app",
   "crm_url": "https://kuota-contenido.vercel.app/#features",
   "studio_url": "https://kuota-studio.vercel.app/studio",
@@ -172,7 +172,7 @@
       "release": "v5.7.1",
       "linear_id": "JUZ-65",
       "owner": "Producto & Tech",
-      "summary": "Backend Express 5 + TypeScript en Vercel con 119+ endpoints, 57 migraciones SQL, ledger contable WORM, sincronización nativa de versión APK y 5 proyectos Vercel conectados a Git.",
+      "summary": "Backend Express 5 + TypeScript en Vercel con 120+ endpoints, 60 migraciones SQL, 170 pruebas automáticas, ledger contable WORM, sincronización nativa de versión APK y 5 proyectos Vercel conectados a Git.",
       "url": "https://kuota-studio.vercel.app/api/v1/health"
     },
     {
@@ -251,6 +251,17 @@
       "owner": "Comercial & GTM",
       "summary": "Validación comercial en campo sobre lote 1 de 51 leads mayoristas usando guion Sandler alineado al pricing Freemium/Basic/Pro y promo Early Adopter.",
       "url": "https://linear.app/juzaki/issue/JUZ-101"
+    },
+    {
+      "id": "FT-019",
+      "title": "Agentic Commerce Fase 1 ON · Comprador 360 Pay, límites obligatorios y Red de Comercios",
+      "module": "Agentic Commerce",
+      "status": "Producción",
+      "release": "v5.9.0",
+      "linear_id": "JUZ-111",
+      "owner": "Producto & Tech",
+      "summary": "Entrada dual limpia (Quiero comprar vs Soy comercio), bloqueo duro hasta configurar límites de gasto, idempotencia de 5 min y tope de 3 órdenes abiertas en MCP comprador (kbm_), Red de Comercios con filtros en app y pagos 100 % vía órdenes 360 Pay (cero custodia).",
+      "url": "https://github.com/Kuota-inc/kuota-app/releases/tag/v5.9.0"
     }
   ]
 }

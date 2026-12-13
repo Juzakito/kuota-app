@@ -92,6 +92,8 @@ export default async function handler(req, res) {
         ideas: Math.max(ideasCount, snap.summary?.ideas || 0),
       };
       liveNote = `Supabase CRM en vivo (${vidRows.length} videos · ${live.metricas?.length || 0} fotos de métricas).`;
+      snap.updatedAt = new Date().toISOString();
+      snap.updatedAtLima = toLima(snap.updatedAt);
     }
   } catch (err) {
     liveNote = `Modo snapshot (${err.message}).`;

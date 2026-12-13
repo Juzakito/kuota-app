@@ -1,8 +1,8 @@
 {
-  "generado": "2026-12-12 20:17 UTC",
+  "generado": "2026-12-13 03:42 UTC",
   "version_app": "v5.9.0",
   "fecha_version": "2026-12-12",
-  "endpoints_en_codigo": 326,
+  "endpoints_en_codigo": 328,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
@@ -15,7 +15,7 @@
     "dev.routes.ts": 5,
     "fiadoExpenses.routes.ts": 8,
     "internal.routes.ts": 33,
-    "legal.routes.ts": 7,
+    "legal.routes.ts": 9,
     "mcpOAuth.routes.ts": 14,
     "merchant.routes.ts": 25,
     "merchantErp.routes.ts": 9,

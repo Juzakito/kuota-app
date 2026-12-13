@@ -7,6 +7,7 @@ import { randomId } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { fail } from '../security/http.js';
 import { nowIso } from '../security/time.js';
+import { KUOTA_API_VERSION } from '../version.js';
 import { requestOrigin } from './store.routes.js';
 
 export const agenticLandingRouter = Router();
@@ -468,7 +469,7 @@ agenticLandingRouter.get('/', (req, res) => {
     <div class="site-foot-links">
       <a href="/agentic/sandbox">Sandbox Cliente ↔ Comercio</a>
       <a href="/studio">Kuota Studio</a>
-      <a href="/.well-known/ucp">UCP v5.0</a>
+      <a href="/.well-known/ucp">UCP v${KUOTA_API_VERSION}</a>
       <a href="/legal/privacidad">Privacidad</a>
       <a href="/legal/terminos">Términos</a>
       <a href="/reclamaciones">Libro de Reclamaciones</a>

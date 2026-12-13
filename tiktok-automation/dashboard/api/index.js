@@ -33,6 +33,20 @@ function html(res, status, body) {
 
 module.exports = async (req, res) => {
   const { SUPABASE_URL, SUPABASE_SECRET_KEY, DASHBOARD_PASSWORD: KEY } = process.env;
+  // Healthcheck público ligero (sin exponer datos del CRM)
+  const reqUrl = new URL(req.url, "http://x");
+  if (req.method === "GET" && reqUrl.pathname === "/api/health") {
+    res.statusCode = 200;
+    res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Cache-Control", "no-store");
+    return res.end(JSON.stringify({
+      status: "ok",
+      app: "kuota-contenido",
+      version: FEATURES_TRACKER.version,
+      features: Array.isArray(FEATURES_TRACKER.features) ? FEATURES_TRACKER.features.length : 0,
+      supabaseConfigured: Boolean(SUPABASE_URL && SUPABASE_SECRET_KEY),
+    }));
+  }
   if (!SUPABASE_URL || !SUPABASE_SECRET_KEY || !KEY) {
     res.statusCode = 500;
     return res.end("Faltan variables de entorno en Vercel.");
@@ -76,7 +90,6 @@ module.exports = async (req, res) => {
   if (!session(req, KEY)) return html(res, 401, LOGIN.replace("__ERROR__", ""));
 
   // Feature Tracker JSON endpoint for Sales CRM / agents (authenticated via session cookie)
-  const reqUrl = new URL(req.url, "http://x");
   if (reqUrl.searchParams.get("features") !== null) {
     res.statusCode = 200;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
@@ -320,7 +333,7 @@ footer{padding:32px 0 48px;color:var(--muted);font:400 12px/16px var(--sans)}
 <section id="features" aria-label="Feature Tracker oficial de Kuota" hidden>
  <div class="ft-head">
   <div class="ft-meta">
-   <span class="status"><i></i><span id="ftVer">Kuota v5.8.0</span></span>
+   <span class="status"><i></i><span id="ftVer">Kuota v${FEATURES_TRACKER.version}</span></span>
    <span class="dim" id="ftUpdated">Fuente única en Git · features-tracker.json</span>
   </div>
   <div class="ft-actions">

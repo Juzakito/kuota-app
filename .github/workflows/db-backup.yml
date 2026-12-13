@@ -42,10 +42,12 @@ jobs:
           PROD_DATABASE_URL: ${{ secrets.PROD_DATABASE_URL }}
           BACKUP_PASSPHRASE: ${{ secrets.BACKUP_PASSPHRASE }}
         run: |
+          # Limpia BOM UTF-8 (\xEF\xBB\xBF), comillas o saltos de línea accidentales en el secreto
+          CLEAN_DB_URL=$(printf '%s' "$PROD_DATABASE_URL" | sed '1s/^\xef\xbb\xbf//' | tr -d '\r\n' | sed 's/^["'\'']//;s/["'\'']$//')
           STAMP=$(date -u +%Y%m%d-%H%M%S)
           mkdir -p backups
           OUT="backups/kuota-pg-${STAMP}.dump"
-          pg_dump "$PROD_DATABASE_URL" --format=custom --compress=9 --no-owner --no-acl -f "$OUT"
+          pg_dump "$CLEAN_DB_URL" --format=custom --compress=9 --no-owner --no-acl -f "$OUT"
           if [ "$(stat -c%s "$OUT")" -lt 10240 ]; then
             echo "::error::El respaldo pesa menos de 10 KB: probablemente está vacío o incompleto."
             exit 1
