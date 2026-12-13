@@ -18,6 +18,7 @@ import { config } from '../security/config.js';
 import { randomId } from '../security/crypto.js';
 import { addHours, addMinutes, formatSoles, nowIso } from '../security/time.js';
 import { centsToSoles, computeStorePaymentFees, pay360, pay360Enabled } from '../integrations/pay360.js';
+import { customerFor } from '../security/pay360Links.js';
 import { emitElectronicBoleta } from '../integrations/sunatBilling.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 import { creditCashbackForPosSale } from './cashback.service.js';
@@ -576,10 +577,19 @@ export async function createAgenticOrder(params: {
   if (pay360Enabled() && paymentMethod !== 'KUOTA_BALANCE') {
     try {
       const storeRow = (await db
-        .prepare('SELECT pay360_business_id FROM merchant_profiles WHERE id = ?')
-        .get(q.merchant_id)) as { pay360_business_id?: string | null } | undefined;
+        .prepare('SELECT id, business_name, ruc, pay360_business_id FROM merchant_profiles WHERE id = ?')
+        .get(q.merchant_id)) as { id?: string; business_name?: string | null; ruc?: string | null; pay360_business_id?: string | null } | undefined;
+      const targetFields = storeRow?.pay360_business_id
+        ? { business_id: storeRow.pay360_business_id }
+        : {
+            customer_id: await customerFor({
+              id: String(q.merchant_id),
+              business_name: storeRow?.business_name || q.store_name || 'Comercio Kuota',
+              ruc: storeRow?.ruc ?? null
+            })
+          };
       const cpn = await pay360.createCoupon({
-        ...(storeRow?.pay360_business_id ? { business_id: storeRow.pay360_business_id } : {}),
+        ...targetFields,
         amount: centsToSoles(q.total_cents),
         external_ref: orderId,
         description: `Pedido ${orderId} · ${q.store_name}`.slice(0, 120),

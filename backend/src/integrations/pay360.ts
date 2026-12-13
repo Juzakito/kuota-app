@@ -3,11 +3,14 @@
 //   Producción: https://api.360pay.pe/v1
 // Autenticación: cabecera x-api-key. Montos en soles (decimal), no en céntimos.
 // Se activa solo si hay KUOTA_360PAY_API_KEY; si no, Kuota usa su simulador local.
+import { MIN_FEE_CENTS } from '../security/pricing.js';
 
 const BASE = (process.env.KUOTA_360PAY_BASE_URL || 'https://sandbox.api.360pay.pe/v1').replace(/\/+$/, '');
 const TIMEOUT_MS = 10_000;
 
 export const pay360Enabled = () => !!process.env.KUOTA_360PAY_API_KEY;
+export const isPay360Production = () =>
+  pay360Enabled() && !/sandbox|localhost|127\.0\.0\.1/i.test(process.env.KUOTA_360PAY_BASE_URL || BASE);
 
 export class Pay360Error extends Error {
   constructor(
@@ -50,8 +53,8 @@ export const solesToCents = (soles: number) => Math.round(soles * 100);
 
 /** Tarifa fija confirmada de 360 Pay por operación: S/ 3.82 sin IGV (ACTPRD §6). */
 export const PAY360_FIXED_FEE_CENTS = 382;
-/** Comisión Kuota Payments: 1 % con mínimo S/ 5.00 sin IGV. */
-export const KUOTA_MIN_FEE_CENTS = 500;
+/** Comisión Kuota Payments: 1 % con mínimo S/ 4.50 + IGV (= S/ 5.31, alineado con pricing.ts). */
+export const KUOTA_MIN_FEE_CENTS = MIN_FEE_CENTS;
 
 export function computeStorePaymentFees(amountCents: number) {
   const kuotaFeeCents = Math.max(KUOTA_MIN_FEE_CENTS, Math.round(amountCents * 0.01));

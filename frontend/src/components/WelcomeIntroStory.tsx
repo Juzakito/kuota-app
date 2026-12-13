@@ -174,7 +174,7 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
 
   return (
     <div
-      className="flex-1 flex flex-col justify-between p-5 overflow-y-auto"
+      className="flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-5 overflow-y-auto"
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
@@ -236,7 +236,7 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
               <span className="inline-block px-3 py-1 rounded-full lg-pill text-[10.5px] font-black uppercase tracking-wider text-[#1a3bb0]">
                 {current.eyebrow}
               </span>
-              <h1 className="text-[22px] font-black text-[#0b2545] tracking-tight leading-tight">
+              <h1 className="text-[clamp(18px,5.2vw,22px)] font-black text-[#0b2545] tracking-tight leading-tight">
                 {current.title}
               </h1>
               <p className="text-[12.5px] text-[#4a5f7e] leading-relaxed max-w-xs mx-auto">

@@ -35,16 +35,28 @@ interface PhoneSimulatorProps {
 
 const SAFE_TOP = 'var(--safe-area-inset-top, env(safe-area-inset-top, 0px))';
 const SAFE_BOTTOM = 'var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px))';
+const SAFE_LEFT = 'var(--safe-area-inset-left, env(safe-area-inset-left, 0px))';
+const SAFE_RIGHT = 'var(--safe-area-inset-right, env(safe-area-inset-right, 0px))';
 
-const FRAME_W = 450;
-const FRAME_H = 800;
+// Proporción moderna de smartphone insignia (19.5:9) que evita cortes horizontales y verticales en escritorio.
+const FRAME_W = 412;
+const FRAME_H = 844;
 function useFitScale() {
-  const calc = () => Math.max(0.5, Math.min(1.5, (window.innerHeight - 96) / FRAME_H));
+  const calc = () => {
+    if (typeof window === 'undefined') return 1;
+    const hFit = (window.innerHeight - 48) / FRAME_H;
+    const wFit = (window.innerWidth - 36) / FRAME_W;
+    return Math.max(0.54, Math.min(1.06, Math.min(hFit, wFit)));
+  };
   const [scale, setScale] = useState(calc);
   useEffect(() => {
     const on = () => setScale(calc());
     window.addEventListener('resize', on);
-    return () => window.removeEventListener('resize', on);
+    window.addEventListener('orientationchange', on);
+    return () => {
+      window.removeEventListener('resize', on);
+      window.removeEventListener('orientationchange', on);
+    };
   }, []);
   return scale;
 }
@@ -79,7 +91,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       style={bare ? undefined : { width: FRAME_W, height: FRAME_H, transform: `scale(${scale})`, transformOrigin: 'top left' }}
       className={
         bare
-          ? 'fixed inset-0 w-full h-[100dvh] kuota-liquid-canvas flex flex-col overflow-hidden select-none'
+          ? 'fixed inset-0 w-full h-[100dvh] kuota-liquid-canvas flex flex-col items-center overflow-hidden select-none'
           : 'relative shrink-0 bg-slate-950 rounded-[48px] p-2.5 shadow-2xl border-[7px] border-slate-900 flex flex-col overflow-hidden select-none'
       }
     >
@@ -90,8 +102,12 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       )}
 
       <div
-        className={`relative w-full h-full kuota-liquid-canvas kuota-lg-scope flex flex-col overflow-hidden text-[#0b2545] [transform:translateZ(0)] ${bare ? '' : 'rounded-[38px]'}`}
-        style={bare ? { paddingTop: SAFE_TOP } : undefined}
+        className={`relative w-full h-full kuota-liquid-canvas kuota-lg-scope flex flex-col overflow-hidden text-[#0b2545] [transform:translateZ(0)] ${
+          bare
+            ? 'max-w-[540px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
+            : 'rounded-[38px]'
+        }`}
+        style={bare ? { paddingTop: SAFE_TOP, paddingLeft: SAFE_LEFT, paddingRight: SAFE_RIGHT } : undefined}
       >
         {!bare && (
           <div aria-hidden="true" className="pt-2.5 px-6 pb-1 flex justify-between items-center text-[11px] font-semibold select-none text-[#0b2545]/80 z-40 bg-transparent">
@@ -130,7 +146,7 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
 
         {/* Área principal: el contenido fluye detrás del Dock Liquid Glass con margen seguro al final del scroll */}
         <div
-          className={`flex-1 overflow-y-auto overflow-x-hidden relative flex flex-col ${dockVisible ? 'kuota-has-dock' : ''}`}
+          className={`flex-1 min-h-0 min-w-0 overflow-y-auto overflow-x-hidden relative flex flex-col ${dockVisible ? 'kuota-has-dock' : ''}`}
           style={!dockVisible && bare ? { paddingBottom: SAFE_BOTTOM } : undefined}
         >
           {children}

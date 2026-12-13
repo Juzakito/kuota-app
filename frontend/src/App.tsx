@@ -1021,7 +1021,13 @@ function AppShell() {
   const showBottomNav = currentScreen === 'dashboard' || currentScreen === 'buyer';
 
   return (
-    <div className="flex flex-col xl:flex-row items-center justify-center gap-6 w-full max-w-7xl mx-auto py-2">
+    <div
+      className={
+        device
+          ? 'w-full h-[100dvh] overflow-hidden'
+          : 'flex flex-col xl:flex-row items-center justify-center gap-6 w-full max-w-7xl mx-auto py-2'
+      }
+    >
       <div className="relative">
         <PhoneSimulator
           currentScreenKey={currentScreen}

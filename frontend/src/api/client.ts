@@ -165,7 +165,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 37;
+export const CURRENT_APP_VERSION_CODE = 38;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -297,6 +297,43 @@ export interface ContactLookup {
   avatar_url: string | null;
 }
 
+export interface KycCapabilities {
+  reniec_live: boolean;
+  reniec_provider: string | null;
+  ocr_live: boolean;
+  ocr_provider: 'GEMINI_VISION' | 'OPENAI_VISION' | null;
+  didit_live: boolean;
+  pay360_live: boolean;
+  sandbox: boolean;
+}
+
+export interface DniScanResponse {
+  ok: boolean;
+  provider: 'GEMINI_VISION' | 'OPENAI_VISION' | 'LOCAL_ONLY';
+  is_peruvian_dni: boolean;
+  document_kind: 'DNI_AZUL' | 'DNI_ELECTRONICO' | 'CE' | 'UNKNOWN';
+  dni_number: string | null;
+  full_name: string | null;
+  first_names: string | null;
+  last_names: string | null;
+  birth_date: string | null;
+  expiry_date: string | null;
+  is_expired: boolean;
+  confidence: number;
+  quality: {
+    ok: boolean;
+    issues: string[];
+    guidance: string;
+  };
+  reniec: {
+    checked: boolean;
+    matched: boolean | null;
+    official_full_name: string | null;
+    source: string | null;
+  };
+  image_sha256: string;
+}
+
 export const api = {
   // Public
   getStats: () => apiRequest('/public/stats'),
@@ -316,7 +353,47 @@ export const api = {
         accepted_privacy_version: '2026.2'
       })
     }),
-  lookupDni: (dni: string) => apiRequest(`/onboarding/reniec/${dni}`),
+  lookupDni: (dni: string) => apiRequest<{
+    dni: string;
+    full_name: string;
+    nombres?: string;
+    apellido_paterno?: string;
+    apellido_materno?: string;
+    verified?: boolean;
+    source?: string;
+  }>(`/onboarding/reniec/${dni}`),
+  getKycCapabilities: () => apiRequest<KycCapabilities>('/onboarding/kyc-capabilities'),
+  scanDniDocument: (data: { dni_front: string; dni_back?: string; doc_type?: 'DNI' | 'CE' }) =>
+    apiRequest<DniScanResponse>('/onboarding/dni/scan', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  startMerchantSelfKyc: () =>
+    apiRequest<{
+      request_id: string;
+      status: string;
+      provider: 'DIDIT' | 'DEMO';
+      url: string | null;
+      reniec_live: boolean;
+      didit_live: boolean;
+    }>('/merchants/me/kyc/start', { method: 'POST' }),
+  submitMerchantSelfKycDocs: (data: {
+    dni_front?: string;
+    dni_back?: string;
+    selfie?: string;
+    dni_number?: string;
+    full_name?: string;
+  }) =>
+    apiRequest<{
+      status: string;
+      request_id: string;
+      kyc_status: string;
+      reniec_verified?: boolean;
+      message?: string;
+    }>('/merchants/me/kyc/documents', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
   saveMerchantIdentity: (sessionId: string, data: { account_type?: 'PERSONAL' | 'BUSINESS'; ruc?: string; doc_type?: 'DNI' | 'CE'; dni: string; full_name: string; phone: string; whatsapp_opt_in?: boolean }) =>
     apiRequest(`/onboarding/sessions/${sessionId}/merchant-identity`, {
       method: 'POST',

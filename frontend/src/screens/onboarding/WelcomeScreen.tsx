@@ -57,7 +57,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-5 overflow-y-auto">
+    <div className="flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-5 overflow-y-auto">
       <div className="space-y-4 pt-1">
         {/* Encabezado Apple HIG con logo + pill cristal */}
         <div className="flex items-center justify-between gap-2">
@@ -101,7 +101,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
               <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-[10px] font-black text-emerald-100">
                 <ShieldCheck size={11} /> Kuota Agentic Commerce
               </div>
-              <h1 className="text-[20px] font-black tracking-tight leading-[1.16] text-white">
+              <h1 className="text-[clamp(17px,4.8vw,21px)] font-black tracking-tight leading-[1.16] text-white">
                 Tu negocio y tus compras IA en un solo lugar.
               </h1>
             </div>

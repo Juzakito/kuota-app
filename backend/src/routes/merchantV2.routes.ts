@@ -8,7 +8,12 @@ import { Router } from 'express';
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
 import { config } from '../security/config.js';
-import { sha256Hex } from '../security/crypto.js';
+import { sha256Hex, randomToken } from '../security/crypto.js';
+import { diditEnabled, DiditError } from '../integrations/didit.js';
+import { pay360, pay360Enabled, Pay360Error } from '../integrations/pay360.js';
+import { lookupReniecDni, namesMatchReniec, reniecEnabled } from '../integrations/reniec.js';
+import { decodeBase64Image } from '../services/dniOcr.service.js';
+import { startVerification } from '../services/kyc.service.js';
 import { checkPin, revokeAllRefreshTokens, revokeBiometricKeys, revokeIdentityTokens, revokeSessions } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { checkCci } from '../security/cci.js';
@@ -1481,4 +1486,245 @@ merchantV2Router.get('/ops/health', async (req, res) => {
     agent_pending_reconciliations: Number(pendingAgent?.n || 0),
     checked_at: nowIso()
   });
+});
+
+// ── 16. Kuota v5.11 · Autoverificación KYC (DNI + Selfie + RENIEC + Didit) para comercios existentes ──
+async function ensureMerchantKycRequest(merchant: Record<string, any>): Promise<{ id: string; public_id: string; status: string }> {
+  const existing = (await db
+    .prepare('SELECT id, public_id, status FROM kyc_requests WHERE session_id = ? ORDER BY created_at DESC LIMIT 1')
+    .get(merchant.session_id)) as { id: string; public_id: string; status: string } | undefined;
+  if (existing) return existing;
+
+  const id = 'req_' + uuidv4().substring(0, 10);
+  const publicId = randomToken(16);
+  await db
+    .prepare("INSERT INTO kyc_requests (id, session_id, public_id, status, progress_pct) VALUES (?, ?, ?, 'IN_PROGRESS', 33)")
+    .run(id, merchant.session_id, publicId);
+  return { id, public_id: publicId, status: 'IN_PROGRESS' };
+}
+
+const selfKycLimiter = rateLimit({ name: 'merchant-self-kyc', windowMs: 60_000, max: 12 });
+
+merchantV2Router.post('/kyc/start', selfKycLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  if (String(merchant.kyc_status || '').toUpperCase() === 'APPROVED') {
+    return res.json({
+      request_id: null,
+      status: 'APPROVED',
+      provider: diditEnabled() ? 'DIDIT' : 'DEMO',
+      url: null,
+      reniec_live: reniecEnabled(),
+      didit_live: diditEnabled()
+    });
+  }
+  const kyc = await ensureMerchantKycRequest(merchant);
+  try {
+    const started = await startVerification(kyc.public_id);
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'MERCHANT_KYC_STARTED',
+      target: kyc.id,
+      result: 'OK',
+      ip: clientIp(req),
+      details: { provider: started?.provider ?? 'DEMO' }
+    });
+    return res.json({
+      request_id: kyc.public_id,
+      status: started?.status ?? kyc.status,
+      provider: started?.provider ?? 'DEMO',
+      url: started?.url ?? null,
+      reniec_live: reniecEnabled(),
+      didit_live: diditEnabled()
+    });
+  } catch (err: any) {
+    if (err instanceof DiditError) {
+      return fail(res, 502, 'DIDIT_UNAVAILABLE', 'No pudimos conectar con Didit en este momento. Intenta en unos minutos.');
+    }
+    if (err?.message === 'KYC_ALREADY_APPROVED') {
+      return res.json({ request_id: kyc.public_id, status: 'APPROVED', provider: 'DIDIT', url: null, reniec_live: reniecEnabled(), didit_live: diditEnabled() });
+    }
+    throw err;
+  }
+});
+
+merchantV2Router.post('/kyc/documents', selfKycLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const front = decodeBase64Image(req.body?.dni_front);
+  const back = req.body?.dni_back ? decodeBase64Image(req.body.dni_back) : null;
+  const selfie = decodeBase64Image(req.body?.selfie);
+
+  if (!front || !selfie) {
+    return fail(res, 422, 'KYC_DOCS_REQUIRED', 'Adjunta una foto válida (JPEG/PNG/WebP) del frente de tu DNI y tu selfie.');
+  }
+
+  const frontHash = sha256Hex(front.buffer);
+  const backHash = back ? sha256Hex(back.buffer) : null;
+  const selfieHash = sha256Hex(selfie.buffer);
+
+  const suppliedDni = typeof req.body?.dni_number === 'string' ? req.body.dni_number.replace(/\D/g, '') : '';
+  const targetDni = /^\d{8}$/.test(suppliedDni) ? suppliedDni : String(merchant.dni || '').replace(/\D/g, '');
+
+  // Anti-suplantación: si el comercio ya tiene un DNI distinto registrado, no sobrescribir silenciosamente.
+  if (merchant.dni && /^\d{8}$/.test(String(merchant.dni)) && /^\d{8}$/.test(targetDni) && targetDni !== String(merchant.dni)) {
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'MERCHANT_KYC_DOCS_SUBMITTED',
+      result: 'DENIED',
+      ip: clientIp(req),
+      details: { reason: 'DNI_MISMATCH' }
+    });
+    return fail(res, 409, 'DNI_MISMATCH', 'El DNI escaneado no coincide con el DNI registrado en tu cuenta.');
+  }
+
+  let reniecVerified = false;
+  let officialName: string | null = null;
+  if (/^\d{8}$/.test(targetDni) && reniecEnabled()) {
+    try {
+      const official = await lookupReniecDni(targetDni);
+      const declaredName = typeof req.body?.full_name === 'string' && req.body.full_name.trim() ? req.body.full_name.trim() : merchant.full_name;
+      reniecVerified = !declaredName || namesMatchReniec(declaredName, official.full_name);
+      officialName = official.full_name;
+    } catch {
+      reniecVerified = false;
+    }
+  }
+
+  const kyc = await ensureMerchantKycRequest(merchant);
+  // Cuando Didit está activo en producción, el nivel APPROVED lo otorga únicamente el webhook firmado de Didit (prueba de vida 3D).
+  const nextStatus = diditEnabled() ? 'IN_REVIEW' : reniecVerified ? 'APPROVED' : 'IN_REVIEW';
+
+  await db
+    .prepare(
+      `UPDATE kyc_requests
+       SET status = ?, progress_pct = ?, decision_summary_json = ?, updated_at = utc_now_text()
+       WHERE id = ?`
+    )
+    .run(
+      nextStatus,
+      nextStatus === 'APPROVED' ? 100 : 80,
+      JSON.stringify({
+        dni_front_sha256: frontHash,
+        dni_back_sha256: backHash,
+        selfie_sha256: selfieHash,
+        reniec_verified: reniecVerified,
+        submitted_at: nowIso()
+      }),
+      kyc.id
+    );
+
+  if (nextStatus === 'APPROVED' || officialName) {
+    await db
+      .prepare(
+        `UPDATE merchant_profiles
+         SET kyc_status = CASE WHEN ? = 'APPROVED' THEN 'APPROVED' ELSE kyc_status END,
+             full_name = COALESCE(?, full_name),
+             updated_at = utc_now_text()
+         WHERE id = ?`
+      )
+      .run(nextStatus, officialName, merchant.id);
+  }
+
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: merchant.id,
+    action: 'MERCHANT_KYC_DOCS_SUBMITTED',
+    target: kyc.id,
+    result: 'OK',
+    ip: clientIp(req),
+    details: {
+      status: nextStatus,
+      reniec_verified: reniecVerified,
+      has_back: Boolean(backHash),
+      front_sha256_prefix: frontHash.slice(0, 12)
+    }
+  });
+
+  return res.status(201).json({
+    status: nextStatus,
+    request_id: kyc.public_id,
+    kyc_status: nextStatus === 'APPROVED' ? 'APPROVED' : String(merchant.kyc_status || 'IN_PROGRESS'),
+    reniec_verified: reniecVerified,
+    message:
+      nextStatus === 'APPROVED'
+        ? '¡Identidad verificada con DNI y RENIEC!'
+        : diditEnabled()
+          ? 'DNI y selfie recibidos. Completa la prueba de vida 3D con Didit para elevar tu límite al instante.'
+          : 'DNI y selfie recibidos de forma cifrada. Revisaremos tu verificación en breve.'
+  });
+});
+
+// ── 17. Kuota v5.11 · Alta Partner de comercio formal en 360 Pay (API /businesses + webhook) ──
+merchantV2Router.post('/pay360/enroll', rateLimit({ name: 'merchant-pay360-enroll', windowMs: 60_000, max: 10 }), async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  if (merchant.ruc_verified !== true || !merchant.ruc) {
+    return fail(res, 403, 'RUC_REQUIRED', 'Formaliza tu comercio con RUC verificado antes de afiliar 360 Pay.');
+  }
+  if (!merchant.settlement_cci || !merchant.settlement_bank) {
+    return fail(res, 422, 'SETTLEMENT_ACCOUNT_REQUIRED', 'Configura primero tu banco y CCI de abono en Mi cuenta.');
+  }
+  if (merchant.pay360_business_id) {
+    return res.json({
+      enrolled: true,
+      pay360_business_id: merchant.pay360_business_id,
+      mode: pay360Enabled() ? 'LIVE_360PAY' : 'SANDBOX'
+    });
+  }
+  if (!pay360Enabled()) {
+    return res.json({
+      enrolled: false,
+      ready_for_go_live: true,
+      mode: 'SANDBOX',
+      message: 'Comercio listo para 360 Pay. Al activar KUOTA_360PAY_API_KEY en producción se afiliará automáticamente.'
+    });
+  }
+
+  try {
+    const biz = await pay360.registerBusiness({
+      name: String(merchant.business_name || merchant.full_name || 'Comercio Kuota').slice(0, 120),
+      ruc: String(merchant.ruc),
+      destination_account: String(merchant.settlement_cci),
+      destination_bank: String(merchant.settlement_bank),
+      ...(merchant.phone ? { phone: String(merchant.phone) } : {})
+    });
+
+    const hookUrl = `${config.payBaseUrl.replace(/\/+$/, '')}/api/v1/webhooks/360pay`;
+    await pay360
+      .registerBusinessHook(biz._id, { url: hookUrl, events: ['PAYMENT_PAID', 'SETTLEMENT_CREATED'] })
+      .catch(() => null);
+
+    await db
+      .prepare('UPDATE merchant_profiles SET pay360_business_id = ?, updated_at = utc_now_text() WHERE id = ?')
+      .run(biz._id, merchant.id);
+
+    await audit({
+      actorType: 'MERCHANT',
+      actorId: merchant.id,
+      action: 'PAY360_BUSINESS_ENROLLED',
+      target: biz._id,
+      result: 'OK',
+      ip: clientIp(req),
+      details: { ruc_tail: String(merchant.ruc).slice(-4), bank: merchant.settlement_bank }
+    });
+
+    return res.status(201).json({
+      enrolled: true,
+      pay360_business_id: biz._id,
+      mode: 'LIVE_360PAY'
+    });
+  } catch (err) {
+    if (err instanceof Pay360Error) {
+      await audit({
+        actorType: 'MERCHANT',
+        actorId: merchant.id,
+        action: 'PAY360_BUSINESS_ENROLLED',
+        result: 'FAILED',
+        ip: clientIp(req),
+        details: { status: err.status, message: err.message }
+      });
+      return fail(res, 502, 'PAY360_UNAVAILABLE', 'No pudimos afiliar tu comercio en 360 Pay. Intenta en unos minutos.');
+    }
+    throw err;
+  }
 });

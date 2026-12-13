@@ -442,22 +442,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </span>
         </div>
 
-        <div className="relative z-10 text-[34px] leading-none font-black tracking-tight tabular-nums">
+        <div className="relative z-10 kuota-hero-amount font-black tracking-tight tabular-nums">
           <AnimatedAmount cents={data.today_sales.total_cents} />
         </div>
 
-        <div className="relative z-10 grid grid-cols-3 gap-2 pt-1 text-[10px]">
-          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
-            <p className="text-blue-100/90 font-semibold">Yape / Plin</p>
-            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.yape_plin_cents)}</p>
+        <div className="relative z-10 grid grid-cols-3 gap-1.5 sm:gap-2 pt-1 text-[10px]">
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2 sm:px-2.5 py-2 min-w-0">
+            <p className="text-blue-100/90 font-semibold truncate">Yape / Plin</p>
+            <p className="font-black text-[11px] sm:text-xs mt-0.5 tabular-nums truncate">{soles(data.today_sales.by_channel.yape_plin_cents)}</p>
           </div>
-          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
-            <p className="text-blue-100/90 font-semibold">Kuota POS</p>
-            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.pos_cents)}</p>
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2 sm:px-2.5 py-2 min-w-0">
+            <p className="text-blue-100/90 font-semibold truncate">Kuota POS</p>
+            <p className="font-black text-[11px] sm:text-xs mt-0.5 tabular-nums truncate">{soles(data.today_sales.by_channel.pos_cents)}</p>
           </div>
-          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
-            <p className="text-blue-100/90 font-semibold">Agente</p>
-            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.agent_cents)}</p>
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2 sm:px-2.5 py-2 min-w-0">
+            <p className="text-blue-100/90 font-semibold truncate">Agente</p>
+            <p className="font-black text-[11px] sm:text-xs mt-0.5 tabular-nums truncate">{soles(data.today_sales.by_channel.agent_cents)}</p>
           </div>
         </div>
 
@@ -473,7 +473,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       <SalesGoalCard onOpenCatalog={() => window.open(KUOTA_STUDIO_URL, '_blank', 'noopener,noreferrer')} />
 
       {/* 4. Accesos rápidos (4) */}
-      <m.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-2">
+      <m.div {...cardEnter(0.08)} className="grid grid-cols-4 gap-1.5 sm:gap-2">
         <button
           type="button"
           onClick={onOpenCharge}

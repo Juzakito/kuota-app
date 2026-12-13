@@ -159,7 +159,7 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
               if (delta < -45 && !isLast) goStep(stepIdx + 1);
               else if (delta > 45 && stepIdx > 0) goStep(stepIdx - 1);
             }}
-            className="relative z-10 w-full max-w-sm lg-surface-strong rounded-[32px] p-5 space-y-4 overflow-hidden"
+            className="relative z-10 w-full max-w-sm max-h-[82dvh] overflow-y-auto lg-surface-strong rounded-[30px] p-4 sm:p-5 space-y-3.5"
           >
             {/* Cabecera: contador + cerrar */}
             <div className="flex items-center justify-between gap-2">

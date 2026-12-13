@@ -88,6 +88,7 @@ import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { ProfileFaqModal } from '../../components/ProfileFaqModal';
 import { ProfileTeamModal } from '../../components/ProfileTeamModal';
+import { ProfileKycModal } from '../../components/ProfileKycModal';
 import { ChangePinPanel, DevicesPanel, LimitsPanel, SecurityActivityPanel } from './PaymentSecurityPanels';
 
 interface ProfileScreenProps {
@@ -990,6 +991,36 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
           <button
             type="button"
+            onClick={() => setActiveModal('modal-kyc')}
+            className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
+          >
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-8 h-8 rounded-xl bg-[#d8e2ff] text-[#00248b] flex items-center justify-center shrink-0">
+                <BadgeCheck size={17} />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <p className="text-xs font-bold text-[#151c27] truncate">Identidad KYC (DNI + Selfie)</p>
+                  <span
+                    className={`px-1.5 py-0.5 rounded text-[9px] font-black uppercase shrink-0 ${
+                      ['VERIFIED', 'APPROVED'].includes(String(profile?.kyc_status || '').toUpperCase())
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : 'bg-amber-100 text-amber-900'
+                    }`}
+                  >
+                    {['VERIFIED', 'APPROVED'].includes(String(profile?.kyc_status || '').toUpperCase()) ? 'Verificado' : 'Ampliar'}
+                  </span>
+                </div>
+                <p className="text-[10px] text-[#4a5f7e] truncate">
+                  Escanea tu DNI, valida con RENIEC y activa biometría Didit
+                </p>
+              </div>
+            </div>
+            <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+          </button>
+
+          <button
+            type="button"
             onClick={() => setActiveModal('modal-pin')}
             className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] hover:bg-[#e7eefe] transition text-left cursor-pointer"
           >
@@ -1400,6 +1431,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 
               {/* Probador inteligente del detector Yape/Plin (Recibido vs. Pago saliente) */}
               {activeModal === 'modal-validator-tester' && <ValidatorTesterContent onClose={closeModal} />}
+
+              {/* Verificación de identidad KYC (DNI + RENIEC + Didit) */}
+              {activeModal === 'modal-kyc' && (
+                <ProfileKycModal
+                  profile={profile}
+                  onClose={closeModal}
+                  onUpdated={loadProfile}
+                  onToast={showToast}
+                />
+              )}
 
               {/* FAQ v2 remota (APK-066) con respaldo local */}
               {activeModal === 'modal-faq' && <ProfileFaqModal items={remoteFaq} onClose={closeModal} />}

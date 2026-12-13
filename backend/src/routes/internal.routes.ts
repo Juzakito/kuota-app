@@ -17,6 +17,8 @@ import { randomId } from '../security/crypto.js';
 import { notifyComplaintResponded } from '../services/complaints.js';
 import { errorMonitorReport } from '../services/errorMonitor.service.js';
 import { mailEnabled } from '../services/mailer.js';
+import { reniecEnabled, reniecProviderName } from '../integrations/reniec.js';
+import { dniOcrCapabilities } from '../services/dniOcr.service.js';
 import { runMaintenanceCycle } from '../services/maintenance.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
@@ -514,6 +516,8 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   ];
   const secretsInEnv = coreSecretsEnv.filter((k) => (process.env[k] || '').length >= 32).length;
   const diditReady = Boolean(process.env.DIDIT_API_KEY && process.env.DIDIT_WEBHOOK_SECRET && process.env.DIDIT_WORKFLOW_ID);
+  const reniecReady = reniecEnabled();
+  const ocrCaps = dniOcrCapabilities();
   const playIntegrityReady = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON);
   const sunatOseReady = Boolean(process.env.NUBEFACT_API_URL && process.env.NUBEFACT_API_TOKEN);
   const openwaReady = Boolean(process.env.OPENWA_BASE_URL && process.env.OPENWA_API_KEY);
@@ -590,11 +594,31 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
       detail: diditReady ? 'Credenciales Didit KYC completas.' : 'Configura DIDIT_API_KEY, DIDIT_WEBHOOK_SECRET y DIDIT_WORKFLOW_ID.'
     },
     {
+      id: 'reniec_dni_live',
+      label: 'Consulta oficial RENIEC por DNI (API pagada)',
+      ok: reniecReady,
+      required: false,
+      detail: reniecReady
+        ? `Proveedor RENIEC activo (${reniecProviderName()}).`
+        : 'Define KUOTA_RENIEC_API_TOKEN (Decolecta, apiperu.dev o Factiliza) para validar DNI en vivo.'
+    },
+    {
+      id: 'vision_ocr_live',
+      label: 'Escáner OCR inteligente de DNI y vouchers (Visión IA)',
+      ok: ocrCaps.live,
+      required: false,
+      detail: ocrCaps.live
+        ? `Motor Visión IA activo (${ocrCaps.provider}).`
+        : 'Define GEMINI_API_KEY o OPENAI_API_KEY para lectura automática de DNI y vouchers.'
+    },
+    {
       id: 'play_integrity',
       label: 'Google Play Integrity (integridad del APK)',
       ok: playIntegrityReady,
       required: true,
-      detail: playIntegrityReady ? 'Llave de verificación Play Integrity activa.' : 'Configura KUOTA_PLAY_INTEGRITY_KEY para validar APK oficial.'
+      detail: playIntegrityReady
+        ? 'Credencial de servicio Google Play Integrity activa.'
+        : 'Configura GOOGLE_PLAY_INTEGRITY_SA_JSON para validar el APK oficial en Play Store.'
     },
     {
       id: 'audit_hmac_valid',

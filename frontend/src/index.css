@@ -62,13 +62,19 @@
   touch-action: manipulation;
 }
 
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  overflow-x: clip;
+}
+
 body {
   margin: 0;
   display: flex;
   place-items: center;
   min-width: 320px;
-  min-height: 100vh;
-  overflow-x: hidden;
+  min-height: 100dvh;
+  overflow-x: clip;
   font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
 }
 
@@ -603,6 +609,76 @@ button[aria-busy='true'] {
 @media (prefers-reduced-motion: reduce) {
   .kuota-qr-beam,
   .kuota-agent-orb::before {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+}
+
+/* ============================================================================
+   ESCALADO RESPONSIVO UNIVERSAL (320px Galaxy A / 390px / 430px / Tablets)
+   ============================================================================ */
+.kuota-hero-amount {
+  font-size: clamp(1.65rem, 8.2vw, 2.2rem);
+  line-height: 1.05;
+}
+
+.kuota-lg-scope [role='dialog'] {
+  max-height: calc(100dvh - 24px);
+}
+
+/* Teléfonos compactos (320px–360px: Redmi A, Galaxy A04/A05, Moto E) */
+@media (max-width: 360px) {
+  .kuota-lg-scope .p-5 {
+    padding: 0.95rem;
+  }
+  .kuota-lg-scope .p-4\.5 {
+    padding: 0.875rem;
+  }
+  .kuota-lg-scope .p-4 {
+    padding: 0.78rem;
+  }
+  .kuota-lg-scope .px-5 {
+    padding-left: 0.95rem;
+    padding-right: 0.95rem;
+  }
+  .kuota-lg-scope .lg-dock {
+    padding-left: 0.25rem;
+    padding-right: 0.25rem;
+  }
+  .kuota-lg-scope .lg-orb-sapphire {
+    width: 2.75rem;
+    height: 2.75rem;
+  }
+}
+
+/* Pantallas bajas o con teclado virtual abierto (<= 680px alto) */
+@media (max-height: 680px) {
+  .kuota-has-dock > div > *,
+  .kuota-has-dock .overflow-y-auto:not([role='dialog']) {
+    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+}
+
+/* Visor biométrico DNI / Selfie · Haz de escaneo suave */
+.kuota-kyc-beam {
+  position: absolute;
+  left: 6%;
+  right: 6%;
+  top: 8%;
+  height: 2.5px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(96, 165, 250, 0.95), rgba(52, 211, 153, 0.95), transparent);
+  box-shadow: 0 0 14px rgba(59, 130, 246, 0.75);
+  pointer-events: none;
+  animation: kuotaKycSweep 2.4s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+@keyframes kuotaKycSweep {
+  0%, 100% { top: 10%; opacity: 0.25; }
+  15%, 85% { opacity: 0.95; }
+  50% { top: 88%; opacity: 0.95; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .kuota-kyc-beam {
     animation: none !important;
     opacity: 0 !important;
   }

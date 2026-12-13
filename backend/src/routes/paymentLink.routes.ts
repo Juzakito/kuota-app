@@ -27,7 +27,7 @@ import {
   tokenFromPublicCode
 } from '../security/links.js';
 import { evaluateRisk } from '../security/risk.js';
-import { annulCoupon, ensureCoupon } from '../security/pay360Links.js';
+import { annulCoupon, ensureCoupon, syncCouponStatus } from '../security/pay360Links.js';
 import { Pay360Error } from '../integrations/pay360.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 import { addHours, formatSoles, limaDayStart, nowIso, parseTime, sqlTime } from '../security/time.js';
@@ -728,6 +728,26 @@ paymentLinkRouter.post('/:id/issue', async (req, res) => {
   }
   const fresh = (await getLinkById(link.id))!;
   res.json({ ...await ownerView(fresh), url: payUrl(fresh.token), code: publicCode(fresh.token) });
+});
+
+paymentLinkRouter.post('/:id/sync-360pay', rateLimit({ name: 'pay360-sync', windowMs: 60_000, max: 20 }), async (req, res) => {
+  const auth = req.auth!;
+  const found = await ownedLink(String(req.params.id), auth.merchantId);
+  if (!found) return fail(res, 404, 'LINK_NOT_FOUND', 'Link no encontrado.');
+  const link = await refreshStatus(found);
+  if (link.status === 'PAID') {
+    return res.json({ synced: true, remote_status: 'paid', credited: false, link: await ownerView(link) });
+  }
+  try {
+    const sync = await syncCouponStatus(link, clientIp(req));
+    const latest = (await getLinkById(link.id)) ?? link;
+    return res.json({ ...sync, link: await ownerView(latest) });
+  } catch (e) {
+    if (e instanceof Pay360Error) {
+      return fail(res, 502, 'PAY360_UNAVAILABLE', 'No pudimos consultar el estado en 360pay. Inténtalo en unos segundos.');
+    }
+    throw e;
+  }
 });
 
 paymentLinkRouter.post('/:id/cancel', async (req, res) => {

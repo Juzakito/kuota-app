@@ -1,6 +1,6 @@
 // Registro del comercio (informal) · R1–R6 + A4 OTP + A5/A6 PIN (Kuota App v2).
 // Entra en menos de 2 minutos solo con celular, DNI/CE, negocio, ubicación y permiso del validador.
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
 import { App as NativeApp } from '@capacitor/app';
 import { api } from '../../api/client';
@@ -8,16 +8,21 @@ import { v2Api } from '../../api/v2';
 import { enableListener, listenerStatus, openBatteryGuideSettings, refreshListener, type ListenerStatus } from '../../services/paymentListener';
 import { track } from '../../lib/analytics';
 import { SecurityPinScreen } from './SecurityPinScreen';
+import { KycDocumentScanner, type KycScannerCapture } from '../../components/KycDocumentScanner';
+import type { KycCaptureMode } from '../../lib/kycImageQuality';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
+  BadgeCheck,
   BellRing,
   Camera,
   CheckCircle2,
   IdCard,
+  Loader2,
   MapPin,
   Phone,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   Store
@@ -89,10 +94,6 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
     const s = initialDraft.step;
     return s && ['R1', 'R2', 'R3', 'R4', 'R5'].includes(s) ? (s as Step) : 'R1';
   });
-  const selfieUrlRef = useRef<string | null>(null);
-  useEffect(() => () => {
-    if (selfieUrlRef.current) URL.revokeObjectURL(selfieUrlRef.current);
-  }, []);
   const [phone, setPhone] = useState<string>(initialDraft.phone || '');
   const [otpId, setOtpId] = useState('');
   const [otpCode, setOtpCode] = useState('');
@@ -103,6 +104,12 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
   const [fullName, setFullName] = useState<string>(initialDraft.fullName || '');
   const [selfieConfirmed, setSelfieConfirmed] = useState<boolean>(Boolean(initialDraft.selfieConfirmed));
   const [selfiePreview, setSelfiePreview] = useState<string | null>(null);
+  const [dniFrontPreview, setDniFrontPreview] = useState<string | null>(null);
+  const [dniBackPreview, setDniBackPreview] = useState<string | null>(null);
+  const [scannerMode, setScannerMode] = useState<KycCaptureMode | null>(null);
+  const [scanningDni, setScanningDni] = useState(false);
+  const [reniecVerified, setReniecVerified] = useState(false);
+  const [scanNote, setScanNote] = useState<string | null>(null);
 
   // R3 secuencial: subpaso 0 = nombre, 1 = rubro, 2 = antigüedad
   const [r3Sub, setR3Sub] = useState<0 | 1 | 2>(0);
@@ -190,11 +197,50 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
   const handleDniChange = (val: string) => {
     const clean = docType === 'DNI' ? val.replace(/\D/g, '').slice(0, 8) : val.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 12);
     setDni(clean);
+    setReniecVerified(false);
     setError(null);
     if (docType === 'DNI' && clean.length === 8) {
-      api.lookupDni(clean).then((r: any) => {
-        if (r?.full_name && !fullName.trim()) setFullName(r.full_name);
+      api.lookupDni(clean).then((r) => {
+        if (r?.full_name) {
+          setFullName(r.full_name.toUpperCase());
+          setReniecVerified(Boolean(r.verified !== false));
+        }
       }).catch(() => {});
+    }
+  };
+
+  const handleKycScannerCapture = async (capture: KycScannerCapture) => {
+    setError(null);
+    if (capture.mode === 'selfie') {
+      setSelfiePreview(capture.dataUrl);
+      setSelfieConfirmed(true);
+      return;
+    }
+    if (capture.mode === 'dni_back') {
+      setDniBackPreview(capture.dataUrl);
+      setScanNote('Reverso del DNI capturado con nitidez.');
+      return;
+    }
+    setDniFrontPreview(capture.dataUrl);
+    setScanningDni(true);
+    setScanNote(null);
+    try {
+      const scan = await api.scanDniDocument({ dni_front: capture.dataUrl, doc_type: docType });
+      if (scan.dni_number && docType === 'DNI') setDni(scan.dni_number);
+      const bestName = scan.reniec.official_full_name || scan.full_name;
+      if (bestName) setFullName(bestName.toUpperCase());
+      if (scan.reniec.matched) {
+        setReniecVerified(true);
+        setScanNote('DNI leído y validado automáticamente con RENIEC.');
+      } else if (scan.dni_number) {
+        setScanNote('DNI leído automáticamente. Verifica que tu nombre esté exacto.');
+      } else {
+        setScanNote(scan.quality.guidance);
+      }
+    } catch {
+      setScanNote('Foto del DNI guardada. Confirma tus 8 dígitos y nombre abajo.');
+    } finally {
+      setScanningDni(false);
     }
   };
 
@@ -212,13 +258,22 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
     setError(null);
     try {
       const sid = await ensureServerSession();
-      await api.saveMerchantIdentity(sid, {
+      const saved: any = await api.saveMerchantIdentity(sid, {
         doc_type: docType,
         dni,
         full_name: fullName.trim(),
         phone: phone.replace(/\D/g, ''),
         whatsapp_opt_in: true
       });
+      if (saved?.request_id && (dniFrontPreview || selfiePreview)) {
+        await api
+          .submitMerchantKycDocuments(String(saved.request_id), sid, {
+            ...(dniFrontPreview ? { dni_front: dniFrontPreview } : {}),
+            ...(dniBackPreview ? { dni_back: dniBackPreview } : {}),
+            ...(selfiePreview ? { selfie: selfiePreview } : {})
+          })
+          .catch(() => {});
+      }
       setStep('R3');
     } catch (e: any) {
       if (e?.code === 'SESSION_NOT_FOUND') {
@@ -478,14 +533,14 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
           </div>
         )}
 
-        {/* R2 · Tus datos (DNI + selfie) */}
+        {/* R2 · Tus datos (Escáner inteligente DNI + RENIEC + Selfie biométrica) */}
         {step === 'R2' && (
           <div className="space-y-3.5">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><IdCard size={20} /></div>
-              <div>
-                <h1 className="text-xl font-black text-[#0b2545]">Tus datos</h1>
-                <p className="text-[11px] text-[#4a5f7e]">Empiezas como comercio informal, solo con tu documento.</p>
+              <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0"><IdCard size={20} /></div>
+              <div className="min-w-0">
+                <h1 className="text-xl font-black text-[#0b2545]">Tu identidad</h1>
+                <p className="text-[11px] text-[#4a5f7e]">Escanea tu DNI para autocompletar o ingrésalo manualmente.</p>
               </div>
             </div>
 
@@ -494,7 +549,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 <button
                   key={t}
                   type="button"
-                  onClick={() => { setDocType(t); setDni(''); setError(null); }}
+                  onClick={() => { setDocType(t); setDni(''); setReniecVerified(false); setError(null); }}
                   className={`py-2 rounded-xl text-xs font-black cursor-pointer transition ${docType === t ? 'bg-white text-[#00248b] shadow-xs' : 'text-[#4a5f7e]'}`}
                 >
                   {t === 'DNI' ? 'DNI (8 dígitos)' : 'Carnet extranjería'}
@@ -502,8 +557,74 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
               ))}
             </div>
 
+            {/* Tarjeta Escáner Inteligente de DNI (Frente + Reverso) */}
+            <div className="p-3 rounded-2xl lg-surface border border-[#c5cfe8] space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-black text-[#0b2545] flex items-center gap-1.5">
+                    <ScanLine size={14} className="text-[#1a3bb0] shrink-0" />
+                    <span>Escáner inteligente de {docType}</span>
+                  </p>
+                  <p className="text-[10.5px] text-[#4a5f7e] leading-snug">
+                    Marco guiado con detector de nitidez · autocompleta tus datos con RENIEC.
+                  </p>
+                </div>
+                {dniFrontPreview && (
+                  <img
+                    src={dniFrontPreview}
+                    alt="DNI escaneado"
+                    className="w-14 h-9 rounded-lg object-cover border-2 border-emerald-500 shrink-0"
+                  />
+                )}
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setScannerMode('dni_front')}
+                  className="py-2.5 px-3 rounded-xl lg-btn-primary text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Camera size={14} />
+                  <span>{dniFrontPreview ? 'Reescanear frente' : `Escanear ${docType}`}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScannerMode('dni_back')}
+                  className={`py-2.5 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer border ${
+                    dniBackPreview
+                      ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                      : 'bg-white border-[#c5cfe8] text-[#0b2545]'
+                  }`}
+                >
+                  {dniBackPreview ? <CheckCircle2 size={14} className="text-emerald-600" /> : <ScanLine size={14} />}
+                  <span>{dniBackPreview ? 'Reverso listo' : 'Reverso (opc.)'}</span>
+                </button>
+              </div>
+
+              {scanningDni && (
+                <div className="flex items-center gap-2 text-[11px] font-bold text-[#1a3bb0] pt-0.5">
+                  <Loader2 size={14} className="animate-spin shrink-0" />
+                  <span>Analizando tu documento y verificando con RENIEC…</span>
+                </div>
+              )}
+
+              {scanNote && !scanningDni && (
+                <p className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-2.5 py-1.5 flex items-center gap-1.5">
+                  <BadgeCheck size={14} className="text-emerald-600 shrink-0" />
+                  <span>{scanNote}</span>
+                </p>
+              )}
+            </div>
+
             <div className="space-y-1">
-              <label className="text-xs font-bold text-[#0b2545]">Número de {docType}</label>
+              <div className="flex items-center justify-between gap-2">
+                <label className="text-xs font-bold text-[#0b2545]">Número de {docType}</label>
+                {reniecVerified && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
+                    <BadgeCheck size={11} /> Validado RENIEC
+                  </span>
+                )}
+              </div>
               <input
                 type="text"
                 inputMode={docType === 'DNI' ? 'numeric' : 'text'}
@@ -527,9 +648,9 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
 
             <div className="p-3 rounded-2xl border bg-white border-[#c5cfe8] space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <div>
-                  <p className="text-xs font-bold text-[#0b2545]">Selfie de validación rápida</p>
-                  <p className="text-[11px] text-[#4a5f7e]">Toma una selfie con la cámara frontal (Ley 29733: solo verificación, no se publica).</p>
+                <div className="min-w-0">
+                  <p className="text-xs font-bold text-[#0b2545]">Selfie biométrica (prueba de vida)</p>
+                  <p className="text-[11px] text-[#4a5f7e]">Guía facial en vivo · Ley 29733: solo verificación, nunca se publica.</p>
                 </div>
                 {selfiePreview ? (
                   <img src={selfiePreview} alt="Selfie tomada" className="w-11 h-11 rounded-full object-cover border-2 border-emerald-500 shrink-0" />
@@ -538,25 +659,14 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 )}
               </div>
               <div className="flex gap-2">
-                <label className="flex-1 py-2 px-3 rounded-xl bg-[#eff3ff] text-[#1a3bb0] text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer">
+                <button
+                  type="button"
+                  onClick={() => setScannerMode('selfie')}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-[#eff3ff] text-[#1a3bb0] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                >
                   <Camera size={14} />
-                  <span>{selfiePreview ? 'Tomar otra selfie' : 'Tomar selfie con cámara'}</span>
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="user"
-                    className="hidden"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      if (selfieUrlRef.current) URL.revokeObjectURL(selfieUrlRef.current);
-                      const url = URL.createObjectURL(file);
-                      selfieUrlRef.current = url;
-                      setSelfiePreview(url);
-                      setSelfieConfirmed(true);
-                    }}
-                  />
-                </label>
+                  <span>{selfiePreview ? 'Tomar otra selfie' : 'Abrir escáner de selfie'}</span>
+                </button>
                 {!selfiePreview && (
                   <button
                     type="button"
@@ -565,7 +675,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                       selfieConfirmed ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-[#4a5f7e]'
                     }`}
                   >
-                    {selfieConfirmed ? 'Confirmada' : 'Sin cámara'}
+                    {selfieConfirmed ? 'Confirmada' : 'Después'}
                   </button>
                 )}
               </div>
@@ -908,6 +1018,12 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
           </>
         )}
       </div>
+      <KycDocumentScanner
+        open={scannerMode !== null}
+        mode={scannerMode ?? 'dni_front'}
+        onCapture={(cap) => void handleKycScannerCapture(cap)}
+        onClose={() => setScannerMode(null)}
+      />
     </div>
   );
 };

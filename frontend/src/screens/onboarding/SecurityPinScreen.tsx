@@ -178,7 +178,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
   });
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-5 bg-[#f9f9ff] min-h-screen text-[#151c27] select-none relative">
+    <div className="flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-5 bg-[#f9f9ff] overflow-y-auto text-[#151c27] select-none relative">
       {/* Top Header */}
       <div className="space-y-3">
         <div className="flex items-center justify-between pt-1">
@@ -278,7 +278,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
         <m.div
           animate={shake ? { x: [-10, 10, -8, 8, -4, 4, 0] } : {}}
           transition={{ duration: 0.45 }}
-          className="flex justify-center items-center gap-2 sm:gap-2.5 py-1"
+          className="flex justify-center items-center gap-1.5 sm:gap-2.5 py-1 max-w-[330px] w-full mx-auto"
         >
           {[0, 1, 2, 3, 4, 5].map((index) => {
             const isFilled = index < currentPin.length;
@@ -303,7 +303,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
                     ? '#ffffff'
                     : '#ffffff'
                 }}
-                className={`w-11 h-13 sm:w-12 sm:h-14 rounded-2xl flex items-center justify-center transition-all border-2 shadow-xs ${
+                className={`flex-1 max-w-[46px] h-[clamp(44px,6.2dvh,54px)] rounded-2xl flex items-center justify-center transition-all border-2 shadow-xs ${
                   isFilled ? 'shadow-md shadow-blue-900/5' : ''
                 }`}
               >
@@ -370,7 +370,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
       </div>
 
       {/* Numeric Keypad Grid */}
-      <div className="w-full max-w-[320px] mx-auto grid grid-cols-3 gap-y-2.5 gap-x-3.5 place-items-center my-auto py-2">
+      <div className="w-full max-w-[300px] mx-auto grid grid-cols-3 gap-y-2 gap-x-3 place-items-center my-auto py-1.5">
         {[
           { num: '1', letters: '' },
           { num: '2', letters: 'ABC' },
@@ -386,7 +386,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             key={k.num}
             whileTap={{ scale: 0.93 }}
             onClick={() => handleDigitPress(k.num)}
-            className="w-20 h-14 sm:w-22 sm:h-15 rounded-[22px] lg-key flex flex-col items-center justify-center transition-all cursor-pointer"
+            className="w-full max-w-[82px] h-[clamp(44px,6.8dvh,56px)] rounded-[20px] lg-key flex flex-col items-center justify-center transition-all cursor-pointer"
           >
             <span className="text-xl font-black text-[#0b2545] leading-none">{k.num}</span>
             {k.letters ? (
@@ -404,7 +404,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
           <m.button
             whileTap={{ scale: 0.9 }}
             onClick={() => setShowBiometricToast(true)}
-            className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex flex-col items-center justify-center text-[#4a5f7e] hover:text-[#1a3bb0] transition-colors cursor-pointer"
+            className="w-full max-w-[82px] h-[clamp(44px,6.8dvh,56px)] rounded-2xl bg-transparent flex flex-col items-center justify-center text-[#4a5f7e] hover:text-[#1a3bb0] transition-colors cursor-pointer"
             aria-label="Biometría"
           >
             <Fingerprint size={24} />
@@ -416,7 +416,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
           <m.button
             whileTap={{ scale: 0.9 }}
             onClick={handleClear}
-            className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex items-center justify-center text-[#4a5f7e] hover:text-red-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wider"
+            className="w-full max-w-[82px] h-[clamp(44px,6.8dvh,56px)] rounded-2xl bg-transparent flex items-center justify-center text-[#4a5f7e] hover:text-red-600 transition-colors cursor-pointer text-xs font-bold uppercase tracking-wider"
           >
             Borrar
           </m.button>
@@ -426,7 +426,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
         <m.button
           whileTap={{ scale: 0.93 }}
           onClick={() => handleDigitPress('0')}
-          className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs hover:border-[#b6ccfd] active:bg-[#eff3ff] flex flex-col items-center justify-center transition-all cursor-pointer"
+          className="w-full max-w-[82px] h-[clamp(44px,6.8dvh,56px)] rounded-[20px] lg-key flex flex-col items-center justify-center transition-all cursor-pointer"
         >
           <span className="text-xl font-black text-[#0b2545] leading-none">0</span>
           <span className="text-[10px] text-[#4a5f7e] font-bold mt-0.5">+</span>
@@ -436,7 +436,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
         <m.button
           whileTap={{ scale: 0.9 }}
           onClick={handleBackspace}
-          className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-transparent flex items-center justify-center text-[#0b2545] hover:text-red-600 transition-colors cursor-pointer"
+          className="w-full max-w-[82px] h-[clamp(44px,6.8dvh,56px)] rounded-2xl bg-transparent flex items-center justify-center text-[#0b2545] hover:text-red-600 transition-colors cursor-pointer"
           aria-label="Borrar último dígito"
         >
           <Delete size={24} />

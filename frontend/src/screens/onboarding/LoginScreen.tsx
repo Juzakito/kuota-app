@@ -370,9 +370,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   };
 
   return (
-    <div className="flex-1 flex flex-col overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
       {/* Header Apple Liquid Glass */}
-      <div className="flex items-center gap-3 px-4.5 pt-5 pb-2">
+      <div className="flex items-center gap-3 px-4 pt-3.5 sm:pt-5 pb-2 shrink-0">
         <button
           type="button"
           onClick={handleBack}
@@ -383,7 +383,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
         <img src="/brand/Kuotalogotiposvg.svg" alt="Kuota" className="h-7 object-contain drop-shadow-xs" />
       </div>
 
-      <div className="flex-1 flex flex-col justify-between px-4.5 pb-5 pt-2">
+      <div className="flex-1 min-h-0 flex flex-col justify-between px-4 pb-4 sm:pb-5 pt-2">
         <AnimatePresence mode="wait">
 
           {/* Step: Phone */}
@@ -602,7 +602,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           whileTap={{ scale: 0.92 }}
                           disabled={loading}
                           onClick={() => handleDigit(d)}
-                          className={`h-14 rounded-[22px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                          className={`h-[clamp(44px,6.8dvh,56px)] rounded-[20px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
                             d === 'del'
                               ? 'lg-pill text-[#4a5f7e]'
                               : 'lg-key text-[#0b2545]'
@@ -920,7 +920,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           whileTap={{ scale: 0.92 }}
                           disabled={loading}
                           onClick={() => handleRecoveryDigit(d)}
-                          className={`h-14 rounded-[22px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                          className={`h-[clamp(44px,6.8dvh,56px)] rounded-[20px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
                             d === 'del'
                               ? 'lg-pill text-[#4a5f7e]'
                               : 'lg-key text-[#0b2545]'

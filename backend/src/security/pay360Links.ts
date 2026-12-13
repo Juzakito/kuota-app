@@ -7,9 +7,10 @@ import type { MerchantRow } from './auth.js';
 import { sha256Hex } from './crypto.js';
 import type { LinkRow } from './links.js';
 import { nowIso } from './time.js';
+import { handleGatewayWebhook, signWebhookBody } from './webhook.js';
 
 /** Cliente 360pay del comercio (uno por comercio; agrupa sus cupones). */
-async function customerFor(merchant: MerchantRow): Promise<string> {
+export async function customerFor(merchant: Pick<MerchantRow, 'id' | 'business_name' | 'ruc'>): Promise<string> {
   const known = await db.get<{ customer_id: string }>('SELECT customer_id FROM pay360_customers WHERE merchant_id = ?', merchant.id);
   if (known) return known.customer_id;
   const prefix = (process.env.KUOTA_360PAY_CODE_PREFIX || 'KTA').toUpperCase();
@@ -54,4 +55,46 @@ export async function annulCoupon(link: LinkRow): Promise<void> {
   } catch (e) {
     await audit({ actorType: 'SYSTEM', action: 'PAY360_COUPON_ANNULLED', target: link.id, result: 'FAILED', details: { coupon_id: link.pay360_coupon_id, error: (e as Error).message } });
   }
+}
+
+/**
+ * Sincronización bajo demanda contra 360pay (GET /coupons/:id) por si un webhook se retrasó.
+ * Si el cupón ya figura pagado en 360pay, ejecuta la misma ruta atómica verificada del webhook.
+ */
+export async function syncCouponStatus(
+  link: LinkRow,
+  ip: string
+): Promise<{ synced: boolean; remote_status: string | null; credited: boolean }> {
+  if (!pay360Enabled() || !link.pay360_coupon_id) {
+    return { synced: false, remote_status: null, credited: false };
+  }
+  const coupon = await pay360.getCoupon(link.pay360_coupon_id);
+  const remoteStatus = String(coupon.status || '').toLowerCase();
+  if (remoteStatus === 'paid' || remoteStatus === 'settled') {
+    const items = [
+      {
+        event: remoteStatus === 'settled' ? 'ticket.settled' : 'ticket.paid',
+        _id: coupon._id,
+        external_ref: link.id,
+        payment_reference: coupon.coupon_code || link.pay360_coupon_code || link.id,
+        amount: typeof coupon.amount === 'number' ? coupon.amount : centsToSoles(link.amount_cents),
+        status: remoteStatus,
+        paid_at: nowIso(),
+        bank_tx_id: '360PAY_SYNC'
+      }
+    ];
+    const raw = JSON.stringify(items);
+    const ts = new Date().toISOString();
+    const res = await handleGatewayWebhook({
+      rawBody: raw,
+      signature: signWebhookBody(raw, ts),
+      timestamp: ts,
+      eventId: `evt_sync_${coupon._id}_${remoteStatus}`,
+      hookId: process.env.KUOTA_360PAY_HOOK_ID,
+      ip
+    });
+    const first = Array.isArray(res.body.results) ? (res.body.results[0] as { status?: string }) : null;
+    return { synced: true, remote_status: remoteStatus, credited: first?.status === 'PROCESSED' };
+  }
+  return { synced: true, remote_status: remoteStatus || null, credited: false };
 }

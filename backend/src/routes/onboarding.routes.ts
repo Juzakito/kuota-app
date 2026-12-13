@@ -8,6 +8,10 @@ import { credentialFor, isValidDeviceId, issueIdentityToken, issueRefreshToken, 
 import { clientIp, fail, headerString } from '../security/http.js';
 import { getKycByPublicId, refreshFromProvider, startVerification } from '../services/kyc.service.js';
 import { DiditError, diditEnabled } from '../integrations/didit.js';
+import { pay360Enabled } from '../integrations/pay360.js';
+import { lookupReniecDni, ReniecError, reniecEnabled, reniecProviderName } from '../integrations/reniec.js';
+import { dniOcrCapabilities, scanPeruvianDniImage } from '../services/dniOcr.service.js';
+import { audit } from '../security/audit.js';
 import { sendOtpMessage } from '../integrations/messaging.js';
 import { config } from '../security/config.js';
 import { RUC_NOT_YOURS, rucOwnership } from '../security/rucOwnership.js';
@@ -157,9 +161,25 @@ onboardingRouter.put('/sessions/:id/merchant-location', async (req, res) => {
   res.json({ saved: true, address, zone, district, lat, lng, next_step: 'merchant_validator' });
 });
 
-// Sugerencia de nombre por DNI. NO es una consulta a RENIEC (requiere convenio o un
-// proveedor autorizado): solo conoce los DNI de demostración y nunca inventa nombres.
-// La identidad real se verifica después con Didit (documento + prueba de vida).
+const reniecLookupLimiter = rateLimit({ name: 'onboarding-reniec', windowMs: 60_000, max: 30 });
+const dniScanLimiter = rateLimit({ name: 'onboarding-dni-scan', windowMs: 60_000, max: 15 });
+
+// Capacidades KYC y pagos activas (sin exponer secretos): la app adapta el escáner y badges.
+onboardingRouter.get('/kyc-capabilities', (_req, res) => {
+  const ocr = dniOcrCapabilities();
+  res.json({
+    reniec_live: reniecEnabled(),
+    reniec_provider: reniecProviderName(),
+    ocr_live: ocr.live,
+    ocr_provider: ocr.provider,
+    didit_live: diditEnabled(),
+    pay360_live: pay360Enabled(),
+    sandbox: config.sandboxEnabled
+  });
+});
+
+// Consulta RENIEC por DNI: usa el proveedor pagado configurado (KUOTA_RENIEC_API_TOKEN)
+// y solo usa nombres de demostración fuera de producción cuando no hay API key.
 const DNI_NAMES: Record<string, string> = {
   '47891234': 'CARLOS ALBERTO MENDOZA QUISPE',
   '70123456': 'MARÍA FERNANDA ROJAS SILVA',
@@ -169,17 +189,73 @@ const DNI_NAMES: Record<string, string> = {
   '72345678': 'LILIANA BEATRIZ ZÚÑIGA SÁNCHEZ'
 };
 
-onboardingRouter.get('/reniec/:dni', (req, res) => {
-  const dni = req.params.dni;
+onboardingRouter.get('/reniec/:dni', reniecLookupLimiter, async (req, res) => {
+  const dni = String(req.params.dni || '').trim();
   if (!dni || !/^\d{8}$/.test(dni)) {
     return res.status(422).json({ error: { code: 'DNI_INVALID', message: 'El DNI debe tener 8 dígitos numéricos.' } });
+  }
+
+  if (reniecEnabled()) {
+    try {
+      const identity = await lookupReniecDni(dni);
+      await audit({
+        actorType: 'SYSTEM',
+        action: 'RENIEC_DNI_LOOKUP',
+        target: maskTail(dni, 3) as string,
+        result: 'OK',
+        ip: clientIp(req),
+        details: { source: identity.source, cached: Boolean(identity.cached) }
+      });
+      return res.json({ success: true, ...identity });
+    } catch (err) {
+      if (err instanceof ReniecError) {
+        await audit({
+          actorType: 'SYSTEM',
+          action: 'RENIEC_DNI_LOOKUP',
+          target: maskTail(dni, 3) as string,
+          result: 'FAILED',
+          ip: clientIp(req),
+          details: { code: err.code }
+        });
+        return res.status(err.status).json({ error: { code: err.code, message: err.message } });
+      }
+      return res.status(502).json({ error: { code: 'RENIEC_UNAVAILABLE', message: 'No pudimos consultar RENIEC en este momento.' } });
+    }
   }
 
   const fullName = process.env.NODE_ENV === 'production' ? undefined : DNI_NAMES[dni];
   if (!fullName) {
     return res.status(404).json({ error: { code: 'DNI_NOT_FOUND', message: 'No tenemos un nombre sugerido para ese DNI.' } });
   }
-  res.json({ success: true, dni, full_name: fullName, source: 'DEMO' });
+  return res.json({ success: true, dni, full_name: fullName, verified: false, source: 'DEMO' });
+});
+
+// Escáner OCR de DNI peruano (frente) + cruce automático con RENIEC cuando está activo.
+// Ley 29733: procesa en memoria y descarta la foto al responder (no se persiste en disco).
+onboardingRouter.post('/dni/scan', dniScanLimiter, async (req, res) => {
+  const dniFront = req.body?.dni_front;
+  const docType = req.body?.doc_type === 'CE' ? 'CE' : 'DNI';
+  if (typeof dniFront !== 'string' || dniFront.length < 64) {
+    return res.status(422).json({ error: { code: 'IMAGE_REQUIRED', message: 'Adjunta una foto nítida de tu documento.' } });
+  }
+  const result = await scanPeruvianDniImage({ dniFrontBase64: dniFront, docType });
+  if (!result) {
+    return res.status(422).json({ error: { code: 'IMAGE_INVALID', message: 'Formato de imagen inválido o demasiado grande (máx. 2.5 MB, JPEG/PNG/WebP).' } });
+  }
+  await audit({
+    actorType: 'SYSTEM',
+    action: 'KYC_DNI_SCANNED',
+    target: result.dni_number ? (maskTail(result.dni_number, 3) as string) : 'UNREADABLE',
+    result: result.ok ? 'OK' : 'DENIED',
+    ip: clientIp(req),
+    details: {
+      provider: result.provider,
+      reniec_checked: result.reniec.checked,
+      reniec_matched: result.reniec.matched,
+      issues: result.quality.issues
+    }
+  });
+  return res.json(result);
 });
 
 // Solicitud de datos de identidad del Emprendedor (Soporta Personal [KYC] y Business [KYB + KYC])
