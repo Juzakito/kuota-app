@@ -6,6 +6,7 @@ import { m, AnimatePresence } from 'framer-motion';
 import { apiRequest, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from '../../api/client';
 import { deviceId } from '../../api/payments';
 import { biometricSigningAvailable, getBiometricLinkedMerchantId, loginWithBiometric } from '../../services/biometricPin';
+import { buildPlayIntegrityHeaders } from '../../services/playIntegrity';
 import { Capacitor } from '@capacitor/core';
 import {
   ArrowLeft,
@@ -145,6 +146,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
     setError(null);
     setMerchantId(null);
     try {
+      const piHeaders = await buildPlayIntegrityHeaders('AUTH_SESSION');
       const res = await apiRequest<{
         access_token?: string;
         merchant_id?: string;
@@ -163,6 +165,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
         '/auth/sessions',
         {
           method: 'POST',
+          headers: piHeaders,
           body: JSON.stringify({
             pin: pinStr,
             phone: '+51' + phone.replace(/\D/g, ''),

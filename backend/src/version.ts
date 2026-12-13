@@ -3,5 +3,5 @@
  * Mantener sincronizado con `frontend/android/app/build.gradle` (versionCode / versionName)
  * y `frontend/src/api/client.ts` (CURRENT_APP_VERSION_CODE).
  */
-export const KUOTA_API_VERSION = '5.10.0';
-export const KUOTA_LATEST_APP_VERSION_CODE = 37;
+export const KUOTA_API_VERSION = '5.12.0';
+export const KUOTA_LATEST_APP_VERSION_CODE = 39;

@@ -457,15 +457,77 @@ export async function sendSms(toPhone: string, body: string): Promise<MessagingR
   }
 }
 
-/** Envía código OTP priorizando el canal elegido con respaldo automático WhatsApp ↔ SMS. */
+/**
+ * Envía una plantilla oficial de Autenticación (OTP) de Meta WhatsApp Cloud API v21.0.
+ * Obligatorio fuera de la ventana de 24 h (usuarios nuevos en Play Store; texto libre falla con #131047).
+ * Configura WHATSAPP_OTP_TEMPLATE_NAME (ej. "kuota_otp_auth") y WHATSAPP_OTP_TEMPLATE_LANG (ej. "es_PE" o "es").
+ */
+export async function sendWhatsAppOtpTemplate(
+  toPhone: string,
+  code: string,
+  creds?: Partial<MetaCloudCredentials> | null
+): Promise<MessagingResult> {
+  const to = normalizeE164(toPhone);
+  const templateName = (process.env.WHATSAPP_OTP_TEMPLATE_NAME || 'kuota_otp_auth').trim();
+  const languageCode = (process.env.WHATSAPP_OTP_TEMPLATE_LANG || 'es').trim();
+  const includeCopyButton = process.env.WHATSAPP_OTP_TEMPLATE_HAS_BUTTON !== '0';
+
+  const components: Array<Record<string, unknown>> = [
+    {
+      type: 'body',
+      parameters: [{ type: 'text', text: code }]
+    }
+  ];
+  if (includeCopyButton) {
+    components.push({
+      type: 'button',
+      sub_type: 'url',
+      index: '0',
+      parameters: [{ type: 'text', text: code }]
+    });
+  }
+
+  return postMetaMessages(
+    {
+      recipient_type: 'individual',
+      to,
+      type: 'template',
+      template: {
+        name: templateName,
+        language: { code: languageCode },
+        components
+      }
+    },
+    creds
+  );
+}
+
+/** Envía código OTP priorizando plantilla AUTHENTICATION oficial en Meta Cloud API (evita #131047) con respaldo automático SMS. */
 export async function sendOtpMessage(phone: string, code: string, channel: 'WHATSAPP' | 'SMS' = 'WHATSAPP'): Promise<MessagingResult> {
   const text = `Tu código de verificación Kuota es: ${code}. Válido por 10 minutos. Nunca lo compartas con nadie.`;
+
+  const sendViaWhatsApp = async (): Promise<MessagingResult> => {
+    const useTemplate = process.env.WHATSAPP_OTP_USE_TEMPLATE !== '0' && whatsappCloudEnabled();
+    if (useTemplate) {
+      const tpl = await sendWhatsAppOtpTemplate(phone, code);
+      if (tpl.delivered) return tpl;
+      // Si la plantilla aún está en aprobación (#132001) en sandbox/beta, intenta texto como último recurso WA
+      if (tpl.error_code === 132001) {
+        const fallbackText = await sendWhatsAppText(phone, text);
+        if (fallbackText.delivered) return fallbackText;
+      }
+      return tpl;
+    }
+    return sendWhatsAppText(phone, text);
+  };
+
   if (channel === 'SMS') {
     const sms = await sendSms(phone, text);
     if (sms.delivered) return sms;
-    return sendWhatsAppText(phone, text);
+    return sendViaWhatsApp();
   }
-  const wa = await sendWhatsAppText(phone, text);
+
+  const wa = await sendViaWhatsApp();
   if (wa.delivered) return wa;
   return sendSms(phone, text);
 }

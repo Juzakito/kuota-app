@@ -35,6 +35,123 @@ export interface SunatLookupResult {
   response_time_ms: number;
 }
 
+export type SunatPaidProvider = 'DECOLECTA' | 'APISNET' | 'APIPERU' | 'FACTILIZA' | 'CUSTOM';
+
+export function sunatPaidToken(): string {
+  return (process.env.KUOTA_SUNAT_API_TOKEN || process.env.KUOTA_RENIEC_API_TOKEN || '').trim();
+}
+
+export function sunatPaidEnabled(): boolean {
+  return Boolean(sunatPaidToken());
+}
+
+export function sunatPaidProviderName(): SunatPaidProvider | null {
+  if (!sunatPaidEnabled()) return null;
+  const raw = (process.env.KUOTA_SUNAT_PROVIDER || process.env.KUOTA_RENIEC_PROVIDER || '').trim().toUpperCase();
+  if (raw === 'APIPERU' || raw === 'APIPERU.DEV') return 'APIPERU';
+  if (raw === 'FACTILIZA') return 'FACTILIZA';
+  if (raw === 'APISNET' || raw === 'APIS.NET.PE') return 'APISNET';
+  if (raw === 'CUSTOM') return 'CUSTOM';
+  if (raw === 'DECOLECTA') return 'DECOLECTA';
+  const customUrl = (process.env.KUOTA_SUNAT_API_URL || '').trim();
+  if (customUrl) {
+    if (/apiperu\.dev/i.test(customUrl)) return 'APIPERU';
+    if (/factiliza\.com/i.test(customUrl)) return 'FACTILIZA';
+    if (/apis\.net\.pe/i.test(customUrl)) return 'APISNET';
+    if (/decolecta\.com/i.test(customUrl)) return 'DECOLECTA';
+    return 'CUSTOM';
+  }
+  return 'DECOLECTA';
+}
+
+/**
+ * Normaliza la respuesta JSON de proveedores peruanos pagados de SUNAT RUC:
+ * Decolecta, apis.net.pe v2, apiperu.dev y Factiliza.
+ */
+export function parseSunatProviderPayload(ruc: string, payload: unknown): Record<string, string> | null {
+  if (!payload || typeof payload !== 'object') return null;
+  const root = payload as Record<string, any>;
+  if (root.success === false) return null;
+  const d: Record<string, any> =
+    root.data && typeof root.data === 'object' && !Array.isArray(root.data) ? root.data : root;
+
+  const razonSocial = String(
+    d.razon_social ?? d.razonSocial ?? d.nombre_o_razon_social ?? d.nombre ?? ''
+  ).trim();
+  if (!razonSocial || razonSocial.length < 2) return null;
+
+  const isPersona = ruc.startsWith('10');
+  const departamento = String(d.departamento || 'LIMA').trim() || 'LIMA';
+  const provincia = String(d.provincia || 'LIMA').trim() || 'LIMA';
+  const distrito = String(d.distrito || 'LIMA').trim() || 'LIMA';
+  const dirBase = String(d.direccion_completa ?? d.direccion ?? d.domicilio_fiscal ?? '').trim();
+  const direccionFiscal =
+    dirBase || [distrito, provincia, departamento].filter(Boolean).join(', ') || 'Dirección fiscal declarada en SUNAT';
+
+  return {
+    ruc: String(d.numero_documento ?? d.numeroDocumento ?? d.ruc ?? ruc).trim() || ruc,
+    nombre_razon_social: razonSocial,
+    nombre_comercial: String(d.nombre_comercial ?? d.nombreComercial ?? razonSocial).trim() || razonSocial,
+    tipo_contribuyente:
+      String(d.tipo ?? d.tipo_contribuyente ?? '').trim() ||
+      (isPersona ? 'PERSONA NATURAL CON NEGOCIO' : 'SOCIEDAD ANONIMA'),
+    actividad_principal:
+      String(d.actividad_economica ?? d.actividadEconomica ?? '').trim() ||
+      'Actividad económica registrada en SUNAT',
+    actividades_secundarias: 'Comercio y distribución',
+    estado_contribuyente: String(d.estado ?? d.estado_contribuyente ?? 'ACTIVO').trim().toUpperCase() || 'ACTIVO',
+    condicion_domicilio: String(d.condicion ?? d.condicion_domicilio ?? 'HABIDO').trim().toUpperCase() || 'HABIDO',
+    ubigeo: String(d.ubigeo ?? '150101').trim() || '150101',
+    direccion_fiscal: direccionFiscal,
+    departamento,
+    provincia,
+    distrito
+  };
+}
+
+function buildPaidSunatRequest(ruc: string, provider: SunatPaidProvider, token: string): { url: string; init: RequestInit } {
+  const customUrl = (process.env.KUOTA_SUNAT_API_URL || '').trim();
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    Authorization: `Bearer ${token}`
+  };
+  if (customUrl) {
+    if (provider === 'APIPERU') {
+      return {
+        url: customUrl,
+        init: { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ruc }) }
+      };
+    }
+    const url = customUrl.includes('{ruc}')
+      ? customUrl.replace(/\{ruc\}/g, encodeURIComponent(ruc))
+      : `${customUrl}${customUrl.includes('?') ? '&' : '?'}numero=${encodeURIComponent(ruc)}`;
+    return { url, init: { method: 'GET', headers } };
+  }
+  switch (provider) {
+    case 'APIPERU':
+      return {
+        url: 'https://apiperu.dev/api/ruc',
+        init: { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ruc }) }
+      };
+    case 'FACTILIZA':
+      return {
+        url: `https://api.factiliza.com/v1/ruc/info/${encodeURIComponent(ruc)}`,
+        init: { method: 'GET', headers }
+      };
+    case 'APISNET':
+      return {
+        url: `https://api.apis.net.pe/v2/sunat/ruc/full?numero=${encodeURIComponent(ruc)}`,
+        init: { method: 'GET', headers }
+      };
+    case 'DECOLECTA':
+    default:
+      return {
+        url: `https://api.decolecta.com/v1/sunat/ruc/full?numero=${encodeURIComponent(ruc)}`,
+        init: { method: 'GET', headers }
+      };
+  }
+}
+
 // In-Memory TTL Cache
 interface CacheEntry {
   data: SunatLookupResult;
@@ -231,10 +348,70 @@ export class SunatRucService {
   }
 
   /**
-   * Consulta SUNAT a través de gateways en vivo y Playwright scraper
+   * Consulta SUNAT:
+   * 1) Proveedor pagado autorizado (Decolecta / ApiPeru.dev / Factiliza / apis.net.pe v2) si hay token configurado.
+   * 2) Gateway público de respaldo (solo cuando aún no hay token pagado).
+   * 3) Scraper Python local (solo desarrollo local).
    */
   private async fetchLiveSunat(ruc: string): Promise<{ record?: any; fuente?: string; error?: string } | null> {
-    // Intento 1 & 2: Gateway API con reintento ante 429
+    const persistRecord = async (record: Record<string, string>) => {
+      try {
+        await db.prepare(`
+          INSERT INTO sunat_contribuyentes (
+            ruc, nombre_razon_social, nombre_comercial, tipo_contribuyente,
+            actividad_principal, actividades_secundarias, estado_contribuyente,
+            condicion_domicilio, ubigeo, direccion_fiscal, departamento,
+            provincia, distrito, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_now_text())
+          ON CONFLICT (ruc) DO UPDATE SET nombre_razon_social = excluded.nombre_razon_social, nombre_comercial = excluded.nombre_comercial, tipo_contribuyente = excluded.tipo_contribuyente, actividad_principal = excluded.actividad_principal, actividades_secundarias = excluded.actividades_secundarias, estado_contribuyente = excluded.estado_contribuyente, condicion_domicilio = excluded.condicion_domicilio, ubigeo = excluded.ubigeo, direccion_fiscal = excluded.direccion_fiscal, departamento = excluded.departamento, provincia = excluded.provincia, distrito = excluded.distrito, created_at = excluded.created_at
+        `).run(
+          record.ruc,
+          record.nombre_razon_social,
+          record.nombre_comercial,
+          record.tipo_contribuyente,
+          record.actividad_principal,
+          record.actividades_secundarias,
+          record.estado_contribuyente,
+          record.condicion_domicilio,
+          record.ubigeo,
+          record.direccion_fiscal,
+          record.departamento,
+          record.provincia,
+          record.distrito
+        );
+      } catch (dbErr) {
+        console.warn('[SUNAT] Error guardando contribuyente en BD:', dbErr);
+      }
+    };
+
+    // Intento 0 (Prioridad producción): API SUNAT pagada (Decolecta / ApiPeru.dev / Factiliza / apis.net.pe v2)
+    const token = sunatPaidToken();
+    const provider = sunatPaidProviderName();
+    if (token && provider) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const { url, init } = buildPaidSunatRequest(ruc, provider, token);
+        const res = await fetch(url, { ...init, signal: controller.signal });
+        if (res.status === 404 || res.status === 422) {
+          return { error: 'El RUC ingresado no figura en el padrón de contribuyentes de SUNAT.' };
+        }
+        if (res.ok) {
+          const json = await res.json().catch(() => null);
+          const record = parseSunatProviderPayload(ruc, json);
+          if (record) {
+            await persistRecord(record);
+            return { record, fuente: `SUNAT API (${provider})` };
+          }
+        }
+      } catch (err: any) {
+        console.warn(`[SUNAT] Proveedor pagado (${provider}) falló:`, err?.message);
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    // Intento 1 & 2: Gateway público de respaldo con reintento ante 429
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
         const controller = new AbortController();
@@ -251,62 +428,14 @@ export class SunatRucService {
 
         if (res.status === 200) {
           const d: any = await res.json();
-          if (d && d.nombre) {
-            const isPersona = ruc.startsWith('10');
-            const tipo = isPersona ? 'PERSONA NATURAL CON NEGOCIO' : 'SOCIEDAD ANONIMA';
-            const dir = [d.direccion, d.distrito, d.provincia].filter(Boolean).join(', ') || 'Dirección fiscal declarada en SUNAT';
-
-            const record = {
-              ruc: d.numeroDocumento || ruc,
-              nombre_razon_social: d.nombre,
-              nombre_comercial: d.nombre,
-              tipo_contribuyente: tipo,
-              actividad_principal: 'Actividad económica registrada en SUNAT',
-              actividades_secundarias: 'Comercio y distribución',
-              estado_contribuyente: d.estado || 'ACTIVO',
-              condicion_domicilio: d.condicion || 'HABIDO',
-              ubigeo: d.ubigeo || '150101',
-              direccion_fiscal: dir,
-              departamento: d.departamento || 'LIMA',
-              provincia: d.provincia || 'LIMA',
-              distrito: d.distrito || 'LIMA'
-            };
-
-            // Guardar inmediatamente en SQLite
-            try {
-              await db.prepare(`
-                INSERT INTO sunat_contribuyentes (
-                  ruc, nombre_razon_social, nombre_comercial, tipo_contribuyente,
-                  actividad_principal, actividades_secundarias, estado_contribuyente,
-                  condicion_domicilio, ubigeo, direccion_fiscal, departamento,
-                  provincia, distrito, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, utc_now_text())
-                ON CONFLICT (ruc) DO UPDATE SET nombre_razon_social = excluded.nombre_razon_social, nombre_comercial = excluded.nombre_comercial, tipo_contribuyente = excluded.tipo_contribuyente, actividad_principal = excluded.actividad_principal, actividades_secundarias = excluded.actividades_secundarias, estado_contribuyente = excluded.estado_contribuyente, condicion_domicilio = excluded.condicion_domicilio, ubigeo = excluded.ubigeo, direccion_fiscal = excluded.direccion_fiscal, departamento = excluded.departamento, provincia = excluded.provincia, distrito = excluded.distrito, created_at = excluded.created_at
-              `).run(
-                record.ruc,
-                record.nombre_razon_social,
-                record.nombre_comercial,
-                record.tipo_contribuyente,
-                record.actividad_principal,
-                record.actividades_secundarias,
-                record.estado_contribuyente,
-                record.condicion_domicilio,
-                record.ubigeo,
-                record.direccion_fiscal,
-                record.departamento,
-                record.provincia,
-                record.distrito
-              );
-            } catch (dbErr) {
-              console.warn('[SUNAT] Error guardando contribuyente en SQLite:', dbErr);
-            }
-
+          const record = parseSunatProviderPayload(ruc, d);
+          if (record) {
+            await persistRecord(record);
             return { record, fuente: 'SUNAT Consulta en Vivo' };
           }
         } else if (res.status === 422) {
           return { error: 'El RUC ingresado no figura en el padrón de contribuyentes de SUNAT.' };
         } else if (res.status === 429 && attempt === 1) {
-          // Breve pausa para superar límite de ventana de la API pública
           await new Promise((r) => setTimeout(r, 2000));
         }
       } catch (err: any) {

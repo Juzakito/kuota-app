@@ -13,6 +13,9 @@ import { ErrorBoundary } from './components/ErrorBoundary.tsx'
 import { Root } from './Root.tsx'
 import { applyThemePreference, getThemePreference } from './services/appSettings'
 import { initVault } from './services/secureVault'
+import { initFrontendErrorReporter } from './lib/errorReporter'
+
+initFrontendErrorReporter()
 
 // v4.1 · Aplicar tema (Claro / Oscuro OLED / Automático) antes del primer pintado para evitar destello blanco.
 applyThemePreference()

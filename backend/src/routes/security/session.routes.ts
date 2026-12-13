@@ -30,6 +30,7 @@ import {
   verifyIdentityToken
 } from '../../security/auth.js';
 import { verifyPlayIntegrityToken } from '../../integrations/playIntegrity.js';
+import { verifyRequestPlayIntegrity } from '../../security/playIntegrity.js';
 import { alertMerchant, alertProvider } from '../../security/events.js';
 import { clientIp, fail, headerString } from '../../security/http.js';
 import { clearStudioAuthCookies, setStudioAuthCookies, studioCookieValue } from '../../security/studioCookies.js';
@@ -231,6 +232,10 @@ async function dualBuyerLogin(phoneRaw: unknown, pin: unknown) {
 }
 
 sessionRouter.post('/sessions', authLimiter, async (req, res) => {
+  const pi = await verifyRequestPlayIntegrity(req, 'AUTH_SESSION');
+  if (!pi.allowed) {
+    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Solo puedes iniciar sesión desde la app oficial de Kuota instalada desde Google Play.');
+  }
   const merchant = await resolveClaimedMerchant(req);
   if (!merchant) {
     if (await providerLogin(req, res)) return;

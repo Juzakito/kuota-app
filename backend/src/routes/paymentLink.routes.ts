@@ -28,6 +28,7 @@ import {
 } from '../security/links.js';
 import { evaluateRisk } from '../security/risk.js';
 import { annulCoupon, ensureCoupon, syncCouponStatus } from '../security/pay360Links.js';
+import { verifyRequestPlayIntegrity } from '../security/playIntegrity.js';
 import { Pay360Error } from '../integrations/pay360.js';
 import { sendWhatsAppText } from '../integrations/messaging.js';
 import { addHours, formatSoles, limaDayStart, nowIso, parseTime, sqlTime } from '../security/time.js';
@@ -115,6 +116,10 @@ paymentLinkRouter.use(requireMerchant);
 
 // PRD 08: crear link (borrador). Límites, antifraude y PIN antes de crear.
 paymentLinkRouter.post('/', requireFeature('LINK_CREATE'), idempotent, async (req, res) => {
+  const pi = await verifyRequestPlayIntegrity(req, 'CREATE_LINK');
+  if (!pi.allowed) {
+    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Por seguridad, instala la versión oficial de Kuota desde Google Play para emitir cobros.');
+  }
   const auth = req.auth!;
   const merchant = await getMerchant(auth.merchantId);
   if (!merchant) return fail(res, 404, 'MERCHANT_NOT_FOUND', 'Comercio no encontrado.');

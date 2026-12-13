@@ -28,9 +28,13 @@ class KuotaPlayIntegrityPlugin : Plugin() {
             return
         }
         val manager = IntegrityManagerFactory.create(context)
-        val request = IntegrityTokenRequest.builder()
-            .setNonce(nonce)
-            .build()
+        val builder = IntegrityTokenRequest.builder().setNonce(nonce)
+        val cloudProjectRaw = call.getString("cloudProjectNumber")?.trim()
+        val cloudProjectNum = cloudProjectRaw?.toLongOrNull()
+        if (cloudProjectNum != null && cloudProjectNum > 0L) {
+            builder.setCloudProjectNumber(cloudProjectNum)
+        }
+        val request = builder.build()
         manager.requestIntegrityToken(request)
             .addOnSuccessListener { response ->
                 call.resolve(JSObject().put("token", response.token()))

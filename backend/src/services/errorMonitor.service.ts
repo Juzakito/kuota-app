@@ -82,14 +82,24 @@ async function defaultNotify(alert: SpikeAlert): Promise<void> {
   console.error(
     JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'server_5xx_spike', ...alert })
   );
+  const summaryText = `🚨 [Kuota] Pico de ${alert.count} errores 5xx en ${alert.window_min} min: ${alert.top_routes.map((r) => `${r.route} (${r.count})`).join(', ')}`;
+  const webhookUrl = (process.env.KUOTA_OPS_ALERT_WEBHOOK_URL || '').trim();
+  if (webhookUrl && /^https:\/\//i.test(webhookUrl)) {
+    void fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(4000),
+      body: JSON.stringify({ text: summaryText, content: summaryText })
+    }).catch(() => {});
+  }
   const to = opsEmail();
   if (!to) return;
   const rows = alert.top_routes.map((r) => `<li><code>${esc(r.route)}</code> · ${r.count}</li>`).join('');
   await sendMail({
     to,
     subject: `[Kuota] Pico de errores 5xx: ${alert.count} en ${alert.window_min} min`,
-    html: `<p>El servidor de Kuota respondió <strong>${alert.count}</strong> errores 5xx en los últimos ${alert.window_min} minutos.</p><ul>${rows}</ul><p>Revisa la pestaña <strong>Errores</strong> en /ops y los logs de Railway (filtra por X-Request-Id).</p>`,
-    text: `Pico de errores 5xx: ${alert.count} en ${alert.window_min} min. ${alert.top_routes.map((r) => `${r.route} (${r.count})`).join(', ')}`
+    html: `<p>El servidor de Kuota respondió <strong>${alert.count}</strong> errores 5xx en los últimos ${alert.window_min} minutos.</p><ul>${rows}</ul><p>Revisa la pestaña <strong>Errores</strong> en /ops y los logs del servidor (filtra por X-Request-Id).</p>`,
+    text: summaryText
   }).catch(() => false);
 }
 

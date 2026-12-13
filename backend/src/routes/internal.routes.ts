@@ -19,6 +19,10 @@ import { errorMonitorReport } from '../services/errorMonitor.service.js';
 import { mailEnabled } from '../services/mailer.js';
 import { reniecEnabled, reniecProviderName } from '../integrations/reniec.js';
 import { dniOcrCapabilities } from '../services/dniOcr.service.js';
+import { sunatPaidEnabled, sunatPaidProviderName } from '../services/sunat.service.js';
+import { whatsappCloudEnabled, twilioSmsEnabled } from '../integrations/messaging.js';
+import { sentryEnabled } from '../services/sentryClient.js';
+import { playIntegrityMode } from '../security/playIntegrity.js';
 import { runMaintenanceCycle } from '../services/maintenance.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
@@ -517,8 +521,12 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   const secretsInEnv = coreSecretsEnv.filter((k) => (process.env[k] || '').length >= 32).length;
   const diditReady = Boolean(process.env.DIDIT_API_KEY && process.env.DIDIT_WEBHOOK_SECRET && process.env.DIDIT_WORKFLOW_ID);
   const reniecReady = reniecEnabled();
+  const sunatPaidReady = sunatPaidEnabled();
   const ocrCaps = dniOcrCapabilities();
+  const waOtpReady = whatsappCloudEnabled() || twilioSmsEnabled();
+  const sentryReady = sentryEnabled();
   const playIntegrityReady = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON);
+  const piMode = playIntegrityMode();
   const sunatOseReady = Boolean(process.env.NUBEFACT_API_URL && process.env.NUBEFACT_API_TOKEN);
   const openwaReady = Boolean(process.env.OPENWA_BASE_URL && process.env.OPENWA_API_KEY);
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
@@ -603,6 +611,24 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
         : 'Define KUOTA_RENIEC_API_TOKEN (Decolecta, apiperu.dev o Factiliza) para validar DNI en vivo.'
     },
     {
+      id: 'sunat_ruc_paid_live',
+      label: 'Consulta oficial SUNAT por RUC (API pagada)',
+      ok: sunatPaidReady,
+      required: false,
+      detail: sunatPaidReady
+        ? `Proveedor SUNAT pagado activo (${sunatPaidProviderName()}).`
+        : 'Define KUOTA_RENIEC_API_TOKEN o KUOTA_SUNAT_API_TOKEN para evitar 429 en formalización RUC.'
+    },
+    {
+      id: 'whatsapp_otp_live',
+      label: 'OTP productivo (Meta WhatsApp Template / Twilio SMS)',
+      ok: waOtpReady,
+      required: false,
+      detail: waOtpReady
+        ? `Canal OTP activo (${whatsappCloudEnabled() ? 'Meta Cloud API Template' : 'Twilio SMS'}).`
+        : 'Define WHATSAPP_PHONE_NUMBER_ID + WHATSAPP_ACCESS_TOKEN (+ WHATSAPP_OTP_TEMPLATE_NAME) o TWILIO_* para enviar OTP reales.'
+    },
+    {
       id: 'vision_ocr_live',
       label: 'Escáner OCR inteligente de DNI y vouchers (Visión IA)',
       ok: ocrCaps.live,
@@ -612,13 +638,22 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
         : 'Define GEMINI_API_KEY o OPENAI_API_KEY para lectura automática de DNI y vouchers.'
     },
     {
+      id: 'sentry_crash_monitoring',
+      label: 'Monitoreo de crashes y excepciones (Sentry)',
+      ok: sentryReady,
+      required: false,
+      detail: sentryReady
+        ? 'SENTRY_DSN configurado (Envelope API activa con redacción PII).'
+        : 'Opcional Nivel 1 (gratis): define SENTRY_DSN para alertas de crashes en producción.'
+    },
+    {
       id: 'play_integrity',
       label: 'Google Play Integrity (integridad del APK)',
       ok: playIntegrityReady,
       required: true,
       detail: playIntegrityReady
-        ? 'Credencial de servicio Google Play Integrity activa.'
-        : 'Configura GOOGLE_PLAY_INTEGRITY_SA_JSON para validar el APK oficial en Play Store.'
+        ? `Google Play Integrity activo (modo: ${piMode}).`
+        : 'Configura GOOGLE_PLAY_INTEGRITY_SA_JSON (y KUOTA_PLAY_INTEGRITY_MODE=warn|enforce) para validar el APK oficial en Play Store.'
     },
     {
       id: 'audit_hmac_valid',

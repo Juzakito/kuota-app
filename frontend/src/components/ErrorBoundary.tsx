@@ -2,6 +2,7 @@
 // reporta el evento sin PII (solo nombre/componente) y ofrece recuperación inmediata.
 import React from 'react';
 import { track } from '../lib/analytics';
+import { reportFrontendError } from '../lib/errorReporter';
 
 interface ErrorBoundaryState {
   hasError: boolean;
@@ -26,6 +27,7 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
       error_name: error?.name || 'Error',
       component: firstFrame || 'unknown'
     });
+    reportFrontendError(error, firstFrame || 'ErrorBoundary');
   }
 
   handleReload = () => {

@@ -34,6 +34,7 @@ import { rateLimit } from './security/guards.js';
 import { httpCompression } from './security/compression.js';
 import { requestTracing } from './security/observability.js';
 import { serverErrorTracker } from './services/errorMonitor.service.js';
+import { captureBackendException } from './services/sentryClient.js';
 import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
 import { getMediaStorageProvider } from './services/mediaStorage.service.js';
 import { getOutboxMetrics } from './services/resilience.service.js';
@@ -75,14 +76,18 @@ export async function createApp() {
     })
   );
 
-  // Cuerpo crudo para verificar la firma de los webhooks; límite estricto 128kb global (HDR-05)
-  // y 1500kb únicamente en rutas de subida de foto/avatar.
+  // Cuerpo crudo para verificar la firma de los webhooks; límite estricto 128kb global (HDR-05),
+  // 1500kb para avatares/catálogo y 3500kb únicamente para escaneo/documentos KYC (DNI + selfie).
   const verifyRawBody = (req: Request, _res: Response, buf: Buffer) => {
     req.rawBody = Buffer.from(buf);
   };
   const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
   const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
+  const kycJson = express.json({ limit: '3500kb', verify: verifyRawBody });
   app.use((req, res, next) => {
+    if (req.path === '/api/v1/onboarding/dni/scan' || req.path.endsWith('/documents')) {
+      return kycJson(req, res, next);
+    }
     if (
       req.path.endsWith('/avatar') ||
       req.path.startsWith('/api/v1/store/me') ||
@@ -259,6 +264,50 @@ export async function createApp() {
     );
   });
 
+  // Android Digital Asset Links (Google Play App Links: retorno automático desde Didit KYC 3D al APK).
+  app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
+    const defaultFp = 'A6:AC:9D:5D:ED:5A:CD:78:79:EB:08:21:A8:68:FF:17:5E:EF:E1:91:48:C3:9B:D4:15:A3:BA:E9:C8:64:5F:32';
+    const raw = (process.env.KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS || defaultFp)
+      .split(',')
+      .map((s) => s.trim().toUpperCase())
+      .filter((s) => /^[0-9A-F]{2}(:[0-9A-F]{2}){31}$/.test(s));
+    const fingerprints = raw.length ? raw : [defaultFp];
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.json([
+      {
+        relation: ['delegate_permission/common.handle_all_urls'],
+        target: {
+          namespace: 'android_app',
+          package_name: process.env.KUOTA_ANDROID_PACKAGE || 'pe.kuota.app',
+          sha256_cert_fingerprints: fingerprints
+        }
+      }
+    ]);
+  });
+
+  // Retorno desde Didit KYC 3D hacia el APK (App Link / deep link kuota://kyc/callback).
+  app.get('/kyc/callback', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'"
+    );
+    res.send(`<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kuota · Verificación enviada</title>
+<style>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#eef3fc,#dbe7ff);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0b2545;padding:20px}
+.card{max-width:380px;width:100%;background:rgba(255,255,255,.88);backdrop-filter:blur(22px);border:1px solid #fff;border-radius:28px;padding:28px 24px;text-align:center;box-shadow:0 20px 48px rgba(11,37,69,.14)}
+.icon{width:64px;height:64px;margin:0 auto 14px;border-radius:999px;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900}
+h1{font-size:20px;margin:0 0 8px;font-weight:900}p{font-size:13px;color:#4a5f7e;line-height:1.5;margin:0 0 20px}
+a{display:block;padding:14px 20px;border-radius:999px;background:linear-gradient(180deg,#2149d1,#002180);color:#fff;text-decoration:none;font-weight:800;font-size:14px}
+</style></head><body><div class="card"><div class="icon">✓</div><h1>¡Verificación recibida!</h1>
+<p>Tu identidad biométrica está siendo confirmada por Didit. Ya puedes volver a tu app de Kuota.</p>
+<a href="kuota://kyc/callback?status=completed">Volver a Kuota</a></div>
+<script>setTimeout(function(){window.location.href='kuota://kyc/callback?status=completed';},600);</script></body></html>`);
+  });
+
   // Página de cobro para clientes (sin sesión, HTML)
   app.use('/pay', payPageRouter);
   // Pantalla "Caja en Vivo" multi-celular para cajeros (token revocable, sin saldos ni ajustes)
@@ -290,7 +339,7 @@ export async function createApp() {
 
   // Manejador central de errores (formato PRD 00). En producción no se filtran detalles internos.
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+  app.use((err: any, req: Request, res: Response, _next: NextFunction) => {
     if (err?.type === 'entity.parse.failed') {
       return res.status(400).json({ error: { code: 'INVALID_JSON', message: 'El cuerpo no es un JSON válido.', fields: [] } });
     }
@@ -302,6 +351,12 @@ export async function createApp() {
     const errMsg = err?.message ?? String(err);
     if (status >= 500) {
       console.error(JSON.stringify({ ts: new Date().toISOString(), level: 'error', event: 'http_error', status, code: errCode, message: `${status} ${errCode} ${errMsg}` }));
+      void captureBackendException(err, {
+        route: req.path,
+        method: req.method,
+        status,
+        requestId: typeof res.getHeader('X-Request-Id') === 'string' ? (res.getHeader('X-Request-Id') as string) : null
+      });
     } else if (status !== 401 && status !== 404) {
       console.warn(JSON.stringify({ ts: new Date().toISOString(), level: 'warn', event: 'http_client_error', status, code: errCode, message: `${status} ${errCode} ${errMsg}` }));
     }

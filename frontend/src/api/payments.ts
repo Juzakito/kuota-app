@@ -3,6 +3,7 @@
 // idempotencia en la creación de cobros.
 import { Capacitor } from '@capacitor/core';
 import { forgetBiometric } from '../services/biometricPin';
+import { buildPlayIntegrityHeaders } from '../services/playIntegrity';
 import { ApiError, apiRequest, getMerchantId, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from './client';
 
 // ------------------------------------------------------------- dispositivo
@@ -86,8 +87,10 @@ const authHeaders = (): Record<string, string> => ({
 
 /** Verifica el PIN en el servidor y deja abierta la sesión de cobros (también lo usa el registro de huella). */
 export async function openSessionWithPin(pin: string): Promise<void> {
+      const piHeaders = await buildPlayIntegrityHeaders('AUTH_SESSION');
       const r = await apiRequest<{ access_token: string; expires_at: string; identity_token?: string; refresh_token?: string; provider?: { provider_id: string; provider_token: string } | null }>('/auth/sessions', {
         method: 'POST',
+        headers: piHeaders,
         body: JSON.stringify({ pin, device_id: deviceId(), device_label: deviceLabel() })
       });
       // Cada inicio de sesión rota el token de identidad del dispositivo: hay que guardar el nuevo.
@@ -311,12 +314,19 @@ export const newIdempotencyKey = () => randomHex(16);
 export const paymentsApi = {
   /** Solicita el PIN para abrir sesión de cobros POS antes de entrar al flujo (V2-006). */
   ensurePosSession: () => openSession('Ingresa tu PIN para abrir Kuota POS y cobrar con tarjeta.'),
-  createLink: (data: { amount_cents: number; concept?: string; product_id?: string; quantity?: number }, idempotencyKey: string) =>
-    secureRequest<PaymentLink>('/payment-links', {
+  createLink: async (data: { amount_cents: number; concept?: string; product_id?: string; quantity?: number }, idempotencyKey: string) => {
+    const piHeaders = await buildPlayIntegrityHeaders('CREATE_LINK');
+    return secureRequest<PaymentLink>('/payment-links', {
       method: 'POST',
-      headers: { 'Idempotency-Key': idempotencyKey },
+      headers: { 'Idempotency-Key': idempotencyKey, ...piHeaders },
       body: JSON.stringify(data)
-    }),
+    });
+  },
+  syncLink360Pay: (id: string) =>
+    secureRequest<{ synced: boolean; remote_status: string | null; credited: boolean; link: PaymentLink }>(
+      `/payment-links/${id}/sync-360pay`,
+      { method: 'POST' }
+    ),
   setCustomer: (id: string, data: { customer_name?: string; customer_phone?: string; customer_email?: string }) =>
     secureRequest<{ success: boolean }>(`/payment-links/${id}/customer`, {
       method: 'PATCH',

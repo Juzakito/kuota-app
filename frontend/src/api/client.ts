@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
 
@@ -165,7 +166,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 38;
+export const CURRENT_APP_VERSION_CODE = 39;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -198,6 +199,7 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
   const headers: Record<string, string> = {
     ...(hasBody ? { 'Content-Type': 'application/json' } : {}),
     'X-App-Version-Code': String(getAppVersionCode()),
+    'X-Kuota-Client': Capacitor.isNativePlatform() ? 'android-apk' : 'web-app',
     'X-Device-Id': deviceId(),
     ...(merchantId ? { 'X-Merchant-Id': merchantId } : {}),
     ...(getMerchantToken() ? { 'X-Merchant-Token': getMerchantToken() as string } : {}),
