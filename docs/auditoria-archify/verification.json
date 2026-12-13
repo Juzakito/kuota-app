@@ -1,8 +1,8 @@
 {
-  "generado": "2026-12-13 07:36 UTC",
+  "generado": "2026-12-13 17:53 UTC",
   "version_app": "v5.9.0",
   "fecha_version": "2026-12-12",
-  "endpoints_en_codigo": 328,
+  "endpoints_en_codigo": 331,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 3,
     "agentOpenWa.routes.ts": 7,
@@ -19,10 +19,10 @@
     "mcpOAuth.routes.ts": 14,
     "merchant.routes.ts": 25,
     "merchantErp.routes.ts": 9,
-    "onboarding.routes.ts": 14,
+    "onboarding.routes.ts": 16,
     "opsPage.routes.ts": 1,
     "payPage.routes.ts": 2,
-    "paymentLink.routes.ts": 16,
+    "paymentLink.routes.ts": 17,
     "provider.routes.ts": 25,
     "providerPayments.routes.ts": 1,
     "public.routes.ts": 5,
@@ -39,8 +39,8 @@
     "hallazgos": 6
   },
   "migraciones": 60,
-  "pruebas_backend": 15,
-  "pruebas_frontend": 1,
+  "pruebas_backend": 17,
+  "pruebas_frontend": 2,
   "hallazgos": [
     {
       "id": "FND-01",

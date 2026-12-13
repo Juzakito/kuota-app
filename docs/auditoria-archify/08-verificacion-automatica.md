@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-13 07:36 UTC  
+> **Generado:** 2026-12-13 17:53 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,11 +10,11 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **328** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 314 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **331** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 317 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **60** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
-| Archivos de prueba backend / frontend | **15** / **1** | n/d | |
+| Archivos de prueba backend / frontend | **17** / **2** | n/d | |
 
 ### Endpoints por archivo de rutas
 
@@ -26,9 +26,9 @@
 | `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
 | `agentProtocol.routes.ts` | 20 |
-| `paymentLink.routes.ts` | 16 |
+| `paymentLink.routes.ts` | 17 |
+| `onboarding.routes.ts` | 16 |
 | `mcpOAuth.routes.ts` | 14 |
-| `onboarding.routes.ts` | 14 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
 | `legal.routes.ts` | 9 |
@@ -346,7 +346,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/arco-export` |
 | `POST` | `/sales/:id/void` |
 
-### `onboarding.routes.ts` (14)
+### `onboarding.routes.ts` (16)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -354,7 +354,9 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/otp/send` |
 | `POST` | `/otp/verify` |
 | `PUT` | `/sessions/:id/merchant-location` |
+| `GET` | `/kyc-capabilities` |
 | `GET` | `/reniec/:dni` |
+| `POST` | `/dni/scan` |
 | `POST` | `/sessions/:id/merchant-identity` |
 | `GET` | `/merchant-kyc/:requestId` |
 | `POST` | `/merchant-kyc/:requestId/verification` |
@@ -378,7 +380,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/:code/og.svg` |
 | `GET` | `/:code` |
 
-### `paymentLink.routes.ts` (16)
+### `paymentLink.routes.ts` (17)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -397,6 +399,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/:id` |
 | `PATCH` | `/:id/customer` |
 | `POST` | `/:id/issue` |
+| `POST` | `/:id/sync-360pay` |
 | `POST` | `/:id/cancel` |
 
 ### `provider.routes.ts` (25)
