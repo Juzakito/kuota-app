@@ -1,6 +1,6 @@
-# Guía de Release a Producción y Google Play — Kuota App v2.3
+# Guía de Release a Producción y Google Play — Kuota App v5.12.0
 
-Esta guía cubre los pasos exactos para pasar **Kuota App v2** de modo beta/sandbox a **producción real en Google Play Console**, junto con la operación desde el backoffice interno (`/ops`).
+Esta guía cubre los pasos exactos para pasar **Kuota App v5.12 (`versionCode 39`)** de modo beta/sandbox a **producción real en Google Play Console**, junto con la operación desde el backoffice interno (`/ops`).
 
 ---
 
@@ -59,12 +59,13 @@ Kuota utiliza `BIND_NOTIFICATION_LISTENER_SERVICE` únicamente para el **Validad
 
 ## 3. Data Safety y Cumplimiento Legal en Google Play Console
 
-| Campo en Play Console | Valor en Kuota v2.3 |
+| Campo en Play Console | Valor en Kuota v5.12 |
 | --- | --- |
-| **Política de Privacidad** | `https://kuota-app-production.up.railway.app/legal/privacidad` (o tu dominio propio `/legal/privacidad`) |
-| **Términos y Condiciones** | `https://kuota-app-production.up.railway.app/legal/terminos` |
-| **URL de eliminación de cuenta (ARCO)** | `https://kuota-app-production.up.railway.app/legal/eliminar-cuenta` |
-| **Libro de Reclamaciones Virtual** | `https://kuota-app-production.up.railway.app/reclamaciones` |
+| **Política de Privacidad** | `https://kuota-studio.vercel.app/legal/privacidad` (o `https://app.kuota.pro/legal/privacidad`) |
+| **Términos y Condiciones** | `https://kuota-studio.vercel.app/legal/terminos` |
+| **URL de eliminación de cuenta (ARCO)** | `https://kuota-studio.vercel.app/legal/eliminar-cuenta` |
+| **Libro de Reclamaciones Virtual** | `https://kuota-studio.vercel.app/reclamaciones` |
+| **App Links (`assetlinks.json`)** | `https://kuota-studio.vercel.app/.well-known/assetlinks.json` |
 | **Cifrado en tránsito** | Sí (HTTPS obligatorio, `usesCleartextTraffic=false`, HSTS) |
 | **Almacenamiento local de tokens** | Cifrado con Android Keystore (`KuotaVaultPlugin` + `allowBackup=false`) |
 | **Compartición con terceros** | Solo pasarelas/validadores declarados (360pay, OSE SUNAT, Meta WhatsApp, Didit) |
@@ -97,8 +98,11 @@ Cuando tengas las cuentas productivas contratadas, configura estas variables en 
 - Respaldo SMS: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM_NUMBER`
 
 ### 4.4 Identidad, Seguridad, Suscripciones y Bancos
-- **Didit KYC / Liveness:** `DIDIT_API_KEY`, `DIDIT_WEBHOOK_SECRET`, `DIDIT_WORKFLOW_ID`, `DIDIT_RECOVERY_WORKFLOW_ID`
-- **Google Play Integrity:** `KUOTA_PLAY_INTEGRITY_KEY`
+- **Didit KYC / Liveness:** `DIDIT_API_KEY`, `DIDIT_WEBHOOK_SECRET`, `DIDIT_WORKFLOW_ID`, `DIDIT_CALLBACK_URL=https://kuota-studio.vercel.app/kyc/callback`
+- **RENIEC + SUNAT pagado (Decolecta / ApiPeru / Factiliza):** `KUOTA_RENIEC_PROVIDER=DECOLECTA`, `KUOTA_RENIEC_API_TOKEN`
+- **OCR DNI / Vouchers / Agente IA:** `GEMINI_API_KEY`, `GEMINI_VISION_MODEL=gemini-2.5-flash`
+- **Google Play Integrity:** `GOOGLE_PLAY_INTEGRITY_SA_JSON`, `KUOTA_PLAY_INTEGRITY_MODE=warn` (o `enforce`), `KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS`
+- **Observabilidad crashes:** `SENTRY_DSN` (backend) y `VITE_SENTRY_DSN` (frontend)
 - **Cobros recurrentes (`M3`):** `KUOTA_BILLING_API_URL`, `KUOTA_BILLING_SECRET_KEY`
 - **Titularidad CCI vs RUC (`F5`/`P6`):** `KUOTA_CCI_VERIFY_URL`, `KUOTA_CCI_VERIFY_TOKEN`
 - **Alertas operativas (Slack/Discord/Webhook):** `KUOTA_OPS_ALERT_WEBHOOK_URL`
