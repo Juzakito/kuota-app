@@ -96,9 +96,9 @@ export const ToastViewport: React.FC = () => {
               transition={{ type: 'spring', stiffness: 420, damping: 30 }}
               onClick={() => ctx.dismiss(t.id)}
               title="Cerrar aviso"
-              className={`pointer-events-auto w-full max-w-sm bg-[#0b2545]/95 backdrop-blur-md text-white px-3.5 py-2.5 rounded-2xl shadow-2xl flex items-center gap-2.5 text-left border ${ringCls} cursor-pointer`}
+              className={`pointer-events-auto w-full max-w-sm lg-island text-white px-3.5 py-2.5 rounded-[24px] flex items-center gap-2.5 text-left border ${ringCls} cursor-pointer`}
             >
-              <span className="w-8 h-8 rounded-xl bg-white/10 flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-full bg-white/12 border border-white/15 flex items-center justify-center shrink-0">
                 <Icon size={17} className={iconCls} />
               </span>
               <span className="min-w-0 flex-1">

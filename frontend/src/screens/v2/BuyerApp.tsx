@@ -14,6 +14,7 @@ import { BuyerNetworkView } from '../v3/BuyerNetworkView';
 import {
   Brain,
   Camera,
+  Compass,
   ExternalLink,
   KeyRound,
   LogOut,
@@ -31,6 +32,7 @@ interface BuyerAppProps {
   onLogout: () => void;
   hasCommerceAccount?: boolean;
   onSwitchToCommerce?: () => void;
+  onOpenTour?: () => void;
 }
 
 const CATEGORIES = [
@@ -56,7 +58,8 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   onTabChange,
   onLogout,
   hasCommerceAccount = false,
-  onSwitchToCommerce
+  onSwitchToCommerce,
+  onOpenTour
 }) => {
   const toast = useToast();
   const [profile, setProfile] = useState<BuyerProfile | null>(null);
@@ -625,6 +628,18 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
 
       <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2">
         <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Soporte y legal</h2>
+        {onOpenTour && (
+          <button
+            type="button"
+            onClick={onOpenTour}
+            className="w-full flex items-center justify-between p-3 rounded-2xl lg-pill text-[#1a3bb0] text-xs font-black cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Compass size={15} /> Ver guía interactiva de compras
+            </span>
+            <span>Iniciar →</span>
+          </button>
+        )}
         <a
           href={whatsappLink('Hola Kuota, tengo una consulta sobre mi cuenta de comprador.')}
           target="_blank"

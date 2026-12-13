@@ -27,6 +27,18 @@ import {
   formatVoucherStatusLabel
 } from '../src/lib/reconciliationHelper.ts';
 import {
+  BUYER_TOUR_STEPS,
+  COMMERCE_TOUR_STEPS,
+  getTourSteps,
+  hasSeenIntro,
+  hasSeenRoleTour,
+  markIntroSeen,
+  markRoleTourSeen,
+  resetIntroSeen,
+  resetRoleTour,
+  shouldAutoShowRoleTour
+} from '../src/lib/onboardingTour.ts';
+import {
   getAutoLockMinutes,
   getThemePreference,
   isBiometricEnabled,
@@ -330,5 +342,42 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.equal(formatOcrProviderLabel('OPENAI_VISION'), 'Visión IA (OpenAI)');
     assert.equal(formatOcrProviderLabel('CAPTION_FALLBACK'), 'Captura WhatsApp');
     assert.equal(formatOcrProviderLabel('TEXT_PARSER'), 'Texto WhatsApp');
+  });
+
+  test('16. Onboarding intro y guía interactiva persisten por rol y permiten repetición limpia', () => {
+    installMockLocalStorage();
+    assert.equal(hasSeenIntro(), false);
+    assert.equal(shouldAutoShowRoleTour('commerce'), true);
+    assert.equal(shouldAutoShowRoleTour('buyer'), true);
+
+    markIntroSeen();
+    assert.equal(hasSeenIntro(), true);
+
+    markRoleTourSeen('commerce');
+    assert.equal(hasSeenRoleTour('commerce'), true);
+    assert.equal(shouldAutoShowRoleTour('commerce'), false);
+    assert.equal(hasSeenRoleTour('buyer'), false);
+    assert.equal(shouldAutoShowRoleTour('buyer'), true);
+
+    markRoleTourSeen('buyer');
+    assert.equal(hasSeenRoleTour('buyer'), true);
+
+    resetRoleTour('commerce');
+    assert.equal(hasSeenRoleTour('commerce'), false);
+    assert.equal(hasSeenRoleTour('buyer'), true);
+
+    resetRoleTour();
+    resetIntroSeen();
+    assert.equal(hasSeenIntro(), false);
+    assert.equal(hasSeenRoleTour('buyer'), false);
+
+    assert.equal(getTourSteps('commerce').length, COMMERCE_TOUR_STEPS.length);
+    assert.equal(getTourSteps('buyer').length, BUYER_TOUR_STEPS.length);
+    assert.ok(COMMERCE_TOUR_STEPS.length >= 5);
+    assert.ok(BUYER_TOUR_STEPS.length >= 4);
+    for (const s of [...COMMERCE_TOUR_STEPS, ...BUYER_TOUR_STEPS]) {
+      assert.ok(s.title.length > 5 && s.description.length > 20 && s.highlights.length >= 3);
+      assert.notEqual(s.previewTab, 'cobros', 'El tour no debe disparar el gate de PIN en cobros');
+    }
   });
 });

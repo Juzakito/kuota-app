@@ -454,19 +454,19 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           <div className="p-4 bg-white rounded-3xl border border-[#e1e8f8] shadow-xs space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Total validado</span>
-              <div className="flex gap-1 bg-[#eff3ff] p-0.5 rounded-xl text-[10px] font-bold">
+              <div className="flex gap-1 lg-segmented p-1 rounded-full text-[10px] font-bold">
                 {(['today', 'week', 'month'] as const).map((p) => (
                   <button
                     key={p}
                     type="button"
                     onClick={() => setPeriod(p)}
-                    className={`relative px-2.5 py-1 rounded-lg cursor-pointer transition-colors ${period === p ? 'text-white' : 'text-[#4a5f7e]'}`}
+                    className={`relative px-3 py-1 rounded-full cursor-pointer transition-colors ${period === p ? 'text-white' : 'text-[#4a5f7e]'}`}
                   >
                     {period === p && (
                       <m.span
                         layoutId="sales-period-pill"
                         transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 }}
-                        className="absolute inset-0 rounded-lg bg-[#1a3bb0]"
+                        className="absolute inset-0 rounded-full lg-btn-primary"
                       />
                     )}
                     <span className="relative z-10">{p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}</span>
@@ -572,7 +572,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
           {/* Buscador y chips de filtro por canal, estado y físico/online */}
           <div className="space-y-2">
             <div className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#4a5f7e]" />
+              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 z-10 pointer-events-none text-[#4a5f7e]" />
               <input
                 type="search"
                 value={search}

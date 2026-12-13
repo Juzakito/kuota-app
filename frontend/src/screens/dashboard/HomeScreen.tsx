@@ -37,6 +37,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
+  Compass,
   CreditCard,
   FlaskConical,
   LayoutGrid,
@@ -60,6 +61,7 @@ interface HomeScreenProps {
   onOpenPhase4?: (tab: 'bnpl' | 'credit' | 'cashback' | 'network') => void;
   onOpenProfile?: () => void;
   onOpenNotifications?: () => void;
+  onOpenTour?: () => void;
   onFormalStatusChange?: (formal: boolean) => void;
   onLogout?: () => void;
   notificationsSeen?: boolean;
@@ -90,6 +92,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenPhase4,
   onOpenProfile,
   onOpenNotifications,
+  onOpenTour,
   onFormalStatusChange,
   onLogout,
   notificationsSeen
@@ -283,34 +286,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </div>
         </button>
 
-        <m.button
-          type="button"
-          whileTap={reduced ? undefined : { scale: 0.9 }}
-          onClick={onOpenNotifications}
-          aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
-          className="w-10 h-10 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#0b2545] relative shrink-0 cursor-pointer shadow-xs"
-        >
-          <m.span
-            animate={
-              unread > 0 && !reduced
-                ? { rotate: [0, -14, 14, -8, 8, 0] }
-                : { rotate: 0 }
-            }
-            transition={{ duration: 0.65, repeat: unread > 0 ? Infinity : 0, repeatDelay: 4.5 }}
-          >
-            <Bell size={18} />
-          </m.span>
-          {unread > 0 && (
-            <m.span
-              initial={reduced ? false : { scale: 0 }}
-              animate={{ scale: 1 }}
-              transition={{ type: 'spring', stiffness: 520, damping: 22 }}
-              className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white"
+        <div className="flex items-center gap-2 shrink-0">
+          {onOpenTour && (
+            <m.button
+              type="button"
+              whileTap={reduced ? undefined : { scale: 0.92 }}
+              onClick={() => {
+                hapticLight();
+                onOpenTour();
+              }}
+              aria-label="Abrir guía rápida de Kuota"
+              className="h-9 px-3 rounded-full lg-pill text-[#1a3bb0] text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer"
             >
-              {unread > 9 ? '9+' : unread}
-            </m.span>
+              <Compass size={14} />
+              <span>Guía</span>
+            </m.button>
           )}
-        </m.button>
+          <m.button
+            type="button"
+            whileTap={reduced ? undefined : { scale: 0.9 }}
+            onClick={onOpenNotifications}
+            aria-label={unread > 0 ? `Notificaciones (${unread} sin leer)` : 'Notificaciones'}
+            className="w-10 h-10 rounded-full lg-pill flex items-center justify-center text-[#0b2545] relative shrink-0 cursor-pointer"
+          >
+            <m.span
+              animate={
+                unread > 0 && !reduced
+                  ? { rotate: [0, -14, 14, -8, 8, 0] }
+                  : { rotate: 0 }
+              }
+              transition={{ duration: 0.65, repeat: unread > 0 ? Infinity : 0, repeatDelay: 4.5 }}
+            >
+              <Bell size={18} />
+            </m.span>
+            {unread > 0 && (
+              <m.span
+                initial={reduced ? false : { scale: 0 }}
+                animate={{ scale: 1 }}
+                transition={{ type: 'spring', stiffness: 520, damping: 22 }}
+                className="absolute -top-0.5 -right-0.5 min-w-4 h-4 px-1 rounded-full bg-red-600 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white"
+              >
+                {unread > 9 ? '9+' : unread}
+              </m.span>
+            )}
+          </m.button>
+        </div>
       </div>
 
       {/* 3. Alerta roja fija si el Validador Yape/Plin está apagado */}
@@ -399,50 +419,50 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       )}
 
-      {/* 2. Ventas de hoy (tarjeta principal) */}
+      {/* 2. Ventas de hoy (tarjeta principal Apple Liquid Glass Sapphire) */}
       <m.button
         type="button"
         {...cardEnter(0.03)}
         whileTap={reduced ? undefined : { scale: 0.985 }}
         onClick={() => onNavigateTab('ventas')}
-        className="w-full text-left p-4.5 bg-gradient-to-br from-[#00248b] via-[#1a3bb0] to-[#254bdb] rounded-3xl text-white shadow-xl shadow-blue-900/20 space-y-3 cursor-pointer"
+        className="w-full text-left p-5 lg-hero-sapphire rounded-[28px] text-white space-y-3.5 cursor-pointer"
       >
-        <div className="flex items-center justify-between">
-          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-200">
+        <div className="relative z-10 flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-blue-100/95">
             {valStatus === 'ACTIVE' && (
               <span className="relative flex h-2 w-2" aria-hidden="true">
-                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-400" />
+                <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-300 opacity-75" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-300" />
               </span>
             )}
             Ventas de hoy
           </span>
-          <span className="text-[11px] font-bold bg-white/15 px-2.5 py-0.5 rounded-full">
+          <span className="text-[11px] font-bold bg-white/16 backdrop-blur-md border border-white/20 px-2.5 py-0.5 rounded-full">
             {data.today_sales.count} validada{data.today_sales.count === 1 ? '' : 's'}
           </span>
         </div>
 
-        <div className="text-3xl font-black tracking-tight tabular-nums">
+        <div className="relative z-10 text-[34px] leading-none font-black tracking-tight tabular-nums">
           <AnimatedAmount cents={data.today_sales.total_cents} />
         </div>
 
-        <div className="grid grid-cols-3 gap-2 pt-1 border-t border-white/15 text-[10px]">
-          <div>
-            <p className="text-blue-200">Yape / Plin</p>
-            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.yape_plin_cents)}</p>
+        <div className="relative z-10 grid grid-cols-3 gap-2 pt-1 text-[10px]">
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
+            <p className="text-blue-100/90 font-semibold">Yape / Plin</p>
+            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.yape_plin_cents)}</p>
           </div>
-          <div>
-            <p className="text-blue-200">Kuota POS</p>
-            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.pos_cents)}</p>
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
+            <p className="text-blue-100/90 font-semibold">Kuota POS</p>
+            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.pos_cents)}</p>
           </div>
-          <div>
-            <p className="text-blue-200">Agente</p>
-            <p className="font-black text-xs mt-0.5">{soles(data.today_sales.by_channel.agent_cents)}</p>
+          <div className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/16 px-2.5 py-2">
+            <p className="text-blue-100/90 font-semibold">Agente</p>
+            <p className="font-black text-xs mt-0.5 tabular-nums">{soles(data.today_sales.by_channel.agent_cents)}</p>
           </div>
         </div>
 
         {data.is_formal && (
-          <div className="pt-2 border-t border-white/15 flex items-center justify-between text-[11px] text-emerald-200 font-bold">
+          <div className="relative z-10 pt-2.5 border-t border-white/18 flex items-center justify-between text-[11px] text-emerald-200 font-bold">
             <span>Te llega en 48 h hábiles: {soles(data.today_sales.pending_48h_cents)}</span>
             <ChevronRight size={15} />
           </div>

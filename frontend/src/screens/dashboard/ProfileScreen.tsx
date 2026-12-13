@@ -13,6 +13,7 @@ import {
   Camera,
   ChevronRight,
   Clock,
+  Compass,
   Download,
   ExternalLink,
   FileText,
@@ -97,6 +98,7 @@ interface ProfileScreenProps {
   onOpenCatalog?: () => void;
   onFormalStatusChange?: (formal: boolean) => void;
   onSwitchToBuyer?: () => void | Promise<void>;
+  onOpenTour?: () => void;
   initialFocus?: 'validator' | null;
 }
 
@@ -138,6 +140,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onOpenCatalog,
   onFormalStatusChange,
   onSwitchToBuyer,
+  onOpenTour,
   initialFocus = null
 }) => {
   const toast = useToast();
@@ -1192,6 +1195,16 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               <LogOut size={14} /> Cerrar sesión
             </button>
           </div>
+
+          {onOpenTour && (
+            <button
+              type="button"
+              onClick={onOpenTour}
+              className="w-full py-2.5 rounded-2xl lg-pill text-[#1a3bb0] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+            >
+              <Compass size={15} /> Ver guía interactiva de Kuota
+            </button>
+          )}
 
           <button
             type="button"

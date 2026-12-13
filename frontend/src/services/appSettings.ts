@@ -88,7 +88,7 @@ export function applyThemePreference(pref: ThemePreference = getThemePreference(
   root.classList.toggle('dark', effective === 'dark');
   if (Capacitor.isNativePlatform()) {
     void StatusBar.setStyle({ style: effective === 'dark' ? Style.Dark : Style.Light }).catch(() => {});
-    void StatusBar.setBackgroundColor({ color: effective === 'dark' ? '#091124' : '#f9f9ff' }).catch(() => {});
+    void StatusBar.setBackgroundColor({ color: effective === 'dark' ? '#070e21' : '#f1f5fe' }).catch(() => {});
   }
 }
 

@@ -1,9 +1,9 @@
 {
   "schema_version": "1.0",
   "product": "Kuota",
-  "version": "5.9.0",
-  "app_version_code": 36,
-  "updated_at": "2026-12-12T22:30:00Z",
+  "version": "5.10.0",
+  "app_version_code": 37,
+  "updated_at": "2026-12-13T06:40:00Z",
   "source_repo": "https://github.com/Kuota-inc/kuota-app",
   "crm_url": "https://kuota-contenido.vercel.app/#features",
   "studio_url": "https://kuota-studio.vercel.app/studio",
@@ -262,6 +262,17 @@
       "owner": "Producto & Tech",
       "summary": "Entrada dual limpia (Quiero comprar vs Soy comercio), bloqueo duro hasta configurar límites de gasto, idempotencia de 5 min y tope de 3 órdenes abiertas en MCP comprador (kbm_), Red de Comercios con filtros en app y pagos 100 % vía órdenes 360 Pay (cero custodia).",
       "url": "https://github.com/Kuota-inc/kuota-app/releases/tag/v5.9.0"
+    },
+    {
+      "id": "FT-020",
+      "title": "Diseño Apple Liquid Glass iOS 26 + Onboarding interactivo por rol",
+      "module": "App Android",
+      "status": "Producción",
+      "release": "v5.10.0",
+      "linear_id": "JUZ-114",
+      "owner": "Producto & Tech",
+      "summary": "Rediseño integral Liquid Glass (dock flotante translúcido, tarjetas cristal con reflejo especular, Dynamic Island toasts, modo oscuro OLED cristal) + historia introductoria de primer arranque y guía interactiva paso a paso para Comercios y Compradores.",
+      "url": "https://github.com/Kuota-inc/kuota-app/releases/tag/v5.10.0"
     }
   ]
 }

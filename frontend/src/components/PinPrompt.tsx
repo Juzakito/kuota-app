@@ -203,9 +203,9 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
         <DialogPanel
           onClose={busy ? () => {} : onCancel}
           labelledBy="pin-prompt-title"
-          className="w-full bg-white rounded-t-[28px] shadow-[0_8px_24px_rgba(11,37,69,0.18)] px-5 pt-3 pb-6 space-y-4"
+          className="w-full lg-surface-strong rounded-t-[34px] px-5 pt-3 pb-6 space-y-4"
         >
-          <div className="w-10 h-1 bg-[#b6ccfd] rounded-full mx-auto" />
+          <div className="w-10 h-1.5 bg-[#94a3b8]/45 rounded-full mx-auto" />
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-11 h-11 rounded-full bg-[#e7eefe] text-[#1a3bb0] flex items-center justify-center shrink-0">
@@ -289,7 +289,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
                     disabled={busy || ok}
                     onClick={() => void confirmWithFinger()}
                     aria-label="Usar huella"
-                    className="h-12 rounded-2xl bg-[#e7eefe] border border-[#c9d5f3] text-[#1a3bb0] flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                    className="h-13 rounded-[20px] bg-[#e7eefe]/85 border border-white/80 text-[#1a3bb0] flex items-center justify-center shadow-xs active:scale-95 transition disabled:opacity-50 cursor-pointer"
                   >
                     <Fingerprint size={24} aria-hidden="true" />
                   </button>
@@ -306,7 +306,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
                     press(key);
                   }}
                   aria-label={key === 'del' ? 'Borrar último dígito' : key}
-                  className="h-12 rounded-2xl bg-[#f9f9ff] border border-[#e1e8f8] text-lg font-black text-[#0b2545] flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
+                  className="h-13 rounded-[20px] lg-key text-lg font-black text-[#0b2545] flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
                 >
                   {key === 'del' ? <Delete size={20} aria-hidden="true" /> : key}
                 </button>

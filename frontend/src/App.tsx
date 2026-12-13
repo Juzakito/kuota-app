@@ -28,11 +28,20 @@ import {
 } from './services/notificationAlerts';
 import { useToast } from './components/toast-context';
 import { HelpFab } from './components/HelpFab';
+import { OnboardingTour } from './components/OnboardingTour';
 import { ToastProvider, ToastViewport } from './components/Toast';
+import { WelcomeIntroStory } from './components/WelcomeIntroStory';
 import { PinPromptHost, PinPromptProvider } from './components/PinPrompt';
 import { PhoneSimulator } from './components/PhoneSimulator';
 import { HomeScreen } from './screens/dashboard/HomeScreen';
 import { NotificationsSheet } from './screens/dashboard/NotificationsSheet';
+import {
+  hasSeenIntro,
+  markIntroSeen,
+  markRoleTourSeen,
+  shouldAutoShowRoleTour,
+  type OnboardingTourRole
+} from './lib/onboardingTour';
 import { profilesApi, setActiveProfile } from './api/profiles';
 import {
   applyThemePreference,
@@ -94,7 +103,9 @@ const HELP_TABS = new Map<string, string>([
   ['inicio', 'Inicio'],
   ['ventas', 'Mis ventas'],
   ['cobros', 'Cobrar con Kuota POS'],
-  ['agente', 'Agente WhatsApp']
+  ['agente', 'Agente WhatsApp'],
+  ['buyer_home', 'Compras IA'],
+  ['buyer_network', 'Red de Comercios']
 ]);
 
 const SENSITIVE_SCREENS = new Set([
@@ -150,6 +161,8 @@ function AppShell() {
   const [validatedBanner, setValidatedBanner] = useState<ValidatedPaymentAlert | null>(null);
   const [emergingBanner, setEmergingBanner] = useState<EmergingBannerItem | null>(null);
   const [isOffline, setIsOffline] = useState<boolean>(() => typeof navigator !== 'undefined' && !navigator.onLine);
+  const [showWelcomeIntro, setShowWelcomeIntro] = useState<boolean>(() => !hasSeenIntro());
+  const [activeTourRole, setActiveTourRole] = useState<OnboardingTourRole | null>(null);
 
   const [locked, setLocked] = useState<boolean>(
     () => Capacitor.isNativePlatform() && getAutoLockMinutes() > 0 && !!getMerchantId() && readFlag(ONBOARDED_KEY)
@@ -661,18 +674,34 @@ function AppShell() {
     };
   }, [appMode]);
 
-  const enterCommerce = () => {
+  const enterCommerce = (autoTour = false) => {
     setAppMode('commerce');
     setActiveTab('inicio');
     goTo('dashboard');
     void refreshFormalState();
+    if (autoTour && shouldAutoShowRoleTour('commerce')) {
+      setActiveTourRole('commerce');
+    }
   };
 
-  const enterBuyer = () => {
+  const enterBuyer = (autoTour = false) => {
     setAppMode('buyer');
     setActiveTab('buyer_home');
     goTo('buyer');
+    if (autoTour && shouldAutoShowRoleTour('buyer')) {
+      setActiveTourRole('buyer');
+    }
   };
+
+  const handleCloseTour = useCallback(() => {
+    setActiveTourRole((prev) => {
+      if (prev) {
+        markRoleTourSeen(prev);
+        setActiveTab(prev === 'buyer' ? 'buyer_home' : 'inicio');
+      }
+      return null;
+    });
+  }, []);
 
   const handleSwitchToBuyer = async () => {
     if (getBuyerId()) {
@@ -711,11 +740,22 @@ function AppShell() {
   const renderScreen = () => {
     switch (currentScreen) {
       case 'welcome':
+        if (showWelcomeIntro) {
+          return (
+            <WelcomeIntroStory
+              onFinish={() => {
+                markIntroSeen();
+                setShowWelcomeIntro(false);
+              }}
+            />
+          );
+        }
         return (
           <WelcomeScreen
             onSelectRole={handleSelectRole}
             onLogin={() => goTo('login')}
             onSessionResolved={setSessionId}
+            onOpenIntro={() => setShowWelcomeIntro(true)}
           />
         );
 
@@ -753,7 +793,7 @@ function AppShell() {
             sessionId={sessionId}
             onFinishToHome={() => {
               writeFlag(ONBOARDED_KEY, true);
-              enterCommerce();
+              enterCommerce(true);
             }}
             onFinishToFormalize={() => {
               writeFlag(ONBOARDED_KEY, true);
@@ -769,7 +809,7 @@ function AppShell() {
           <BuyerOnboardingFlow
             onComplete={() => {
               writeFlag(ONBOARDED_KEY, true);
-              enterBuyer();
+              enterBuyer(true);
             }}
             onBackToWelcome={() => goTo('welcome')}
             onGoToLogin={() => goTo('login')}
@@ -787,7 +827,8 @@ function AppShell() {
             onTabChange={(t) => setActiveTab(t)}
             onLogout={handleLogout}
             hasCommerceAccount={!!getMerchantId()}
-            onSwitchToCommerce={enterCommerce}
+            onSwitchToCommerce={() => enterCommerce()}
+            onOpenTour={() => setActiveTourRole('buyer')}
           />
         );
 
@@ -930,6 +971,7 @@ function AppShell() {
               onOpenCatalog={openKuotaStudio}
               onFormalStatusChange={setIsFormal}
               onSwitchToBuyer={handleSwitchToBuyer}
+              onOpenTour={() => setActiveTourRole('commerce')}
             />
           );
         }
@@ -967,6 +1009,7 @@ function AppShell() {
               setActiveTab('perfil');
             }}
             onOpenNotifications={() => setIsNotificationsOpen(true)}
+            onOpenTour={() => setActiveTourRole('commerce')}
             onFormalStatusChange={setIsFormal}
             onLogout={handleLogout}
             notificationsSeen={notificationsSeen}
@@ -1024,7 +1067,7 @@ function AppShell() {
                 transition={{ type: 'spring', stiffness: 420, damping: 28 }}
                 className="absolute top-3 left-3 right-3 z-50"
               >
-                <div className="rounded-2xl bg-emerald-600 text-white px-3.5 py-2.5 shadow-xl flex items-center justify-between gap-2">
+                <div className="rounded-[24px] lg-island text-white px-3.5 py-2.5 border-emerald-400/45 flex items-center justify-between gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1038,7 +1081,9 @@ function AppShell() {
                     }}
                     className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
                   >
-                    <CheckCircle2 size={20} className="shrink-0" />
+                    <span className="w-8 h-8 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-emerald-300 flex items-center justify-center shrink-0">
+                      <CheckCircle2 size={18} />
+                    </span>
                     <div className="min-w-0">
                       <p className="text-xs font-black truncate">
                         {validatedBanner.source === 'YAPE'
@@ -1048,7 +1093,7 @@ function AppShell() {
                             : 'Abono bancario'}{' '}
                         S/ {(validatedBanner.amountCents / 100).toFixed(2)} · Validado
                       </p>
-                      <p className="text-[10px] text-emerald-100 truncate">
+                      <p className="text-[10px] text-emerald-200 truncate">
                         {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver el detalle
                       </p>
                     </div>
@@ -1077,12 +1122,12 @@ function AppShell() {
                 className="absolute top-3 left-3 right-3 z-[62]"
               >
                 <div
-                  className={`rounded-2xl px-3.5 py-2.5 shadow-2xl border flex items-center justify-between gap-2 text-white ${
+                  className={`rounded-[24px] lg-island px-3.5 py-2.5 flex items-center justify-between gap-2 text-white ${
                     emergingBanner.kind === 'payment'
-                      ? 'bg-emerald-600 border-emerald-300/40'
+                      ? 'border-emerald-300/45'
                       : emergingBanner.kind === 'warning'
-                        ? 'bg-amber-600 border-amber-300/40'
-                        : 'bg-[#00248b] border-blue-300/40'
+                        ? 'border-amber-300/45'
+                        : 'border-blue-300/40'
                   }`}
                 >
                   <button
@@ -1139,10 +1184,10 @@ function AppShell() {
             />
           )}
 
-          {/* A3 · Selector de cuenta cuando el mismo celular tiene Comercio + Comprador */}
+          {/* A3 · Selector de cuenta Liquid Glass cuando el mismo celular tiene Comercio + Comprador */}
           {accountChooserOpen && (
-            <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-5" onClick={() => setAccountChooserOpen(false)}>
-              <div ref={accountChooserRef} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="w-full max-w-xs bg-white rounded-3xl p-5 shadow-2xl space-y-3">
+            <div className="fixed inset-0 z-50 bg-[#061026]/45 backdrop-blur-sm flex items-center justify-center p-5" onClick={() => setAccountChooserOpen(false)}>
+              <div ref={accountChooserRef} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="w-full max-w-xs lg-surface-strong rounded-[32px] p-5 space-y-3">
                 <h2 className="text-base font-black text-[#0b2545]">¿Con qué perfil quieres entrar?</h2>
                 <p className="text-xs text-[#4a5f7e]">
                   Tu celular tiene activo tu perfil de comercio y tu perfil de comprador en Kuota Commerce.
@@ -1192,9 +1237,26 @@ function AppShell() {
             onLogout={handleLogout}
           />
 
-          {!locked && currentScreen === 'dashboard' && HELP_TABS.has(activeTab) && (
-            <HelpFab screenName={HELP_TABS.get(activeTab)!} />
+          {/* Guía interactiva post-registro Apple Liquid Glass (Comercio y Comprador) */}
+          {!locked && (currentScreen === 'dashboard' || currentScreen === 'buyer') && (
+            <OnboardingTour
+              open={activeTourRole !== null}
+              role={activeTourRole ?? appMode}
+              onClose={handleCloseTour}
+              onPreviewTab={(tab) => {
+                if (tab !== 'cobros') setActiveTab(tab);
+              }}
+            />
           )}
+
+          {!locked &&
+            (currentScreen === 'dashboard' || currentScreen === 'buyer') &&
+            HELP_TABS.has(activeTab) && (
+              <HelpFab
+                screenName={HELP_TABS.get(activeTab)!}
+                onStartTour={() => setActiveTourRole(appMode)}
+              />
+            )}
 
           <PinPromptHost />
           <ToastViewport />

@@ -370,17 +370,17 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-gradient-to-b from-[#f9f9ff] via-[#eff3ff] to-[#e6edfd] overflow-hidden">
-      {/* Header */}
+    <div className="flex-1 flex flex-col overflow-hidden">
+      {/* Header Apple Liquid Glass */}
       <div className="flex items-center gap-3 px-4.5 pt-5 pb-2">
         <button
           type="button"
           onClick={handleBack}
-          className="w-9 h-9 rounded-full bg-white/80 flex items-center justify-center shadow-xs border border-[#e1e8f8] cursor-pointer"
+          className="w-9 h-9 rounded-full lg-pill flex items-center justify-center cursor-pointer"
         >
           <ArrowLeft size={18} className="text-[#0b2545]" />
         </button>
-        <img src="/brand/Kuotalogotiposvg.svg" alt="Kuota" className="h-7 object-contain drop-shadow-sm" />
+        <img src="/brand/Kuotalogotiposvg.svg" alt="Kuota" className="h-7 object-contain drop-shadow-xs" />
       </div>
 
       <div className="flex-1 flex flex-col justify-between px-4.5 pb-5 pt-2">
@@ -405,21 +405,21 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   </p>
                 </div>
 
-                {/* Selector doble al iniciar sesión: Quiero comprar vs Soy comercio */}
-                <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Tipo de cuenta">
+                {/* Selector doble Apple Liquid Glass: Quiero comprar vs Soy comercio */}
+                <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[24px] lg-segmented" role="radiogroup" aria-label="Tipo de cuenta">
                   <button
                     type="button"
                     role="radio"
                     aria-checked={loginIntent === 'BUYER'}
                     onClick={() => setLoginIntent('BUYER')}
-                    className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    className={`p-3 rounded-[19px] text-left transition cursor-pointer ${
                       loginIntent === 'BUYER'
-                        ? 'bg-[#eff3ff] border-[#1a3bb0] shadow-xs'
-                        : 'bg-white border-[#dbe3f6] hover:border-[#b6ccfd]'
+                        ? 'lg-surface-strong ring-1 ring-[#1a3bb0]/25'
+                        : 'bg-transparent hover:bg-white/40'
                     }`}
                   >
                     <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 ${
-                      loginIntent === 'BUYER' ? 'bg-[#1a3bb0] text-white' : 'bg-[#f1f5ff] text-[#1a3bb0]'
+                      loginIntent === 'BUYER' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white/70 text-[#1a3bb0]'
                     }`}>
                       <ShoppingBag size={16} />
                     </div>
@@ -431,14 +431,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                     role="radio"
                     aria-checked={loginIntent === 'COMMERCE'}
                     onClick={() => setLoginIntent('COMMERCE')}
-                    className={`p-3 rounded-2xl border-2 text-left transition cursor-pointer ${
+                    className={`p-3 rounded-[19px] text-left transition cursor-pointer ${
                       loginIntent === 'COMMERCE'
-                        ? 'bg-[#eff3ff] border-[#1a3bb0] shadow-xs'
-                        : 'bg-white border-[#dbe3f6] hover:border-[#b6ccfd]'
+                        ? 'lg-surface-strong ring-1 ring-[#1a3bb0]/25'
+                        : 'bg-transparent hover:bg-white/40'
                     }`}
                   >
                     <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 ${
-                      loginIntent === 'COMMERCE' ? 'bg-[#00248b] text-white' : 'bg-[#f1f5ff] text-[#00248b]'
+                      loginIntent === 'COMMERCE' ? 'bg-[#00248b] text-white shadow-xs' : 'bg-white/70 text-[#00248b]'
                     }`}>
                       <Store size={16} />
                     </div>
@@ -450,7 +450,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 <div className="space-y-1.5">
                   <label className="text-xs font-bold text-[#0b2545]">Número de celular</label>
                   <div className="relative">
-                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                    <div className="absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none flex items-center gap-1.5">
                       <Phone size={16} className="text-[#4a5f7e]" />
                       <span className="text-xs font-bold text-[#4a5f7e]">+51</span>
                       <span className="w-px h-4 bg-[#c5c5d6]" />
@@ -504,7 +504,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   whileTap={{ scale: 0.97 }}
                   type="button"
                   onClick={handlePhoneNext}
-                  className="w-full py-3.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white rounded-2xl font-black text-sm shadow-lg shadow-blue-900/20 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3.5 lg-btn-primary text-white rounded-full font-black text-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <span>Continuar con PIN</span>
                   <ArrowRight size={16} />
@@ -602,10 +602,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           whileTap={{ scale: 0.92 }}
                           disabled={loading}
                           onClick={() => handleDigit(d)}
-                          className={`h-14 rounded-2xl font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                          className={`h-14 rounded-[22px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
                             d === 'del'
-                              ? 'bg-white/60 text-[#4a5f7e] border border-[#e1e8f8]'
-                              : 'bg-white shadow-sm border border-[#e1e8f8] text-[#0b2545] hover:bg-[#eff3ff] active:bg-[#e1e8f8]'
+                              ? 'lg-pill text-[#4a5f7e]'
+                              : 'lg-key text-[#0b2545]'
                           }`}
                         >
                           {d === 'del' ? <Delete size={20} /> : d}
@@ -920,10 +920,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                           whileTap={{ scale: 0.92 }}
                           disabled={loading}
                           onClick={() => handleRecoveryDigit(d)}
-                          className={`h-14 rounded-2xl font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
+                          className={`h-14 rounded-[22px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
                             d === 'del'
-                              ? 'bg-white/60 text-[#4a5f7e] border border-[#e1e8f8]'
-                              : 'bg-white shadow-sm border border-[#e1e8f8] text-[#0b2545] hover:bg-[#eff3ff] active:bg-[#e1e8f8]'
+                              ? 'lg-pill text-[#4a5f7e]'
+                              : 'lg-key text-[#0b2545]'
                           }`}
                         >
                           {d === 'del' ? <Delete size={20} /> : d}

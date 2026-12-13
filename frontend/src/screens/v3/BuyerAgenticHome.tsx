@@ -476,10 +476,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               key={t.id}
               type="button"
               onClick={() => setView(t.id)}
-              className={`px-3 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer border ${
+              className={`px-3.5 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer transition ${
                 view === t.id || (view === 'B4' && t.id === 'B5')
-                  ? 'bg-[#00248b] text-white border-[#00248b]'
-                  : 'bg-white text-[#4a5f7e] border-[#dbe3f6]'
+                  ? 'lg-btn-primary text-white'
+                  : 'lg-pill text-[#4a5f7e]'
               }`}
             >
               {t.label}
@@ -515,18 +515,18 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </section>
           )}
 
-          <section className="p-5 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-3 shadow-lg">
-            <div className="flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/15 text-[10px] font-black uppercase">
+          <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3">
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/16 backdrop-blur-md border border-white/22 text-[10px] font-black uppercase">
                 <ShieldCheck size={12} /> 360 Pay · Cero custodia
               </span>
               <button type="button" onClick={() => setView('B7')} className="text-[11px] font-black underline cursor-pointer">
                 {limitsLocked ? 'Configurar con PIN' : 'Ajustar con PIN'}
               </button>
             </div>
-            <div>
+            <div className="relative z-10">
               <p className="text-[11px] text-blue-100">Cupo disponible este mes</p>
-              <p className="text-3xl font-black tracking-tight">{soles(budget?.remaining_month_cents ?? 60000)}</p>
+              <p className="text-3xl font-black tracking-tight tabular-nums">{soles(budget?.remaining_month_cents ?? 60000)}</p>
               <p className="text-[11px] text-blue-100 mt-0.5">
                 Usado: {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra
               </p>
@@ -541,10 +541,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 </p>
               )}
             </div>
-            <div className="w-full h-2 rounded-full bg-white/20 overflow-hidden">
-              <div className="h-full bg-emerald-400 rounded-full transition-all" style={{ width: `${usedPct}%` }} />
+            <div className="relative z-10 w-full h-2 rounded-full bg-white/20 overflow-hidden">
+              <div className="h-full bg-emerald-300 rounded-full transition-all" style={{ width: `${usedPct}%` }} />
             </div>
-            <p className="text-[10px] text-blue-100/90 leading-snug">
+            <p className="relative z-10 text-[10px] text-blue-100/90 leading-snug">
               Sin recargar saldo: tus límites protegen contra errores de IA y cada compra se paga en tu banco o Yape vía 360 Pay.
             </p>
           </section>

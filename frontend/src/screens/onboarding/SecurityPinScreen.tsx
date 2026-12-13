@@ -386,7 +386,7 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
             key={k.num}
             whileTap={{ scale: 0.93 }}
             onClick={() => handleDigitPress(k.num)}
-            className="w-20 h-14 sm:w-22 sm:h-15 rounded-2xl bg-white border border-[#e1e8f8] shadow-xs hover:border-[#b6ccfd] active:bg-[#eff3ff] flex flex-col items-center justify-center transition-all cursor-pointer"
+            className="w-20 h-14 sm:w-22 sm:h-15 rounded-[22px] lg-key flex flex-col items-center justify-center transition-all cursor-pointer"
           >
             <span className="text-xl font-black text-[#0b2545] leading-none">{k.num}</span>
             {k.letters ? (
@@ -451,9 +451,9 @@ export const SecurityPinScreen: React.FC<SecurityPinScreenProps> = ({
               whileTap={{ scale: 0.97 }}
               disabled={createdPin.length !== 6}
               onClick={handleProceedToConfirm}
-              className={`w-full h-13 rounded-2xl font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-md ${
+              className={`w-full h-13 rounded-full font-bold text-sm flex items-center justify-center gap-2 transition-all ${
                 createdPin.length === 6
-                  ? 'bg-gradient-to-r from-[#00248b] to-[#1a3bb0] hover:from-[#1a3bb0] hover:to-[#00248b] text-white cursor-pointer shadow-blue-900/20'
+                  ? 'lg-btn-primary text-white cursor-pointer'
                   : 'bg-[#dde1ff]/60 text-[#4a5f7e]/60 cursor-not-allowed shadow-none'
               }`}
             >

@@ -49,6 +49,16 @@ const SENIORITY = [
 ];
 
 const STEP_INDEX: Record<Step, number> = { R1: 1, A4: 2, R2: 3, R3: 4, R4: 5, R5: 6, PIN: 7, R6: 8 };
+const STEP_LABEL: Record<Step, string> = {
+  R1: 'Paso 1 de 7 · Tu celular',
+  A4: 'Paso 2 de 7 · Verificación',
+  R2: 'Paso 3 de 7 · Tu identidad',
+  R3: 'Paso 4 de 7 · Tu negocio',
+  R4: 'Paso 5 de 7 · Ubicación',
+  R5: 'Paso 6 de 7 · Validador Yape/Plin',
+  PIN: 'Paso 7 de 7 · Tu PIN',
+  R6: '¡Comercio activado!'
+};
 const DRAFT_KEY = 'kuota.v2.commerce_onboarding_draft';
 
 function readDraft(): Record<string, any> {
@@ -384,28 +394,28 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
   const pct = Math.round((STEP_INDEX[step] / 8) * 100);
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-4.5 bg-[#f9f9ff] overflow-y-auto">
+    <div className="flex-1 flex flex-col justify-between p-4.5 overflow-y-auto">
       <div className="space-y-4">
-        {/* Barra de progreso */}
-        <div className="space-y-1.5">
+        {/* Barra de progreso Apple Liquid Glass */}
+        <div className="lg-surface rounded-2xl p-3 space-y-2">
           <div className="flex justify-between items-center text-[11px] font-bold text-[#4a5f7e]">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 min-w-0">
               {step !== 'R1' && step !== 'R6' && (
                 <button
                   type="button"
                   onClick={goBackStep}
                   aria-label="Paso anterior"
-                  className="inline-flex items-center gap-1 text-[#1a3bb0] font-bold cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#1a3bb0] font-extrabold cursor-pointer shrink-0"
                 >
-                  <ArrowLeft size={14} /> Atrás
+                  <ArrowLeft size={13} /> Atrás
                 </button>
               )}
-              <span>Registro de comercio · {step}</span>
+              <span className="truncate font-extrabold text-[#0b2545]">{STEP_LABEL[step]}</span>
             </div>
-            <span className="text-[#1a3bb0]">{pct}%</span>
+            <span className="text-[#1a3bb0] font-black tabular-nums shrink-0">{pct}%</span>
           </div>
-          <div className="h-1.5 w-full bg-[#e1e8f8] rounded-full overflow-hidden">
-            <div className="h-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] transition-all duration-300" style={{ width: `${pct}%` }} />
+          <div className="h-1.5 w-full bg-[#0b2545]/10 rounded-full overflow-hidden">
+            <div className="h-full bg-gradient-to-r from-[#00248b] to-[#2a59ee] rounded-full transition-all duration-300" style={{ width: `${pct}%` }} />
           </div>
         </div>
 
@@ -571,7 +581,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 <div className="w-10 h-10 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><Store size={20} /></div>
                 <div>
                   <h1 className="text-xl font-black text-[#0b2545]">Tu negocio</h1>
-                  <p className="text-[11px] text-[#4a5f7e]">El catálogo se carga después al activar tu agente (V5).</p>
+                  <p className="text-[11px] text-[#4a5f7e]">Luego podrás subir tu catálogo desde Kuota Studio PC o tu agente.</p>
                 </div>
               </div>
               <span className="px-2.5 py-1 rounded-full bg-[#eff3ff] text-[#1a3bb0] text-[10px] font-black shrink-0">
@@ -802,19 +812,19 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
       {/* CTAs inferiores */}
       <div className="pt-4 space-y-2">
         {step === 'R1' && (
-          <button type="button" disabled={busy} onClick={() => void sendOtp()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void sendOtp()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
             <span>{busy ? 'Enviando código…' : 'Enviar código de verificación'}</span>
             <ArrowRight size={16} />
           </button>
         )}
         {step === 'A4' && (
-          <button type="button" disabled={busy} onClick={() => void verifyOtp()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void verifyOtp()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
             <span>{busy ? 'Verificando…' : 'Confirmar código'}</span>
             <ArrowRight size={16} />
           </button>
         )}
         {step === 'R2' && (
-          <button type="button" disabled={busy} onClick={() => void submitIdentity()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void submitIdentity()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
             <span>{busy ? 'Guardando…' : 'Continuar'}</span>
             <ArrowRight size={16} />
           </button>
@@ -840,14 +850,14 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
               }
               void submitBusiness();
             }}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+            className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
           >
             <span>{busy ? 'Guardando…' : r3Sub < 2 ? 'Siguiente' : 'Continuar'}</span>
             <ArrowRight size={16} />
           </button>
         )}
         {step === 'R4' && (
-          <button type="button" disabled={busy} onClick={() => void submitLocation()} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+          <button type="button" disabled={busy} onClick={() => void submitLocation()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
             <span>{busy ? 'Guardando…' : 'Confirmar ubicación'}</span>
             <ArrowRight size={16} />
           </button>
@@ -860,7 +870,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void requestAndroidValidatorPermission()}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                  className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
                 >
                   <span>{openedAndroidSettings ? 'Abrir ajustes de Android otra vez' : 'Permitir en ajustes de Android'}</span>
                   <ArrowRight size={16} />
@@ -869,7 +879,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void finishBeforePin()}
-                  className="w-full py-2.5 rounded-2xl bg-white border border-[#c5cfe8] text-[#4a5f7e] font-bold text-xs cursor-pointer disabled:opacity-60"
+                  className="w-full py-2.5 rounded-full lg-pill text-[#4a5f7e] font-bold text-xs cursor-pointer disabled:opacity-60"
                 >
                   {busy ? 'Guardando…' : 'Continuar y activar después'}
                 </button>
@@ -879,7 +889,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 type="button"
                 disabled={busy}
                 onClick={() => void finishBeforePin()}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
                 <span>{busy ? 'Activando…' : 'Continuar y crear mi PIN'}</span>
                 <ArrowRight size={16} />
@@ -889,10 +899,10 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
         )}
         {step === 'R6' && (
           <>
-            <button type="button" onClick={onFinishToHome} className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer">
-              Ir a mi inicio
+            <button type="button" onClick={onFinishToHome} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm cursor-pointer">
+              Ir a mi inicio y ver guía rápida
             </button>
-            <button type="button" onClick={onFinishToFormalize} className="w-full py-3 rounded-2xl bg-white border-2 border-[#1a3bb0] text-[#1a3bb0] font-black text-xs cursor-pointer">
+            <button type="button" onClick={onFinishToFormalize} className="w-full py-3 rounded-full lg-pill text-[#1a3bb0] font-black text-xs cursor-pointer">
               Formalizar mi negocio (tengo RUC)
             </button>
           </>

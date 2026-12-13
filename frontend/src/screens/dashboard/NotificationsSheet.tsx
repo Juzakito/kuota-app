@@ -129,7 +129,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
         animate={{ y: 0 }}
         exit={{ y: '100%' }}
         transition={spring}
-        className="relative z-10 w-full bg-[#FFFEFF] rounded-t-[28px] shadow-[0_8px_24px_rgba(11,37,69,0.18)] flex flex-col pt-3 pb-7 px-5 max-h-[88%] overflow-y-auto overscroll-contain text-[#151c27]"
+        className="relative z-10 w-full lg-surface-strong rounded-t-[34px] flex flex-col pt-3 pb-7 px-5 max-h-[88%] overflow-y-auto overscroll-contain text-[#151c27]"
       >
         <button
           type="button"
@@ -137,7 +137,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
           className="w-full flex justify-center py-1 cursor-pointer"
           aria-label="Cerrar notificaciones"
         >
-          <div className="w-10 h-1 bg-[#b6ccfd] rounded-full" />
+          <div className="w-10 h-1.5 bg-[#94a3b8]/45 rounded-full" />
         </button>
 
         <div className="flex items-center justify-between mt-2 mb-3">

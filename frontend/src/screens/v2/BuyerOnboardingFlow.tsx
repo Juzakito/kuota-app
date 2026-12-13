@@ -63,6 +63,18 @@ const STEP_NUM: Record<Step, number> = {
   U5: 8
 };
 
+const STEP_TITLE: Record<Step, string> = {
+  U1: 'Tu celular',
+  A4: 'Verificación',
+  U2: 'Tus datos',
+  U3: 'Preferencias',
+  LIMITS: 'Límites de gasto',
+  U4: 'WhatsApp',
+  PIN_CREATE: 'Tu PIN',
+  PIN_CONFIRM: 'Confirmar PIN',
+  U5: '¡Listo!'
+};
+
 export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
   onComplete,
   onBackToWelcome,
@@ -241,24 +253,24 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
   };
 
   return (
-    <div className="flex-1 flex flex-col bg-[#f9f9ff] text-[#151c27] overflow-y-auto">
+    <div className="flex-1 flex flex-col text-[#151c27] overflow-y-auto">
       {step !== 'U5' && (
-        <div className="px-4 pt-3 pb-2 bg-white border-b border-[#e7eefe] space-y-2">
-          <div className="flex items-center justify-between">
+        <div className="px-4 pt-3 pb-2.5 lg-header sticky top-0 z-20 space-y-2">
+          <div className="flex items-center justify-between gap-2">
             <button
               type="button"
               onClick={goBack}
-              className="inline-flex items-center gap-1 text-xs font-bold text-[#1a3bb0] py-1 cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full lg-pill text-xs font-extrabold text-[#1a3bb0] cursor-pointer"
             >
-              <ArrowLeft size={15} /> Atrás
+              <ArrowLeft size={14} /> Atrás
             </button>
-            <span className="text-[11px] font-bold text-[#4a5f7e]">
-              Quiero comprar · Paso {STEP_NUM[step]} de 7
+            <span className="text-[11px] font-extrabold text-[#0b2545] truncate">
+              Paso {STEP_NUM[step]} de 7 · {STEP_TITLE[step]}
             </span>
           </div>
-          <div className="h-1.5 w-full rounded-full bg-[#e7eefe] overflow-hidden">
+          <div className="h-1.5 w-full rounded-full bg-[#0b2545]/10 overflow-hidden">
             <div
-              className="h-full bg-[#1a3bb0] rounded-full transition-all duration-300"
+              className="h-full bg-gradient-to-r from-[#00248b] to-[#2a59ee] rounded-full transition-all duration-300"
               style={{ width: `${(STEP_NUM[step] / 7) * 100}%` }}
             />
           </div>
@@ -798,7 +810,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                     type="button"
                     disabled={busy}
                     onClick={() => handlePinDigit(d)}
-                    className="h-14 rounded-2xl bg-white border border-[#e1e8f8] text-lg font-black text-[#0b2545] active:scale-95 hover:bg-[#eff3ff] transition flex items-center justify-center cursor-pointer"
+                    className="h-14 rounded-[22px] lg-key text-lg font-black text-[#0b2545] active:scale-95 transition flex items-center justify-center cursor-pointer"
                   >
                     {d === 'del' ? <Delete size={20} className="text-[#4a5f7e]" /> : d}
                   </button>
@@ -830,9 +842,9 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
             <button
               type="button"
               onClick={onComplete}
-              className="w-full h-12 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-bold text-sm shadow-md cursor-pointer"
+              className="w-full h-12 rounded-full lg-btn-primary text-white font-black text-sm cursor-pointer"
             >
-              Empezar a comprar
+              Empezar a comprar y ver guía rápida
             </button>
           </div>
         )}
