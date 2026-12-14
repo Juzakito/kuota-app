@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-14 17:21 UTC  
+> **Generado:** 2026-12-14 18:21 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **330** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 316 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **331** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 317 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **60** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -20,7 +20,7 @@
 
 | Archivo | Rutas |
 | :--- | ---: |
-| `buyer.routes.ts` | 41 |
+| `buyer.routes.ts` | 42 |
 | `store.routes.ts` | 39 |
 | `internal.routes.ts` | 33 |
 | `merchant.routes.ts` | 25 |
@@ -115,7 +115,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/` |
 | `GET` | `/sandbox` |
 
-### `buyer.routes.ts` (41)
+### `buyer.routes.ts` (42)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -143,6 +143,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/network/stores/:slug` |
 | `GET` | `/agent/messages` |
 | `POST` | `/agent/messages` |
+| `POST` | `/agent/voice` |
 | `POST` | `/proposals/:id/choose` |
 | `GET` | `/orders` |
 | `POST` | `/orders/:id/confirm-delivery` |
