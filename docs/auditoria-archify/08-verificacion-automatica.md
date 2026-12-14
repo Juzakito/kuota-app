@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-14 18:21 UTC  
+> **Generado:** 2026-12-14 19:48 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,17 +10,17 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **331** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 317 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **339** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 325 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **60** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **61** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **17** / **2** | n/d | |
 
 ### Endpoints por archivo de rutas
 
 | Archivo | Rutas |
 | :--- | ---: |
-| `buyer.routes.ts` | 42 |
+| `buyer.routes.ts` | 43 |
 | `store.routes.ts` | 39 |
 | `internal.routes.ts` | 33 |
 | `merchant.routes.ts` | 25 |
@@ -29,21 +29,21 @@
 | `paymentLink.routes.ts` | 17 |
 | `onboarding.routes.ts` | 16 |
 | `mcpOAuth.routes.ts` | 14 |
+| `legal.routes.ts` | 13 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
-| `legal.routes.ts` | 9 |
 | `merchantErp.routes.ts` | 9 |
 | `fiadoExpenses.routes.ts` | 8 |
 | `seo.routes.ts` | 8 |
 | `reconciliation.routes.ts` | 7 |
 | `agentMetaSignup.routes.ts` | 6 |
+| `public.routes.ts` | 6 |
 | `webhook.routes.ts` | 6 |
 | `dev.routes.ts` | 5 |
-| `public.routes.ts` | 5 |
 | `storePage.routes.ts` | 5 |
 | `cashierPage.routes.ts` | 4 |
+| `payPage.routes.ts` | 4 |
 | `agenticLandingPage.routes.ts` | 3 |
-| `payPage.routes.ts` | 2 |
 | `studioPage.routes.ts` | 2 |
 | `opsPage.routes.ts` | 1 |
 | `providerPayments.routes.ts` | 1 |
@@ -115,7 +115,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/` |
 | `GET` | `/sandbox` |
 
-### `buyer.routes.ts` (42)
+### `buyer.routes.ts` (43)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -145,6 +145,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/agent/messages` |
 | `POST` | `/agent/voice` |
 | `POST` | `/proposals/:id/choose` |
+| `POST` | `/orders/direct` |
 | `GET` | `/orders` |
 | `POST` | `/orders/:id/confirm-delivery` |
 | `POST` | `/orders/:id/cancel` |
@@ -261,12 +262,16 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/ops/db-stats` |
 | `GET` | `/ops/errors` |
 
-### `legal.routes.ts` (9)
+### `legal.routes.ts` (13)
 
 | Método | Ruta |
 | :--- | :--- |
 | `GET` | `/legal/privacidad` |
+| `GET` | `/legal/transferencias-internacionales` |
+| `GET` | `/legal/rnpdp` |
 | `GET` | `/legal/terminos` |
+| `GET` | `/api/v1/legal/compliance-manifest` |
+| `POST` | `/api/v1/legal/consents` |
 | `GET` | `/libro-de-reclamaciones` |
 | `GET` | `/legal/libro-de-reclamaciones` |
 | `GET` | `/legal/reclamaciones` |
@@ -365,10 +370,12 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | :--- | :--- |
 | `GET` | `/` |
 
-### `payPage.routes.ts` (2)
+### `payPage.routes.ts` (4)
 
 | Método | Ruta |
 | :--- | :--- |
+| `GET` | `/order/:orderId/og.svg` |
+| `GET` | `/order/:orderId` |
 | `GET` | `/:code/og.svg` |
 | `GET` | `/:code` |
 
@@ -430,12 +437,13 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | :--- | :--- |
 | `POST` | `/session` |
 
-### `public.routes.ts` (5)
+### `public.routes.ts` (6)
 
 | Método | Ruta |
 | :--- | :--- |
 | `GET` | `/stats` |
 | `GET` | `/legal/documents` |
+| `GET` | `/orders/:orderId/pay-info` |
 | `GET` | `/avatar/:token` |
 | `GET` | `/product-media/:token` |
 | `GET` | `/faq` |
