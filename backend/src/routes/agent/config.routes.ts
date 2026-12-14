@@ -13,7 +13,6 @@ import {
   verifyMetaCloudCredentials,
   whatsappCloudEnabled
 } from '../../integrations/messaging.js';
-import { platformOpenWaEnabled, resolveOpenWaGateway } from '../../integrations/openwa.js';
 import { getEnrichedStoreCatalog } from '../../services/agenticCommerce.service.js';
 import {
   describeAiBrainStatus,
@@ -76,16 +75,9 @@ agentConfigRouter.get('/overview', async (req, res) => {
   const usedConvs = Number(monthlyConvs?.n || 0);
   const ownMeta = Boolean(cfg.meta_phone_number_id && cfg.meta_access_token_enc);
   const platformMeta = whatsappCloudEnabled();
-  const metaMode = ownMeta ? 'MERCHANT_META_CLOUD' : platformMeta ? 'PLATFORM_META_CLOUD' : 'SANDBOX';
+  const metaMode = ownMeta ? 'MERCHANT_META_CLOUD' : platformMeta ? 'PLATFORM_META_CLOUD' : 'DIRECT_LINK';
   const verifyTokenHint = process.env.WHATSAPP_VERIFY_TOKEN ? 'Configurado en servidor' : (config.isProd ? 'Pendiente configurar en servidor' : 'kuota_wa_verify');
-
-  const openWaGw = resolveOpenWaGateway(cfg);
-  const openWaLive = Boolean(openWaGw && cfg.openwa_session_id && cfg.openwa_status === 'ready');
-  const activeProvider: 'OPENWA' | 'META_WHATSAPP' | 'SANDBOX' = openWaLive
-    ? 'OPENWA'
-    : metaMode !== 'SANDBOX'
-      ? 'META_WHATSAPP'
-      : 'SANDBOX';
+  const activeProvider: 'META_WHATSAPP' | 'DIRECT_LINK' = metaMode !== 'DIRECT_LINK' ? 'META_WHATSAPP' : 'DIRECT_LINK';
 
   res.json({
     active: isActive,
@@ -101,23 +93,9 @@ agentConfigRouter.get('/overview', async (req, res) => {
       used_this_month: usedConvs,
       limit_reached: usedConvs >= plan.monthly_conversations
     },
-    openwa: {
-      gateway_configured: Boolean(openWaGw),
-      platform_gateway_configured: platformOpenWaEnabled(),
-      has_custom_gateway: Boolean(cfg.openwa_base_url && cfg.openwa_api_key_enc),
-      custom_base_url: cfg.openwa_base_url ?? null,
-      session_id: cfg.openwa_session_id ?? null,
-      session_name: cfg.openwa_session_name ?? null,
-      status: cfg.openwa_status ?? 'disconnected',
-      live: openWaLive,
-      phone: cfg.openwa_phone ?? null,
-      push_name: cfg.openwa_push_name ?? null,
-      connected_at: cfg.openwa_connected_at ?? null,
-      webhook_url: `${requestOrigin(req)}/api/v1/agent/webhook/openwa`
-    },
     meta_cloud: {
       mode: metaMode,
-      live: metaMode !== 'SANDBOX',
+      live: metaMode !== 'DIRECT_LINK',
       phone_number_id: cfg.meta_phone_number_id ?? (platformMeta ? process.env.WHATSAPP_PHONE_NUMBER_ID ?? null : null),
       waba_id: cfg.meta_waba_id ?? null,
       display_phone: cfg.meta_display_phone ?? cfg.whatsapp_phone ?? null,
@@ -128,8 +106,8 @@ agentConfigRouter.get('/overview', async (req, res) => {
       webhook_secret_configured: Boolean((process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim())
     },
     config: {
-      whatsapp_phone: cfg.openwa_phone ? `+${String(cfg.openwa_phone).replace(/^\+/, '')}` : (cfg.whatsapp_phone ?? merchant.phone ?? null),
-      whatsapp_connected: Boolean(cfg.whatsapp_connected || openWaLive || ownMeta),
+      whatsapp_phone: cfg.meta_display_phone ?? cfg.whatsapp_phone ?? merchant.phone ?? null,
+      whatsapp_connected: Boolean(cfg.whatsapp_connected || ownMeta),
       pairing_code: cfg.pairing_code ?? null,
       qr_payload: cfg.pairing_code ? `kuota-wa-link://${merchant.id}/${cfg.pairing_code}` : null,
       agent_name: cfg.agent_name,
@@ -211,11 +189,11 @@ agentConfigRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
     await db
       .prepare(
         `UPDATE agent_configs
-         SET wa_provider = 'OPENWA', meta_phone_number_id = NULL, meta_waba_id = NULL, meta_access_token_enc = NULL, meta_display_phone = NULL, meta_connected_at = NULL, updated_at = ?
+         SET wa_provider = 'META_CLOUD', meta_phone_number_id = NULL, meta_waba_id = NULL, meta_access_token_enc = NULL, meta_display_phone = NULL, meta_connected_at = NULL, updated_at = ?
          WHERE merchant_id = ?`
       )
       .run(nowIso(), merchant.id);
-    return res.json({ disconnected: true, mode: whatsappCloudEnabled() ? 'PLATFORM_META_CLOUD' : 'SANDBOX' });
+    return res.json({ disconnected: true, mode: whatsappCloudEnabled() ? 'PLATFORM_META_CLOUD' : 'DIRECT_LINK' });
   }
 
   const phoneNumberId = typeof b.phone_number_id === 'string' ? b.phone_number_id.replace(/\D/g, '').trim() : '';
@@ -300,7 +278,7 @@ agentConfigRouter.put('/meta-cloud', agentMsgLimiter, async (req, res) => {
   });
 });
 
-// G1-OPENWA y G1-TEST delegados a agentOpenWa.routes.ts (montado en agentRouter).
+// Conexión rápida WhatsApp, Meta Embedded Signup y /test-whatsapp delegados a agentMetaSignup.routes.ts.
 
 // G2 & G9 · Configura / edita tu agente (IA generativa, horarios Lima, filtro personales vs clientes)
 agentConfigRouter.put('/config', async (req, res) => {

@@ -275,6 +275,20 @@ function AppShell() {
     };
   }, []);
 
+  // Fluidez 60fps · Precarga silenciosa de las pestañas principales tras iniciar sesión
+  useEffect(() => {
+    if (currentScreen !== 'dashboard' && currentScreen !== 'buyer') return;
+    const timer = window.setTimeout(() => {
+      void import('./screens/dashboard/SalesScreen');
+      void import('./screens/dashboard/CobrosFlow');
+      void import('./screens/v2/AgentScreen');
+      void import('./screens/dashboard/ProfileScreen');
+      void import('./screens/v2/MyProductsScreen');
+      void import('./screens/v2/BuyerApp');
+    }, 650);
+    return () => window.clearTimeout(timer);
+  }, [currentScreen]);
+
   // V2-006 · Botón central "Cobrar": verifica formalidad → activación POS → integridad + PIN → K2 (o K1)
   const handleCenterCharge = useCallback(
     async (targetView: 'K1' | 'K2' = 'K2') => {
@@ -1062,17 +1076,18 @@ function AppShell() {
           {/* v3.9 · Manejo global de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión */}
           <AppUpdateOverlay />
 
-          {/* V6 · Banner in-app clickable de pago validado → abre directo V2 */}
+          {/* V6 · Banner in-app clickable de pago validado → abre directo detalle */}
           <AnimatePresence>
             {validatedBanner && (
               <m.div
-                initial={{ opacity: 0, y: -28, scale: 0.96 }}
+                data-floating-banner="1"
+                initial={{ opacity: 0, y: -20, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -24, scale: 0.96 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                className="absolute top-3 left-3 right-3 z-50"
+                exit={{ opacity: 0, y: -16, scale: 0.97 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute top-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] left-3 right-3 max-w-[400px] mx-auto z-50"
               >
-                <div className="rounded-[24px] lg-island text-white px-3.5 py-2.5 border-emerald-400/45 flex items-center justify-between gap-2">
+                <div className="rounded-[20px] bg-[#0B2545] text-[#FFFEFF] px-3.5 py-2.5 border border-emerald-400/45 shadow-[0_12px_28px_rgba(6,13,28,0.34)] flex items-center justify-between gap-2.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -1087,19 +1102,19 @@ function AppShell() {
                     className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
                   >
                     <span className="w-8 h-8 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-emerald-300 flex items-center justify-center shrink-0">
-                      <CheckCircle2 size={18} />
+                      <CheckCircle2 size={17} />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-black truncate">
+                      <p className="font-display text-xs font-semibold truncate">
                         {validatedBanner.source === 'YAPE'
                           ? 'Te yapearon'
                           : validatedBanner.source === 'PLIN'
                             ? 'Te plinearon'
                             : 'Abono bancario'}{' '}
-                        S/ {(validatedBanner.amountCents / 100).toFixed(2)} · Validado
+                        S/ {(validatedBanner.amountCents / 100).toFixed(2)}
                       </p>
-                      <p className="text-[10px] text-emerald-200 truncate">
-                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver el detalle
+                      <p className="text-[11px] text-emerald-200/95 truncate">
+                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver
                       </p>
                     </div>
                   </button>
@@ -1107,32 +1122,33 @@ function AppShell() {
                     type="button"
                     aria-label="Cerrar alerta"
                     onClick={() => setValidatedBanner(null)}
-                    className="p-1 rounded-full hover:bg-white/15 cursor-pointer"
+                    className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={15} />
+                    <X size={14} />
                   </button>
                 </div>
               </m.div>
             )}
           </AnimatePresence>
 
-          {/* Alerta emergente superior clickable para pedidos, agente WhatsApp, POS y pruebas */}
+          {/* Alerta emergente superior clickable para pedidos, agente WhatsApp y KuotaPay */}
           <AnimatePresence>
             {emergingBanner && !validatedBanner && (
               <m.div
-                initial={{ opacity: 0, y: -28, scale: 0.96 }}
+                data-floating-banner="1"
+                initial={{ opacity: 0, y: -20, scale: 0.97 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -24, scale: 0.96 }}
-                transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-                className="absolute top-3 left-3 right-3 z-[62]"
+                exit={{ opacity: 0, y: -16, scale: 0.97 }}
+                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute top-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] left-3 right-3 max-w-[400px] mx-auto z-[62]"
               >
                 <div
-                  className={`rounded-[24px] lg-island px-3.5 py-2.5 flex items-center justify-between gap-2 text-white ${
+                  className={`rounded-[20px] bg-[#0B2545] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-[#FFFEFF] border shadow-[0_12px_28px_rgba(6,13,28,0.34)] ${
                     emergingBanner.kind === 'payment'
                       ? 'border-emerald-300/45'
                       : emergingBanner.kind === 'warning'
                         ? 'border-amber-300/45'
-                        : 'border-blue-300/40'
+                        : 'border-[#AFC5F6]/35'
                   }`}
                 >
                   <button
@@ -1144,21 +1160,21 @@ function AppShell() {
                     }}
                     className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
                   >
-                    <span className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center shrink-0">
-                      <Bell size={16} />
+                    <span className="w-8 h-8 rounded-full bg-white/12 flex items-center justify-center shrink-0">
+                      <Bell size={15} />
                     </span>
                     <div className="min-w-0">
-                      <p className="text-xs font-black truncate">{emergingBanner.title}</p>
-                      <p className="text-[10.5px] text-white/90 line-clamp-2 leading-snug">{emergingBanner.body}</p>
+                      <p className="font-display text-xs font-semibold truncate">{emergingBanner.title}</p>
+                      <p className="text-[11px] text-white/85 line-clamp-2 leading-snug">{emergingBanner.body}</p>
                     </div>
                   </button>
                   <button
                     type="button"
                     aria-label="Cerrar notificación"
                     onClick={() => setEmergingBanner(null)}
-                    className="p-1 rounded-full hover:bg-white/15 cursor-pointer shrink-0"
+                    className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={15} />
+                    <X size={14} />
                   </button>
                 </div>
               </m.div>
@@ -1166,18 +1182,15 @@ function AppShell() {
           </AnimatePresence>
 
           {!locked && (
-            <AnimatePresence mode="wait">
-              <m.div
-                key={`${currentScreen}-${activeTab}`}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.1, ease: [0.16, 1, 0.3, 1] }}
-                className="flex-1 flex flex-col h-full"
-              >
-                <Suspense fallback={<ScreenFallback />}>{renderScreen()}</Suspense>
-              </m.div>
-            </AnimatePresence>
+            <m.div
+              key={`${currentScreen}-${activeTab}`}
+              initial={{ opacity: 0.85 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.11, ease: 'easeOut' }}
+              className="flex-1 flex flex-col h-full min-h-0"
+            >
+              <Suspense fallback={<ScreenFallback />}>{renderScreen()}</Suspense>
+            </m.div>
           )}
 
           {/* P11 · Centro de notificaciones */}

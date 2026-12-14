@@ -114,8 +114,7 @@ export interface AgentOverview {
   paused: boolean;
   status: 'INACTIVE' | 'ONLINE' | 'PAUSED';
   is_formal: boolean;
-  sandbox?: boolean;
-  active_provider?: 'OPENWA' | 'META_WHATSAPP' | 'SANDBOX';
+  active_provider?: 'META_WHATSAPP' | 'DIRECT_LINK';
   plan: {
     code: string;
     name: string;
@@ -123,22 +122,8 @@ export interface AgentOverview {
     used_this_month: number;
     limit_reached: boolean;
   };
-  openwa?: {
-    gateway_configured: boolean;
-    platform_gateway_configured: boolean;
-    has_custom_gateway: boolean;
-    custom_base_url: string | null;
-    session_id: string | null;
-    session_name: string | null;
-    status: string;
-    live: boolean;
-    phone: string | null;
-    push_name: string | null;
-    connected_at: string | null;
-    webhook_url: string;
-  };
   meta_cloud?: {
-    mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'SANDBOX';
+    mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'DIRECT_LINK';
     live: boolean;
     phone_number_id: string | null;
     waba_id: string | null;
@@ -423,60 +408,41 @@ export const v2Api = {
       method: 'PUT',
       body: JSON.stringify(data)
     }),
-  connectOpenWa: (data?: {
-    phone_number?: string;
-    custom_base_url?: string;
-    custom_api_key?: string;
-    request_pairing_code?: boolean;
-  }) =>
+  quickConnectWhatsApp: (whatsapp_phone?: string) =>
     apiRequest<{
       connected: boolean;
-      gateway_source: 'PLATFORM' | 'MERCHANT';
-      session_id: string;
-      session_name: string;
-      status: string;
-      qr_code: string | null;
-      pairing_code: string | null;
-      formatted_pairing_code: string | null;
-      phone: string | null;
-      push_name: string | null;
-      webhook_registered: boolean;
+      provider: 'META_CLOUD';
+      mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'DIRECT_LINK';
+      whatsapp_phone: string;
+      verification_code: string;
+      confirmation_sent: boolean;
+      whatsapp_verify_url: string;
+      embedded_signup_ready: boolean;
+      embedded_signup_url: string | null;
       webhook_url: string;
-    }>('/agent/openwa/connect', {
+      connected_at: string;
+    }>('/agent/whatsapp/quick-connect', {
       method: 'POST',
-      body: JSON.stringify(data ?? {})
+      body: JSON.stringify({ whatsapp_phone })
     }),
-  getOpenWaStatus: () =>
+  getWhatsAppStatus: () =>
     apiRequest<{
-      gateway_configured: boolean;
-      session_id: string | null;
-      status: string;
       connected: boolean;
-      qr_code: string | null;
-      phone: string | null;
-      push_name: string | null;
-      last_error: string | null;
-    }>('/agent/openwa/status'),
-  requestOpenWaPairingCode: (data: {
-    phone_number: string;
-    custom_base_url?: string;
-    custom_api_key?: string;
-  }) =>
-    apiRequest<{
-      already_connected: boolean;
-      session_id: string;
-      status: string;
-      phone: string;
-      pairing_code: string | null;
-      formatted_code: string | null;
-    }>('/agent/openwa/pairing-code', {
-      method: 'POST',
-      body: JSON.stringify(data)
-    }),
-  disconnectOpenWa: (clear_custom = false) =>
-    apiRequest<{ disconnected: boolean; status: string }>('/agent/openwa/disconnect', {
-      method: 'POST',
-      body: JSON.stringify({ clear_custom })
+      provider: 'META_CLOUD';
+      mode: 'MERCHANT_META_CLOUD' | 'PLATFORM_META_CLOUD' | 'DIRECT_LINK';
+      live: boolean;
+      whatsapp_phone: string | null;
+      phone_number_id: string | null;
+      waba_id: string | null;
+      has_own_business_api: boolean;
+      connected_at: string | null;
+      embedded_signup_ready: boolean;
+      embedded_signup_url: string | null;
+      webhook_url: string;
+    }>('/agent/whatsapp/status'),
+  disconnectWhatsApp: () =>
+    apiRequest<{ disconnected: boolean; connected: boolean; updated_at: string }>('/agent/whatsapp/disconnect', {
+      method: 'POST'
     }),
   testAgentWhatsApp: (to_phone?: string) =>
     apiRequest<{
@@ -492,11 +458,6 @@ export const v2Api = {
     }>('/agent/whatsapp/test', {
       method: 'POST',
       body: JSON.stringify({ to_phone })
-    }),
-  simulateAgentInbound: (data: { customer_name: string; customer_phone: string; text: string }) =>
-    apiRequest<{ sandbox: boolean; result: Record<string, any> }>('/agent/webhook/whatsapp/simulate', {
-      method: 'POST',
-      body: JSON.stringify(data)
     }),
   getMetaEmbeddedSignupConfig: () =>
     apiRequest<{
@@ -802,11 +763,7 @@ export const v2Api = {
     apiRequest<{ id: string; status: string; amount_cents: number; concept: string; reason: string; voided_at: string }>(
       `/merchants/me/sales/${encodeURIComponent(saleId)}/void`,
       { method: 'POST', body: JSON.stringify({ reason }) }
-    ),
-  recoverOpenWaSession: () =>
-    apiRequest<{ configured: boolean; healthy: boolean; status: string; recovered: boolean }>('/agent/openwa/recover', {
-      method: 'POST'
-    })
+    )
 };
 
 export interface SalesGoalProgress {

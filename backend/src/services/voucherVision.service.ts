@@ -1,4 +1,4 @@
-// Kuota v5.5 · Servicio de Visión IA Multimodal (OCR) y descarga segura de capturas de vouchers WhatsApp (Meta + OpenWA)
+// Kuota v5.5 · Servicio de Visión IA Multimodal (OCR) y descarga segura de capturas de vouchers WhatsApp (Meta Cloud API)
 // Extrae monto, canal (Yape/Plin/BCP/BBVA/Interbank/Scotiabank), nro. de operación, cód. de seguridad (3 dígitos) y pagador
 // desde screenshots reales, calcula SHA-256 binario anti-fraude y guarda miniatura segura en store_product_media.
 import { decryptSecret, sha256Hex } from '../security/crypto.js';
@@ -73,16 +73,8 @@ function resolveVisionProvider(cfg?: Record<string, any>): { provider: 'GEMINI' 
 function isAllowedRemoteMediaUrl(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false;
-    const host = u.hostname.toLowerCase();
-    // Bloquear rangos privados/loopback SSRF salvo host OpenWA explícitamente configurado
-    const openWaBase = String(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL || '').trim();
-    if (openWaBase) {
-      try {
-        if (new URL(openWaBase).hostname.toLowerCase() === host) return true;
-      } catch { /* ignorar */ }
-    }
     if (u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase();
     if (host === 'localhost' || host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') || host === '169.254.169.254' || host.endsWith('.internal')) {
       return false;
     }
@@ -108,15 +100,14 @@ async function fetchBufferWithTimeout(url: string, headers: Record<string, strin
   }
 }
 
-/** Obtiene los bytes reales y validados (JPEG/PNG/WebP) de una captura enviada por Meta, OpenWA o subida directa. */
+/** Obtiene los bytes reales y validados (JPEG/PNG/WebP) de una captura enviada por Meta Cloud API o subida directa. */
 export async function resolveVoucherImageBuffer(params: {
   media: IncomingVoucherMedia;
   metaAccessToken?: string | null;
-  openWaApiKey?: string | null;
 }): Promise<{ buffer: Buffer; mimeType: 'image/jpeg' | 'image/png' | 'image/webp' } | null> {
   const { media } = params;
 
-  // 1. Base64 directo (subida desde App/Studio, OpenWA inline media o simulador)
+  // 1. Base64 directo (subida desde App/Studio)
   if (typeof media.base64 === 'string' && media.base64.trim()) {
     const cleaned = media.base64.trim().replace(/^data:image\/[a-z0-9+.-]+;base64,/i, '').replace(/\s+/g, '');
     if (/^[A-Za-z0-9+/=]+$/.test(cleaned)) {
@@ -152,11 +143,9 @@ export async function resolveVoucherImageBuffer(params: {
     }
   }
 
-  // 3. Descarga desde OpenWA mediaUrl (protegido contra SSRF)
+  // 3. Descarga HTTPS pública segura (protegida contra SSRF)
   if (media.mediaUrl && isAllowedRemoteMediaUrl(media.mediaUrl)) {
-    const headers: Record<string, string> = {};
-    if (params.openWaApiKey) headers['X-Api-Key'] = params.openWaApiKey;
-    const buf = await fetchBufferWithTimeout(media.mediaUrl, headers);
+    const buf = await fetchBufferWithTimeout(media.mediaUrl, {});
     const mime = buf ? detectMimeFromMagic(buf) : null;
     if (buf && mime) return { buffer: buf, mimeType: mime };
   }
@@ -270,15 +259,13 @@ export async function analyzeVoucherScreenshot(params: {
   caption?: string;
   agentConfig?: Record<string, any>;
   metaAccessToken?: string | null;
-  openWaApiKey?: string | null;
 }): Promise<VoucherVisionResult> {
   const caption = String(params.caption || params.media.caption || '').trim();
   const parsedCaption = parseWhatsAppVoucherText(caption);
 
   const resolved = await resolveVoucherImageBuffer({
     media: params.media,
-    metaAccessToken: params.metaAccessToken,
-    openWaApiKey: params.openWaApiKey
+    metaAccessToken: params.metaAccessToken
   });
 
   const imageSha256 = resolved

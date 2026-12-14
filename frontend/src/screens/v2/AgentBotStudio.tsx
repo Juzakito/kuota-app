@@ -1,4 +1,4 @@
-// Estudio del Bot WhatsApp (IA Generativa, Horarios Lima, Escudo Personales vs. Clientes y Probador en vivo)
+// Estudio del Bot WhatsApp (IA Generativa, Horarios Lima y Escudo Personales vs. Clientes)
 import React, { useState } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
 import { v2Api, type AgentOverview } from '../../api/v2';
@@ -9,9 +9,7 @@ import {
   KeyRound,
   Lock,
   Moon,
-  Play,
   Plus,
-  Send,
   Shield,
   Sparkles,
   Sun,
@@ -19,7 +17,7 @@ import {
   X
 } from 'lucide-react';
 
-export type BotStudioTab = 'ai' | 'schedule' | 'filter' | 'test';
+export type BotStudioTab = 'ai' | 'schedule' | 'filter';
 
 interface AgentBotStudioProps {
   overview: AgentOverview;
@@ -46,13 +44,6 @@ const COOLDOWN_OPTIONS = [
   { min: 60, label: '1 hora' },
   { min: 120, label: '2 horas' },
   { min: 0, label: 'Manual' }
-];
-
-const TEST_PRESETS = [
-  { label: 'Chat personal', text: 'Hola hermano ya llegué a la casa, almorzamos?' },
-  { label: 'Ver catálogo', text: 'Hola, qué productos tienen y precios?' },
-  { label: 'Pedir 2 uds.', text: 'Quiero pedir 2 unidades por favor' },
-  { label: 'Delivery', text: 'Hacen delivery a Miraflores y cuánto cuesta?' }
 ];
 
 export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
@@ -103,13 +94,6 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
   const [newPhoneInput, setNewPhoneInput] = useState('');
   const [newKeywordInput, setNewKeywordInput] = useState('');
   const [cooldownMin, setCooldownMin] = useState<number>(overview.config.human_takeover_cooldown_min ?? 30);
-
-  // 4. Probador en vivo
-  const [testText, setTestText] = useState('');
-  const [testPhone, setTestPhone] = useState('912345678');
-  const [simAfterHours, setSimAfterHours] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [testResult, setTestResult] = useState<Awaited<ReturnType<typeof v2Api.testAgentBrain>> | null>(null);
 
   const engineLabel =
     overview.ai_brain?.active_engine === 'GEMINI'
@@ -189,52 +173,32 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
     setNewKeywordInput('');
   };
 
-  const runBrainTest = async (overrideText?: string) => {
-    const q = (overrideText ?? testText).trim();
-    if (!q) return;
-    if (overrideText) setTestText(overrideText);
-    setTesting(true);
-    try {
-      const r = await v2Api.testAgentBrain({
-        text: q,
-        customer_phone: testPhone,
-        simulate_after_hours: simAfterHours
-      });
-      setTestResult(r);
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos simular la respuesta.');
-    } finally {
-      setTesting(false);
-    }
-  };
-
   const nowEval = overview.schedule?.now_eval;
 
   return (
     <div className="space-y-3.5">
-      {/* Navegación limpia de 4 pestañas */}
-      <div className="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-[#eff3ff]">
+      {/* Navegación limpia de 3 pestañas */}
+      <div className="grid grid-cols-3 gap-1 p-1 rounded-full bg-[#D6E3FC]/70">
         {(
           [
             { id: 'ai', label: 'IA', icon: Brain },
             { id: 'schedule', label: 'Horarios', icon: Clock },
-            { id: 'filter', label: 'Escudo', icon: Shield },
-            { id: 'test', label: 'Probar', icon: Play }
+            { id: 'filter', label: 'Escudo', icon: Shield }
           ] as const
         ).map((t) => (
           <button
             key={t.id}
             type="button"
             onClick={() => setTab(t.id)}
-            className={`relative py-2 rounded-xl text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer transition-colors ${
-              tab === t.id ? 'text-white' : 'text-[#4a5f7e]'
+            className={`relative py-2 rounded-full text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer transition-colors ${
+              tab === t.id ? 'text-white' : 'text-[#4A5F7E]'
             }`}
           >
             {tab === t.id && (
               <m.span
                 layoutId="bot-studio-tab-pill"
                 transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
-                className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"
+                className="absolute inset-0 rounded-full bg-[#1A3BB0]"
               />
             )}
             <span className="relative z-10 inline-flex items-center gap-1">
@@ -547,7 +511,7 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
                 },
                 {
                   id: 'ALLOWLIST_ONLY',
-                  title: 'Solo números autorizados (pruebas)',
+                  title: 'Solo lista autorizada',
                   badge: null,
                   desc: 'El bot solo responderá a la lista que agregues abajo.'
                 }
@@ -678,120 +642,25 @@ export const AgentBotStudio: React.FC<AgentBotStudioProps> = ({
         </div>
       )}
 
-      {/* ── TAB 4: PROBADOR EN VIVO DEL CEREBRO IA ─────────────────────── */}
-      {tab === 'test' && (
-        <div className="space-y-3 bg-white p-4 rounded-3xl border border-[#e1e8f8]">
-          <div className="flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-xs font-black text-[#0b2545]">Probador seguro en vivo</h2>
-              <p className="text-[10px] text-[#4a5f7e]">Prueba respuestas, filtro y horario sin enviar WhatsApp real.</p>
-            </div>
-            <label className="flex items-center gap-1.5 text-[10px] font-black text-[#1a3bb0] cursor-pointer shrink-0">
-              <input
-                type="checkbox"
-                checked={simAfterHours}
-                onChange={(e) => setSimAfterHours(e.target.checked)}
-                className="accent-[#1a3bb0]"
-              />
-              Fuera de hora
-            </label>
-          </div>
-
-          <div className="flex flex-wrap gap-1.5">
-            {TEST_PRESETS.map((p) => (
-              <button
-                key={p.label}
-                type="button"
-                disabled={testing}
-                onClick={() => void runBrainTest(p.text)}
-                className="px-2.5 py-1 rounded-full bg-[#eff3ff] text-[#00248b] text-[10px] font-black cursor-pointer"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid grid-cols-3 gap-1.5">
-            <input
-              type="tel"
-              maxLength={9}
-              value={testPhone}
-              onChange={(e) => setTestPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
-              placeholder="Cel. prueba"
-              className="px-2.5 py-2 rounded-xl border border-[#d3dcf2] font-mono text-[11px] font-bold"
-            />
-            <input
-              value={testText}
-              onChange={(e) => setTestText(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  void runBrainTest();
-                }
-              }}
-              placeholder="Escribe como un cliente…"
-              className="col-span-2 px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs"
-            />
-          </div>
-
-          <button
-            type="button"
-            disabled={testing || !testText.trim()}
-            onClick={() => void runBrainTest()}
-            className="w-full py-2.5 rounded-2xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <Send size={13} /> {testing ? 'Analizando…' : 'Probar respuesta del bot'}
-          </button>
-
-          {testResult && (
-            <div className={`p-3 rounded-2xl border space-y-2 ${testResult.would_reply ? 'bg-emerald-50/60 border-emerald-200' : 'bg-amber-50 border-amber-200'}`}>
-              <div className="flex items-center justify-between gap-2 text-[10px] font-black">
-                <span className={testResult.would_reply ? 'text-emerald-800' : 'text-amber-900'}>
-                  {testResult.would_reply ? '✓ El bot respondería' : '🛡️ Silenciado (no molestaría)'}
-                </span>
-                <span className="px-2 py-0.5 rounded-full bg-white text-[#00248b] border border-[#d3dcf2]">
-                  {testResult.engine} · {testResult.intent}
-                </span>
-              </div>
-              {testResult.reply ? (
-                <div className="p-3 rounded-2xl bg-[#1a3bb0] text-white text-xs whitespace-pre-line">
-                  {testResult.reply}
-                </div>
-              ) : (
-                <p className="text-[11px] text-amber-900 font-semibold">{testResult.note || testResult.reason}</p>
-              )}
-              {testResult.matched_product && (
-                <p className="text-[10px] font-bold text-[#0b2545]">
-                  Producto detectado: <strong>{testResult.matched_product}</strong> (x{testResult.qty || 1})
-                  {testResult.would_create_order ? ' · Crearía pedido automático' : ''}
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
       {/* Acciones guardar / desconectar */}
-      {tab !== 'test' && (
-        <div className="space-y-2">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSaveAll(false)}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-xs shadow-md cursor-pointer disabled:opacity-60"
-          >
-            {saving ? 'Guardando…' : 'Guardar configuración del bot'}
-          </button>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onDisconnectWhatsApp}
-            className="w-full py-2.5 rounded-xl bg-red-50 text-red-700 font-bold text-xs cursor-pointer"
-          >
-            Desconectar WhatsApp
-          </button>
-        </div>
-      )}
+      <div className="space-y-2">
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void handleSaveAll(false)}
+          className="w-full py-3.5 rounded-full lg-btn-primary text-white font-display font-semibold text-sm cursor-pointer disabled:opacity-60"
+        >
+          {saving ? 'Guardando…' : 'Guardar configuración'}
+        </button>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onDisconnectWhatsApp}
+          className="w-full py-2.5 rounded-full bg-red-50 text-red-700 font-display font-semibold text-xs cursor-pointer"
+        >
+          Desconectar WhatsApp
+        </button>
+      </div>
     </div>
   );
 };

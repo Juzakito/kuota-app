@@ -1,4 +1,4 @@
-// Helpers compartidos de mensajería y configuración del Agente WhatsApp (OpenWA + Meta Cloud API).
+// Helpers compartidos de mensajería y configuración del Agente WhatsApp (Meta WhatsApp Cloud API oficial).
 import type { Request } from 'express';
 import { db } from '../db/database.js';
 import { decryptSecret } from '../security/crypto.js';
@@ -11,13 +11,6 @@ import {
   type MetaCloudCredentials,
   type WhatsAppReplyButton
 } from '../integrations/messaging.js';
-import {
-  formatButtonsAsOpenWaText,
-  openWaSendImage,
-  openWaSendText,
-  resolveOpenWaGateway,
-  type OpenWaGatewayConfig
-} from '../integrations/openwa.js';
 
 export const cleanPhone = (v: unknown) => String(v ?? '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '');
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -35,27 +28,16 @@ export function merchantMetaCreds(cfg: Record<string, any> | undefined): MetaClo
   return { phoneNumberId: String(cfg.meta_phone_number_id), accessToken: tok };
 }
 
-export function merchantOpenWaReady(cfg: Record<string, any> | undefined): { gw: OpenWaGatewayConfig; sessionId: string } | null {
-  if (!cfg?.openwa_session_id || cfg?.openwa_status !== 'ready') return null;
-  const gw = resolveOpenWaGateway(cfg);
-  if (!gw) return null;
-  return { gw, sessionId: String(cfg.openwa_session_id) };
-}
-
-/** Envía un texto WhatsApp por el canal activo del comercio: OpenWA (si está vinculado) → Meta Cloud API → Sandbox. */
+/** Envía un texto WhatsApp vía Meta WhatsApp Cloud API (credenciales del comercio o plataforma). */
 export async function sendMerchantWhatsAppText(
   cfg: Record<string, any> | undefined,
   toPhone: string,
   text: string
 ): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendText(owa.gw, owa.sessionId, toPhone, text);
-  }
   return sendWhatsAppText(toPhone, text, merchantMetaCreds(cfg));
 }
 
-/** Envía opciones interactivas: menú numerado vía OpenWA o botones nativos vía Meta Cloud API. */
+/** Envía botones interactivos nativos vía Meta WhatsApp Cloud API. */
 export async function sendMerchantWhatsAppInteractive(
   cfg: Record<string, any> | undefined,
   toPhone: string,
@@ -63,24 +45,16 @@ export async function sendMerchantWhatsAppInteractive(
   buttons: WhatsAppReplyButton[],
   footer?: string
 ): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendText(owa.gw, owa.sessionId, toPhone, formatButtonsAsOpenWaText(body, buttons, footer));
-  }
   return sendWhatsAppInteractiveButtons(toPhone, body, buttons, footer, merchantMetaCreds(cfg));
 }
 
-/** Envía una imagen de producto por el canal activo del comercio (OpenWA o Meta Cloud API). */
+/** Envía una imagen de producto con pie de foto vía Meta WhatsApp Cloud API. */
 export async function sendMerchantWhatsAppImage(
   cfg: Record<string, any> | undefined,
   toPhone: string,
   imageUrl: string,
   caption: string
 ): Promise<MessagingResult> {
-  const owa = merchantOpenWaReady(cfg);
-  if (owa && (cfg?.wa_provider !== 'META_CLOUD' || !merchantMetaCreds(cfg))) {
-    return openWaSendImage(owa.gw, owa.sessionId, toPhone, imageUrl, caption);
-  }
   return sendWhatsAppImage(toPhone, imageUrl, caption, merchantMetaCreds(cfg));
 }
 
@@ -93,8 +67,8 @@ export async function ensureAgentConfig(merchantId: string) {
     const plan = agentPlanOf(sub?.plan_code);
     await db
       .prepare(
-        `INSERT INTO agent_configs (merchant_id, active, paused, plan_code, monthly_conversation_limit)
-         VALUES (?, ?, FALSE, ?, ?) ON CONFLICT (merchant_id) DO NOTHING`
+        `INSERT INTO agent_configs (merchant_id, active, paused, wa_provider, plan_code, monthly_conversation_limit)
+         VALUES (?, ?, FALSE, 'META_CLOUD', ?, ?) ON CONFLICT (merchant_id) DO NOTHING`
       )
       .run(merchantId, !!sub, plan.id, plan.monthly_conversations);
     cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(merchantId)) as Record<string, any>;

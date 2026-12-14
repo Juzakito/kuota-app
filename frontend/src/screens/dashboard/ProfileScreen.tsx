@@ -18,7 +18,6 @@ import {
   ExternalLink,
   FileText,
   Fingerprint,
-  FlaskConical,
   Gauge,
   KeyRound,
   Landmark,
@@ -48,7 +47,6 @@ import { supportDisplay, whatsappLink } from '../../config/support';
 import { readSwr, writeSwr } from '../../lib/swrCache';
 import { KuotaBiometric } from '../../plugins/kuotaBiometric';
 import { KuotaNotifications } from '../../plugins/kuotaNotifications';
-import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
 import {
   isHeadsUpEnabled,
   isNotificationSoundEnabled
@@ -894,23 +892,13 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
               </div>
             )}
 
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveModal('modal-validator-tester')}
-                className="py-2.5 px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-xs font-semibold text-[#0B2545] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
-              >
-                <FlaskConical size={14} className="text-[#1A3BB0]" /> Probar
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void openBatteryGuideSettings()}
-                className="py-2.5 px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-xs font-semibold text-[#0B2545] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
-              >
-                <BatteryCharging size={14} className="text-[#1A3BB0]" /> Batería
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => void openBatteryGuideSettings()}
+              className="w-full py-2.5 px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-xs font-semibold text-[#0B2545] flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+            >
+              <BatteryCharging size={14} className="text-[#1A3BB0]" /> Optimizar batería en segundo plano
+            </button>
           </div>
 
           <div className="divide-y divide-[#AFC5F6]/35">
@@ -1414,9 +1402,6 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
                   showToast={showToast}
                 />
               )}
-
-              {/* Probador inteligente del detector Yape/Plin (Recibido vs. Pago saliente) */}
-              {activeModal === 'modal-validator-tester' && <ValidatorTesterContent onClose={closeModal} />}
 
               {/* Verificación de identidad KYC (DNI + RENIEC + Didit) */}
               {activeModal === 'modal-kyc' && (

@@ -89,7 +89,7 @@ const saleChannelLabel = (source: string) => {
 const boletaStatusLabel = (status: string) => {
   switch (String(status || '').toUpperCase()) {
     case 'SIMULADA_SANDBOX':
-      return 'Emitida (prueba)';
+      return 'Emitida';
     case 'EMITIDA':
     case 'ACCEPTED':
       return 'Aceptada SUNAT';

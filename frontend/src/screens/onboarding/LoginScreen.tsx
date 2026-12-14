@@ -8,12 +8,11 @@ import { deviceId } from '../../api/payments';
 import { biometricSigningAvailable, getBiometricLinkedMerchantId, loginWithBiometric } from '../../services/biometricPin';
 import { buildPlayIntegrityHeaders } from '../../services/playIntegrity';
 import { Capacitor } from '@capacitor/core';
+import { YapePinPad } from '../../components/YapePinPad';
 import {
   ArrowLeft,
   ArrowRight,
-  Delete,
   Fingerprint,
-  Lock,
   Phone,
   AlertCircle,
   CheckCircle2,
@@ -31,13 +30,6 @@ interface LoginScreenProps {
 }
 
 type LoginStep = 'phone' | 'pin' | 'recovery_dni' | 'recovery_otp' | 'recovery_didit' | 'recovery_pin';
-
-const DIGITS = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-  ['', '0', 'del'],
-];
 
 export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) => {
   const [step, setStep] = useState<LoginStep>('phone');
@@ -372,6 +364,55 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
     }
   };
 
+  if (step === 'pin') {
+    return (
+      <YapePinPad
+        title="Ingresa tu PIN"
+        subtitle={phone ? `+51 ${phone}` : 'Tu clave de 6 dígitos'}
+        pinLength={pin.length}
+        shakeKey={shake}
+        busy={loading}
+        locked={pinLocked}
+        error={error}
+        hint={pinLocked ? 'PIN bloqueado por 5 min' : attemptsLeft <= 2 ? `Te quedan ${attemptsLeft} intentos` : null}
+        onDigit={(d) => handleDigit(d)}
+        onDelete={() => handleDigit('del')}
+        biometricAvailable={bioReady}
+        onBiometric={() => void handleBiometricLogin()}
+        onBack={handleBack}
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              setError(null);
+              setPin([]);
+              setStep('recovery_dni');
+            }}
+            className="text-xs font-semibold text-[#1A3BB0] py-1.5 px-3 rounded-full active:scale-95 transition cursor-pointer"
+          >
+            ¿Olvidaste tu PIN?
+          </button>
+        }
+      />
+    );
+  }
+
+  if (step === 'recovery_pin') {
+    return (
+      <YapePinPad
+        title="Elige tu nuevo PIN"
+        subtitle="6 dígitos fáciles de recordar"
+        pinLength={recoveryPin.length}
+        shakeKey={shake}
+        busy={loading}
+        error={error}
+        onDigit={(d) => handleRecoveryDigit(d)}
+        onDelete={() => handleRecoveryDigit('del')}
+        onBack={handleBack}
+      />
+    );
+  }
+
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
       {/* Header Apple Liquid Glass */}
@@ -514,118 +555,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
             </m.div>
           )}
 
-          {/* Step: PIN */}
-          {step === 'pin' && (
-            <m.div
-              key="pin-step"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              className="flex flex-col flex-1 justify-between"
-            >
-              <div className="space-y-6 pt-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="w-12 h-12 rounded-2xl bg-[#eff3ff] flex items-center justify-center mb-3">
-                      <Lock size={22} className="text-[#1a3bb0]" />
-                    </div>
-                    <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">
-                      Ingresa tu PIN
-                    </h1>
-                    <p className="text-xs text-[#4a5f7e] mt-1">
-                      El PIN de 6 dígitos que configuraste al registrarte.
-                    </p>
-                  </div>
-                  <span
-                    className={`mt-1 px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
-                      pinLocked
-                        ? 'bg-red-100 text-red-700'
-                        : attemptsLeft <= 2
-                          ? 'bg-amber-100 text-amber-900'
-                          : 'bg-white border border-[#d3dcf2] text-[#1a3bb0]'
-                    }`}
-                  >
-                    {pinLocked ? 'Bloqueado 5 min' : `${attemptsLeft}/5 intentos`}
-                  </span>
-                </div>
-
-                <m.div
-                  animate={shake ? { x: [-8, 8, -6, 6, -4, 4, 0] } : { x: 0 }}
-                  transition={{ duration: 0.4 }}
-                  className="flex items-center justify-center gap-3"
-                >
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
-                        i < pin.length
-                          ? 'bg-[#1a3bb0] border-[#1a3bb0] scale-110'
-                          : 'bg-transparent border-[#c5c5d6]'
-                      }`}
-                    />
-                  ))}
-                </m.div>
-
-                <AnimatePresence>
-                  {error && (
-                    <m.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5"
-                    >
-                      <AlertCircle size={15} className="shrink-0" />
-                      <span>{error}</span>
-                    </m.div>
-                  )}
-                  {loading && !error && (
-                    <m.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="flex items-center justify-center gap-2 text-xs text-[#1a3bb0] font-bold"
-                    >
-                      <CheckCircle2 size={15} className="animate-pulse" />
-                      <span>Verificando...</span>
-                    </m.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <div className="space-y-2.5">
-                {DIGITS.map((row, ri) => (
-                  <div key={ri} className="grid grid-cols-3 gap-2.5">
-                    {row.map((d, di) => {
-                      if (d === '') return <div key={di} />;
-                      return (
-                        <m.button
-                          key={di}
-                          type="button"
-                          whileTap={{ scale: 0.92 }}
-                          disabled={loading}
-                          onClick={() => handleDigit(d)}
-                          className={`h-[clamp(44px,6.8dvh,56px)] rounded-[20px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-                            d === 'del'
-                              ? 'lg-pill text-[#4a5f7e]'
-                              : 'lg-key text-[#0b2545]'
-                          }`}
-                        >
-                          {d === 'del' ? <Delete size={20} /> : d}
-                        </m.button>
-                      );
-                    })}
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  onClick={() => { setError(null); setPin([]); setStep('recovery_dni'); }}
-                  className="w-full text-center text-xs text-[#1a3bb0] font-bold py-2 cursor-pointer"
-                >
-                  ¿Olvidé mi PIN?
-                </button>
-              </div>
-            </m.div>
-          )}
-
           {/* Step: Recovery — ingresar DNI */}
           {step === 'recovery_dni' && (
             <m.div
@@ -739,7 +668,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
 
                 {otpDevHint && (
                   <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-xs text-[#00248b]">
-                    Código sandbox: <strong className="font-mono text-sm">{otpDevHint}</strong>
+                    Código temporal: <strong className="font-mono text-sm">{otpDevHint}</strong>
                   </div>
                 )}
 
@@ -841,98 +770,6 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 >
                   Abrir verificación de nuevo
                 </button>
-              </div>
-            </m.div>
-          )}
-
-          {/* Step: Recovery — nuevo PIN */}
-          {step === 'recovery_pin' && (
-            <m.div
-              key="recovery-pin-step"
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 20 }}
-              className="flex flex-col flex-1 justify-between"
-            >
-              <div className="space-y-6 pt-3">
-                <div>
-                  <div className="w-12 h-12 rounded-2xl bg-[#eff3ff] flex items-center justify-center mb-3">
-                    <KeyRound size={22} className="text-[#1a3bb0]" />
-                  </div>
-                  <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">
-                    Elige un nuevo PIN
-                  </h1>
-                  <p className="text-xs text-[#4a5f7e] mt-1">
-                    Escoge 6 dígitos que recordarás fácilmente.
-                  </p>
-                </div>
-
-                <m.div
-                  animate={shake ? { x: [-8, 8, -6, 6, -4, 4, 0] } : { x: 0 }}
-                  transition={{ duration: 0.4 }}
-                  className="flex items-center justify-center gap-3"
-                >
-                  {Array.from({ length: 6 }).map((_, i) => (
-                    <div
-                      key={i}
-                      className={`w-4 h-4 rounded-full border-2 transition-all duration-150 ${
-                        i < recoveryPin.length
-                          ? 'bg-[#1a3bb0] border-[#1a3bb0] scale-110'
-                          : 'bg-transparent border-[#c5c5d6]'
-                      }`}
-                    />
-                  ))}
-                </m.div>
-
-                <AnimatePresence>
-                  {error && (
-                    <m.div
-                      initial={{ opacity: 0, y: -4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5"
-                    >
-                      <AlertCircle size={15} className="shrink-0" />
-                      <span>{error}</span>
-                    </m.div>
-                  )}
-                  {loading && !error && (
-                    <m.div
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      className="flex items-center justify-center gap-2 text-xs text-[#1a3bb0] font-bold"
-                    >
-                      <CheckCircle2 size={15} className="animate-pulse" />
-                      <span>Restableciendo PIN...</span>
-                    </m.div>
-                  )}
-                </AnimatePresence>
-              </div>
-
-              <div className="space-y-2.5">
-                {DIGITS.map((row, ri) => (
-                  <div key={ri} className="grid grid-cols-3 gap-2.5">
-                    {row.map((d, di) => {
-                      if (d === '') return <div key={di} />;
-                      return (
-                        <m.button
-                          key={di}
-                          type="button"
-                          whileTap={{ scale: 0.92 }}
-                          disabled={loading}
-                          onClick={() => handleRecoveryDigit(d)}
-                          className={`h-[clamp(44px,6.8dvh,56px)] rounded-[20px] font-black text-lg transition flex items-center justify-center cursor-pointer disabled:opacity-50 ${
-                            d === 'del'
-                              ? 'lg-pill text-[#4a5f7e]'
-                              : 'lg-key text-[#0b2545]'
-                          }`}
-                        >
-                          {d === 'del' ? <Delete size={20} /> : d}
-                        </m.button>
-                      );
-                    })}
-                  </div>
-                ))}
               </div>
             </m.div>
           )}

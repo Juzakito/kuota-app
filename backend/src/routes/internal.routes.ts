@@ -528,7 +528,7 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   const playIntegrityReady = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON);
   const piMode = playIntegrityMode();
   const sunatOseReady = Boolean(process.env.NUBEFACT_API_URL && process.env.NUBEFACT_API_TOKEN);
-  const openwaReady = Boolean(process.env.OPENWA_BASE_URL && process.env.OPENWA_API_KEY);
+  const waCloudReady = whatsappCloudEnabled();
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
   const paymentsDbIsolated = Boolean(process.env.PAYMENTS_DATABASE_URL);
   const dualControlEnabled = Boolean(process.env.KUOTA_ADMIN_SECOND_TOKEN || process.env.KUOTA_REQUIRE_DUAL_CONTROL === '1');
@@ -670,11 +670,13 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
       detail: sunatOseReady ? 'Token OSE/SUNAT configurado.' : 'Opcional en beta: configura NUBEFACT_TOKEN o KUOTA_OSE_TOKEN para emitir boletas reales.'
     },
     {
-      id: 'openwa_gateway',
-      label: 'Gateway WhatsApp (OpenWA) conectado',
-      ok: openwaReady,
+      id: 'whatsapp_cloud_api',
+      label: 'WhatsApp Business Cloud API (Meta) conectado',
+      ok: waCloudReady,
       required: false,
-      detail: openwaReady ? 'OPENWA_GATEWAY_URL configurado para el Agente IA.' : 'Configura OPENWA_GATEWAY_URL para ventas por WhatsApp.'
+      detail: waCloudReady
+        ? 'Meta WhatsApp Cloud API activo en backend para el Agente IA.'
+        : 'Configura WHATSAPP_PHONE_NUMBER_ID y WHATSAPP_ACCESS_TOKEN (o META_APP_ID + META_EMBEDDED_SIGNUP_CONFIG_ID).'
     },
     {
       id: 'ops_alerts_webhook',

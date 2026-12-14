@@ -767,7 +767,7 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               {!activeCredit && (
                 <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
                   <div className="flex items-center justify-between">
-                    <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Simular y comprar</h2>
+                    <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Calcular y comprar</h2>
                     <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">Bajo tope BCRP</span>
                   </div>
                   <div>

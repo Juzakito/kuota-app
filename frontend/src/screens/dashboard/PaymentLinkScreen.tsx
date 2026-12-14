@@ -1,8 +1,7 @@
 // K3–K5 · Monto y productos de Mi catálogo (V5), QR/código 360pay (K4), recordatorios WhatsApp y Pago recibido (K5).
 import React, { useState, useEffect, useRef } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
-import { api, ApiError } from '../../api/client';
-import { v2Api } from '../../api/v2';
+import { api } from '../../api/client';
 import { profilesApi } from '../../api/profiles';
 import { isCancelled, newIdempotencyKey, paymentsApi, type PaymentLink } from '../../api/payments';
 import { dispatchEmergingAlert } from '../../services/notificationAlerts';
@@ -86,19 +85,16 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
   const [link, setLink] = useState<PaymentLink | null>(null);
   const [expiredLink, setExpiredLink] = useState<PaymentLink | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
-  const [paying, setPaying] = useState<boolean>(false);
   const [schedulingRem, setSchedulingRem] = useState<boolean>(false);
   const [remindersScheduled, setRemindersScheduled] = useState<boolean>(false);
   const [paymentSuccess, setPaymentSuccess] = useState<boolean>(false);
   const [buyerName, setBuyerName] = useState<string>(contact?.name ?? '');
   const [buyerPhone, setBuyerPhone] = useState<string>(contact?.phone ?? '');
   const [businessName, setBusinessName] = useState<string | null>(null);
-  const [isSandbox, setIsSandbox] = useState<boolean>(false);
   const pendingKey = useRef<{ fingerprint: string; key: string } | null>(null);
 
   useEffect(() => {
     profilesApi.access().then((a) => setBusinessName(a.business_name)).catch(() => {});
-    v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
     api
       .getProducts()
       .then((res: any) => {
@@ -287,24 +283,6 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
       setLink(null);
     } catch (err) {
       reportError(err, 'No pudimos cancelar el link.');
-    }
-  };
-
-  const handleSimulateClientPay = async () => {
-    if (!link?.code) return;
-    setPaying(true);
-    try {
-      const r = await paymentsApi.sandboxPay(link.code, 'YAPE');
-      if (r.webhook.status === 'PROCESSED') setPaymentSuccess(true);
-      else toast.error(`El pago fue rechazado (${r.webhook.reason ?? 'sin detalle'}).`);
-    } catch (err) {
-      if (err instanceof ApiError && err.code === 'LINK_ALREADY_PAID') {
-        setPaymentSuccess(true);
-        return;
-      }
-      reportError(err, 'Error al procesar el pago simulado.');
-    } finally {
-      setPaying(false);
     }
   };
 
@@ -685,25 +663,6 @@ export const PaymentLinkScreen: React.FC<PaymentLinkScreenProps> = ({
               </button>
             )}
           </div>
-
-          {isSandbox && (
-            <div className="pt-1 border-t border-dashed border-[#d3dcf2] space-y-1.5">
-              <div className="flex items-center justify-center">
-                <span className="px-2 py-0.5 rounded-full bg-purple-100 text-purple-800 text-[9px] font-black uppercase tracking-wider">
-                  Simulado · sandbox
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => void handleSimulateClientPay()}
-                disabled={paying}
-                className="w-full py-2.5 bg-gradient-to-r from-purple-600 to-indigo-600 text-white rounded-full text-xs font-bold shadow-md hover:opacity-95 flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
-              >
-                <img src="/brand/yape-official.png" alt="" className="w-4 h-4 rounded-md object-cover inline" />
-                <span>{paying ? 'Procesando pago sandbox…' : 'Simular pago del cliente (sandbox)'}</span>
-              </button>
-            </div>
-          )}
 
           <div className="flex items-center justify-between pt-1">
             <button

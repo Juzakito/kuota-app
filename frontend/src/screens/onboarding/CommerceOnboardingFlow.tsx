@@ -516,7 +516,7 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
             </div>
             {devOtpHint && (
               <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between">
-                <span>Código de prueba (sandbox): <strong className="font-mono">{devOtpHint}</strong></span>
+                <span>Código de verificación: <strong className="font-mono">{devOtpHint}</strong></span>
                 <button type="button" onClick={() => setOtpCode(devOtpHint)} className="text-[#1a3bb0] font-bold underline cursor-pointer">Usar</button>
               </div>
             )}

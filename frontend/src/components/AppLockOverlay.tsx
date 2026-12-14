@@ -1,5 +1,5 @@
 import React from 'react';
-import { Fingerprint, KeyRound, Lock, ShieldCheck } from 'lucide-react';
+import { Fingerprint, KeyRound, Lock } from 'lucide-react';
 
 interface AppLockOverlayProps {
   open: boolean;
@@ -10,8 +10,7 @@ interface AppLockOverlayProps {
 }
 
 /**
- * Kuota · Pantalla de bloqueo por inactividad con estética Apple Liquid Glass.
- * Conectada al motor biométrico EC P-256 + PIN de 6 dígitos y FLAG_SECURE en App.tsx.
+ * Kuota · Pantalla de bloqueo por inactividad (encuadre limpio estilo Yape + DESIGN.md).
  */
 export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
   open,
@@ -27,62 +26,57 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Kuota bloqueada"
-      className="fixed inset-0 z-[60] flex flex-col items-center justify-center text-white px-6 text-center overflow-hidden"
-      style={{
-        background:
-          'radial-gradient(80% 50% at 15% 10%, rgba(59,130,246,0.38) 0%, transparent 60%), radial-gradient(70% 45% at 88% 88%, rgba(16,185,129,0.24) 0%, transparent 60%), linear-gradient(165deg, #040d28 0%, #001f7a 52%, #0a1f5e 100%)'
-      }}
+      className="fixed inset-0 z-[60] flex flex-col items-center justify-between bg-[#0B2545] text-[#FFFEFF] px-6 pt-[max(44px,calc(env(safe-area-inset-top)+24px))] pb-[max(28px,env(safe-area-inset-bottom))] text-center"
     >
-      <div className="w-full max-w-xs rounded-[32px] bg-white/10 backdrop-blur-2xl border border-white/22 shadow-[inset_0_1px_0_rgba(255,255,255,0.34),0_24px_60px_rgba(0,0,0,0.45)] p-6 flex flex-col items-center">
-        <div className="relative mb-5">
-          <div className="p-1.5 rounded-[26px] bg-white/15 border border-white/25 shadow-lg">
+      <div className="flex flex-col items-center gap-4 my-auto">
+        <div className="relative">
+          <div className="w-20 h-20 rounded-full bg-white/12 border border-[#AFC5F6]/30 flex items-center justify-center p-2.5">
             <img
               src="/brand/LogoKuota_.png"
               alt="Kuota"
-              className="w-18 h-18 rounded-[20px] object-contain"
+              className="w-full h-full object-contain rounded-full"
             />
           </div>
-          <span className="absolute -bottom-1.5 -right-1.5 w-8 h-8 rounded-full bg-white text-[#00248b] flex items-center justify-center shadow-lg ring-2 ring-white/40">
-            <Lock size={14} strokeWidth={2.5} />
+          <span className="absolute -bottom-1 -right-1 w-8 h-8 rounded-full bg-[#1A3BB0] text-[#FFFEFF] flex items-center justify-center ring-2 ring-[#0B2545]">
+            <Lock size={14} strokeWidth={2.3} />
           </span>
         </div>
 
-        <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-400/18 border border-emerald-300/30 text-[10px] font-black uppercase tracking-wider text-emerald-200 mb-2">
-          <ShieldCheck size={12} /> Protección activa
-        </span>
-        <h1 className="text-2xl font-black tracking-tight">Kuota bloqueada</h1>
-        <p className="text-xs text-blue-100/85 mt-1.5 leading-relaxed">
-          Valida tu identidad para continuar protegiendo tus ventas, cobros y sesiones.
-        </p>
-
-        <div className="mt-6 w-full space-y-2.5">
-          <button
-            type="button"
-            onClick={onUnlock}
-            className="w-full py-3.5 rounded-full bg-white text-[#00248b] font-black text-sm shadow-lg inline-flex items-center justify-center gap-2 cursor-pointer"
-          >
-            {biometricEnabled ? <Fingerprint size={18} /> : <KeyRound size={17} />}
-            {biometricEnabled ? 'Desbloquear con huella o rostro' : 'Desbloquear con PIN'}
-          </button>
-
-          {biometricEnabled && (
-            <button
-              type="button"
-              onClick={onUnlockPin}
-              className="w-full py-2.5 rounded-full bg-white/12 border border-white/22 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-            >
-              <KeyRound size={14} /> Usar PIN de 6 dígitos
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className="mt-1 text-xs font-semibold text-blue-100/80 underline cursor-pointer"
-          >
-            Cerrar sesión
-          </button>
+        <div className="space-y-1.5 max-w-[260px]">
+          <h1 className="font-display text-2xl font-bold tracking-[-0.02em]">Kuota bloqueada</h1>
+          <p className="text-xs text-[#AFC5F6] leading-relaxed">
+            Ingresa tu clave o huella para continuar.
+          </p>
         </div>
+      </div>
+
+      <div className="w-full max-w-[320px] space-y-2.5">
+        <button
+          type="button"
+          onClick={onUnlock}
+          className="w-full h-14 rounded-full bg-[#FFFEFF] text-[#1A3BB0] font-display font-semibold text-sm inline-flex items-center justify-center gap-2 cursor-pointer active:scale-[0.98] transition"
+        >
+          {biometricEnabled ? <Fingerprint size={19} /> : <KeyRound size={18} />}
+          {biometricEnabled ? 'Desbloquear con huella' : 'Ingresar mi PIN'}
+        </button>
+
+        {biometricEnabled && (
+          <button
+            type="button"
+            onClick={onUnlockPin}
+            className="w-full h-12 rounded-full bg-white/12 border border-[#AFC5F6]/25 text-[#FFFEFF] font-display text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+          >
+            <KeyRound size={15} /> Usar PIN de 6 dígitos
+          </button>
+        )}
+
+        <button
+          type="button"
+          onClick={onLogout}
+          className="w-full py-2 text-xs font-medium text-[#AFC5F6] cursor-pointer"
+        >
+          Cerrar sesión
+        </button>
       </div>
     </div>
   );

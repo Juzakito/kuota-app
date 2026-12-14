@@ -47,8 +47,6 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   const [view, setView] = useState<'G3' | 'G1' | 'G2' | 'G4' | 'G5' | 'G6' | 'G8' | 'G9'>('G3');
   const [studioTab, setStudioTab] = useState<BotStudioTab>('ai');
 
-  const [simText, setSimText] = useState('');
-
   // G2 (paso a paso 1..4) / G9
   const [g2Step, setG2Step] = useState<1 | 2 | 3 | 4>(1);
   const [agentName, setAgentName] = useState('Asistente Kuota');
@@ -65,7 +63,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
     payment_request: any | null;
     whatsapp_chat_url?: string | null;
     meta_cloud_live?: boolean;
-    active_provider?: 'OPENWA' | 'META_WHATSAPP' | 'SANDBOX';
+    active_provider?: 'META_WHATSAPP' | 'DIRECT_LINK';
   } | null>(null);
   const [replyText, setReplyText] = useState('');
 
@@ -234,14 +232,10 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         payment_url,
         payment_code
       });
-      if ((r.delivery_provider === 'OPENWA' || r.delivery_provider === 'META_WHATSAPP') && r.delivered) {
-        toast.success(
-          r.delivery_provider === 'OPENWA'
-            ? '¡Cobro enviado directo al WhatsApp del cliente vía OpenWA!'
-            : '¡Cobro enviado directo al WhatsApp del cliente vía Meta Cloud API!'
-        );
+      if (r.delivery_provider === 'META_WHATSAPP' && r.delivered) {
+        toast.success('Cobro enviado directo al WhatsApp del cliente.');
       } else {
-        toast.success('Cobro registrado (Sandbox). Abre WhatsApp para enviarlo directo al cliente.');
+        toast.success('Cobro listo. Abre WhatsApp para enviarlo al cliente.');
         if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
       }
       setChargeName('');
@@ -280,37 +274,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
       setReplyText('');
       const refreshed = await v2Api.getAgentConversation(activeConv.conversation.id);
       setActiveConv(refreshed);
-      if ((sent.delivery_provider === 'OPENWA' || sent.delivery_provider === 'META_WHATSAPP') && sent.delivered) {
-        toast.success(
-          sent.delivery_provider === 'OPENWA'
-            ? 'Enviado al WhatsApp del cliente vía OpenWA.'
-            : 'Enviado al WhatsApp del cliente vía Meta Cloud API.'
-        );
+      if (sent.delivery_provider === 'META_WHATSAPP' && sent.delivered) {
+        toast.success('Enviado al WhatsApp del cliente.');
       } else if (sent.whatsapp_url) {
-        toast.info('Registrado (Sandbox). Puedes abrir WhatsApp para enviarlo directo.');
+        toast.info('Abre WhatsApp para continuar la conversación.');
       }
     } catch {
       toast.error('No pudimos enviar tu mensaje.');
-    }
-  };
-
-  const handleSimulateInbound = async () => {
-    if (!activeConv || !simText.trim()) return;
-    setBusy(true);
-    try {
-      await v2Api.simulateAgentInbound({
-        customer_name: activeConv.conversation.customer_name || 'Cliente',
-        customer_phone: String(activeConv.conversation.customer_phone || '911223344'),
-        text: simText.trim()
-      });
-      setSimText('');
-      const refreshed = await v2Api.getAgentConversation(activeConv.conversation.id);
-      setActiveConv(refreshed);
-      toast.success('Webhook Meta procesado y respuesta enviada al WhatsApp del cliente.');
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos simular el webhook.');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -401,7 +371,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         </div>
       )}
 
-      {/* ── G1 · Conecta tu WhatsApp con OpenWA (QR / Código 8 dígitos) + Meta Cloud opcional */}
+      {/* ── G1 · Conexión directa WhatsApp (100% en backend, sin OpenWA) */}
       {view === 'G1' && (
         <AgentConnectPanel
           overview={overview}
@@ -545,7 +515,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         </div>
       )}
 
-      {/* ── G9 · Estudio completo del Bot (IA Generativa, Horarios, Escudo Personales y Probador) */}
+      {/* ── G9 · Estudio completo del Bot (IA Generativa, Horarios y Escudo Personales) */}
       {view === 'G9' && (
         <AgentBotStudio
           overview={overview}
@@ -554,17 +524,13 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           onOpenCatalog={onOpenCatalog}
           onOpenFormalize={onOpenFormalize}
           onDisconnectWhatsApp={() => {
-            if (overview.openwa?.live) {
-              void v2Api
-                .disconnectOpenWa(false)
-                .then(() => {
-                  toast.info('Sesión OpenWA desconectada.');
-                  loadOverview();
-                })
-                .catch((e: any) => toast.error(e?.message || 'No pudimos desconectar OpenWA.'));
-            } else {
-              void handleSaveConfig(true);
-            }
+            void v2Api
+              .disconnectWhatsApp()
+              .then(() => {
+                toast.info('WhatsApp desconectado.');
+                loadOverview();
+              })
+              .catch((e: any) => toast.error(e?.message || 'No pudimos desconectar WhatsApp.'));
           }}
         />
       )}
@@ -601,14 +567,16 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           >
             <div className="min-w-0">
               <p className="font-display text-[14px] font-semibold text-[#0B2545] truncate">
-                {overview.openwa?.live || overview.meta_cloud?.live ? 'WhatsApp conectado' : 'Conectar WhatsApp'}
+                {overview.config.whatsapp_connected || overview.meta_cloud?.live ? 'WhatsApp conectado' : 'Conectar WhatsApp'}
               </p>
               <p className="text-xs text-[#4A5F7E] truncate">
-                {overview.openwa?.live || overview.meta_cloud?.live ? 'Responde y cobra en vivo' : 'Vincula con código o QR'}
+                {overview.config.whatsapp_connected || overview.meta_cloud?.live
+                  ? overview.meta_cloud?.display_phone || overview.config.whatsapp_phone || 'Responde y cobra en vivo'
+                  : 'Conecta tu número en 1 toque'}
               </p>
             </div>
             <span className="font-display text-xs font-semibold text-[#1A3BB0] shrink-0">
-              {overview.openwa?.live || overview.meta_cloud?.live ? 'Gestionar' : 'Conectar'}
+              {overview.config.whatsapp_connected || overview.meta_cloud?.live ? 'Gestionar' : 'Conectar'}
             </span>
           </button>
 
@@ -662,7 +630,7 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               <p className="font-display text-xs font-semibold text-[#0B2545]">Escudo</p>
               <p className="text-[11px] text-[#4A5F7E] truncate">
                 {overview.contact_filter?.mode === 'ALLOWLIST_ONLY'
-                  ? 'Pruebas'
+                  ? 'Lista VIP'
                   : overview.contact_filter?.mode === 'ALL_EXCEPT_EXCLUDED'
                     ? `${overview.contact_filter.excluded_phones.length} excl.`
                     : 'Clientes'}
@@ -741,16 +709,18 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 setStudioTab('ai');
                 setView('G9');
               }}
-              className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between cursor-pointer"
+              className="w-full px-4 py-3.5 min-h-[60px] flex items-center justify-between cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <Settings size={18} className="text-[#4a5f7e]" />
+                <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Settings size={18} />
+                </span>
                 <div className="text-left">
-                  <p className="text-xs font-black text-[#0b2545]">Estudio del bot (IA, Horarios y Escudo)</p>
-                  <p className="text-[10px] text-[#4a5f7e]">IA generativa, filtro personal y probador en vivo</p>
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Ajustes del agente</p>
+                  <p className="text-xs text-[#4A5F7E]">IA, horarios y escudo personal</p>
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#1a3bb0]">Configurar</span>
+              <span className="font-display text-xs font-semibold text-[#1A3BB0]">Configurar</span>
             </button>
           </div>
         </>
@@ -790,23 +760,14 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
       {view === 'G5' && activeConv && (
         <div className="space-y-3">
           {/* Banner claro: la conversación ocurre en WhatsApp real */}
-          <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
+          <div className="p-3.5 rounded-[20px] kuota-card-soft flex items-center justify-between gap-2">
             <div className="min-w-0">
-              <p className="text-[11px] font-black text-emerald-900 flex items-center gap-1">
-                <MessageCircle size={13} />{' '}
-                {activeConv.active_provider === 'OPENWA'
-                  ? 'WhatsApp en vivo (OpenWA)'
-                  : activeConv.active_provider === 'META_WHATSAPP'
-                    ? 'WhatsApp Business (Meta API)'
-                    : 'Chat WhatsApp (Sandbox)'}
+              <p className="font-display text-xs font-semibold text-[#0B2545] flex items-center gap-1.5">
+                <MessageCircle size={14} className="text-[#1A3BB0]" />
+                {activeConv.meta_cloud_live ? 'WhatsApp Business en vivo' : 'Chat WhatsApp'}
               </p>
-              <p className="text-[10px] text-emerald-800 truncate">
-                {activeConv.conversation.customer_phone} ·{' '}
-                {activeConv.active_provider === 'OPENWA'
-                  ? 'Envío directo conectado'
-                  : activeConv.meta_cloud_live
-                    ? 'Envío automático activo'
-                    : 'Modo prueba'}
+              <p className="text-xs text-[#4A5F7E] truncate tabular-nums">
+                {activeConv.conversation.customer_phone}
               </p>
             </div>
             {activeConv.whatsapp_chat_url && (
@@ -814,29 +775,29 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 href={activeConv.whatsapp_chat_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center gap-1 shrink-0"
+                className="px-3.5 py-2 rounded-full lg-btn-primary text-white text-xs font-semibold flex items-center gap-1 shrink-0"
               >
-                <ExternalLink size={12} /> Abrir en WhatsApp
+                <ExternalLink size={12} /> Abrir
               </a>
             )}
           </div>
 
-          <div className="p-3 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between gap-2 text-xs">
+          <div className="p-3.5 rounded-[20px] kuota-card flex items-center justify-between gap-2 text-xs">
             <div>
-              <p className="font-black text-[#0b2545]">{activeConv.conversation.order_summary || 'Pedido'}</p>
+              <p className="font-display font-semibold text-[#0B2545]">{activeConv.conversation.order_summary || 'Pedido'}</p>
               {activeConv.conversation.order_amount_cents && (
-                <p className="text-[#1a3bb0] font-bold">{soles(activeConv.conversation.order_amount_cents)}</p>
+                <p className="text-[#1A3BB0] font-semibold tabular-nums">{soles(activeConv.conversation.order_amount_cents)}</p>
               )}
             </div>
             <button
               type="button"
               onClick={() => void handleTakeover()}
-              className={`px-3 py-1.5 rounded-xl text-[11px] font-black flex items-center gap-1 cursor-pointer ${
-                activeConv.conversation.taken_by_owner ? 'bg-amber-100 text-amber-900' : 'bg-[#eff3ff] text-[#1a3bb0]'
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1 cursor-pointer ${
+                activeConv.conversation.taken_by_owner ? 'bg-[#0B2545] text-white' : 'bg-[#E6EDFD] text-[#1A3BB0]'
               }`}
             >
               <UserCheck size={13} />
-              {activeConv.conversation.taken_by_owner ? 'Devolver al agente' : 'Pausar bot aquí'}
+              {activeConv.conversation.taken_by_owner ? 'Devolver al agente' : 'Tomar chat'}
             </button>
           </div>
 
@@ -844,30 +805,28 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
             {activeConv.messages.map((m) => (
               <div
                 key={m.id}
-                className={`p-3 rounded-2xl text-xs max-w-[85%] ${
+                className={`p-3 rounded-[20px] text-xs max-w-[85%] ${
                   m.sender === 'CUSTOMER'
-                    ? 'bg-white border border-[#e1e8f8] text-[#0b2545]'
+                    ? 'kuota-card text-[#0B2545]'
                     : m.sender === 'OWNER'
-                      ? 'ml-auto bg-[#0b2545] text-white'
-                      : 'ml-auto bg-[#1a3bb0] text-white'
+                      ? 'ml-auto bg-[#0B2545] text-white'
+                      : 'ml-auto bg-[#1A3BB0] text-white'
                 }`}
               >
                 <div className="flex items-center justify-between gap-2 mb-0.5">
-                  <p className="text-[9px] opacity-75 font-bold uppercase">
-                    {m.sender === 'CUSTOMER' ? 'Cliente (WhatsApp)' : m.sender === 'OWNER' ? 'Tú → WhatsApp' : 'Agente → WhatsApp'}
+                  <p className="text-[10px] opacity-75 font-semibold">
+                    {m.sender === 'CUSTOMER' ? 'Cliente' : m.sender === 'OWNER' ? 'Tú' : 'Agente'}
                   </p>
-                  {m.sender !== 'CUSTOMER' && m.delivery_status && (
-                    <span className="inline-flex items-center gap-0.5 text-[9px] opacity-85 font-bold">
-                      <CheckCheck size={11} className={m.delivery_status === 'READ' ? 'text-sky-300' : ''} />
+                  {m.sender !== 'CUSTOMER' && m.delivery_status && m.delivery_status !== 'SANDBOX' && (
+                    <span className="inline-flex items-center gap-0.5 text-[10px] opacity-85 font-semibold">
+                      <CheckCheck size={11} />
                       {m.delivery_status === 'READ'
                         ? 'Leído'
                         : m.delivery_status === 'DELIVERED'
                           ? 'Entregado'
                           : m.delivery_status === 'SENT'
                             ? 'Enviado'
-                            : m.delivery_status === 'FAILED'
-                              ? 'Error'
-                              : 'Prueba'}
+                            : 'Error'}
                     </span>
                   )}
                 </div>
@@ -881,43 +840,21 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
               type="text"
               value={replyText}
               onChange={(e) => setReplyText(e.target.value)}
-              placeholder="Enviar directo al WhatsApp del cliente…"
-              className="flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#c5cfe8] text-xs outline-none focus:border-[#1a3bb0]"
+              placeholder="Escribe tu respuesta…"
+              className="flex-1 h-11 px-4 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-xs outline-none focus:border-[#1A3BB0]"
             />
-            <button type="submit" className="px-4 py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer">
-              WhatsApp
+            <button type="submit" className="px-4 h-11 rounded-full lg-btn-primary text-white text-xs font-semibold cursor-pointer">
+              Enviar
             </button>
           </form>
-
-          {overview.sandbox && (
-            <div className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-dashed border-[#c5cfe8] space-y-1.5">
-              <p className="text-[10px] font-bold text-[#4a5f7e]">Prueba rápida de webhook Meta (Sandbox): simula lo que escribe el cliente en WhatsApp</p>
-              <div className="flex gap-1.5">
-                <input
-                  value={simText}
-                  onChange={(e) => setSimText(e.target.value)}
-                  placeholder='Ej. "Quiero 2 polos"'
-                  className="flex-1 px-2.5 py-1.5 rounded-lg bg-white border border-[#d3dcf2] text-[11px]"
-                />
-                <button
-                  type="button"
-                  disabled={busy || !simText.trim()}
-                  onClick={() => void handleSimulateInbound()}
-                  className="px-3 py-1.5 rounded-lg bg-[#1a3bb0] text-white text-[11px] font-bold cursor-pointer disabled:opacity-50"
-                >
-                  Simular
-                </button>
-              </div>
-            </div>
-          )}
         </div>
       )}
 
       {/* ── G6 · Pagos por confirmar (conciliación automática; solo anular a mano) ────── */}
       {view === 'G6' && (
         <div className="space-y-2.5">
-          <div className="p-3 rounded-2xl bg-[#eff3ff] text-[11px] text-[#0b2545]">
-            Los cobros pasan a <strong>Validada</strong> solos cuando el validador o Kuota Payments confirma el depósito. Aquí solo puedes anular cobros cancelados.
+          <div className="p-3.5 rounded-[20px] kuota-card-soft text-xs text-[#0B2545]">
+            Los cobros pasan a <strong>Validada</strong> automáticamente al recibir el pago. Aquí puedes anular pendientes cancelados.
           </div>
           {payments.length === 0 ? (
             <div className="p-6 bg-white rounded-2xl border border-dashed border-[#c5cfe8] text-center text-xs text-[#4a5f7e]">

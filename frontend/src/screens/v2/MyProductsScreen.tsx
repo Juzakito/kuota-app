@@ -68,15 +68,10 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [paymentMethod, setPaymentMethod] = useState<'CARD' | 'YAPE_PLIN'>('CARD');
   const [busy, setBusy] = useState(false);
-  const [isSandbox, setIsSandbox] = useState(false);
   const detailModalRef = useRef<HTMLDivElement>(null);
   const plansModalRef = useRef<HTMLDivElement>(null);
   useDialog(detailModalRef, () => setSelected(null), { enabled: !!selected && !activating });
   useDialog(plansModalRef, () => setActivating(null), { enabled: !!activating && !busy });
-
-  useEffect(() => {
-    v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
-  }, []);
 
   const load = () => {
     v2Api
@@ -480,17 +475,11 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               </div>
             </div>
 
-            {isSandbox && (
-              <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-200 text-[10px] text-[#4a5f7e]">
-                <strong>Simulado · sandbox:</strong> la suscripción se activa en modo de prueba mientras se conecta la pasarela de cobros recurrentes.
-              </div>
-            )}
-
             <button
               type="button"
               disabled={busy}
               onClick={() => void confirmActivation()}
-              className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer disabled:opacity-60"
+              className="w-full py-3.5 rounded-full lg-btn-primary text-white font-display font-semibold text-sm cursor-pointer disabled:opacity-60"
             >
               {busy ? 'Activando…' : 'Confirmar y activar plan'}
             </button>

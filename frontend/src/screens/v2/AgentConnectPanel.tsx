@@ -1,9 +1,8 @@
-// G1 · Conectar WhatsApp del Agente (OpenWA por código de 8 dígitos / QR + Meta WhatsApp Cloud API avanzado).
-// Kuota v4.5 · Extraído de AgentScreen.tsx para modularizar el monolito del Agente.
+// G1 · Conectar WhatsApp del Agente (v5.15 · 1 toque 100% en backend, sin OpenWA).
 import React, { useEffect, useState } from 'react';
 import { v2Api, type AgentOverview } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
-import { CheckCircle2, Copy } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronUp, Copy, ExternalLink, MessageCircle, ShieldCheck } from 'lucide-react';
 
 interface AgentConnectPanelProps {
   overview: AgentOverview;
@@ -11,159 +10,115 @@ interface AgentConnectPanelProps {
   onOpenAiStudio: () => void;
 }
 
-export const AgentConnectPanel: React.FC<AgentConnectPanelProps> = ({ overview, onRefreshOverview, onOpenAiStudio }) => {
+export const AgentConnectPanel: React.FC<AgentConnectPanelProps> = ({
+  overview,
+  onRefreshOverview,
+  onOpenAiStudio
+}) => {
   const toast = useToast();
   const [busy, setBusy] = useState(false);
-  const [waPhone, setWaPhone] = useState(() => (overview.config.whatsapp_phone || '').replace(/^\+51/, ''));
-  const [openWaMode, setOpenWaMode] = useState<'code' | 'qr'>('code');
-  const [openWaQr, setOpenWaQr] = useState<string | null>(null);
-  const [openWaPairingCode, setOpenWaPairingCode] = useState<string | null>(null);
-  const [openWaStatus, setOpenWaStatus] = useState<string>(() => overview.openwa?.status || 'disconnected');
-  const [openWaPolling, setOpenWaPolling] = useState(false);
-  const [showCustomOpenWa, setShowCustomOpenWa] = useState(false);
-  const [customOpenWaUrl, setCustomOpenWaUrl] = useState(() => overview.openwa?.custom_base_url || '');
-  const [customOpenWaKey, setCustomOpenWaKey] = useState('');
-  const [showMetaAdvanced, setShowMetaAdvanced] = useState(() =>
-    Boolean(overview.meta_cloud?.has_custom_token && !overview.openwa?.live)
-  );
+  const [waPhone, setWaPhone] = useState(() => (overview.config.whatsapp_phone || '').replace(/\D/g, '').replace(/^51(?=\d{9}$)/, ''));
+  const [verifyUrl, setVerifyUrl] = useState<string | null>(null);
+  const [verifyCode, setVerifyCode] = useState<string | null>(null);
+  const [embeddedUrl, setEmbeddedUrl] = useState<string | null>(null);
+  const [embeddedReady, setEmbeddedReady] = useState(false);
+  const [waitingReturn, setWaitingReturn] = useState(false);
+
+  const [showAdvanced, setShowAdvanced] = useState(false);
   const [metaPhoneId, setMetaPhoneId] = useState(() => overview.meta_cloud?.phone_number_id || '');
   const [metaWabaId, setMetaWabaId] = useState(() => overview.meta_cloud?.waba_id || '');
   const [metaToken, setMetaToken] = useState('');
-  const [embeddedCfg, setEmbeddedCfg] = useState<{
-    configured: boolean;
-    oauth_url: string | null;
-    webhook_url: string;
-    verify_token_hint: string;
-  } | null>(null);
-  const [embeddedCode, setEmbeddedCode] = useState('');
+
+  const isConnected = Boolean(overview.config.whatsapp_connected || overview.meta_cloud?.has_custom_token);
+  const isMetaLive = Boolean(overview.meta_cloud?.live);
 
   useEffect(() => {
-    v2Api.getMetaEmbeddedSignupConfig().then(setEmbeddedCfg).catch(() => {});
+    v2Api
+      .getWhatsAppStatus()
+      .then((st) => {
+        setEmbeddedReady(Boolean(st.embedded_signup_ready));
+        setEmbeddedUrl(st.embedded_signup_url || null);
+      })
+      .catch(() => {});
   }, []);
 
-  // Polling suave cada 3 s mientras el comercio vincula su WhatsApp por QR o código OpenWA
+  // Sincronización automática al volver de WhatsApp o de Meta OAuth (sin copiar códigos)
   useEffect(() => {
-    if (!openWaPolling || overview.openwa?.live) return;
-    const timer = window.setInterval(() => {
+    if (!waitingReturn) return;
+    const check = () => {
       v2Api
-        .getOpenWaStatus()
+        .getWhatsAppStatus()
         .then((st) => {
-          setOpenWaStatus(st.status);
-          if (st.qr_code) setOpenWaQr(st.qr_code);
           if (st.connected) {
-            setOpenWaPolling(false);
-            setOpenWaQr(null);
-            setOpenWaPairingCode(null);
-            toast.success(`¡WhatsApp conectado en vivo vía OpenWA${st.phone ? ` (+${st.phone})` : ''}!`);
+            setWaitingReturn(false);
+            setVerifyUrl(null);
+            setVerifyCode(null);
+            toast.success('WhatsApp conectado en vivo.');
             onRefreshOverview();
           }
         })
         .catch(() => {});
-    }, 3000);
-    return () => window.clearInterval(timer);
-  }, [openWaPolling, overview.openwa?.live, onRefreshOverview, toast]);
+    };
+    const onFocus = () => check();
+    window.addEventListener('focus', onFocus);
+    const timer = window.setInterval(check, 3500);
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      window.clearInterval(timer);
+    };
+  }, [waitingReturn, onRefreshOverview, toast]);
 
-  const handleOpenWaQr = async () => {
-    setBusy(true);
-    try {
-      const r = await v2Api.connectOpenWa({
-        phone_number: waPhone || undefined,
-        custom_base_url: customOpenWaUrl.trim() || undefined,
-        custom_api_key: customOpenWaKey.trim() || undefined
-      });
-      setOpenWaStatus(r.status);
-      if (r.connected) {
-        setOpenWaPolling(false);
-        setOpenWaQr(null);
-        toast.success('¡Tu WhatsApp ya está conectado en vivo vía OpenWA!');
-        onRefreshOverview();
-      } else {
-        setOpenWaQr(r.qr_code);
-        setOpenWaPairingCode(null);
-        setOpenWaPolling(true);
-        toast.info(
-          r.qr_code
-            ? 'Escanea este QR desde WhatsApp → Dispositivos vinculados.'
-            : 'Iniciando sesión OpenWA… el QR aparecerá en unos segundos.'
-        );
-      }
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos conectar con OpenWA.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleOpenWaPairingCode = async () => {
-    if (waPhone.length !== 9) {
-      toast.error('Ingresa tu celular WhatsApp de 9 dígitos (ej. 933643445).');
+  const handleQuickConnect = async () => {
+    if (waPhone.length !== 9 || !waPhone.startsWith('9')) {
+      toast.error('Ingresa tu celular WhatsApp de 9 dígitos.');
       return;
     }
     setBusy(true);
     try {
-      const r = await v2Api.requestOpenWaPairingCode({
-        phone_number: waPhone,
-        custom_base_url: customOpenWaUrl.trim() || undefined,
-        custom_api_key: customOpenWaKey.trim() || undefined
-      });
-      setOpenWaStatus(r.status);
-      if (r.already_connected) {
-        setOpenWaPolling(false);
-        toast.success('¡Tu WhatsApp ya está conectado en vivo vía OpenWA!');
-        onRefreshOverview();
-      } else {
-        setOpenWaPairingCode(r.formatted_code || r.pairing_code);
-        setOpenWaQr(null);
-        setOpenWaPolling(true);
-        toast.success('Código listo. Pégalo en WhatsApp → Dispositivos vinculados → Vincular con número.');
+      const r = await v2Api.quickConnectWhatsApp(waPhone);
+      setVerifyUrl(r.whatsapp_verify_url);
+      setVerifyCode(r.verification_code);
+      if (r.embedded_signup_ready && r.embedded_signup_url) {
+        setEmbeddedReady(true);
+        setEmbeddedUrl(r.embedded_signup_url);
       }
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos generar el código de vinculación en OpenWA.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDisconnectOpenWa = async () => {
-    setBusy(true);
-    try {
-      await v2Api.disconnectOpenWa(false);
-      setOpenWaPolling(false);
-      setOpenWaQr(null);
-      setOpenWaPairingCode(null);
-      setOpenWaStatus('disconnected');
-      toast.info('Sesión OpenWA desconectada.');
-      onRefreshOverview();
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos desconectar OpenWA.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleExchangeEmbeddedCode = async () => {
-    if (!embeddedCode.trim()) return;
-    setBusy(true);
-    try {
-      const r = await v2Api.exchangeMetaEmbeddedSignup({
-        code: embeddedCode.trim(),
-        waba_id: metaWabaId.trim() || undefined,
-        phone_number_id: metaPhoneId.trim() || undefined,
-        display_phone: waPhone || undefined
-      });
-      setEmbeddedCode('');
       toast.success(
-        `¡WhatsApp Business conectado automáticamente (${r.phone_number_id})${r.webhook_subscribed ? ' y webhook suscrito' : ''}!`
+        r.confirmation_sent
+          ? `WhatsApp vinculado (${r.whatsapp_phone}). Revisa tu chat.`
+          : `Número vinculado (${r.whatsapp_phone}).`
       );
       onRefreshOverview();
     } catch (e: any) {
-      toast.error(e?.message || 'No pudimos completar Meta Embedded Signup.');
+      toast.error(e?.message || 'No pudimos conectar tu WhatsApp.');
     } finally {
       setBusy(false);
     }
   };
 
-  const handleSaveMetaCloud = async () => {
+  const handleOpenMetaOneClick = () => {
+    if (!embeddedUrl) return;
+    setWaitingReturn(true);
+    window.open(embeddedUrl, '_blank', 'noopener');
+    toast.info('Autoriza tu WhatsApp Business y volverás automáticamente a Kuota.');
+  };
+
+  const handleDisconnect = async () => {
+    setBusy(true);
+    try {
+      await v2Api.disconnectWhatsApp();
+      setVerifyUrl(null);
+      setVerifyCode(null);
+      setWaitingReturn(false);
+      toast.info('WhatsApp desconectado.');
+      onRefreshOverview();
+    } catch (e: any) {
+      toast.error(e?.message || 'No pudimos desconectar.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSaveManualMeta = async () => {
     setBusy(true);
     try {
       const cleanedToken = metaToken.trim().replace(/^bearer\s+/i, '').replace(/\s+/g, '');
@@ -174,47 +129,11 @@ export const AgentConnectPanel: React.FC<AgentConnectPanelProps> = ({ overview, 
         display_phone: waPhone || undefined
       });
       setMetaToken('');
-      toast.success(
-        saved.verified_name
-          ? `¡Meta Cloud API verificado (${saved.verified_name})! Ya puedes tocar «Probar WhatsApp».`
-          : '¡Meta WhatsApp Cloud API conectado! El chat opera directo en WhatsApp.'
-      );
+      setShowAdvanced(false);
+      toast.success(saved.verified_name ? `Conectado a ${saved.verified_name}.` : 'WhatsApp Business API conectado.');
       onRefreshOverview();
     } catch (e: any) {
-      toast.error(e?.message || 'Revisa tu Phone Number ID y Access Token (empieza con EAA…) de Meta.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleDisconnectMetaCloud = async () => {
-    setBusy(true);
-    try {
-      await v2Api.saveAgentMetaCloud({ disconnect: true });
-      setMetaToken('');
-      toast.info('Credenciales de Meta desconectadas. El agente volvió a modo Sandbox.');
-      onRefreshOverview();
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos desconectar las credenciales de Meta.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTestMetaWhatsApp = async () => {
-    setBusy(true);
-    try {
-      const r = await v2Api.testAgentWhatsApp(waPhone || undefined);
-      if ((r.provider === 'OPENWA' || r.provider === 'META_WHATSAPP') && r.delivered) {
-        toast.success(r.note || `Mensaje real enviado a tu WhatsApp (${r.to}).`);
-      } else if (r.error) {
-        toast.error(r.error);
-      } else {
-        toast.info('Modo Sandbox activo: vincula WhatsApp arriba con OpenWA (QR o código) para envío automático.');
-        if (r.whatsapp_url) window.open(r.whatsapp_url, '_blank', 'noopener');
-      }
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos probar el envío.');
+      toast.error(e?.message || 'Revisa tu Phone Number ID y Access Token (EAA…).');
     } finally {
       setBusy(false);
     }
@@ -222,368 +141,189 @@ export const AgentConnectPanel: React.FC<AgentConnectPanelProps> = ({ overview, 
 
   return (
     <div className="space-y-4">
-      {/* 1. OpenWA · Conexión directa sin Meta for Developers */}
-      <div className="space-y-3.5 bg-white p-4 rounded-3xl border border-[#e1e8f8]">
+      {/* Tarjeta principal · Conexión fácil en 1 toque */}
+      <section className="kuota-card rounded-[24px] p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
-          <span className="text-xs font-black text-[#0b2545]">1. Conectar WhatsApp · OpenWA</span>
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-11 h-11 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
+              <MessageCircle size={20} />
+            </div>
+            <div className="min-w-0">
+              <h2 className="font-display text-base font-bold text-[#0B2545] truncate">Conectar WhatsApp</h2>
+              <p className="text-xs text-[#4A5F7E]">Conexión directa gestionada por Kuota</p>
+            </div>
+          </div>
           <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-              overview.openwa?.live
-                ? 'bg-emerald-100 text-emerald-800'
-                : overview.meta_cloud?.live
-                  ? 'bg-sky-100 text-sky-800'
-                  : 'bg-amber-100 text-amber-900'
+            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+              isConnected ? 'bg-[#1A3BB0] text-white' : 'bg-[#E6EDFD] text-[#4A5F7E]'
             }`}
           >
-            {overview.openwa?.live
-              ? 'OpenWA · En vivo'
-              : overview.meta_cloud?.live
-                ? 'Meta Cloud · En vivo'
-                : 'Sin vincular'}
+            {isConnected ? (isMetaLive ? 'En vivo' : 'Vinculado') : 'Pendiente'}
           </span>
         </div>
 
-        <p className="text-[11px] text-[#4a5f7e] leading-snug">
-          Vincula tu <strong>WhatsApp o WhatsApp Business</strong> en 10 segundos igual que WhatsApp Web. Sincronizado con tu catálogo, stock y pedidos.
-        </p>
-
-        {overview.openwa?.live ? (
-          <div className="p-3.5 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-black text-emerald-900">WhatsApp conectado en vivo</p>
-                <p className="text-[11px] text-emerald-800 font-mono">
-                  {overview.openwa.phone ? `+${overview.openwa.phone.replace(/^\+/, '')}` : overview.config.whatsapp_phone || 'Sesión activa'}
-                  {overview.openwa.push_name ? ` · ${overview.openwa.push_name}` : ''}
+        {isConnected ? (
+          <div className="space-y-3">
+            <div className="p-4 rounded-[20px] kuota-card-soft flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B2545]">Número activo</p>
+                <p className="text-sm font-semibold text-[#1A3BB0] tabular-nums mt-0.5">
+                  {overview.meta_cloud?.display_phone || overview.config.whatsapp_phone || 'Conectado'}
                 </p>
               </div>
-              <CheckCircle2 size={20} className="text-emerald-600 shrink-0" />
+              <CheckCircle2 size={22} className="text-[#1A3BB0] shrink-0" />
             </div>
-            <p className="text-[10.5px] text-emerald-900/90 leading-snug">
-              Tu bot responde automáticamente en tu WhatsApp, muestra fotos y stock real, y registra tus pedidos.
-            </p>
-            <div className="flex gap-2">
+
+            {verifyUrl && verifyCode && !isMetaLive && (
+              <div className="p-4 rounded-[20px] bg-[#E6EDFD]/70 border border-[#AFC5F6]/70 space-y-2.5">
+                <p className="text-xs text-[#0B2545] leading-snug">
+                  Confirma tu línea enviando el código <strong className="font-mono">{verifyCode}</strong> en 1 toque:
+                </p>
+                <a
+                  href={verifyUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setWaitingReturn(true)}
+                  className="w-full h-12 rounded-full lg-btn-primary text-white text-sm font-semibold flex items-center justify-center gap-2"
+                >
+                  <ExternalLink size={16} /> Confirmar en WhatsApp
+                </a>
+              </div>
+            )}
+
+            {embeddedReady && embeddedUrl && !overview.meta_cloud?.has_custom_token && (
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleTestMetaWhatsApp()}
-                className="flex-1 py-2.5 rounded-xl bg-emerald-600 text-white font-black text-xs cursor-pointer disabled:opacity-60"
+                onClick={handleOpenMetaOneClick}
+                className="w-full h-12 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
               >
-                {busy ? 'Enviando…' : 'Probar WhatsApp'}
+                <ShieldCheck size={16} /> Vincular WhatsApp Business oficial (1 clic)
               </button>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => void handleDisconnectOpenWa()}
-                className="px-3 py-2.5 rounded-xl bg-white border border-rose-200 text-rose-700 font-bold text-xs cursor-pointer disabled:opacity-60"
-              >
-                Desconectar
-              </button>
-            </div>
+            )}
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleDisconnect()}
+              className="w-full h-11 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#4A5F7E] text-xs font-semibold cursor-pointer disabled:opacity-60"
+            >
+              Cambiar o desconectar número
+            </button>
           </div>
         ) : (
-          <>
-            {!overview.openwa?.gateway_configured && (
-              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-[10.5px] text-amber-950 leading-snug">
-                El servidor de WhatsApp está iniciando. Intenta en unos segundos o configura un servidor propio abajo.
-              </div>
-            )}
-
-            <div>
-              <label className="text-xs font-bold text-[#0b2545]">Tu celular WhatsApp (9 dígitos)</label>
-              <input
-                type="tel"
-                maxLength={9}
-                value={waPhone}
-                onChange={(e) => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
-                placeholder="933643445"
-                className="w-full mt-1 px-3.5 py-2.5 rounded-xl border border-[#c5cfe8] font-mono font-bold text-sm"
-              />
-            </div>
-
-            {/* Selector de método de vinculación OpenWA */}
-            <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#f1f5ff]">
+          <div className="space-y-3.5">
+            {embeddedReady && embeddedUrl && (
               <button
                 type="button"
-                onClick={() => setOpenWaMode('code')}
-                className={`py-2 rounded-xl text-[11px] font-black cursor-pointer transition ${
-                  openWaMode === 'code' ? 'bg-white text-[#00248b] shadow-sm' : 'text-[#4a5f7e]'
-                }`}
+                disabled={busy}
+                onClick={handleOpenMetaOneClick}
+                className="w-full h-14 rounded-full lg-btn-primary text-white text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
               >
-                Código (mismo celular)
+                <ShieldCheck size={18} /> Conectar WhatsApp Business (1 clic)
               </button>
-              <button
-                type="button"
-                onClick={() => setOpenWaMode('qr')}
-                className={`py-2 rounded-xl text-[11px] font-black cursor-pointer transition ${
-                  openWaMode === 'qr' ? 'bg-white text-[#00248b] shadow-sm' : 'text-[#4a5f7e]'
-                }`}
-              >
-                Escanear QR
-              </button>
-            </div>
-
-            {openWaMode === 'code' ? (
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  disabled={busy || waPhone.length !== 9}
-                  onClick={() => void handleOpenWaPairingCode()}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {busy ? 'Generando código en OpenWA…' : 'Obtener código de 8 dígitos'}
-                </button>
-
-                {openWaPairingCode && (
-                  <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#c7d7fe] space-y-2 text-center">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                      Código oficial de WhatsApp ({openWaStatus})
-                    </span>
-                    <div className="flex items-center justify-center gap-2">
-                      <span className="font-mono text-2xl font-black tracking-widest text-[#00248b]">
-                        {openWaPairingCode}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void navigator.clipboard?.writeText(openWaPairingCode.replace(/-/g, ''));
-                          toast.success('Código copiado');
-                        }}
-                        className="p-2 rounded-xl bg-white border border-[#c5cfe8] text-[#1a3bb0] cursor-pointer"
-                        title="Copiar código"
-                      >
-                        <Copy size={14} />
-                      </button>
-                    </div>
-                    <div className="text-left text-[10.5px] text-[#4a5f7e] space-y-1 pt-1">
-                      <p><strong>1.</strong> Abre <strong>WhatsApp</strong> → menú <strong>⋮</strong> → <strong>Dispositivos vinculados</strong>.</p>
-                      <p><strong>2.</strong> Toca <strong>Vincular un dispositivo</strong> → <strong>Vincular con el número de teléfono</strong>.</p>
-                      <p><strong>3.</strong> Ingresa este código. Esta pantalla se conectará automáticamente.</p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-2.5">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleOpenWaQr()}
-                  className="w-full py-3 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {busy ? 'Iniciando sesión OpenWA…' : openWaQr ? 'Actualizar QR de WhatsApp' : 'Generar QR de WhatsApp'}
-                </button>
-
-                {openWaQr && (
-                  <div className="p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#c7d7fe] space-y-2 text-center">
-                    <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black">
-                      Escanea desde WhatsApp → Dispositivos vinculados
-                    </span>
-                    <div className="flex justify-center">
-                      <div className="p-2.5 bg-white rounded-2xl border border-[#e1e8f8] inline-block">
-                        <img src={openWaQr} alt="QR oficial WhatsApp OpenWA" className="w-48 h-48 object-contain" />
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-[#4a5f7e]">
-                      El QR se renueva automáticamente. Al escanearlo, tu agente quedará activo en vivo.
-                    </p>
-                  </div>
-                )}
-              </div>
             )}
 
-            {openWaPolling && (
-              <p className="text-center text-[10.5px] font-bold text-[#1a3bb0] animate-pulse">
-                Esperando confirmación de WhatsApp ({openWaStatus})…
-              </p>
-            )}
-
-            {/* Servidor OpenWA propio opcional */}
-            <div className="pt-1 border-t border-[#eef2fb]">
-              <button
-                type="button"
-                onClick={() => setShowCustomOpenWa((v) => !v)}
-                className="text-[11px] font-bold text-[#1a3bb0] cursor-pointer"
-              >
-                {showCustomOpenWa ? '▾ Ocultar servidor OpenWA propio' : '▸ Usar servidor OpenWA propio (opcional)'}
-              </button>
-              {showCustomOpenWa && (
-                <div className="mt-2 space-y-2 p-2.5 rounded-xl bg-[#f7f9ff] border border-[#d3dcf2]">
-                  <div>
-                    <label className="text-[10.5px] font-bold text-[#4a5f7e]">URL de OpenWA (HTTPS)</label>
-                    <input
-                      value={customOpenWaUrl}
-                      onChange={(e) => setCustomOpenWaUrl(e.target.value)}
-                      placeholder="https://wa.tu-dominio.com"
-                      className="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-white border border-[#c5cfe8] font-mono text-[11px]"
-                    />
-                  </div>
-                  <div>
-                    <label className="text-[10.5px] font-bold text-[#4a5f7e]">X-API-Key (OpenWA)</label>
-                    <input
-                      type="password"
-                      value={customOpenWaKey}
-                      onChange={(e) => setCustomOpenWaKey(e.target.value)}
-                      placeholder="owa_…"
-                      className="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-white border border-[#c5cfe8] font-mono text-[11px]"
-                    />
-                  </div>
-                </div>
-              )}
+            <div className="space-y-1.5">
+              <label htmlFor="wa-connect-phone" className="font-display text-xs font-semibold text-[#0B2545]">
+                Tu número de WhatsApp
+              </label>
+              <div className="flex items-center gap-2 h-13 px-4 rounded-[16px] bg-[#E6EDFD]/60 border border-[#AFC5F6]">
+                <span className="text-sm font-semibold text-[#4A5F7E] tabular-nums">+51</span>
+                <input
+                  id="wa-connect-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  maxLength={9}
+                  value={waPhone}
+                  onChange={(e) => setWaPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                  placeholder="933 643 445"
+                  className="flex-1 bg-transparent outline-none text-base font-semibold text-[#0B2545] tabular-nums"
+                />
+              </div>
             </div>
-          </>
+
+            <button
+              type="button"
+              disabled={busy || waPhone.length !== 9}
+              onClick={() => void handleQuickConnect()}
+              className="w-full h-14 rounded-full lg-btn-primary text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {busy ? 'Conectando…' : 'Conectar WhatsApp'}
+            </button>
+          </div>
         )}
-      </div>
+      </section>
 
-      {/* 2. Opción avanzada (colapsable) · Meta WhatsApp Business Cloud API oficial */}
-      <div className="space-y-3 bg-white p-4 rounded-3xl border border-[#e1e8f8]">
+      {/* Opción avanzada colapsable para credenciales Meta propias */}
+      <section className="kuota-card rounded-[24px] p-4 space-y-3">
         <button
           type="button"
-          onClick={() => setShowMetaAdvanced((v) => !v)}
-          className="w-full flex items-center justify-between gap-2 text-left cursor-pointer"
+          onClick={() => setShowAdvanced((v) => !v)}
+          className="w-full flex items-center justify-between text-left cursor-pointer"
         >
-          <div>
-            <h2 className="text-xs font-black text-[#0b2545]">2. Opción avanzada · Meta Cloud API oficial</h2>
-            <p className="text-[10px] text-[#4a5f7e]">Solo si prefieres conectar directamente con Meta for Developers.</p>
-          </div>
-          <span className="text-[11px] font-black text-[#1a3bb0] shrink-0">
-            {showMetaAdvanced ? 'Ocultar' : 'Abrir'}
-          </span>
+          <span className="font-display text-sm font-semibold text-[#0B2545]">Configuración avanzada (Meta API)</span>
+          {showAdvanced ? <ChevronUp size={18} className="text-[#4A5F7E]" /> : <ChevronDown size={18} className="text-[#4A5F7E]" />}
         </button>
 
-        {showMetaAdvanced && (
-          <>
-            <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
-              <p className="text-[11px] font-black text-emerald-900">Meta Embedded Signup (1 clic)</p>
-              {embeddedCfg?.configured && embeddedCfg.oauth_url ? (
-                <>
-                  <p className="text-[10px] text-emerald-900/90 leading-snug">
-                    Inicia sesión con tu cuenta de Facebook/WhatsApp Business y Kuota configurará tu número y webhook automáticamente.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => window.open(embeddedCfg.oauth_url!, '_blank', 'noopener')}
-                    className="w-full py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer"
-                  >
-                    Abrir conexión Meta WhatsApp Business
-                  </button>
-                  <div className="flex gap-2">
-                    <input
-                      value={embeddedCode}
-                      onChange={(e) => setEmbeddedCode(e.target.value)}
-                      placeholder="Pega aquí el código devuelto por Meta"
-                      className="flex-1 px-2.5 py-2 rounded-xl bg-white border border-emerald-200 font-mono text-[11px]"
-                    />
-                    <button
-                      type="button"
-                      disabled={busy || !embeddedCode.trim()}
-                      onClick={() => void handleExchangeEmbeddedCode()}
-                      className="px-3 py-2 rounded-xl bg-[#00248b] text-white text-[11px] font-black cursor-pointer disabled:opacity-50"
-                    >
-                      Activar
-                    </button>
-                  </div>
-                </>
-              ) : (
-                <p className="text-[10px] text-emerald-900/90 leading-snug">
-                  Conexión directa recomendada: vincula tu WhatsApp arriba con código de 8 dígitos o QR (no requiere cuenta Meta Developer).
-                </p>
-              )}
-            </div>
-
+        {showAdvanced && (
+          <div className="space-y-3 pt-1">
             {overview.meta_cloud?.webhook_url && (
-              <div className="p-2.5 rounded-xl bg-[#f7f9ff] border border-[#d3dcf2] space-y-1.5 text-[11px]">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-bold text-[#4a5f7e]">Webhook URL (Meta)</span>
+              <div className="p-3 rounded-[16px] bg-[#E6EDFD]/65 border border-[#AFC5F6]/60 space-y-1 text-xs">
+                <div className="flex items-center justify-between">
+                  <span className="font-semibold text-[#4A5F7E]">Webhook URL</span>
                   <button
                     type="button"
                     onClick={() => {
                       void navigator.clipboard?.writeText(overview.meta_cloud!.webhook_url);
-                      toast.success('Webhook URL copiado');
+                      toast.success('Webhook copiado');
                     }}
-                    className="inline-flex items-center gap-1 text-[#1a3bb0] font-black cursor-pointer"
+                    className="inline-flex items-center gap-1 text-[#1A3BB0] font-semibold cursor-pointer"
                   >
                     <Copy size={12} /> Copiar
                   </button>
                 </div>
-                <p className="font-mono text-[10px] text-[#0b2545] break-all">{overview.meta_cloud.webhook_url}</p>
-                <div className="flex items-center justify-between pt-1 border-t border-[#e1e8f8]">
-                  <span className="text-[#4a5f7e]">Verify Token:</span>
-                  <strong className="font-mono text-[#00248b]">{overview.meta_cloud.verify_token_hint}</strong>
-                </div>
+                <p className="font-mono text-[11px] text-[#0B2545] break-all">{overview.meta_cloud.webhook_url}</p>
               </div>
             )}
 
-            <div className="space-y-2">
-              <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">Phone Number ID (Meta)</label>
-                <input
-                  value={metaPhoneId}
-                  onChange={(e) => setMetaPhoneId(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Ej. 458912345678901"
-                  className="mt-0.5 w-full px-3 py-2 rounded-xl border border-[#c5cfe8] font-mono text-xs font-bold"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">WABA ID (opcional)</label>
-                <input
-                  value={metaWabaId}
-                  onChange={(e) => setMetaWabaId(e.target.value.replace(/\D/g, ''))}
-                  placeholder="Ej. 102938475610293"
-                  className="mt-0.5 w-full px-3 py-2 rounded-xl border border-[#c5cfe8] font-mono text-xs"
-                />
-              </div>
-              <div>
-                <label className="text-[11px] font-bold text-[#4a5f7e]">
-                  Access Token de Meta (empieza con EAA…) {overview.meta_cloud?.has_custom_token ? '· ya guardado' : ''}
-                </label>
-                <input
-                  type="password"
-                  value={metaToken}
-                  onChange={(e) => setMetaToken(e.target.value)}
-                  placeholder="EAA…"
-                  className="mt-0.5 w-full px-3 py-2 rounded-xl border border-[#c5cfe8] font-mono text-xs"
-                />
-              </div>
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={busy || !metaPhoneId || !metaToken}
-                  onClick={() => void handleSaveMetaCloud()}
-                  className="flex-1 py-2.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-xs cursor-pointer disabled:opacity-50"
-                >
-                  {busy ? 'Validando…' : 'Validar y conectar Meta'}
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleTestMetaWhatsApp()}
-                  className="px-3 py-2.5 rounded-2xl bg-emerald-600 text-white font-black text-xs cursor-pointer disabled:opacity-60"
-                >
-                  Probar
-                </button>
-              </div>
-              {overview.meta_cloud?.has_custom_token && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleDisconnectMetaCloud()}
-                  className="w-full py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-bold text-[11px] cursor-pointer disabled:opacity-50"
-                >
-                  Desconectar credenciales Meta
-                </button>
-              )}
-            </div>
-          </>
+            <input
+              value={metaPhoneId}
+              onChange={(e) => setMetaPhoneId(e.target.value.replace(/\D/g, ''))}
+              placeholder="Phone Number ID"
+              className="w-full h-12 px-4 rounded-[16px] border border-[#AFC5F6] bg-[#FFFEFF] text-sm font-mono text-[#0B2545]"
+            />
+            <input
+              value={metaWabaId}
+              onChange={(e) => setMetaWabaId(e.target.value.replace(/\D/g, ''))}
+              placeholder="WABA ID (opcional)"
+              className="w-full h-12 px-4 rounded-[16px] border border-[#AFC5F6] bg-[#FFFEFF] text-sm font-mono text-[#0B2545]"
+            />
+            <input
+              type="password"
+              value={metaToken}
+              onChange={(e) => setMetaToken(e.target.value)}
+              placeholder="Access Token (EAA…)"
+              className="w-full h-12 px-4 rounded-[16px] border border-[#AFC5F6] bg-[#FFFEFF] text-sm font-mono text-[#0B2545]"
+            />
+            <button
+              type="button"
+              disabled={busy || !metaPhoneId || !metaToken}
+              onClick={() => void handleSaveManualMeta()}
+              className="w-full h-12 rounded-full lg-btn-primary text-white text-sm font-semibold cursor-pointer disabled:opacity-50"
+            >
+              {busy ? 'Validando…' : 'Guardar credenciales'}
+            </button>
+          </div>
         )}
-      </div>
+      </section>
 
       <button
         type="button"
         onClick={onOpenAiStudio}
-        className="w-full py-3 rounded-2xl bg-white border border-[#c5cfe8] text-[#00248b] font-black text-xs cursor-pointer"
+        className="w-full h-12 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] font-semibold text-sm cursor-pointer"
       >
-        Configurar IA, horarios y escudo personal →
+        Configurar IA, horarios y filtros →
       </button>
     </div>
   );

@@ -301,7 +301,7 @@ export async function sendDailyCloseSummary(merchantId: string, opts?: { date?: 
     if (owner?.phone) {
       const agCfg = (await db
         .prepare(
-          `SELECT wa_provider, openwa_base_url, openwa_api_key_enc, openwa_session_id, openwa_status, meta_phone_number_id, meta_access_token_enc
+          `SELECT wa_provider, meta_phone_number_id, meta_access_token_enc
            FROM agent_configs WHERE merchant_id = ?`
         )
         .get(merchantId)) as Record<string, any> | undefined;

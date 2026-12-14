@@ -210,19 +210,7 @@ export async function createApp() {
       payDbOk = false;
     }
     const payDbLatencyMs = Date.now() - tp0;
-    const openwaBase = String(process.env.OPENWA_BASE_URL || process.env.OPENWA_GATEWAY_URL || '').trim().replace(/\/+$/, '');
-    let openwa: 'ok' | 'degraded' | 'not_configured' = 'not_configured';
-    if (openwaBase) {
-      try {
-        const ctrl = new AbortController();
-        const timer = setTimeout(() => ctrl.abort(), 2000);
-        const r = await fetch(`${openwaBase}/health`, { signal: ctrl.signal }).catch(() => fetch(openwaBase, { signal: ctrl.signal }));
-        clearTimeout(timer);
-        openwa = r.status < 500 ? 'ok' : 'degraded';
-      } catch {
-        openwa = 'degraded';
-      }
-    }
+    const metaWaConfigured = Boolean(process.env.WHATSAPP_PHONE_NUMBER_ID && process.env.WHATSAPP_ACCESS_TOKEN);
     const allDbOk = dbOk && payDbOk;
     const outbox = dbOk ? await getOutboxMetrics() : { pending: 0, processing: 0, dead: 0, completed_total: 0 };
     res.status(allDbOk ? 200 : 503).json({
@@ -231,7 +219,7 @@ export async function createApp() {
       checks: {
         postgres: { status: dbOk ? 'ok' : 'down', latency_ms: dbLatencyMs },
         postgres_payments: { status: payDbOk ? 'ok' : 'down', latency_ms: payDbLatencyMs },
-        openwa_gateway: { status: openwa },
+        whatsapp_cloud_api: { status: metaWaConfigured ? 'ok' : 'direct_link' },
         media_storage: { provider: getMediaStorageProvider() },
         realtime_bus: getRealtimeBusStatus(),
         outbox_queue: outbox,

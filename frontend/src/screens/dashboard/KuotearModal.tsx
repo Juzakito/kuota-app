@@ -38,7 +38,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
       const res = await api.simulatePlan(Math.round(amount * 100), 3);
       setSimulationResult(res);
     } catch (err: any) {
-      toast.error(err.message || 'Error en la simulación');
+      toast.error(err.message || 'No pudimos calcular las cuotas');
     } finally {
       setLoadingSim(false);
     }
@@ -182,7 +182,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                   className="w-full py-2.5 px-3 bg-slate-100 hover:bg-slate-200/80 rounded-xl text-center text-xs font-bold text-[#4a5f7e] hover:text-[#0b2545] flex items-center justify-center gap-2 transition cursor-pointer"
                 >
                   <Calculator size={15} className="text-amber-700" />
-                  <span>¿Deseas simular tus 3 cuotas antes de comprar?</span>
+                  <span>Calcular tus 3 cuotas antes de comprar</span>
                 </m.button>
               </div>
             ) : (
@@ -194,7 +194,7 @@ export const KuotearModal: React.FC<KuotearModalProps> = ({ isOpen, onClose, onN
                 className="space-y-3"
               >
                 <div className="flex justify-between items-center">
-                  <span className="text-xs font-bold text-[#0b2545]">Simulador Plan Kuota 3X</span>
+                  <span className="text-xs font-bold text-[#0b2545]">Calculadora Plan Kuota 3X</span>
                   <button
                     onClick={() => setActiveTab('menu')}
                     className="text-xs font-bold text-[#1a3bb0] underline"

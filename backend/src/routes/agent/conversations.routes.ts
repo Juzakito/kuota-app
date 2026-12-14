@@ -10,7 +10,6 @@ import { whatsappCloudEnabled } from '../../integrations/messaging.js';
 import {
   cleanPhone,
   ensureAgentConfig as ensureConfig,
-  merchantOpenWaReady,
   sendMerchantWhatsAppText
 } from '../../services/agentMessaging.service.js';
 import { agentMsgLimiter } from './limiters.js';
@@ -48,8 +47,7 @@ agentConversationsRouter.get('/conversations/:id', async (req, res) => {
     .get(conv.id);
   const phone9 = cleanPhone(conv.customer_phone);
   const ownMeta = Boolean(cfg.meta_phone_number_id && cfg.meta_access_token_enc);
-  const openWaLive = Boolean(merchantOpenWaReady(cfg));
-  const metaLive = openWaLive || ownMeta || whatsappCloudEnabled();
+  const metaLive = ownMeta || whatsappCloudEnabled();
 
   res.json({
     conversation: conv,
@@ -57,7 +55,7 @@ agentConversationsRouter.get('/conversations/:id', async (req, res) => {
     payment_request: paymentRequest ?? null,
     whatsapp_chat_url: phone9.length === 9 ? `https://wa.me/51${phone9}` : null,
     meta_cloud_live: metaLive,
-    active_provider: openWaLive ? 'OPENWA' : ownMeta || whatsappCloudEnabled() ? 'META_WHATSAPP' : 'SANDBOX'
+    active_provider: metaLive ? 'META_WHATSAPP' : 'DIRECT_LINK'
   });
 });
 

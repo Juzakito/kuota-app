@@ -1,6 +1,6 @@
 // Cerebro IA generativa v5.6 + Personalización Automática por Comercio + Memoria Conversacional +
 // Búsqueda Semántica + Motor de Horarios (America/Lima) + Escudo Personales vs. Clientes
-// para el Agente de Ventas por WhatsApp de Kuota (OpenWA + Meta Cloud API).
+// para el Agente de Ventas por WhatsApp de Kuota (Meta WhatsApp Cloud API).
 // Soporta Google Gemini (GEMINI_API_KEY o llave propia del comercio), OpenAI-compatible (OPENAI_API_KEY)
 // y motor inteligente local (SMART_LOCAL v5.6) con búsqueda semántica, cotizador, variantes y seguimiento de pedidos.
 import { decryptSecret } from '../security/crypto.js';
@@ -274,7 +274,7 @@ const SHORT_NON_COMMERCIAL_RE = /^(ok+|okay|ya+|si+|no+|dale|listo|gracias|vale|
 const COMMERCIAL_INTENT_RE =
   /\b(precio|precios|cuanto|cuesta|valen?|catalogo|productos?|stock|disponib|talla|tallas|color|colores|modelo|modelos|delivery|envio|envios|yape|plin|pagar|pago|tarjeta|pedir|pedido|comprar|compra|quiero|dame|llevo|tienda|horario|ubicacion|direccion|boleta|factura|cotiz|info|informacion|promo|promocion|oferta|descuento|mayor|mayorista|negocio|venden|vendes|tienes|tienen|hacen|cuotas|asesor|cambio|cambios|devolucion|garantia|estado|seguimiento|rastreo|enviaron|llego|despacho|barato|economico|combo|pack)\b/i;
 
-/** Escudo Personales vs. Clientes: protege chats familiares/personales cuando se usa WhatsApp propio (OpenWA). */
+/** Escudo Personales vs. Clientes: protege chats familiares/personales en WhatsApp. */
 export function evaluateContactPolicy(params: {
   cfg: Record<string, any>;
   customerPhone9: string;

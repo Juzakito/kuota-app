@@ -64,8 +64,8 @@
   --lg-specular: none;
   --lg-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
   --lg-shadow-float: 0 8px 24px rgba(11, 37, 69, 0.12);
-  --lg-dock-bg: rgba(255, 254, 255, 0.96);
-  --lg-header-bg: rgba(230, 237, 253, 0.92);
+  --lg-dock-bg: rgba(255, 254, 255, 0.97);
+  --lg-header-bg: rgba(230, 237, 253, 0.96);
   --lg-segmented-bg: rgba(175, 197, 246, 0.32);
   --lg-ink: #0b2545;
   --lg-muted: #4a5f7e;
@@ -272,16 +272,12 @@ body {
 
 .lg-header {
   background: var(--lg-header-bg);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
   border-bottom: 1px solid rgba(175, 197, 246, 0.45);
 }
 
-/* Barra inferior flotante DESIGN.md §6.6 (White pill + activo Periwinkle #AFC5F6) */
+/* Barra inferior flotante DESIGN.md §6.6 (White pill + activo Periwinkle #AFC5F6 · sin blur costoso en scroll) */
 .lg-dock {
   background: var(--lg-dock-bg);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
   border: 1px solid rgba(175, 197, 246, 0.5);
   box-shadow: 0 8px 24px rgba(11, 37, 69, 0.12);
 }
@@ -351,18 +347,14 @@ body {
     0 16px 40px -8px rgba(4, 10, 28, 0.48);
 }
 
-/* Tecla numérica Apple Lock Screen Liquid Glass */
+/* Tecla numérica táctil 60fps estilo Yape (sin backdrop-filter por tecla para respuesta instantánea) */
 .lg-key {
-  background: rgba(255, 255, 255, 0.74);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  border: 1px solid rgba(255, 255, 255, 0.88);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.96),
-    0 4px 12px rgba(11, 37, 69, 0.08);
+  background: #fffeff;
+  border: 1px solid rgba(175, 197, 246, 0.62);
+  box-shadow: 0 2px 6px rgba(11, 37, 69, 0.06);
 }
 .lg-key:active {
-  background: rgba(26, 59, 176, 0.14);
+  background: #d6e3fc;
 }
 
 /* Segmented Control estilo Apple iOS */
@@ -379,8 +371,6 @@ body {
 }
 .kuota-lg-scope .bg-\[\#f9f9ff\]\/95 {
   background-color: var(--lg-header-bg);
-  -webkit-backdrop-filter: blur(16px);
-  backdrop-filter: blur(16px);
 }
 .kuota-lg-scope .bg-white.rounded-2xl:not(input):not(select):not(textarea),
 .kuota-lg-scope .bg-white.rounded-3xl:not(input):not(select):not(textarea) {
@@ -395,10 +385,14 @@ body {
   box-shadow: none;
 }
 
-/* Espacio inferior garantizado en toda pantalla con navegación inferior flotante */
-.kuota-has-dock > div > *,
+/* Espacio inferior garantizado en toda pantalla con navegación inferior flotante (excluye toasts, banners y modales) */
+.kuota-has-dock > div > *:not([data-toast-viewport]):not([data-floating-banner]):not([role='dialog']),
 .kuota-has-dock .overflow-y-auto:not([role='dialog']) {
-  padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
+  padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+}
+[data-toast-viewport],
+[data-toast-viewport] > * {
+  padding-bottom: 0 !important;
 }
 .kuota-lg-scope .bg-white.rounded-t-3xl,
 .kuota-lg-scope .bg-white.rounded-t-\[28px\],
@@ -419,92 +413,190 @@ body {
 }
 
 /* ============================================================================
-   MODO OSCURO OLED LIQUID GLASS (Alto contraste nocturno + reflejos cristal)
+   MODO OSCURO KUOTA MIDNIGHT NAVY (100% coherente con DESIGN.md · Alto contraste)
+   Canvas #060D1C · Cards #0E1A30 · Soft #162746 · Hero #1D44C8 · Ink #F3F6FF
    ============================================================================ */
 html[data-theme='dark'] {
   color-scheme: dark;
-  background-color: #050a18;
-  --lg-canvas: #060c1c;
-  --lg-glass-bg: rgba(16, 28, 56, 0.70);
-  --lg-glass-strong: rgba(14, 24, 49, 0.88);
-  --lg-glass-subtle: rgba(19, 33, 66, 0.56);
-  --lg-glass-border: rgba(175, 206, 255, 0.16);
-  --lg-glass-rim: rgba(147, 197, 253, 0.18);
-  --lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.14), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
-  --lg-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.50), 0 2px 8px rgba(0, 0, 0, 0.28);
-  --lg-shadow-float: 0 22px 48px -10px rgba(0, 0, 0, 0.68);
-  --lg-dock-bg: rgba(14, 24, 49, 0.78);
-  --lg-header-bg: rgba(8, 15, 34, 0.76);
-  --lg-segmented-bg: rgba(255, 255, 255, 0.08);
-  --lg-ink: #eef4ff;
-  --lg-muted: #9ab0d6;
+  background-color: #060d1c;
+  --kuota-white: #0e1a30;
+  --kuota-lavender: #060d1c;
+  --kuota-periwinkle: #203764;
+  --kuota-persian: #2b56e6;
+  --kuota-prussian: #f3f6ff;
+  --kuota-muted: #97aecf;
+
+  --lg-canvas: #060d1c;
+  --lg-glass-bg: #0e1a30;
+  --lg-glass-strong: #11203b;
+  --lg-glass-subtle: #142544;
+  --lg-glass-border: rgba(175, 197, 246, 0.14);
+  --lg-glass-rim: rgba(175, 197, 246, 0.18);
+  --lg-specular: none;
+  --lg-shadow: 0 4px 16px rgba(0, 4, 16, 0.36);
+  --lg-shadow-float: 0 12px 32px rgba(0, 4, 16, 0.56);
+  --lg-dock-bg: rgba(13, 25, 46, 0.96);
+  --lg-header-bg: rgba(6, 13, 28, 0.94);
+  --lg-segmented-bg: #122240;
+  --lg-ink: #f3f6ff;
+  --lg-muted: #97aecf;
 }
 html[data-theme='dark'] body {
-  background-color: #050a18;
-  color: #e6eeff;
+  background-color: #060d1c;
+  color: #f3f6ff;
 }
 html[data-theme='dark'] .kuota-liquid-canvas {
-  background-color: #060c1c;
-  background-image:
-    radial-gradient(84% 46% at 15% 0%, rgba(37, 99, 235, 0.26) 0%, rgba(37, 99, 235, 0) 64%),
-    radial-gradient(72% 44% at 92% 14%, rgba(99, 102, 241, 0.20) 0%, rgba(99, 102, 241, 0) 62%),
-    radial-gradient(66% 38% at 50% 100%, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0) 66%),
-    linear-gradient(180deg, #070e21 0%, #050a18 100%);
+  background-color: #060d1c;
+  background-image: none;
+}
+html[data-theme='dark'] .kuota-card {
+  background-color: #0e1a30;
+  border-color: rgba(175, 197, 246, 0.14);
+  box-shadow: 0 4px 16px rgba(0, 4, 16, 0.32);
+}
+html[data-theme='dark'] .kuota-card-soft {
+  background-color: #162746;
+  border-color: rgba(175, 197, 246, 0.22);
+  box-shadow: none;
+}
+html[data-theme='dark'] .lg-hero-sapphire {
+  background-color: #1d44c8;
+  box-shadow: 0 10px 28px rgba(4, 12, 36, 0.55);
+}
+html[data-theme='dark'] .lg-btn-primary {
+  background-color: #2b56e6;
+  box-shadow: 0 6px 18px rgba(15, 36, 110, 0.48);
+}
+html[data-theme='dark'] .lg-btn-primary:active {
+  background-color: #2145c2;
+}
+html[data-theme='dark'] .lg-orb-sapphire {
+  background-color: #2b56e6;
+  border-color: #060d1c;
+  box-shadow: 0 8px 20px rgba(4, 12, 36, 0.65);
 }
 html[data-theme='dark'] .lg-dock {
-  border-color: rgba(175, 206, 255, 0.18);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.18),
-    0 18px 42px -6px rgba(0, 0, 0, 0.65);
+  background: rgba(13, 25, 46, 0.96);
+  border-color: rgba(175, 197, 246, 0.18);
+  box-shadow: 0 12px 32px rgba(0, 4, 16, 0.62);
 }
 html[data-theme='dark'] .lg-dock-pill {
-  background: linear-gradient(180deg, rgba(96, 165, 250, 0.22) 0%, rgba(59, 130, 246, 0.12) 100%);
-  border-color: rgba(147, 197, 253, 0.22);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: rgba(43, 86, 230, 0.28);
+  border: 1px solid rgba(175, 197, 246, 0.22);
+  box-shadow: none;
 }
 html[data-theme='dark'] .lg-key {
-  background: rgba(20, 34, 68, 0.72);
-  border-color: rgba(175, 206, 255, 0.16);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12), 0 4px 12px rgba(0, 0, 0, 0.35);
+  background: #122240;
+  border-color: rgba(175, 197, 246, 0.14);
+  box-shadow: none;
+  color: #f3f6ff;
+}
+html[data-theme='dark'] .lg-key:active {
+  background: #1d3560;
+}
+html[data-theme='dark'] .lg-pill {
+  background: #0e1a30;
+  border-color: rgba(175, 197, 246, 0.18);
+  box-shadow: none;
 }
 html[data-theme='dark'] .lg-header {
-  border-bottom-color: rgba(175, 206, 255, 0.12);
+  border-bottom-color: rgba(175, 197, 246, 0.12);
 }
-html[data-theme='dark'] .bg-\[\#f9f9ff\],
+/* Canvas & fondos Lavender / White explícitos (mayúsculas y minúsculas) */
+html[data-theme='dark'] .bg-\[\#E6EDFD\],
+html[data-theme='dark'] .bg-\[\#e6edfd\],
+html[data-theme='dark'] .bg-\[\#f9f9ff\] {
+  background-color: #060d1c !important;
+}
+html[data-theme='dark'] .bg-\[\#E6EDFD\]\/95,
+html[data-theme='dark'] .bg-\[\#f9f9ff\]\/95 {
+  background-color: rgba(6, 13, 28, 0.94) !important;
+}
+html[data-theme='dark'] .bg-\[\#E6EDFD\]\/75,
+html[data-theme='dark'] .bg-\[\#E6EDFD\]\/70,
+html[data-theme='dark'] .bg-\[\#E6EDFD\]\/65,
+html[data-theme='dark'] .bg-\[\#E6EDFD\]\/60,
 html[data-theme='dark'] .bg-\[\#f7f9ff\],
 html[data-theme='dark'] .bg-\[\#f8faff\],
 html[data-theme='dark'] .bg-\[\#f5f7ff\] {
-  background-color: rgba(12, 22, 46, 0.72) !important;
+  background-color: #122240 !important;
 }
-html[data-theme='dark'] .kuota-lg-scope .bg-\[\#f9f9ff\] {
-  background-color: transparent !important;
-}
-html[data-theme='dark'] .bg-\[\#f9f9ff\]\/95 {
-  background-color: rgba(8, 15, 34, 0.84) !important;
-}
-html[data-theme='dark'] .bg-white,
-html[data-theme='dark'] .bg-white\/95,
-html[data-theme='dark'] .bg-\[\#FFFEFF\] {
-  background-color: rgba(16, 28, 56, 0.74) !important;
-}
-html[data-theme='dark'] .bg-slate-50 {
-  background-color: rgba(18, 32, 61, 0.76) !important;
-}
+html[data-theme='dark'] .bg-\[\#D6E3FC\],
+html[data-theme='dark'] .bg-\[\#d6e3fc\],
+html[data-theme='dark'] .bg-\[\#d8e2ff\],
+html[data-theme='dark'] .bg-\[\#AFC5F6\]\/55,
+html[data-theme='dark'] .bg-\[\#AFC5F6\]\/45,
 html[data-theme='dark'] .bg-\[\#eff3ff\],
 html[data-theme='dark'] .bg-\[\#eef3ff\],
 html[data-theme='dark'] .bg-\[\#eaf0ff\],
 html[data-theme='dark'] .bg-\[\#e7eefe\],
-html[data-theme='dark'] .bg-slate-100 {
-  background-color: rgba(26, 44, 86, 0.74) !important;
+html[data-theme='dark'] .bg-slate-100,
+html[data-theme='dark'] .bg-slate-50 {
+  background-color: #162746 !important;
 }
-html[data-theme='dark'] .bg-\[\#d8e2ff\] {
-  background-color: #1e3566 !important;
-  color: #dbeafe !important;
+html[data-theme='dark'] .bg-white,
+html[data-theme='dark'] .bg-white\/95,
+html[data-theme='dark'] .bg-\[\#FFFEFF\],
+html[data-theme='dark'] .bg-\[\#fffeff\] {
+  background-color: #0e1a30 !important;
+}
+/* Preservar botones blancos sobre tarjeta Hero azul en modo oscuro */
+html[data-theme='dark'] .lg-hero-sapphire .bg-\[\#FFFEFF\],
+html[data-theme='dark'] .lg-hero-sapphire .bg-white {
+  background-color: #fffeff !important;
+  color: #1a3bb0 !important;
+}
+/* Preservar fondo blanco dentro de marcos QR para lectura garantizada */
+html[data-theme='dark'] .kuota-qr-frame {
+  background-color: #ffffff !important;
+}
+/* Divisores y bordes Periwinkle en modo oscuro */
+html[data-theme='dark'] .divide-\[\#AFC5F6\]\/35 > :not(:last-child),
+html[data-theme='dark'] .border-\[\#AFC5F6\],
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/85,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/75,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/70,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/65,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/60,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/55,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/50,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/45,
+html[data-theme='dark'] .border-\[\#AFC5F6\]\/35,
+html[data-theme='dark'] .border-\[\#e1e8f8\],
+html[data-theme='dark'] .border-\[\#d3dcf2\],
+html[data-theme='dark'] .border-\[\#dbe3f6\],
+html[data-theme='dark'] .border-\[\#c5cfe8\],
+html[data-theme='dark'] .border-\[\#eef2fb\],
+html[data-theme='dark'] .border-\[\#e7eefe\],
+html[data-theme='dark'] .border-\[\#f0f4ff\] {
+  border-color: rgba(175, 197, 246, 0.16) !important;
+}
+/* Tipografía de alto contraste en modo oscuro */
+html[data-theme='dark'] .text-\[\#0B2545\],
+html[data-theme='dark'] .text-\[\#0b2545\],
+html[data-theme='dark'] .text-\[\#151c27\],
+html[data-theme='dark'] .text-\[\#00248b\],
+html[data-theme='dark'] .text-\[\#304670\] {
+  color: #f3f6ff !important;
+}
+html[data-theme='dark'] .text-\[\#1A3BB0\],
+html[data-theme='dark'] .text-\[\#1a3bb0\] {
+  color: #8ab0ff !important;
+}
+html[data-theme='dark'] .lg-hero-sapphire .text-\[\#1A3BB0\],
+html[data-theme='dark'] .lg-hero-sapphire .text-\[\#1a3bb0\] {
+  color: #1a3bb0 !important;
+}
+html[data-theme='dark'] .text-\[\#4A5F7E\],
+html[data-theme='dark'] .text-\[\#4a5f7e\],
+html[data-theme='dark'] .text-slate-600,
+html[data-theme='dark'] .text-slate-500 {
+  color: #97aecf !important;
 }
 html[data-theme='dark'] .bg-emerald-50,
 html[data-theme='dark'] .bg-emerald-50\/70,
 html[data-theme='dark'] .bg-emerald-100 {
-  background-color: rgba(12, 48, 38, 0.78) !important;
+  background-color: rgba(16, 48, 38, 0.85) !important;
 }
 html[data-theme='dark'] .border-emerald-200 {
   border-color: rgba(52, 211, 153, 0.28) !important;
@@ -518,7 +610,7 @@ html[data-theme='dark'] .text-emerald-700 {
 html[data-theme='dark'] .bg-amber-50,
 html[data-theme='dark'] .bg-amber-50\/70,
 html[data-theme='dark'] .bg-amber-100 {
-  background-color: rgba(52, 37, 10, 0.78) !important;
+  background-color: rgba(52, 37, 10, 0.85) !important;
 }
 html[data-theme='dark'] .border-amber-200,
 html[data-theme='dark'] .border-amber-300 {
@@ -530,23 +622,11 @@ html[data-theme='dark'] .text-amber-950,
 html[data-theme='dark'] .text-amber-700 {
   color: #fcd34d !important;
 }
-html[data-theme='dark'] .bg-indigo-50,
-html[data-theme='dark'] .bg-indigo-100 {
-  background-color: rgba(31, 37, 86, 0.78) !important;
-}
-html[data-theme='dark'] .border-indigo-100,
-html[data-theme='dark'] .border-indigo-200 {
-  border-color: rgba(129, 140, 248, 0.28) !important;
-}
-html[data-theme='dark'] .text-indigo-800,
-html[data-theme='dark'] .text-indigo-700 {
-  color: #c7d2fe !important;
-}
 html[data-theme='dark'] .bg-rose-50,
 html[data-theme='dark'] .bg-rose-100,
 html[data-theme='dark'] .bg-red-50,
 html[data-theme='dark'] .bg-red-100 {
-  background-color: rgba(58, 18, 30, 0.78) !important;
+  background-color: rgba(58, 18, 30, 0.85) !important;
 }
 html[data-theme='dark'] .border-rose-100,
 html[data-theme='dark'] .border-rose-200,
@@ -560,74 +640,37 @@ html[data-theme='dark'] .text-red-700,
 html[data-theme='dark'] .text-red-600 {
   color: #fda4af !important;
 }
-html[data-theme='dark'] .bg-sky-50,
-html[data-theme='dark'] .bg-sky-100 {
-  background-color: rgba(13, 40, 68, 0.78) !important;
-}
-html[data-theme='dark'] .border-sky-100,
-html[data-theme='dark'] .border-sky-200 {
-  border-color: rgba(56, 189, 248, 0.28) !important;
-}
-html[data-theme='dark'] .text-sky-900 {
-  color: #7dd3fc !important;
-}
-html[data-theme='dark'] .bg-violet-50,
-html[data-theme='dark'] .bg-violet-100 {
-  background-color: rgba(39, 25, 72, 0.78) !important;
-}
-html[data-theme='dark'] .border-violet-100,
-html[data-theme='dark'] .border-violet-200 {
-  border-color: rgba(167, 139, 250, 0.28) !important;
-}
-html[data-theme='dark'] .text-violet-900 {
-  color: #ddd6fe !important;
-}
-html[data-theme='dark'] .bg-teal-50 {
-  background-color: rgba(12, 46, 48, 0.78) !important;
-}
-html[data-theme='dark'] .text-teal-800 {
-  color: #5eead4 !important;
-}
-html[data-theme='dark'] .border-\[\#e1e8f8\],
-html[data-theme='dark'] .border-\[\#d3dcf2\],
-html[data-theme='dark'] .border-\[\#dbe3f6\],
-html[data-theme='dark'] .border-\[\#c5cfe8\],
-html[data-theme='dark'] .border-\[\#eef2fb\],
-html[data-theme='dark'] .border-\[\#e7eefe\],
-html[data-theme='dark'] .border-\[\#f0f4ff\] {
-  border-color: rgba(175, 206, 255, 0.15) !important;
-}
-html[data-theme='dark'] .text-\[\#0b2545\],
-html[data-theme='dark'] .text-\[\#151c27\],
-html[data-theme='dark'] .text-\[\#00248b\],
-html[data-theme='dark'] .text-\[\#304670\] {
-  color: #eef4ff !important;
-}
-html[data-theme='dark'] .text-\[\#1a3bb0\] {
-  color: #93c5fd !important;
-}
-html[data-theme='dark'] .text-\[\#4a5f7e\],
-html[data-theme='dark'] .text-slate-600,
-html[data-theme='dark'] .text-slate-500 {
-  color: #9bb1d6 !important;
-}
 html[data-theme='dark'] input,
 html[data-theme='dark'] select,
 html[data-theme='dark'] textarea {
-  background-color: rgba(13, 24, 50, 0.82) !important;
-  color: #eef4ff !important;
-  border-color: rgba(147, 197, 253, 0.22) !important;
+  background-color: #101f3a !important;
+  color: #f3f6ff !important;
+  border-color: rgba(175, 197, 246, 0.22) !important;
+}
+html[data-theme='dark'] input::placeholder,
+html[data-theme='dark'] textarea::placeholder {
+  color: rgba(151, 174, 207, 0.65) !important;
 }
 html[data-theme='dark'] ::-webkit-scrollbar-thumb {
-  background: rgba(147, 197, 253, 0.24);
+  background: rgba(175, 197, 246, 0.24);
 }
 
-/* Estados de interacción coherentes en toda la app (Apple spring tactile press). */
+/* Fluidez 60fps en listas largas y contenedores táctiles Android WebView */
+.kuota-list-item {
+  content-visibility: auto;
+  contain-intrinsic-size: 72px;
+}
+.kuota-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+}
+
+/* Estados de interacción coherentes en toda la app (GPU-only para 60fps constantes). */
 button,
 [role='button'],
 [role='switch'],
 a[href] {
-  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.18s ease, filter 0.16s ease, opacity 0.16s ease, background-color 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.12s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.14s ease, background-color 0.14s ease;
 }
 button:not(:disabled):active,
 [role='switch']:not(:disabled):active {

@@ -11,7 +11,6 @@ import {
   ShieldCheck
 } from 'lucide-react';
 import { ApiError } from '../../api/client';
-import { v2Api } from '../../api/v2';
 import { paymentsApi, type PublicLink } from '../../api/payments';
 import { Avatar } from '../../components/Avatar';
 import { QrCode } from '../../components/QrCode';
@@ -37,7 +36,6 @@ function formatRemaining(iso: string): string {
 type State =
   | { kind: 'loading' }
   | { kind: 'ready'; link: PublicLink }
-  | { kind: 'paying'; link: PublicLink }
   | { kind: 'paid'; link: PublicLink }
   | { kind: 'error'; title: string; message: string };
 
@@ -61,8 +59,6 @@ function errorState(e: unknown): State {
 
 export const PayPage: React.FC<{ code: string }> = ({ code }) => {
   const [state, setState] = useState<State>({ kind: 'loading' });
-  const [method, setMethod] = useState<'YAPE' | 'PLIN' | 'CARD'>('YAPE');
-  const [sandbox, setSandbox] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
   const [showSteps, setShowSteps] = useState(true);
   const [nowTick, setNowTick] = useState(0);
@@ -70,10 +66,6 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
 
   useEffect(() => {
     let alive = true;
-    v2Api
-      .getHealth()
-      .then((h) => alive && setSandbox(Boolean(h?.sandbox)))
-      .catch(() => {});
     paymentsApi
       .getPublicLink(code)
       .then((link) => alive && setState({ kind: 'ready', link }))
@@ -118,26 +110,6 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
     }
   };
 
-  const pay = async () => {
-    if (state.kind !== 'ready') return;
-    const link = state.link;
-    setState({ kind: 'paying', link });
-    try {
-      const r = await paymentsApi.sandboxPay(link.code, method);
-      setState(
-        r.webhook.status === 'PROCESSED'
-          ? { kind: 'paid', link }
-          : {
-              kind: 'error',
-              title: 'El pago no se completó',
-              message: 'No se realizó ningún cargo. Inténtalo otra vez.'
-            }
-      );
-    } catch (e) {
-      setState(errorState(e));
-    }
-  };
-
   const payUrl = typeof window !== 'undefined' ? window.location.href : '';
 
   return (
@@ -169,7 +141,7 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
           </section>
         )}
 
-        {(state.kind === 'ready' || state.kind === 'paying') && (
+        {state.kind === 'ready' && (
           <>
             <section
               className="p-5 bg-white rounded-[28px] border border-[#e1e8f8] shadow-md space-y-4"
@@ -282,47 +254,10 @@ export const PayPage: React.FC<{ code: string }> = ({ code }) => {
               {/* QR para escanear desde otro celular */}
               {payUrl && (
                 <div className="flex flex-col items-center gap-1.5 py-1">
-                  <div className="p-2.5 bg-white rounded-2xl border border-[#e1e8f8] shadow-xs">
+                  <div className="p-2.5 bg-white rounded-2xl border border-[#e1e8f8] shadow-xs kuota-qr-frame">
                     <QrCode value={payUrl} size={136} label={`QR de cobro ${formatSoles(state.link.amount_cents)}`} />
                   </div>
                   <p className="text-[10px] text-[#4a5f7e]">Esta pantalla se actualiza sola al confirmarse tu pago.</p>
-                </div>
-              )}
-
-              {/* Pago directo en entorno de prueba (solo visible cuando backend sandbox está activo) */}
-              {sandbox && (
-                <div className="pt-2 border-t border-[#eef2fb] space-y-2.5">
-                  <div className="grid grid-cols-3 gap-1.5">
-                    {(['YAPE', 'PLIN', 'CARD'] as const).map((m) => (
-                      <button
-                        key={m}
-                        type="button"
-                        aria-pressed={method === m}
-                        onClick={() => setMethod(m)}
-                        className={`h-9 rounded-xl text-xs font-bold border transition cursor-pointer ${
-                          method === m ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]' : 'bg-white text-[#0b2545] border-[#e1e8f8]'
-                        }`}
-                      >
-                        {m === 'CARD' ? 'Tarjeta' : m === 'YAPE' ? 'Yape' : 'Plin'}
-                      </button>
-                    ))}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={pay}
-                    disabled={state.kind === 'paying'}
-                    className="w-full h-12 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-sm font-black shadow-md flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-                  >
-                    {state.kind === 'paying' ? (
-                      <Loader2 size={16} className="motion-safe:animate-spin" aria-hidden="true" />
-                    ) : (
-                      <ShieldCheck size={16} aria-hidden="true" />
-                    )}
-                    {state.kind === 'paying' ? 'Confirmando…' : `Simular pago · ${formatSoles(state.link.amount_cents)}`}
-                  </button>
-                  <p className="text-[10px] text-center text-[#4a5f7e]">
-                    Entorno de prueba activo (sin cargo real).
-                  </p>
                 </div>
               )}
             </section>

@@ -6,7 +6,7 @@ import { config } from '../security/config.js';
 
 export interface MessagingResult {
   delivered: boolean;
-  provider: 'OPENWA' | 'META_WHATSAPP' | 'TWILIO_SMS' | 'SANDBOX';
+  provider: 'META_WHATSAPP' | 'TWILIO_SMS' | 'SANDBOX';
   message_id?: string;
   error?: string;
   error_code?: number;

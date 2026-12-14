@@ -4,7 +4,6 @@ import { verifyAuditChain } from '../security/audit.js';
 import { pruneSecurityTables } from '../security/guards.js';
 import { complaintsDigest } from './complaints.js';
 import { runDueDailyCloses } from './dailyClose.service.js';
-import { runOpenWaWatchdog } from './openWaWatchdog.service.js';
 import {
   processPendingOutboxJobs,
   reapExpiredAgenticCheckoutsAndOrders,
@@ -39,7 +38,6 @@ export async function runMaintenanceCycle(opts?: { executionId?: string }): Prom
   jobs.outbox = await runLockedJob('cron:outbox_worker', () => processPendingOutboxJobs(25));
   jobs.agentic_reaper = await runLockedJob('cron:agentic_reaper', () => reapExpiredAgenticCheckoutsAndOrders());
   jobs.daily_close = await runLockedJob('cron:daily_close', () => runDueDailyCloses());
-  jobs.openwa_watchdog = await runLockedJob('cron:openwa_watchdog', () => runOpenWaWatchdog());
   jobs.security_prune = await runLockedJob('cron:security_prune', () => pruneSecurityTables());
   jobs.complaints = await runLockedJob('cron:complaints', () => complaintsDigest());
   jobs.audit_chain = await runLockedJob('cron:audit_chain', async () => {

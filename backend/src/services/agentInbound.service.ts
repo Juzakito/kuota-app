@@ -1,8 +1,7 @@
-// Núcleo de mensajes entrantes del Agente WhatsApp (OpenWA + Meta Cloud API): escudo personal, horario,
+// Núcleo de mensajes entrantes del Agente WhatsApp (Meta WhatsApp Cloud API): escudo personal, horario,
 // cerebro IA, catálogo/stock y pedidos. Extraído de routes/agent.routes.ts en v4.7.
 import { v4 as uuidv4 } from 'uuid';
 import { db } from '../db/database.js';
-import { decryptSecret } from '../security/crypto.js';
 import { agentPlanOf } from '../security/pricing.js';
 import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
@@ -24,10 +23,9 @@ import {
   sendMerchantWhatsAppText
 } from '../services/agentMessaging.service.js';
 
-// ── Núcleo de procesamiento de mensajes entrantes desde WhatsApp (OpenWA + Meta Cloud API) ─────
+// ── Núcleo de procesamiento de mensajes entrantes desde WhatsApp (Meta Cloud API) ─────
 export type IncomingWhatsAppMessage = {
   wamid?: string;
-  openWaSessionId?: string;
   metaPhoneNumberId?: string;
   businessPhone: string;
   merchantIdHint?: string;
@@ -35,7 +33,7 @@ export type IncomingWhatsAppMessage = {
   customerName: string;
   text: string;
   buttonReplyId?: string;
-  sourceProvider?: 'OPENWA' | 'META_WHATSAPP';
+  sourceProvider?: 'META_WHATSAPP';
   media?: IncomingVoucherMedia;
 };
 
@@ -50,14 +48,8 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
   }
 
   let cfg: Record<string, any> | undefined;
-  // 0. Enrutamiento exacto multi-comercio por OpenWA Session ID
-  if (msg.openWaSessionId) {
-    cfg = (await db
-      .prepare('SELECT * FROM agent_configs WHERE openwa_session_id = ? LIMIT 1')
-      .get(msg.openWaSessionId)) as Record<string, any> | undefined;
-  }
   // 1. Enrutamiento exacto multi-comercio por Meta Phone Number ID
-  if (!cfg && msg.metaPhoneNumberId) {
+  if (msg.metaPhoneNumberId) {
     cfg = (await db
       .prepare('SELECT * FROM agent_configs WHERE meta_phone_number_id = ? LIMIT 1')
       .get(msg.metaPhoneNumberId)) as Record<string, any> | undefined;
@@ -68,7 +60,7 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       .prepare("SELECT * FROM agent_configs WHERE right(regexp_replace(coalesce(whatsapp_phone, ''), '[^0-9]', '', 'g'), 9) = ? LIMIT 1")
       .get(msg.businessPhone)) as Record<string, any> | undefined;
   }
-  // 3. Respaldo para simulador sandbox autenticado
+  // 3. Respaldo por merchantIdHint en pruebas automatizadas
   if (!cfg && msg.merchantIdHint) {
     cfg = (await db.prepare('SELECT * FROM agent_configs WHERE merchant_id = ?').get(msg.merchantIdHint)) as Record<string, any> | undefined;
   }
@@ -79,9 +71,9 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
   const merchant = (await db.prepare('SELECT * FROM merchant_profiles WHERE id = ?').get(cfg.merchant_id)) as Record<string, any> | undefined;
   if (!merchant) return { status: 'MERCHANT_NOT_FOUND' };
 
-  const inboundProvider = msg.sourceProvider ?? (msg.openWaSessionId ? 'OPENWA' : 'META_WHATSAPP');
+  const inboundProvider = msg.sourceProvider ?? 'META_WHATSAPP';
   const creds = merchantMetaCreds(cfg);
-  if (msg.wamid && inboundProvider === 'META_WHATSAPP') {
+  if (msg.wamid) {
     void markWhatsAppAsRead(msg.wamid, creds);
   }
 
@@ -261,18 +253,13 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
 
   // Kuota v5.5 · OCR Multimodal (Visión IA + SHA-256 anti-fraude) para capturas de pantalla de vouchers por WhatsApp
   if (msg.media?.kind === 'image') {
-    const openWaKey =
-      (cfg.openwa_api_key_enc ? decryptSecret(String(cfg.openwa_api_key_enc)) : null) ||
-      (process.env.OPENWA_API_KEY || '').trim() ||
-      null;
     const vision = await analyzeVoucherScreenshot({
       merchantId: String(merchant.id),
       origin,
       media: msg.media,
       caption: msg.text,
       agentConfig: cfg,
-      metaAccessToken: creds?.accessToken ?? null,
-      openWaApiKey: openWaKey
+      metaAccessToken: creds?.accessToken ?? null
     });
 
     if (vision.isVoucher && vision.amountCents && vision.amountCents >= 100) {
@@ -391,7 +378,7 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     };
   }
 
-  // Resolver respuestas numéricas (1, 2, 3) del menú interactivo OpenWA usando last_options_json
+  // Resolver respuestas numéricas (1, 2, 3) del menú interactivo usando last_options_json
   let resolvedButtonReplyId = msg.buttonReplyId;
   if (!resolvedButtonReplyId && /^[1-3]$/.test(msg.text.trim()) && typeof conv.last_options_json === 'string') {
     try {

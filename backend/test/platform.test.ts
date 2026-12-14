@@ -196,12 +196,9 @@ describe('Aislamiento del módulo de pagos (roles)', () => {
     assert.ok(pruned.rate_limits_deleted >= 1);
     assert.ok(pruned.idempotency_deleted >= 1);
 
-    const { humanizeOpenWaError } = await import('../src/integrations/openwa.js');
-    assert.match(humanizeOpenWaError('Session abc could not be claimed for the start; nothing was started'), /iniciando/i);
-    assert.match(
-      humanizeOpenWaError('The database could not serve the request; retry later. A write may already have taken effect'),
-      /espacio|base de datos/i
-    );
+    const { humanizeMetaError } = await import('../src/integrations/messaging.js');
+    assert.match(humanizeMetaError('Invalid OAuth access token', 190), /Access Token/i);
+    assert.match(humanizeMetaError('Recipient phone number not in allowed list', 131030), /lista de números/i);
   });
 });
 

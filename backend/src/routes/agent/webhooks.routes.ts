@@ -1,200 +1,65 @@
-// Agente WhatsApp · webhooks firmados de OpenWA y Meta Cloud API, verificación de Meta y simulador.
+// Agente WhatsApp · webhook oficial de Meta Cloud API v21.0 + auto-vinculación de comercios por código CONECTAR KQ-XXXX.
 import { Router } from 'express';
-import { v4 as uuidv4 } from 'uuid';
 import { db } from '../../db/database.js';
 import { config } from '../../security/config.js';
 import { safeEqual } from '../../security/crypto.js';
 import { getMerchantProfile } from '../../security/merchantContext.js';
 import { nowIso } from '../../security/time.js';
 import { fail, headerString } from '../../security/http.js';
-import { verifyMetaSignature } from '../../integrations/messaging.js';
-import { isRecentBotOutboundEcho, verifyOpenWaSignature } from '../../integrations/openwa.js';
-import { cleanPhone, ensureAgentConfig as ensureConfig, requestOrigin } from '../../services/agentMessaging.service.js';
+import { sendWhatsAppText, verifyMetaSignature } from '../../integrations/messaging.js';
+import { cleanPhone, ensureAgentConfig, requestOrigin } from '../../services/agentMessaging.service.js';
 import { agentMsgLimiter, agentWebhookLimiter } from './limiters.js';
 import { processIncomingWhatsAppMessage, type IncomingWhatsAppMessage } from '../../services/agentInbound.service.js';
 
 export const agentWebhooksRouter = Router();
 
-// ── OpenWA (Open Source WhatsApp API Gateway) Webhook Oficial ─────────────────
-// Recibe eventos firmados con `X-OpenWA-Signature: sha256=<hex>` desde OpenWA:
-//   - session.authenticated / session.status / session.disconnected
-//   - message.ack (sent / delivered / read / failed)
-//   - message.received (mensajes entrantes 1:1 -> Agente Kuota + Tienda + O1)
-agentWebhooksRouter.post('/webhook/openwa', agentWebhookLimiter, async (req, res) => {
-  const raw = req.rawBody ?? JSON.stringify(req.body ?? {});
-  const sig = headerString(req, 'x-openwa-signature');
-  if (!verifyOpenWaSignature(raw, sig)) {
-    return fail(res, 401, 'INVALID_OPENWA_SIGNATURE', 'Firma X-OpenWA-Signature inválida.');
+/**
+ * Auto-vinculación 1-tap por WhatsApp: si un comercio envía "CONECTAR KQ-1234" al WhatsApp
+ * oficial de Kuota, el backend confirma la propiedad del número y activa el agente al instante.
+ */
+async function tryAutoVerifyMerchantConnectCode(msg: IncomingWhatsAppMessage): Promise<Record<string, unknown> | null> {
+  const match = msg.text.trim().match(/^CONECTAR\s+(KQ-\d{4})$/i);
+  if (!match) return null;
+  const code = match[1].toUpperCase();
+  const cfg = (await db
+    .prepare('SELECT merchant_id, whatsapp_phone FROM agent_configs WHERE upper(pairing_code) = ? LIMIT 1')
+    .get(code)) as { merchant_id: string; whatsapp_phone?: string | null } | undefined;
+  if (!cfg) return null;
+
+  const expected9 = cleanPhone(cfg.whatsapp_phone);
+  if (expected9 && expected9 !== msg.customerPhone) {
+    return { status: 'PAIRING_PHONE_MISMATCH', code };
   }
 
-  const body = (req.body ?? {}) as Record<string, any>;
-  const event = typeof body.event === 'string' ? body.event : headerString(req, 'x-openwa-event') || '';
-  const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
-  const data = (body.data && typeof body.data === 'object' ? body.data : {}) as Record<string, any>;
+  const ts = nowIso();
+  const e164 = `+51${msg.customerPhone}`;
+  await db
+    .prepare(
+      `UPDATE agent_configs
+       SET active = TRUE,
+           paused = FALSE,
+           wa_provider = 'META_CLOUD',
+           whatsapp_connected = TRUE,
+           whatsapp_phone = ?,
+           pairing_code = NULL,
+           updated_at = ?
+       WHERE merchant_id = ?`
+    )
+    .run(e164, ts, cfg.merchant_id);
 
-  if (event === 'test') {
-    return res.status(200).json({ received: true, event: 'test', ok: true });
-  }
+  const merchant = (await db
+    .prepare('SELECT business_name FROM merchant_profiles WHERE id = ?')
+    .get(cfg.merchant_id)) as { business_name?: string | null } | undefined;
 
-  if (event === 'session.authenticated' && sessionId) {
-    const phone = typeof data.phone === 'string' && data.phone.trim() ? data.phone.trim() : null;
-    const pushName = typeof data.pushName === 'string' && data.pushName.trim() ? data.pushName.trim().slice(0, 80) : null;
-    const phone9 = phone ? cleanPhone(phone) : '';
-    const ts = nowIso();
-    await db
-      .prepare(
-        `UPDATE agent_configs
-         SET active = TRUE,
-             paused = FALSE,
-             wa_provider = 'OPENWA',
-             whatsapp_connected = TRUE,
-             whatsapp_phone = CASE WHEN ? <> '' THEN ? ELSE whatsapp_phone END,
-             openwa_status = 'ready',
-             openwa_phone = COALESCE(?, openwa_phone),
-             openwa_push_name = COALESCE(?, openwa_push_name),
-             openwa_connected_at = COALESCE(openwa_connected_at, ?),
-             updated_at = ?
-         WHERE openwa_session_id = ?`
-      )
-      .run(phone9, phone9 ? `+51${phone9}` : null, phone, pushName, ts, ts, sessionId);
-    return res.status(200).json({ received: true, event, session_id: sessionId, status: 'ready' });
-  }
+  const reply = `¡Listo! Tu Agente Kuota ya está conectado a WhatsApp para ${merchant?.business_name || 'tu comercio'}.`;
+  void sendWhatsAppText(e164, reply);
 
-  if ((event === 'session.status' || event === 'session.disconnected') && sessionId) {
-    const rawStatus =
-      event === 'session.disconnected'
-        ? 'disconnected'
-        : typeof data.status === 'string'
-          ? data.status.toLowerCase()
-          : 'disconnected';
-    const ts = nowIso();
-    await db
-      .prepare(
-        `UPDATE agent_configs
-         SET openwa_status = ?,
-             whatsapp_connected = CASE WHEN ? = 'ready' THEN TRUE ELSE whatsapp_connected END,
-             openwa_connected_at = CASE WHEN ? = 'ready' THEN COALESCE(openwa_connected_at, ?) ELSE openwa_connected_at END,
-             updated_at = ?
-         WHERE openwa_session_id = ?
-           AND (
-             openwa_status IS DISTINCT FROM ?
-             OR (? = 'ready' AND (whatsapp_connected IS DISTINCT FROM TRUE OR openwa_connected_at IS NULL))
-           )`
-      )
-      .run(rawStatus, rawStatus, rawStatus, ts, ts, sessionId, rawStatus, rawStatus);
-    return res.status(200).json({ received: true, event, session_id: sessionId, status: rawStatus });
-  }
-
-  if (event === 'message.ack' || event === 'message.failed') {
-    const messageId = typeof data.messageId === 'string' ? data.messageId : typeof data.id === 'string' ? data.id : '';
-    const statusRaw = String(data.status || (event === 'message.failed' ? 'FAILED' : '')).toUpperCase();
-    if (messageId && ['SENT', 'DELIVERED', 'READ', 'FAILED'].includes(statusRaw)) {
-      await db.prepare('UPDATE agent_messages SET delivery_status = ? WHERE wamid = ?').run(statusRaw, messageId);
-    }
-    return res.status(200).json({ received: true, event, updated: Boolean(messageId) });
-  }
-
-  if (event === 'message.sent' && sessionId) {
-    // Detecta cuando el dueño responde manualmente desde su propio WhatsApp y pausa el bot en ese chat
-    if (data.isGroup === true || (typeof data.kind === 'string' && data.kind !== 'individual')) {
-      return res.status(200).json({ received: true, event, ignored: true });
-    }
-    const wamid = typeof data.id === 'string' ? data.id.trim() : '';
-    const rawTo = data.to || data.chatId || '';
-    const customer9 = cleanPhone(String(rawTo).split('@')[0]);
-    const text = String(data.body || '').trim();
-    if (customer9.length !== 9) return res.status(200).json({ received: true, event, ignored: true });
-
-    if (wamid) {
-      const botSent = await db.prepare('SELECT id FROM agent_messages WHERE wamid = ? LIMIT 1').get(wamid);
-      if (botSent) return res.status(200).json({ received: true, event, echo: true });
-    }
-    if (isRecentBotOutboundEcho(sessionId, customer9, text)) {
-      return res.status(200).json({ received: true, event, echo: true });
-    }
-
-    const cfg = (await db.prepare('SELECT * FROM agent_configs WHERE openwa_session_id = ? LIMIT 1').get(sessionId)) as Record<string, any> | undefined;
-    if (!cfg) return res.status(200).json({ received: true, event, ignored: true });
-
-    const customerE164 = `+51${customer9}`;
-    const conv = (await db
-      .prepare('SELECT id FROM agent_conversations WHERE merchant_id = ? AND customer_phone = ? ORDER BY last_message_at DESC LIMIT 1')
-      .get(cfg.merchant_id, customerE164)) as { id: string } | undefined;
-
-    if (conv) {
-      const cooldownMin = Math.max(0, Number(cfg.human_takeover_cooldown_min ?? 30));
-      const untilIso = cooldownMin > 0 ? new Date(Date.now() + cooldownMin * 60_000).toISOString() : null;
-      const ts = nowIso();
-      await db
-        .prepare(
-          `UPDATE agent_conversations
-           SET taken_by_owner = TRUE, owner_takeover_until = ?, last_owner_reply_at = ?, last_message = ?, last_message_at = ?
-           WHERE id = ?`
-        )
-        .run(untilIso, ts, (text || 'Respuesta del dueño').slice(0, 160), ts, conv.id);
-      if (text) {
-        await db
-          .prepare(
-            `INSERT INTO agent_messages (id, conversation_id, sender, body, wamid, delivery_status, delivery_provider, created_at)
-             VALUES (?, ?, 'OWNER', ?, ?, 'SENT', 'OPENWA', ?)`
-          )
-          .run('amsg_' + uuidv4().substring(0, 10), conv.id, text.slice(0, 1000), wamid || null, ts);
-      }
-      return res.status(200).json({ received: true, event, owner_takeover: true, until: untilIso });
-    }
-    return res.status(200).json({ received: true, event, ignored: true });
-  }
-
-  if (event === 'message.received') {
-    // Ignorar ecos propios, grupos, canales o estados
-    if (data.fromMe === true || data.isGroup === true || (typeof data.kind === 'string' && data.kind !== 'individual')) {
-      return res.status(200).json({ received: true, event, ignored: true });
-    }
-    const rawSender = data.senderPhone || data.contact?.phone || data.from || data.chatId || '';
-    const customer9 = cleanPhone(String(rawSender).split('@')[0]);
-    const caption = String(data.caption || '').trim();
-    const text = String(data.body || caption || data.button?.text || '').trim();
-    const buttonReplyId = typeof data.button?.id === 'string' ? data.button.id : undefined;
-    const wamid = typeof data.id === 'string' && data.id.trim() ? data.id.trim().slice(0, 120) : undefined;
-    const customerName = String(data.contact?.pushName || data.contact?.name || data.pushName || 'Cliente WhatsApp').slice(0, 80);
-
-    const isImageMsg =
-      data.type === 'image' ||
-      data.hasMedia === true ||
-      Boolean(data.media?.data || data.mediaBase64 || data.mediaUrl || data.media?.url);
-    const media = isImageMsg
-      ? {
-          kind: 'image' as const,
-          base64: typeof data.media?.data === 'string' ? data.media.data : typeof data.mediaBase64 === 'string' ? data.mediaBase64 : undefined,
-          mediaUrl: typeof data.mediaUrl === 'string' ? data.mediaUrl : typeof data.media?.url === 'string' ? data.media.url : undefined,
-          mimeType: typeof data.media?.mimetype === 'string' ? data.media.mimetype : typeof data.mimetype === 'string' ? data.mimetype : undefined,
-          caption: caption || text || undefined
-        }
-      : undefined;
-
-    if (customer9.length !== 9 || (!text && !media)) {
-      return res.status(200).json({ received: true, event, ignored: true, reason: 'NON_PERU_OR_EMPTY' });
-    }
-
-    const processed = await processIncomingWhatsAppMessage(
-      {
-        wamid,
-        openWaSessionId: sessionId || undefined,
-        businessPhone: cleanPhone(String(data.to || '').split('@')[0]),
-        customerPhone: customer9,
-        customerName,
-        text: text.slice(0, 1000),
-        buttonReplyId,
-        sourceProvider: 'OPENWA',
-        media
-      },
-      requestOrigin(req)
-    );
-    return res.status(200).json({ received: true, event, processed });
-  }
-
-  return res.status(200).json({ received: true, event, ignored: true });
-});
+  return {
+    status: 'MERCHANT_WHATSAPP_VERIFIED',
+    merchant_id: cfg.merchant_id,
+    whatsapp_phone: e164
+  };
+}
 
 // ── Meta WhatsApp Business Cloud API Webhook ──────────────────────────────────
 // GET: verificación de reto Meta (hub.mode=subscribe & hub.verify_token)
@@ -302,6 +167,11 @@ agentWebhooksRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, r
   const origin = requestOrigin(req);
   const processed: Array<Record<string, unknown>> = [];
   for (const msg of incoming) {
+    const autoVerified = await tryAutoVerifyMerchantConnectCode(msg);
+    if (autoVerified) {
+      processed.push(autoVerified);
+      continue;
+    }
     processed.push(await processIncomingWhatsAppMessage(msg, origin));
   }
 
@@ -313,32 +183,28 @@ agentWebhooksRouter.post('/webhook/whatsapp', agentWebhookLimiter, async (req, r
   });
 });
 
-// Simulador autenticado del webhook Meta (solo cuando KUOTA_SANDBOX=1) para probar el bot desde la app
-agentWebhooksRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (req, res) => {
-  if (!config.sandboxEnabled) {
-    return fail(res, 404, 'NOT_FOUND', 'Disponible solo en entorno sandbox.');
-  }
-  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
-  const cfg = await ensureConfig(merchant.id);
-  const phone = cleanPhone(req.body?.customer_phone || '911223344');
-  const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 500) : '';
-  const imageBase64 = typeof req.body?.image_base64 === 'string' && req.body.image_base64.trim() ? req.body.image_base64.trim() : undefined;
-  if (phone.length !== 9 || (!text && !imageBase64)) {
-    return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y un mensaje o captura de prueba.');
-  }
-  const result = await processIncomingWhatsAppMessage(
-    {
-      metaPhoneNumberId: cfg.meta_phone_number_id ?? undefined,
-      businessPhone: cleanPhone(cfg.whatsapp_phone),
-      merchantIdHint: merchant.id,
-      customerPhone: phone,
-      customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente Prueba',
-      text,
-      media: imageBase64 ? { kind: 'image', base64: imageBase64, caption: text || undefined } : undefined
-    },
-    requestOrigin(req)
-  );
-  res.status(201).json({ sandbox: true, result });
-});
-
-// Meta Embedded Signup delegado a agentMetaSignup.routes.ts (montado en agentRouter).
+if (process.env.NODE_ENV === 'test') {
+  agentWebhooksRouter.post('/webhook/whatsapp/simulate', agentMsgLimiter, async (req, res) => {
+    const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+    const cfg = await ensureAgentConfig(merchant.id);
+    const phone = cleanPhone(req.body?.customer_phone || '911223344');
+    const text = typeof req.body?.text === 'string' ? req.body.text.trim().slice(0, 500) : '';
+    const imageBase64 = typeof req.body?.image_base64 === 'string' && req.body.image_base64.trim() ? req.body.image_base64.trim() : undefined;
+    if (phone.length !== 9 || (!text && !imageBase64)) {
+      return fail(res, 422, 'INVALID_INPUT', 'Envía celular de 9 dígitos y un mensaje o captura.');
+    }
+    const result = await processIncomingWhatsAppMessage(
+      {
+        metaPhoneNumberId: cfg.meta_phone_number_id ?? undefined,
+        businessPhone: cleanPhone(cfg.whatsapp_phone),
+        merchantIdHint: merchant.id,
+        customerPhone: phone,
+        customerName: typeof req.body?.customer_name === 'string' && req.body.customer_name.trim() ? req.body.customer_name.trim().slice(0, 80) : 'Cliente WhatsApp',
+        text,
+        media: imageBase64 ? { kind: 'image', base64: imageBase64, caption: text || undefined } : undefined
+      },
+      requestOrigin(req)
+    );
+    res.status(201).json({ sandbox: true, result });
+  });
+}

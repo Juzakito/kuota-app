@@ -1,13 +1,12 @@
 // Flujo de registro "Quiero comprar" (Kuota Commerce · U1–U5 + Límites obligatorios + A4 OTP + PIN · 360 Pay Modo A).
 import React, { useState } from 'react';
 import { v2Api } from '../../api/v2';
+import { YapePinPad } from '../../components/YapePinPad';
 import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Delete,
-  KeyRound,
   Mail,
   MessageCircle,
   Phone,
@@ -42,13 +41,6 @@ const FREQUENCIES = [
   { id: 'BIWEEKLY', label: 'Cada quincena' },
   { id: 'MONTHLY', label: 'Una vez al mes' },
   { id: 'OCCASIONAL', label: 'Solo cuando necesito algo puntual' }
-];
-
-const DIGITS = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-  ['', '0', 'del']
 ];
 
 const STEP_NUM: Record<Step, number> = {
@@ -252,6 +244,29 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
     }
   };
 
+  if (step === 'PIN_CREATE' || step === 'PIN_CONFIRM') {
+    const currentLen = step === 'PIN_CREATE' ? pin.length : pinConfirm.length;
+    return (
+      <YapePinPad
+        title={step === 'PIN_CREATE' ? 'Crea tu PIN de 6 dígitos' : 'Confirma tu PIN'}
+        subtitle={
+          step === 'PIN_CREATE'
+            ? 'Lo usarás para entrar y confirmar compras'
+            : 'Vuelve a digitar los 6 números'
+        }
+        pinLength={currentLen}
+        busy={busy}
+        error={error}
+        onDigit={(d) => handlePinDigit(d)}
+        onDelete={() => handlePinDigit('del')}
+        onBack={goBack}
+        topRight={
+          <span className="text-[11px] font-semibold text-[#4A5F7E]">Paso 7/7</span>
+        }
+      />
+    );
+  }
+
   return (
     <div className="flex-1 flex flex-col text-[#151c27] overflow-y-auto">
       {step !== 'U5' && (
@@ -360,7 +375,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               </div>
               {devOtpHint && (
                 <div className="p-2.5 rounded-xl bg-blue-50 border border-blue-200 text-[11px] text-[#00248b]">
-                  Código sandbox de prueba: <strong className="font-mono text-sm">{devOtpHint}</strong>
+                  Código de verificación: <strong className="font-mono text-sm">{devOtpHint}</strong>
                 </div>
               )}
               <input
@@ -759,65 +774,6 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               <ArrowRight size={16} />
             </button>
           </>
-        )}
-
-        {/* PIN Create & Confirm */}
-        {(step === 'PIN_CREATE' || step === 'PIN_CONFIRM') && (
-          <div className="flex-1 flex flex-col justify-between py-2">
-            <div className="text-center space-y-2">
-              <div className="w-12 h-12 mx-auto rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
-                <KeyRound size={24} />
-              </div>
-              <h1 className="text-xl font-black text-[#0b2545]">
-                {step === 'PIN_CREATE' ? 'Crea tu PIN de 6 dígitos' : 'Confirma tu PIN'}
-              </h1>
-              <p className="text-xs text-[#4a5f7e]">
-                {step === 'PIN_CREATE'
-                  ? 'Lo usarás para ingresar a tu cuenta de comprador.'
-                  : 'Vuelve a digitar los 6 números para confirmar.'}
-              </p>
-
-              <div className="flex justify-center gap-3 pt-3">
-                {[0, 1, 2, 3, 4, 5].map((i) => {
-                  const arr = step === 'PIN_CREATE' ? pin : pinConfirm;
-                  const filled = i < arr.length;
-                  return (
-                    <span
-                      key={i}
-                      className={`w-4 h-4 rounded-full border-2 transition ${
-                        filled ? 'bg-[#1a3bb0] border-[#1a3bb0] scale-110' : 'border-[#b6ccfd] bg-white'
-                      }`}
-                    />
-                  );
-                })}
-              </div>
-
-              {error && (
-                <p role="alert" className="text-xs text-red-600 font-semibold pt-2">
-                  {error}
-                </p>
-              )}
-              {busy && <p className="text-xs text-[#1a3bb0] font-bold pt-2">Activando tu perfil Kuota Commerce…</p>}
-            </div>
-
-            <div className="grid grid-cols-3 gap-2.5 max-w-[270px] mx-auto w-full pt-4">
-              {DIGITS.flat().map((d, idx) =>
-                d === '' ? (
-                  <div key={idx} />
-                ) : (
-                  <button
-                    key={idx}
-                    type="button"
-                    disabled={busy}
-                    onClick={() => handlePinDigit(d)}
-                    className="h-14 rounded-[22px] lg-key text-lg font-black text-[#0b2545] active:scale-95 transition flex items-center justify-center cursor-pointer"
-                  >
-                    {d === 'del' ? <Delete size={20} className="text-[#4a5f7e]" /> : d}
-                  </button>
-                )
-              )}
-            </div>
-          </div>
         )}
 
         {/* U5 · Cuenta activa desde el minuto 1 */}

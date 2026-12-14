@@ -351,7 +351,7 @@ export const DailyCloseSheet: React.FC<DailyCloseSheetProps> = ({ open, onClose,
                       onClick={() => void handleSendNow()}
                       className="px-4 h-11 rounded-full bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                     >
-                      <BellRing size={14} /> {sending ? 'Enviando…' : 'Probar alerta'}
+                      <BellRing size={14} /> {sending ? 'Enviando…' : 'Enviar ahora'}
                     </button>
                   </div>
                   <button

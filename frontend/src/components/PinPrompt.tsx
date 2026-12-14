@@ -1,18 +1,15 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, m } from 'framer-motion';
-import { Delete, Fingerprint, Loader2, ShieldCheck } from 'lucide-react';
 import { ApiError } from '../api/client';
 import { CancelledError, setPinHandler, type PinPromptOptions } from '../api/payments';
 import { useSecureScreen } from '../plugins/kuotaSecure';
 import { biometricPinAvailable, forgetBiometric, pinFromBiometric } from '../services/biometricPin';
 import { deviceHasRisk } from '../services/deviceRisk';
 import { DialogPanel } from './DialogPanel';
-import { hapticLight } from '../lib/haptics';
+import { YapePinPad } from './YapePinPad';
 import { PinPromptContext, type PinRequestState } from './pin-prompt-context';
 
-// Pedido de PIN para abrir sesión o confirmar una operación sensible. El
-// resumen de la operación es el que envía el backend y el que queda en el
-// registro de consentimiento del comercio.
+// Pedido de PIN a pantalla completa estilo Yape para abrir sesión o confirmar una operación sensible.
 
 export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [request, setRequest] = useState<PinRequestState | null>(null);
@@ -31,7 +28,7 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           void deviceHasRisk()
             .then(({ safe, risks }) => {
               const riskWarning = !safe && risks.length > 0
-                ? 'Detectamos accesibilidad o riesgo en este equipo. Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
+                ? 'Verifica que ninguna app cubra la pantalla al ingresar tu PIN.'
                 : null;
               const done = () => {
                 busy.current = false;
@@ -65,7 +62,6 @@ export const PinPromptProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   return <PinPromptContext.Provider value={value}>{children}</PinPromptContext.Provider>;
 };
 
-/** Va dentro de la pantalla del PhoneSimulator (como ToastViewport). */
 export const PinPromptHost: React.FC = () => {
   const ctx = useContext(PinPromptContext);
   const request = ctx?.request ?? null;
@@ -77,8 +73,6 @@ export const PinPromptHost: React.FC = () => {
   );
 };
 
-const KEYS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '', '0', 'del'];
-
 const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = ({ request, onCancel }) => {
   const { opts } = request;
   const [pin, setPin] = useState('');
@@ -88,8 +82,8 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
   const [locked, setLocked] = useState<boolean>(false);
   const [ok, setOk] = useState(false);
   const [shakeKey, setShakeKey] = useState(0);
-  // Huella registrada: se ofrece en el hueco del teclado, donde siempre se pide el PIN (app, cobros, confirmaciones).
   const [bio, setBio] = useState(false);
+
   useEffect(() => {
     let alive = true;
     void biometricPinAvailable().then((v) => alive && setBio(v));
@@ -105,7 +99,7 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
       await opts.verify(value);
       setOk(true);
       setBusy(false);
-      await new Promise((r) => setTimeout(r, 700)); // deja ver la confirmación
+      await new Promise((r) => setTimeout(r, 420));
       request.resolve();
     } catch (e) {
       if (e instanceof ApiError) {
@@ -120,12 +114,11 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
         }
       }
       if (fromBio && e instanceof ApiError && e.code === 'PIN_INVALID') {
-        // El PIN sellado ya no es el correcto (se cambió): se borra el registro y se pide escribirlo.
         await forgetBiometric();
         setBio(false);
-        setError('Tu PIN cambió. Escríbelo y vuelve a registrar tu huella en Mi cuenta.');
+        setError('Tu PIN cambió. Escríbelo y vuelve a registrar tu huella en Cuenta.');
       } else {
-        setError(e instanceof Error ? e.message : 'No pudimos verificar el PIN.');
+        setError(e instanceof Error ? e.message : 'PIN incorrecto. Inténtalo de nuevo.');
       }
       setShakeKey((k) => k + 1);
       setPin('');
@@ -158,18 +151,17 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
     } catch (e: any) {
       if (e?.code === 'INVALIDATED') {
         setBio(false);
-        setError('Cambiaron las huellas del teléfono. Usa tu PIN y registra tu huella de nuevo en Mi cuenta.');
+        setError('Cambiaron las huellas del teléfono. Usa tu PIN.');
       } else if (e?.code === 'NOT_REGISTERED') {
         setBio(false);
       } else if (e?.code === 'LOCKOUT') {
-        setError('Demasiados intentos con la huella. Usa tu PIN.');
+        setError('Demasiados intentos con huella. Usa tu PIN.');
       }
-      return; // cancelada: se sigue con el teclado
+      return;
     }
     await submit(value, true);
   };
 
-  // Teclado físico (PC o teclado Bluetooth).
   const pressRef = useRef(press);
   useEffect(() => {
     pressRef.current = press;
@@ -183,149 +175,45 @@ const PinSheet: React.FC<{ request: PinRequestState; onCancel: () => void }> = (
     return () => document.removeEventListener('keydown', onKey);
   }, []);
 
+  const hint = locked
+    ? 'Bloqueado 5 min por seguridad'
+    : attemptsLeft <= 2
+      ? `Te quedan ${attemptsLeft} intento${attemptsLeft === 1 ? '' : 's'}`
+      : null;
+
   return (
-    <div className="fixed inset-0 z-[70] flex items-end justify-center">
-      <m.div
-        className="absolute inset-0 bg-[rgba(11,37,69,0.45)] backdrop-blur-sm"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        onClick={busy ? undefined : onCancel}
-        aria-hidden="true"
-      />
-      <m.div
-        className="relative w-full"
-        initial={{ y: 80, opacity: 0 }}
-        animate={{ y: 0, opacity: 1 }}
-        exit={{ y: 80, opacity: 0 }}
-        transition={{ type: 'spring', damping: 28, stiffness: 320 }}
+    <m.div
+      className="fixed inset-0 z-[70] flex flex-col bg-[#E6EDFD]"
+      initial={{ opacity: 0, y: 24 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 24 }}
+      transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+    >
+      <DialogPanel
+        onClose={busy ? () => {} : onCancel}
+        labelledBy="pin-prompt-title"
+        className="w-full h-full flex flex-col max-w-md mx-auto"
       >
-        <DialogPanel
-          onClose={busy ? () => {} : onCancel}
-          labelledBy="pin-prompt-title"
-          className="w-full lg-surface-strong rounded-t-[34px] px-5 pt-3 pb-6 space-y-4"
-        >
-          <div className="w-10 h-1.5 bg-[#94a3b8]/45 rounded-full mx-auto" />
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-11 h-11 rounded-full bg-[#e7eefe] text-[#1a3bb0] flex items-center justify-center shrink-0">
-                <ShieldCheck size={22} aria-hidden="true" />
-              </div>
-              <div className="min-w-0">
-                <h2 id="pin-prompt-title" className="text-base font-black text-[#151c27] truncate">
-                  {opts.title}
-                </h2>
-                <p className="text-[11px] text-[#4a5f7e]">PIN de seguridad de 6 dígitos</p>
-              </div>
-            </div>
-            <span
-              className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
-                locked
-                  ? 'bg-red-100 text-red-700'
-                  : attemptsLeft <= 2
-                    ? 'bg-amber-100 text-amber-900'
-                    : 'bg-[#eff3ff] text-[#1a3bb0]'
-              }`}
-            >
-              {locked ? 'Bloqueado 5 min' : `${attemptsLeft}/5 intentos`}
-            </span>
-          </div>
-
-          {request.riskWarning && (
-            <div role="alert" className="p-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-amber-900">
-              {request.riskWarning}
-            </div>
-          )}
-
-          {opts.summary && opts.kind === 'session' && <p className="text-xs text-[#4a5f7e]">{opts.summary}</p>}
-          {opts.summary && opts.kind === 'action' && (
-            <div className="p-3 rounded-2xl bg-[#eff3ff] border border-[#d8e2ff]">
-              <p className="text-[10px] font-bold uppercase tracking-wider text-[#4a5f7e]">Vas a autorizar</p>
-              <p className="text-sm font-bold text-[#0b2545] leading-snug mt-0.5">{opts.summary}</p>
-            </div>
-          )}
-
-          <m.div
-            key={shakeKey}
-            className="flex justify-center gap-3 py-1"
-            animate={shakeKey ? { x: [-10, 10, -8, 8, -4, 4, 0] } : {}}
-            transition={{ duration: 0.4 }}
-            aria-live="polite"
-            aria-label={`${pin.length} de 6 dígitos ingresados`}
-          >
-            {Array.from({ length: 6 }, (_, i) => (
-              <m.span
-                key={i}
-                animate={ok ? { scale: [1, 1.5, 1] } : {}}
-                transition={{ duration: 0.4, delay: ok ? i * 0.05 : 0 }}
-                className={`w-3.5 h-3.5 rounded-full border-2 transition ${
-                  ok ? 'bg-emerald-500 border-emerald-500' : i < pin.length ? 'bg-[#1a3bb0] border-[#1a3bb0]' : error ? 'border-red-400' : 'border-[#c5c5d6]'
-                }`}
-              />
-            ))}
-          </m.div>
-
-          <div className="min-h-[18px] text-center" role="alert">
-            {ok ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-700">
-                <ShieldCheck size={14} aria-hidden="true" /> PIN correcto
-              </span>
-            ) : busy ? (
-              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1a3bb0]">
-                <Loader2 size={14} className="motion-safe:animate-spin" aria-hidden="true" /> Verificando…
-              </span>
-            ) : error ? (
-              <span className="text-xs font-semibold text-red-600">{error}</span>
-            ) : null}
-          </div>
-
-          <div className="grid grid-cols-3 gap-2">
-            {KEYS.map((key, i) =>
-              key === '' ? (
-                bio ? (
-                  <button
-                    key={i}
-                    type="button"
-                    disabled={busy || ok}
-                    onClick={() => void confirmWithFinger()}
-                    aria-label="Usar huella"
-                    className="h-13 rounded-[20px] bg-[#e7eefe]/85 border border-white/80 text-[#1a3bb0] flex items-center justify-center shadow-xs active:scale-95 transition disabled:opacity-50 cursor-pointer"
-                  >
-                    <Fingerprint size={24} aria-hidden="true" />
-                  </button>
-                ) : (
-                  <span key={i} />
-                )
-              ) : (
-                <button
-                  key={i}
-                  type="button"
-                  disabled={busy || ok}
-                  onClick={() => {
-                    hapticLight();
-                    press(key);
-                  }}
-                  aria-label={key === 'del' ? 'Borrar último dígito' : key}
-                  className="h-13 rounded-[20px] lg-key text-lg font-black text-[#0b2545] flex items-center justify-center active:scale-95 transition disabled:opacity-50 cursor-pointer"
-                >
-                  {key === 'del' ? <Delete size={20} aria-hidden="true" /> : key}
-                </button>
-              )
-            )}
-          </div>
-
-          {bio && <p className="text-[11px] text-center font-bold text-[#1a3bb0]">Toca la huella para confirmar sin escribir el PIN</p>}
-          <p className="text-[10px] text-center text-[#4a5f7e]">Kuota nunca te pedirá tu PIN por WhatsApp, SMS ni llamada.</p>
-          <button
-            type="button"
-            onClick={onCancel}
-            disabled={busy}
-            className="w-full h-11 rounded-full text-sm font-bold text-[#4a5f7e] hover:text-[#151c27] disabled:opacity-50 cursor-pointer"
-          >
-            Cancelar
-          </button>
-        </DialogPanel>
-      </m.div>
-    </div>
+        <YapePinPad
+          title={opts.title || 'Ingresa tu PIN'}
+          subtitle={opts.kind === 'session' ? (opts.summary || 'Clave de seguridad de 6 dígitos') : 'Ingresa tu PIN de 6 dígitos'}
+          actionSummary={opts.kind === 'action' ? opts.summary : null}
+          warning={request.riskWarning}
+          pinLength={pin.length}
+          shakeKey={shakeKey}
+          busy={busy}
+          success={ok}
+          locked={locked}
+          error={error}
+          hint={hint}
+          onDigit={(d) => press(d)}
+          onDelete={() => press('del')}
+          biometricAvailable={bio}
+          onBiometric={() => void confirmWithFinger()}
+          backIcon="close"
+          onBack={busy ? undefined : onCancel}
+        />
+      </DialogPanel>
+    </m.div>
   );
 };

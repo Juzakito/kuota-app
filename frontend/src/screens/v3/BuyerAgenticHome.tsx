@@ -2,7 +2,7 @@
 //   B1 Inicio (Presupuesto autorizado del mes sin custodia, pedidos en curso, Pedir algo, recompra)
 //   B2 Chat con mi agente (texto o voz + continuar hilo en WhatsApp)
 //   B3 Propuestas (1 a 3 opciones con comercio, envío, total, ETA y explicación + Elegir)
-//   B4 Pagar (Modo A · 360 Pay: código de pago + QR + vencimiento + polling automático + Sandbox)
+//   B4 Pagar (Modo A · 360 Pay: código de pago + QR + vencimiento + polling automático)
 //   B5 Mis pedidos & B6 Detalle (código de entrega, boleta, valorar 1-5★ y pedir devolución)
 //   B7 Mi presupuesto (mensual + máximo por compra · cambiar pide PIN)
 //   B9 Pago automático (Modo B · Fase 3c al sumar segundo proveedor)
@@ -88,7 +88,6 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   const [activePayOrder, setActivePayOrder] = useState<StoreOrder | null>(null);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
   const [busy, setBusy] = useState(false);
-  const [isSandbox, setIsSandbox] = useState(false);
 
   // B2 Chat / Voz
   const [inputText, setInputText] = useState(() => agentShortcut?.prompt ?? '');
@@ -181,7 +180,6 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
   useEffect(() => {
     const t = window.setTimeout(() => void loadAll(), 0);
-    v2Api.getHealth().then((h) => setIsSandbox(Boolean(h?.sandbox))).catch(() => {});
     return () => clearTimeout(t);
   }, [loadAll]);
 
@@ -266,19 +264,6 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       toast.success('¡Pedido creado! Aprueba el pago en tu banco o Yape con el código 360 Pay.');
     } catch (e: any) {
       toast.error(e?.message || 'No pudimos crear el pedido.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const simulatePayB4 = async (orderId: string) => {
-    setBusy(true);
-    try {
-      await v3Api.simulatePay360Order(orderId, 'YAPE');
-      await loadAll();
-      toast.success('¡Pago confirmado por 360 Pay! Tu boleta y código de entrega están listos.');
-    } catch (e: any) {
-      toast.error(e?.message || 'No pudimos simular el pago.');
     } finally {
       setBusy(false);
     }
@@ -854,16 +839,11 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
           {['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status) && activePayOrder.payment ? (
             <>
-              {activePayOrder.payment.instructions?.sandbox_label && (
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-black">
-                  {activePayOrder.payment.instructions.sandbox_label}
-                </span>
-              )}
               <div className="p-4 rounded-2xl bg-[#eff3ff] border-2 border-dashed border-[#8fb0fa] text-center space-y-2">
                 <p className="text-[11px] font-bold text-[#4a5f7e]">Código de pago 360 Pay</p>
                 <p className="font-mono text-2xl font-black tracking-widest text-[#00248b]">{activePayOrder.payment.payment_code}</p>
                 <div className="flex justify-center pt-1">
-                  <div className="p-2 rounded-xl bg-white">
+                  <div className="p-2 rounded-xl bg-white kuota-qr-frame">
                     <QrCode value={activePayOrder.payment.qr_payload || activePayOrder.payment.payment_code} size={120} label={`QR 360 Pay ${activePayOrder.payment.payment_code}`} />
                   </div>
                 </div>
@@ -872,28 +852,16 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               <ol className="text-xs text-[#4a5f7e] space-y-1 list-decimal pl-4">
                 {(activePayOrder.payment.instructions?.steps || []).map((st, i) => <li key={i}>{st}</li>)}
               </ol>
-              <div className={isSandbox ? 'grid grid-cols-2 gap-2' : ''}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
-                    toast.success('Código 360 Pay copiado');
-                  }}
-                  className="w-full py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Copy size={14} /> Copiar código
-                </button>
-                {isSandbox && (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void simulatePayB4(activePayOrder.id)}
-                    className="py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-black cursor-pointer disabled:opacity-50"
-                  >
-                    Simular pago (Prueba)
-                  </button>
-                )}
-              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
+                  toast.success('Código 360 Pay copiado');
+                }}
+                className="w-full py-3 rounded-full lg-btn-primary text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Copy size={14} /> Copiar código 360 Pay
+              </button>
               <button
                 type="button"
                 disabled={busy}

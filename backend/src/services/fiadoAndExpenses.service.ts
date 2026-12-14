@@ -253,7 +253,7 @@ export async function sendReceivableReminder(merchantId: string, receivableId: s
   if (phone9.length === 9 && process.env.NODE_ENV !== 'test') {
     const agCfg = (await db
       .prepare(
-        `SELECT wa_provider, openwa_base_url, openwa_api_key_enc, openwa_session_id, openwa_status, meta_phone_number_id, meta_access_token_enc
+        `SELECT wa_provider, meta_phone_number_id, meta_access_token_enc
          FROM agent_configs WHERE merchant_id = ?`
       )
       .get(merchantId)) as Record<string, any> | undefined;

@@ -5,7 +5,6 @@ import { verifyAuditChain } from './security/audit.js';
 import { pruneSecurityTables } from './security/guards.js';
 import { complaintsDigest } from './services/complaints.js';
 import { runDueDailyCloses } from './services/dailyClose.service.js';
-import { runOpenWaWatchdog } from './services/openWaWatchdog.service.js';
 import { closeAllPaymentStreams, startRealtimeEventBridge, stopRealtimeEventBridge } from './services/paymentEventsBus.js';
 import { processPendingOutboxJobs, reapExpiredAgenticCheckoutsAndOrders, withLeaderLock } from './services/resilience.service.js';
 
@@ -52,12 +51,6 @@ const watchDailyClose = () =>
 const tCloseInit = setTimeout(watchDailyClose, 90_000).unref();
 const tCloseInt = setInterval(watchDailyClose, 10 * 60_000).unref();
 
-// Watchdog OpenWA (Kuota v4.0): detecta caídas de sesiones WhatsApp y alerta al comercio en vez de fallar en silencio.
-const watchOpenWa = () =>
-  void withLeaderLock('cron:openwa_watchdog', () => runOpenWaWatchdog()).catch((e) => console.error('[openwa-watchdog]', e instanceof Error ? e.message : e));
-const tWaInit = setTimeout(watchOpenWa, 120_000).unref();
-const tWaInt = setInterval(watchOpenWa, 10 * 60_000).unref();
-
 // Purga periódica de tablas temporales de seguridad (rate_limit_buckets >1h, idempotency_keys >7d).
 const watchPrune = () =>
   void withLeaderLock('cron:security_prune', () => pruneSecurityTables()).catch((e) => console.error('[security-prune]', e instanceof Error ? e.message : e));
@@ -89,8 +82,6 @@ async function gracefulShutdown(signal: string) {
   clearInterval(tCompInt);
   clearTimeout(tCloseInit);
   clearInterval(tCloseInt);
-  clearTimeout(tWaInit);
-  clearInterval(tWaInt);
   clearTimeout(tPruneInit);
   clearInterval(tPruneInt);
   clearTimeout(tOutboxInit);

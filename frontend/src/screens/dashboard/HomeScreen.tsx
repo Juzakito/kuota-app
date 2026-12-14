@@ -13,7 +13,6 @@ import { LoadState } from '../../components/LoadState';
 import { PullToRefresh } from '../../components/PullToRefresh';
 import { HomeSkeleton } from '../../components/ScreenSkeleton';
 import { SalesGoalCard } from '../../components/SalesGoalCard';
-import { ValidatorTesterContent } from '../../components/ValidatorTesterModal';
 import { useToast } from '../../components/toast-context';
 import { hapticLight } from '../../lib/haptics';
 import { readSwr, writeSwr } from '../../lib/swrCache';
@@ -38,7 +37,6 @@ import {
   ChevronDown,
   ChevronRight,
   Compass,
-  FlaskConical,
   Lock,
   Receipt,
   RefreshCw,
@@ -102,7 +100,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
-  const [testerOpen, setTesterOpen] = useState(false);
   const [batteryRisk, setBatteryRisk] = useState<{ ignoring: boolean; manufacturer: string } | null>(null);
   const [batteryDismissed, setBatteryDismissed] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
@@ -510,7 +507,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 <Lock size={9} strokeWidth={2.4} />
               </span>
             )}
-            <div className="w-12 h-12 rounded-[14px] overflow-hidden flex items-center justify-center bg-[#FFFEFF]">
+            <div className="w-11 h-11 rounded-full overflow-hidden flex items-center justify-center bg-white ring-1 ring-[#AFC5F6]/50 p-0.5">
               <img
                 src={item.src}
                 alt={item.label}
@@ -521,10 +518,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   img.dataset.fallbackApplied = '1';
                   img.src = item.fallback;
                 }}
-                className="w-12 h-12 object-contain"
+                className="w-10 h-10 rounded-full object-contain"
               />
             </div>
-            <span className="font-display text-[11.5px] font-semibold text-[#0B2545] leading-tight truncate w-full">
+            <span className="font-display text-[11px] font-semibold tracking-normal text-[#0B2545] leading-tight truncate w-full">
               {item.label}
             </span>
           </button>
@@ -540,7 +537,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <div className="flex items-center justify-between">
             <p className="font-display text-[15px] font-semibold text-[#0B2545]">Primeros pasos</p>
             <span className="px-2.5 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] font-display text-xs font-semibold">
-              {valStatus === 'ACTIVE' ? '1 / 2' : '0 / 2'}
+              {valStatus === 'ACTIVE' ? '1 / 1' : '0 / 1'}
             </span>
           </div>
           <div className="space-y-2">
@@ -557,17 +554,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 {valStatus === 'ACTIVE' ? 'Activo' : 'Activar'}
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setTesterOpen(true)}
-              className="w-full px-3.5 py-3 rounded-[16px] bg-[#E6EDFD]/60 flex items-center justify-between gap-2 text-left cursor-pointer"
-            >
-              <span className="flex items-center gap-2.5 font-display text-[13px] font-semibold text-[#0B2545]">
-                <FlaskConical size={16} className="text-[#1A3BB0]" />
-                Probar detector de pagos
-              </span>
-              <span className="font-display text-xs font-semibold text-[#1A3BB0]">Probar</span>
-            </button>
           </div>
           <button
             type="button"
@@ -579,19 +565,19 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           </button>
         </m.section>
       ) : (
-        <m.div {...cardEnter(0.1)} className="grid grid-cols-2 gap-3">
+        <m.div {...cardEnter(0.1)} className="grid grid-cols-2 gap-2.5">
           <button
             type="button"
             onClick={() => {
               hapticLight();
               setCounterOpen(true);
             }}
-            className="p-4 rounded-[24px] kuota-card flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition"
+            className="px-3 py-3.5 rounded-[22px] kuota-card flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition"
           >
-            <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
-              <ShieldCheck size={18} strokeWidth={1.9} />
+            <span className="w-9 h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+              <ShieldCheck size={17} strokeWidth={1.9} />
             </span>
-            <p className="font-display text-[14px] font-semibold text-[#0B2545] truncate">Mostrador</p>
+            <p className="font-display text-[13px] font-semibold text-[#0B2545] leading-tight">Mostrador</p>
           </button>
 
           <button
@@ -600,12 +586,12 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               hapticLight();
               setDailyCloseOpen(true);
             }}
-            className="p-4 rounded-[24px] kuota-card-soft flex items-center gap-3 text-left cursor-pointer active:scale-[0.98] transition"
+            className="px-3 py-3.5 rounded-[22px] kuota-card-soft flex items-center gap-2.5 text-left cursor-pointer active:scale-[0.98] transition"
           >
-            <span className="w-10 h-10 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center shrink-0">
-              <BarChart3 size={18} strokeWidth={1.9} />
+            <span className="w-9 h-9 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center shrink-0">
+              <BarChart3 size={17} strokeWidth={1.9} />
             </span>
-            <p className="font-display text-[14px] font-semibold text-[#0B2545] truncate">Cierre de caja</p>
+            <p className="font-display text-[13px] font-semibold text-[#0B2545] leading-tight">Cierre de caja</p>
           </button>
         </m.div>
       )}
@@ -706,7 +692,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   {...cardEnter(0.1 + idx * 0.03)}
                   whileTap={reduced ? undefined : { scale: 0.99 }}
                   onClick={() => (onOpenSaleDetail ? onOpenSaleDetail(s.id) : onNavigateTab('ventas'))}
-                  className="w-full px-4 py-3.5 min-h-[64px] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#E6EDFD]/35 transition-colors"
+                  className="kuota-list-item w-full px-4 py-3.5 min-h-[64px] flex items-center justify-between gap-3 text-left cursor-pointer hover:bg-[#E6EDFD]/35 transition-colors"
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
@@ -753,20 +739,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
       <DailyCloseSheet open={dailyCloseOpen} onClose={() => setDailyCloseOpen(false)} />
       <CounterModeSheet open={counterOpen} onClose={() => setCounterOpen(false)} />
-
-      {testerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/50 flex items-end justify-center p-3" onClick={() => setTesterOpen(false)}>
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-label="Probar detector Yape y Plin"
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md max-h-[85dvh] overflow-y-auto bg-white rounded-3xl p-5 shadow-2xl"
-          >
-            <ValidatorTesterContent onClose={() => setTesterOpen(false)} />
-          </div>
-        </div>
-      )}
     </PullToRefresh>
   );
 };
