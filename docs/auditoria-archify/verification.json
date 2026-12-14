@@ -1,5 +1,5 @@
 {
-  "generado": "2026-12-14 19:48 UTC",
+  "generado": "2026-12-14 20:42 UTC",
   "version_app": "v5.9.0",
   "fecha_version": "2026-12-12",
   "endpoints_en_codigo": 339,
@@ -37,9 +37,9 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 61,
+  "migraciones": 62,
   "pruebas_backend": 17,
-  "pruebas_frontend": 2,
+  "pruebas_frontend": 3,
   "hallazgos": [
     {
       "id": "FND-01",
