@@ -10,6 +10,7 @@ import { track } from '../../lib/analytics';
 import { SecurityPinScreen } from './SecurityPinScreen';
 import { KycDocumentScanner, type KycScannerCapture } from '../../components/KycDocumentScanner';
 import type { KycCaptureMode } from '../../lib/kycImageQuality';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
 import {
   AlertCircle,
   ArrowLeft,
@@ -130,6 +131,9 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legalAccepted, setLegalAccepted] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocTab | null>(null);
 
   // APK-057 / P0-13 · Autoguardado de sesión sin PII (ni DNI, ni nombre completo, ni dirección/GPS en disco)
   useEffect(() => {
@@ -163,9 +167,22 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
       setError('Ingresa un celular peruano de 9 dígitos (empieza con 9).');
       return;
     }
+    if (!legalAccepted) {
+      setError('Acepta los Términos, la Política de Privacidad y el Flujo Internacional de Datos para continuar.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
+      void v2Api
+        .recordLegalConsent({
+          actor_type: 'MERCHANT',
+          phone: clean,
+          cross_border_accepted: true,
+          marketing_opt_in: marketingOptIn,
+          source: 'MERCHANT_ONBOARDING'
+        })
+        .catch(() => {});
       const r = await v2Api.sendOtp(clean, 'REGISTER_MERCHANT', 'WHATSAPP');
       setOtpId(r.otp_id);
       setDevOtpHint(r.dev_code ?? null);
@@ -498,6 +515,79 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 className="flex-1 px-3.5 py-3.5 text-base font-mono font-bold text-[#0b2545] outline-none"
                 autoFocus
               />
+            </div>
+
+            <div className="p-3 rounded-2xl bg-[#FFFEFF] border border-[#AFC5F6]/70 space-y-2.5">
+              <label className="flex items-start gap-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={legalAccepted}
+                  onChange={(e) => {
+                    setLegalAccepted(e.target.checked);
+                    if (e.target.checked) setError(null);
+                  }}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                />
+                <span className="text-[11px] text-[#0B2545] leading-snug">
+                  He leído y acepto los{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setLegalModalTab('terms');
+                    }}
+                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                  >
+                    Términos y Condiciones
+                  </button>
+                  , la{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setLegalModalTab('privacy');
+                    }}
+                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                  >
+                    Política de Privacidad
+                  </button>{' '}
+                  y autorizo la{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setLegalModalTab('cross_border');
+                    }}
+                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                  >
+                    Transferencia Internacional de Datos
+                  </button>{' '}
+                  (Ley N.° 29733 ·{' '}
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.preventDefault();
+                      setLegalModalTab('rnpdp');
+                    }}
+                    className="font-semibold text-[#1A3BB0] underline cursor-pointer"
+                  >
+                    Bancos RNPDP
+                  </button>
+                  ). *
+                </span>
+              </label>
+
+              <label className="flex items-start gap-2.5 pt-2 border-t border-[#E6EDFD] cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={marketingOptIn}
+                  onChange={(e) => setMarketingOptIn(e.target.checked)}
+                  className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                />
+                <span className="text-[11px] text-[#4A5F7E] leading-snug">
+                  Deseo recibir novedades, talleres y promociones comerciales de Kuota (opcional).
+                </span>
+              </label>
             </div>
           </div>
         )}
@@ -1023,6 +1113,11 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
         mode={scannerMode ?? 'dni_front'}
         onCapture={(cap) => void handleKycScannerCapture(cap)}
         onClose={() => setScannerMode(null)}
+      />
+      <LegalDocumentModal
+        open={legalModalTab !== null}
+        initialTab={legalModalTab ?? 'privacy'}
+        onClose={() => setLegalModalTab(null)}
       />
     </div>
   );

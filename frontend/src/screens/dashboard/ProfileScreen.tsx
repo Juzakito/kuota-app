@@ -38,7 +38,7 @@ import {
   Users,
   X
 } from 'lucide-react';
-import { API_ORIGIN, api, getMerchantId } from '../../api/client';
+import { api, getMerchantId } from '../../api/client';
 import { Capacitor } from '@capacitor/core';
 import { isCancelled, promptPin } from '../../api/payments';
 import { v2Api } from '../../api/v2';
@@ -87,6 +87,8 @@ import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { ProfileFaqModal } from '../../components/ProfileFaqModal';
 import { ProfileTeamModal } from '../../components/ProfileTeamModal';
 import { ProfileKycModal } from '../../components/ProfileKycModal';
+import { ComplaintsBookModal } from '../../components/ComplaintsBookModal';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
 import { ChangePinPanel, DevicesPanel, LimitsPanel, SecurityActivityPanel } from './PaymentSecurityPanels';
 
 interface ProfileScreenProps {
@@ -144,6 +146,8 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
 }) => {
   const toast = useToast();
   const [activeModal, setActiveModal] = useState<string | null>(null);
+  const [complaintsOpen, setComplaintsOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null);
   const validatorSectionRef = useRef<HTMLDivElement>(null);
 
   // Datos reales del comercio (/merchants/me/account-profile)
@@ -729,91 +733,93 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         <section className="kuota-card overflow-hidden">
           <h3 className="font-display text-[13px] font-semibold text-[#4A5F7E] px-4 pt-3.5 pb-1">Productos y cobros</h3>
 
-          <button
-            type="button"
-            onClick={() => setActiveModal('modal-subs')}
-            className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[#E6EDFD]/35 transition text-left cursor-pointer border-b border-[#E6EDFD]"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
-                <LayoutGrid size={18} strokeWidth={1.9} />
+          <div className="divide-y divide-[#E6EDFD]">
+            <button
+              type="button"
+              onClick={() => setActiveModal('modal-subs')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[#E6EDFD]/35 transition text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <LayoutGrid size={18} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Productos y planes</p>
+                  <p className="text-xs text-[#4A5F7E] truncate">KuotaPay, Agente y suscripciones</p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-[#0B2545]">Productos y planes</p>
-                <p className="text-xs text-[#4A5F7E] truncate">KuotaPay, Agente y suscripciones</p>
-              </div>
-            </div>
-            <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
-          </button>
+              <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveModal('modal-invoices')}
-            className="w-full flex items-center justify-between py-3 px-1 transition text-left cursor-pointer active:opacity-80"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
-                <Receipt size={18} strokeWidth={1.9} />
+            <button
+              type="button"
+              onClick={() => setActiveModal('modal-invoices')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[#E6EDFD]/35 transition text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Receipt size={18} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Facturas de Kuota</p>
+                  <p className="text-xs text-[#4A5F7E] truncate">Suscripciones y comisiones</p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-[#0B2545]">Facturas de Kuota</p>
-                <p className="text-xs text-[#4A5F7E] truncate">Suscripciones y comisiones</p>
-              </div>
-            </div>
-            <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
-          </button>
+              <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setActiveModal('modal-team')}
-            className="w-full flex items-center justify-between py-3 px-1 transition text-left cursor-pointer active:opacity-80"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
-                <Users size={18} strokeWidth={1.9} />
+            <button
+              type="button"
+              onClick={() => setActiveModal('modal-team')}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[#E6EDFD]/35 transition text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Users size={18} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Equipo y cajeros</p>
+                  <p className="text-xs text-[#4A5F7E] truncate">Hasta 5 roles de caja · Plan Pro</p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-[#0B2545]">Equipo y cajeros</p>
-                <p className="text-xs text-[#4A5F7E] truncate">Hasta 5 roles de caja · Plan Pro</p>
-              </div>
-            </div>
-            <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
-          </button>
+              <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
+            </button>
 
-          {/* P6 · Cuenta de abono */}
-          <button
-            type="button"
-            onClick={() => {
-              if (!isFormal) {
-                onOpenFormalize?.();
-              } else {
-                setActiveModal('modal-settlement');
-              }
-            }}
-            className="w-full flex items-center justify-between pt-3 pb-1 px-1 transition text-left cursor-pointer active:opacity-80"
-          >
-            <div className="flex items-center gap-3 min-w-0">
-              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
-                <Landmark size={18} strokeWidth={1.9} />
+            {/* P6 · Cuenta de abono */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!isFormal) {
+                  onOpenFormalize?.();
+                } else {
+                  setActiveModal('modal-settlement');
+                }
+              }}
+              className="w-full flex items-center justify-between px-4 py-3.5 hover:bg-[#E6EDFD]/35 transition text-left cursor-pointer"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Landmark size={18} strokeWidth={1.9} />
+                </div>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-[#0B2545] flex items-center gap-1.5">
+                    Cuenta de abono
+                    {!isFormal && <Lock size={12} className="text-[#4A5F7E]" />}
+                  </p>
+                  <p className="text-xs text-[#4A5F7E] truncate">
+                    {profile?.pending_settlement
+                      ? `Pendiente (24 h): ${profile.pending_settlement.bank} · ${profile.pending_settlement.account_masked}`
+                      : profile?.settlement_account
+                        ? `${profile.settlement_account.bank} · ${profile.settlement_account.account_masked}`
+                        : isFormal
+                          ? 'Banco y CCI para abonos en 48 h'
+                          : 'Activa tu RUC para cobrar abonos'}
+                  </p>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="font-display text-sm font-semibold text-[#0B2545] flex items-center gap-1.5">
-                  Cuenta de abono
-                  {!isFormal && <Lock size={12} className="text-[#4A5F7E]" />}
-                </p>
-                <p className="text-xs text-[#4A5F7E] truncate">
-                  {profile?.pending_settlement
-                    ? `Pendiente (24 h): ${profile.pending_settlement.bank} · ${profile.pending_settlement.account_masked}`
-                    : profile?.settlement_account
-                      ? `${profile.settlement_account.bank} · ${profile.settlement_account.account_masked}`
-                      : isFormal
-                        ? 'Banco y CCI para abonos en 48 h'
-                        : 'Activa tu RUC para cobrar abonos'}
-                </p>
-              </div>
-            </div>
-            <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
-          </button>
+              <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
+            </button>
+          </div>
         </section>
 
         {/* Grupo 3 · PERMISOS Y NOTIFICACIONES (P7, P10) */}
@@ -1147,40 +1153,54 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
           </a>
 
           <div className="divide-y divide-[#AFC5F6]/35">
-            <a
-              href={`${API_ORIGIN}/legal/terminos`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545]"
+            <button
+              type="button"
+              onClick={() => setLegalTab('terms')}
+              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545] cursor-pointer"
             >
               <span className="flex items-center gap-2">
                 <Shield size={15} className="text-[#4A5F7E]" /> Términos y condiciones
               </span>
-              <ExternalLink size={14} className="text-[#4A5F7E]" />
-            </a>
-            <a
-              href={`${API_ORIGIN}/legal/privacidad`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545]"
+              <ChevronRight size={14} className="text-[#4A5F7E]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLegalTab('privacy')}
+              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545] cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <Shield size={15} className="text-[#4A5F7E]" /> Privacidad · Ley 29733
+                <Shield size={15} className="text-[#4A5F7E]" /> Privacidad, RNPDP y flujo internacional
               </span>
-              <ExternalLink size={14} className="text-[#4A5F7E]" />
-            </a>
-            <a
-              href={`${API_ORIGIN}/reclamaciones`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545]"
+              <ChevronRight size={14} className="text-[#4A5F7E]" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setComplaintsOpen(true)}
+              className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-semibold text-[#1A3BB0] cursor-pointer"
             >
               <span className="flex items-center gap-2">
-                <BookOpen size={15} className="text-[#4A5F7E]" /> Libro de Reclamaciones
+                <BookOpen size={15} className="text-[#1A3BB0]" /> Libro de Reclamaciones Virtual
               </span>
-              <ExternalLink size={14} className="text-[#4A5F7E]" />
-            </a>
+              <ChevronRight size={14} className="text-[#1A3BB0]" />
+            </button>
           </div>
+          <ComplaintsBookModal
+            open={complaintsOpen}
+            onClose={() => setComplaintsOpen(false)}
+            prefill={{
+              fullName: profile?.full_name || businessName,
+              docType: isFormal && profile?.ruc ? 'RUC' : 'DNI',
+              docNumber: isFormal && profile?.ruc ? String(profile.ruc) : undefined,
+              phone: profile?.phone,
+              email: billingEmail || profile?.email,
+              address: [address, district].filter(Boolean).join(', ')
+            }}
+          />
+          <LegalDocumentModal
+            open={legalTab !== null}
+            initialTab={legalTab || 'privacy'}
+            onClose={() => setLegalTab(null)}
+          />
 
           <div className="grid grid-cols-2 gap-2 pt-1">
             <button

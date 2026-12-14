@@ -790,35 +790,67 @@ button[aria-busy='true'] {
   max-height: calc(100dvh - 24px);
 }
 
-/* Teléfonos compactos (320px–360px: Redmi A, Galaxy A04/A05, Moto E) */
+/* Teléfonos compactos (320px–360px: Redmi A, Galaxy A04/A05, Moto E, iPhone SE) */
 @media (max-width: 360px) {
+  .kuota-lg-scope .p-6 {
+    padding: 1.05rem;
+  }
   .kuota-lg-scope .p-5 {
-    padding: 0.95rem;
+    padding: 0.9rem;
   }
   .kuota-lg-scope .p-4\.5 {
-    padding: 0.875rem;
+    padding: 0.82rem;
   }
   .kuota-lg-scope .p-4 {
-    padding: 0.78rem;
+    padding: 0.76rem;
   }
   .kuota-lg-scope .px-5 {
-    padding-left: 0.95rem;
-    padding-right: 0.95rem;
+    padding-left: 0.875rem;
+    padding-right: 0.875rem;
+  }
+  .kuota-lg-scope .px-4 {
+    padding-left: 0.78rem;
+    padding-right: 0.78rem;
   }
   .kuota-lg-scope .lg-dock {
     padding-left: 0.25rem;
     padding-right: 0.25rem;
   }
   .kuota-lg-scope .lg-orb-sapphire {
-    width: 2.75rem;
-    height: 2.75rem;
+    width: 2.65rem;
+    height: 2.65rem;
+  }
+  .kuota-hero-amount {
+    font-size: clamp(1.75rem, 8.6vw, 2.25rem);
+  }
+  .t-headline-lg {
+    font-size: 22px;
+    line-height: 28px;
+  }
+}
+
+/* Ultra-compactos (<= 335px ancho) */
+@media (max-width: 335px) {
+  .kuota-lg-scope .text-\[10\.5px\] {
+    font-size: 9.5px;
+  }
+  .kuota-lg-scope .gap-3\.5 {
+    gap: 0.65rem;
   }
 }
 
 /* Pantallas bajas o con teclado virtual abierto (<= 680px alto) */
 @media (max-height: 680px) {
   .kuota-has-dock > [data-screen-host='1'] > * {
-    padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
+    padding-bottom: calc(94px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  .kuota-pinpad-keys {
+    gap: 0.375rem !important;
+  }
+  .kuota-pinpad-center {
+    padding-top: 0.25rem !important;
+    padding-bottom: 0.25rem !important;
+    gap: 0.5rem !important;
   }
 }
 

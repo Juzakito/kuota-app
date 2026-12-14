@@ -8,13 +8,16 @@ import {
   v3Api,
   type BuyerNetworkDeliveryMethod,
   type BuyerNetworkStore,
-  type BuyerNetworkStoreDetail
+  type BuyerNetworkStoreDetail,
+  type StoreOrder
 } from '../../api/v3';
+import { useToast } from '../../components/toast-context';
 import { hapticLight, hapticMedium } from '../../lib/haptics';
 import {
   ArrowLeft,
   BadgeCheck,
   Clock,
+  CreditCard,
   ExternalLink,
   Loader2,
   MapPin,
@@ -33,6 +36,8 @@ import {
 
 interface BuyerNetworkViewProps {
   onShopWithAgent: (storeSlug: string, storeName: string, prompt?: string) => void;
+  onDirectOrderCreated?: (order: StoreOrder) => void;
+  onLimitsRequired?: () => void;
 }
 
 const soles = (cents: number) =>
@@ -87,7 +92,12 @@ function normalizeDeliveryChips(
   });
 }
 
-export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({ onShopWithAgent }) => {
+export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
+  onShopWithAgent,
+  onDirectOrderCreated,
+  onLimitsRequired
+}) => {
+  const toast = useToast();
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedDistrict, setSelectedDistrict] = useState('ALL');
@@ -104,6 +114,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({ onShopWithAg
   const [detailCat, setDetailCat] = useState<string>('ALL');
   const [detailSearch, setDetailSearch] = useState<string>('');
   const [cart, setCart] = useState<Record<string, { name: string; price_cents: number; qty: number }>>({});
+  const [directOrdering, setDirectOrdering] = useState(false);
 
   const fetchStores = useCallback(async (q: string, category: string, district: string) => {
     setLoading(true);
@@ -188,6 +199,37 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({ onShopWithAg
     return { entries, totalUnits, subtotalCents };
   }, [cart]);
 
+  const handleDirectPay360Order = async () => {
+    if (!storeDetail || directOrdering) return;
+    const items = Object.entries(cart).map(([product_id, v]) => ({ product_id, qty: v.qty }));
+    if (items.length === 0) {
+      handleCheckoutWithAgent();
+      return;
+    }
+    hapticMedium();
+    setDirectOrdering(true);
+    try {
+      const res = await v3Api.createDirectBuyerOrder({
+        store_slug: storeDetail.store.slug,
+        items,
+        delivery_type: 'PICKUP'
+      });
+      setOpenStoreSlug(null);
+      setCart({});
+      toast.success('Orden 360 Pay generada dentro de tus límites.');
+      onDirectOrderCreated?.(res.order);
+    } catch (err: any) {
+      if (err?.code === 'BUYER_LIMITS_REQUIRED') {
+        setOpenStoreSlug(null);
+        toast.info('Fija tus límites de gasto con PIN antes de emitir órdenes 360 Pay.');
+        onLimitsRequired?.();
+      } else {
+        toast.error(err?.message || 'No pudimos generar la orden 360 Pay.');
+      }
+    } finally {
+      setDirectOrdering(false);
+    }
+  };
   const handleCheckoutWithAgent = () => {
     if (!storeDetail) return;
     hapticMedium();
@@ -743,23 +785,51 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({ onShopWithAg
                 )}
               </div>
 
-              {/* Barra inferior fija para enviar pedido seleccionado al Agente IA -> 360 Pay */}
-              <div className="p-3.5 pb-[max(16px,env(safe-area-inset-bottom))] bg-[#FFFEFF] border-t border-[#AFC5F6]/45 shrink-0">
-                <button
-                  type="button"
-                  onClick={handleCheckoutWithAgent}
-                  className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
-                >
-                  <Sparkles size={15} />
-                  {cartSummary.totalUnits > 0 ? (
-                    <span>
-                      Pedir {cartSummary.totalUnits} {cartSummary.totalUnits === 1 ? 'producto' : 'productos'} con mi Agente ·{' '}
-                      {soles(cartSummary.subtotalCents)}
-                    </span>
-                  ) : (
-                    <span>Consultar a mi Agente en {storeDetail?.store.title || 'esta tienda'}</span>
-                  )}
-                </button>
+              {/* Barra inferior fija para pagar directo con 360 Pay o consultar a Rocki IA */}
+              <div className="p-3.5 pb-[max(16px,env(safe-area-inset-bottom))] bg-[#FFFEFF] border-t border-[#AFC5F6]/45 shrink-0 space-y-2">
+                {cartSummary.totalUnits > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      disabled={directOrdering}
+                      onClick={() => void handleDirectPay360Order()}
+                      className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60"
+                    >
+                      {directOrdering ? (
+                        <>
+                          <Loader2 size={15} className="animate-spin" />
+                          <span>Generando orden 360 Pay…</span>
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard size={15} />
+                          <span>
+                            Pagar {cartSummary.totalUnits} {cartSummary.totalUnits === 1 ? 'producto' : 'productos'} con 360 Pay ·{' '}
+                            {soles(cartSummary.subtotalCents)}
+                          </span>
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={directOrdering}
+                      onClick={handleCheckoutWithAgent}
+                      className="w-full h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Sparkles size={13} className="text-[#1A3BB0]" />
+                      <span>O cotizar envío con Rocki IA</span>
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={handleCheckoutWithAgent}
+                    className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Sparkles size={15} />
+                    <span>Consultar a Rocki IA en {storeDetail?.store.title || 'esta tienda'}</span>
+                  </button>
+                )}
               </div>
             </m.section>
           </div>

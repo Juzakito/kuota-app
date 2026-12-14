@@ -79,6 +79,12 @@ function liveGateway(): boolean {
 }
 
 const DEV_ORIGINS = ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost', 'capacitor://localhost'];
+const PUBLIC_KUOTA_ORIGINS = [
+  'https://kuota.pro',
+  'https://www.kuota.pro',
+  'https://app.kuota.pro',
+  'https://kuota-studio.vercel.app'
+];
 
 export const config = {
   isProd,
@@ -95,6 +101,7 @@ export const config = {
   // salvo que se deshabilite explícitamente con KUOTA_ALLOW_APK_ORIGIN=0 (ej. solo web).
   corsOrigins: [
     ...new Set([
+      ...PUBLIC_KUOTA_ORIGINS,
       ...(process.env.KUOTA_CORS_ORIGINS || DEV_ORIGINS.join(',')).split(','),
       ...(process.env.KUOTA_ALLOW_APK_ORIGIN === '0' ? [] : ['https://localhost'])
     ])

@@ -6,10 +6,164 @@
 import { Router, type Request, type Response } from 'express';
 import { randomInt } from 'node:crypto';
 import { db } from '../db/database.js';
-import { randomId } from '../security/crypto.js';
+import { randomId, sha256Hex } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
-import { fail } from '../security/http.js';
+import { clientIp, fail } from '../security/http.js';
+import { nowIso } from '../security/time.js';
 import { notifyComplaintCreated } from '../services/complaints.js';
+
+export const KUOTA_LEGAL_VERSION = '2026.3';
+
+export const RNPDP_DATA_BANKS_MANIFEST = [
+  {
+    code: 'BD-KUOTA-01',
+    name: 'Comercios y Usuarios de Caja',
+    holder_categories: ['Comerciantes personas naturales con negocio', 'Representantes legales', 'Cajeros autorizados'],
+    data_types: ['Nombres y apellidos', 'DNI / CE / RUC', 'Celular y correo', 'Dirección comercial', 'Ventas, boletas y CCI de liquidación'],
+    purpose: 'Gestión contractual de cuentas comerciales, validación de notificaciones Yape/Plin autorizadas, cobros KuotaPay, emisión de comprobantes y liquidación bancaria',
+    retention: 'Vigencia contractual + 5 años conforme a normativa tributaria (SUNAT) y prevención de fraude'
+  },
+  {
+    code: 'BD-KUOTA-02',
+    name: 'Compradores Kuota Agentic Commerce',
+    holder_categories: ['Consumidores finales y compradores registrados'],
+    data_types: ['Nombre completo', 'Celular y correo', 'Preferencias de compra', 'Límites de gasto autorizados con PIN', 'Historial de órdenes 360 Pay'],
+    purpose: 'Operación de compras asistidas por IA (Rocki / conectores MCP), control estricto de topes de gasto, emisión de órdenes 360 Pay (cero custodia) y entrega de pedidos',
+    retention: 'Vigencia de la cuenta + 5 años bloqueados sobre comprobantes de pago'
+  },
+  {
+    code: 'BD-KUOTA-03',
+    name: 'Verificación Biométrica e Identidad (KYC)',
+    holder_categories: ['Titulares de cuentas comerciales en proceso de verificación o recuperación de PIN'],
+    data_types: ['Imagen anverso/reverso de DNI o CE', 'Fotografía selfie y prueba de vida facial', 'Resultado de cotejo RENIEC/SUNAT'],
+    purpose: 'Verificación fehaciente de identidad, prevención de suplantación y seguridad de operaciones financieras',
+    retention: 'Vigencia de la relación contractual + 5 años bloqueados para auditoría de seguridad'
+  },
+  {
+    code: 'BD-KUOTA-04',
+    name: 'Libro de Reclamaciones y Solicitudes ARCO',
+    holder_categories: ['Consumidores, usuarios y titulares de datos personales'],
+    data_types: ['Nombre completo', 'DNI / RUC / CE', 'Celular, correo y domicilio', 'Detalle del reclamo, queja o solicitud ARCO'],
+    purpose: 'Atención de Hojas de Reclamación en máx. 15 días hábiles (Ley N.° 29571 / Ley N.° 31435) y solicitudes de derechos ARCO en los plazos de la Ley N.° 29733',
+    retention: 'Mínimo 2 años desde la respuesta conforme al Código de Protección y Defensa del Consumidor'
+  },
+  {
+    code: 'BD-KUOTA-05',
+    name: 'Prospectos Comerciales y Aliados',
+    holder_categories: ['Emprendedores, comercios interesados y contactos B2B'],
+    data_types: ['Nombre o nombre comercial', 'Rubro y ciudad', 'Celular WhatsApp y correo de contacto'],
+    purpose: 'Atención de solicitudes de afiliación a Kuota y envío de comunicaciones comerciales cuando exista consentimiento separado (opt-in)',
+    retention: 'Hasta la revocación del consentimiento o máximo 24 meses sin interacción'
+  }
+] as const;
+
+export const CROSS_BORDER_PROCESSORS_MANIFEST = [
+  {
+    recipient: 'Vercel Inc.',
+    country: 'Estados Unidos (US-East)',
+    role: 'Encargado de infraestructura web y API serverless',
+    purpose: 'Ejecución de servicios backend, Kuota Studio, páginas de pago y distribución cifrada TLS 1.3',
+    safeguards: 'Acuerdo de procesamiento de datos (DPA), SOC 2 Type II, ISO 27001 y cifrado en tránsito'
+  },
+  {
+    recipient: 'Supabase Inc. / Amazon Web Services (AWS)',
+    country: 'Estados Unidos (AWS US-East)',
+    role: 'Encargado de base de datos en la nube',
+    purpose: 'Almacenamiento relacional PostgreSQL, respaldos cifrados y aislamiento transaccional',
+    safeguards: 'Cifrado AES-256 en reposo, TLS 1.3 en tránsito, SOC 2 Type II y control de privilegio mínimo'
+  },
+  {
+    recipient: 'Google LLC (Google Cloud, Gemini AI y Google Play Integrity)',
+    country: 'Estados Unidos',
+    role: 'Encargado de inferencia de IA multimodal y seguridad de dispositivos',
+    purpose: 'Comprensión conversacional y de voz de Rocki IA, reconocimiento visual de productos (Kuota Lens) y atestación criptográfica Android',
+    safeguards: 'API empresarial sin entrenamiento de modelos con datos del titular, ISO 27001/27701 y DPA Cloud'
+  },
+  {
+    recipient: 'Meta Platforms, Inc.',
+    country: 'Estados Unidos',
+    role: 'Encargado de mensajería transaccional',
+    purpose: 'Envío de códigos de verificación OTP y canal oficial WhatsApp Business Cloud API',
+    safeguards: 'Cifrado TLS, términos de tratamiento de datos empresariales de Meta y autenticación firmada HMAC'
+  },
+  {
+    recipient: 'Didit Identity',
+    country: 'Unión Europea / Estados Unidos',
+    role: 'Encargado especializado de verificación biométrica KYC',
+    purpose: 'Validación documental de DNI/CE y prueba de vida facial antifraude',
+    safeguards: 'Estándares RGPD (UE), cifrado extremo a extremo y webhooks firmados criptográficamente'
+  },
+  {
+    recipient: 'Resend, Inc.',
+    country: 'Estados Unidos',
+    role: 'Encargado de correo electrónico transaccional',
+    purpose: 'Entrega de constancias de Hojas de Reclamación, alertas de seguridad y notificaciones operativas',
+    safeguards: 'DPA empresarial, TLS obligatorio, DKIM/SPF y retención mínima de cabeceras'
+  },
+  {
+    recipient: 'Functional Software, Inc. (Sentry)',
+    country: 'Estados Unidos',
+    role: 'Encargado de observabilidad y diagnóstico técnico',
+    purpose: 'Detección temprana de errores técnicos en backend y aplicación con redacción automática de PII',
+    safeguards: 'Filtro previo de datos personales antes del envío, SOC 2 Type II y DPA vigente'
+  }
+] as const;
+
+let legalConsentsTableReady = false;
+async function ensureLegalConsentsTable() {
+  if (legalConsentsTableReady) return;
+  await db.exec(`
+    CREATE TABLE IF NOT EXISTS public.legal_consents (
+      id TEXT PRIMARY KEY,
+      actor_type TEXT NOT NULL,
+      actor_id TEXT,
+      phone TEXT,
+      privacy_version TEXT NOT NULL,
+      terms_version TEXT NOT NULL,
+      cross_border_accepted BOOLEAN NOT NULL DEFAULT TRUE,
+      marketing_opt_in BOOLEAN NOT NULL DEFAULT FALSE,
+      source TEXT NOT NULL DEFAULT 'APP',
+      ip_hash TEXT,
+      created_at TEXT NOT NULL
+    );
+  `);
+  legalConsentsTableReady = true;
+}
+
+export async function recordLegalConsent(params: {
+  actorType: 'MERCHANT' | 'BUYER' | 'VISITOR';
+  actorId?: string | null;
+  phone?: string | null;
+  privacyVersion?: string;
+  termsVersion?: string;
+  crossBorderAccepted?: boolean;
+  marketingOptIn?: boolean;
+  source?: string;
+  ip?: string | null;
+}) {
+  await ensureLegalConsentsTable();
+  const id = randomId('cns', 10);
+  const ts = nowIso();
+  const cleanPhone = params.phone ? `+51${String(params.phone).replace(/\D/g, '').replace(/^51(?=\d{9}$)/, '').slice(-9)}` : null;
+  await db.run(
+    `INSERT INTO public.legal_consents (
+       id, actor_type, actor_id, phone, privacy_version, terms_version,
+       cross_border_accepted, marketing_opt_in, source, ip_hash, created_at
+     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id,
+    params.actorType,
+    params.actorId ?? null,
+    cleanPhone && cleanPhone.length === 12 ? cleanPhone : null,
+    params.privacyVersion || KUOTA_LEGAL_VERSION,
+    params.termsVersion || KUOTA_LEGAL_VERSION,
+    params.crossBorderAccepted !== false,
+    Boolean(params.marketingOptIn),
+    (params.source || 'APP').slice(0, 40),
+    params.ip ? sha256Hex(params.ip).slice(0, 32) : null,
+    ts
+  );
+  return { id, version: KUOTA_LEGAL_VERSION, recorded_at: ts };
+}
 
 export const legalRouter = Router();
 
@@ -55,6 +209,12 @@ button:disabled{opacity:.6;cursor:progress}
 .err{display:none;margin-top:14px;background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:16px;padding:10px 12px;font-size:13.5px}
 .ok{text-align:center;padding:10px 0}
 .ok .code{display:inline-block;margin:10px 0;font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:700;letter-spacing:1px;background:var(--bg);color:var(--brand);border-radius:16px;padding:8px 18px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13px}
+th,td{text-align:left;padding:10px 11px;border-bottom:1px solid rgba(175,197,246,.55);vertical-align:top}
+th{font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;color:var(--ink);background:var(--bg)}
+td{color:var(--mut)}
+.tbl-wrap{overflow-x:auto;border:1px solid rgba(175,197,246,.65);border-radius:16px;margin:12px 0}
+.pill-code{display:inline-block;font-family:ui-monospace,Consolas,monospace;font-size:11.5px;font-weight:700;background:var(--bg);color:var(--brand);padding:2px 8px;border-radius:999px}
 footer{text-align:center;font-size:12px;color:var(--mut);padding:0 20px 30px}
 `;
 
@@ -63,7 +223,7 @@ function page(title: string, subtitle: string, body: string, extraScript = ''): 
 <meta name="theme-color" content="#E6EDFD"><link rel="icon" type="image/png" href="/brand/LogoKuota_.png"><link rel="icon" type="image/svg+xml" href="/kuota-icon.svg"><link rel="stylesheet" href="/fonts/kuota-fonts.css"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
 <header><div class="brand"><img src="/brand/LogoKuota_.png" alt="Kuota"><span>Kuota</span></div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></header>
 <main>${body}</main>
-<footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/legal/eliminar-cuenta">Eliminar cuenta</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
+<footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/legal/transferencias-internacionales">Flujo internacional</a> · <a href="/legal/rnpdp">Bancos RNPDP</a> · <a href="/legal/eliminar-cuenta">Eliminar cuenta</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
 ${extraScript ? `<script>${extraScript}</script>` : ''}</body></html>`;
 }
 
@@ -80,53 +240,98 @@ function contactLine(): string {
   return parts.join(' o por ');
 }
 
+function renderCrossBorderTableHtml(): string {
+  return `<div class="tbl-wrap"><table><thead><tr><th>Encargado destinatario</th><th>País / Región</th><th>Finalidad y garantías</th></tr></thead><tbody>${CROSS_BORDER_PROCESSORS_MANIFEST.map(
+    (p) =>
+      `<tr><td><b style="color:var(--ink)">${esc(p.recipient)}</b><br><span style="font-size:11.5px">${esc(p.role)}</span></td><td>${esc(p.country)}</td><td>${esc(p.purpose)}<br><span style="font-size:11.5px;color:var(--ink)">Garantías: ${esc(p.safeguards)}</span></td></tr>`
+  ).join('')}</tbody></table></div>`;
+}
+
+function renderRnpdpTableHtml(): string {
+  return `<div class="tbl-wrap"><table><thead><tr><th>Código</th><th>Banco de datos personales</th><th>Finalidad y conservación</th></tr></thead><tbody>${RNPDP_DATA_BANKS_MANIFEST.map(
+    (b) =>
+      `<tr><td><span class="pill-code">${esc(b.code)}</span></td><td><b style="color:var(--ink)">${esc(b.name)}</b><br><span style="font-size:11.5px">Titulares: ${esc(b.holder_categories.join(', '))}</span></td><td>${esc(b.purpose)}<br><span style="font-size:11.5px;color:var(--ink)">Conservación: ${esc(b.retention)}</span></td></tr>`
+  ).join('')}</tbody></table></div>`;
+}
+
 // ----------------------------------------------------------------------------- Privacidad
 legalRouter.get('/legal/privacidad', (_req: Request, res: Response) => {
   const c = company();
   const statusNote = c.ruc
     ? ''
-    : ' (sociedad S.A.C. en proceso de constitución y trámite de RUC en Perú; los datos registrales y fiscales definitivos se publicarán aquí al concluir su inscripción)';
+    : ' (sociedad S.A.C. en proceso de constitución societaria y obtención de RUC en Perú; los datos registrales definitivos y códigos de inscripción RNPDP se actualizarán en esta página al concluir su asiento)';
   const who = `${esc(c.name)}${c.ruc ? ` (RUC ${esc(c.ruc)})` : ''}${c.address ? `, con domicilio en ${esc(c.address)}` : ''}${statusNote}`;
   send(
     res,
     page(
       'Política de Privacidad',
-      'Tratamiento de datos personales · Ley 29733 y su Reglamento (DS 016-2024-JUS) · Versión 2026.2',
-      `<p>${who}, es responsable del tratamiento de los datos personales que recoge a través de la app móvil Kuota, Kuota Studio y <b>kuota.pro</b>. <b>Aviso de fase piloto:</b> los cobros con tarjeta operan actualmente en modo pruebas/sandbox (<code>KUOTA_SANDBOX=1</code>) sin movimiento de dinero real.</p>
-<h2>1. Datos que tratamos</h2>
+      `Tratamiento de datos personales · Ley N.° 29733, D.S. N.° 016-2024-JUS y Ley N.° 31814 (IA) · Versión ${KUOTA_LEGAL_VERSION}`,
+      `<p>${who}, es titular y responsable del tratamiento de los datos personales recopilados a través de la aplicación móvil <b>Kuota</b>, <b>Kuota Studio</b>, los conectores de <b>Comercio Agéntico (MCP / UCP)</b> y el portal <b>kuota.pro</b>.</p>
+<h2>1. Bancos de datos personales (Registro Nacional de Protección de Datos Personales · RNPDP)</h2>
+<p>En cumplimiento de la Ley N.° 29733 y su Reglamento aprobado por D.S. N.° 016-2024-JUS, tus datos personales se organizan e inscriben ante la Autoridad Nacional de Protección de Datos Personales (ANPDP - MINJUSDH) en los siguientes bancos de datos (<a href="/legal/rnpdp">ver ficha completa RNPDP</a>):</p>
+${renderRnpdpTableHtml()}
+<h2>2. Datos personales que tratamos</h2>
 <ul>
-<li><b>Identificación:</b> nombres, DNI, RUC, fecha y datos de verificación de identidad.</li>
-<li><b>Contacto:</b> número de celular, correo electrónico y, si lo autorizas, ubicación del negocio.</li>
-<li><b>Verificación (KYC):</b> imagen del documento, selfie y prueba de vida, procesados por un proveedor de verificación de identidad.</li>
-<li><b>Financieros y comerciales:</b> ventas, cobros, cuentas de abono (CCI), línea de crédito, cuotas, historial de pagos y score.</li>
-<li><b>Notificaciones de abono (Validador Yape y Plin):</b> si otorgas el permiso de acceso a notificaciones en Android, Kuota filtra exclusivamente notificaciones de la lista blanca de apps financieras peruanas (Yape, Plin/Interbank, BCP, BBVA, Scotiabank, Lukita) para extraer monto, pagador y operación. <b>Nunca leemos mensajes privados, SMS personales ni chats de otras aplicaciones.</b></li>
-<li><b>Técnicos y de seguridad:</b> identificador y tipo de dispositivo, dirección IP, registros de acceso y de operaciones.</li>
+<li><b>Identificación y validación oficial:</b> nombres y apellidos, DNI, CE o RUC validados con fuentes oficiales peruanas.</li>
+<li><b>Contacto:</b> número de celular peruano, correo electrónico y dirección o distrito comercial/de entrega.</li>
+<li><b>Verificación biométrica (KYC):</b> fotografía del documento de identidad, selfie y prueba de vida facial para prevenir suplantación de identidad.</li>
+<li><b>Operativos y transaccionales:</b> ventas, boletas electrónicas, cuentas bancarias de liquidación (CCI), límites de gasto configurados por el comprador con su PIN y órdenes de pago 360 Pay (cero custodia de saldos).</li>
+<li><b>Notificaciones de abono en Android (Validador Yape y Plin):</b> únicamente cuando el comercio otorga permiso explícito en Android, la app filtra en local notificaciones provenientes exclusivamente de apps financieras autorizadas (Yape, Plin, BCP, BBVA, Interbank, Scotiabank) para registrar monto y código de operación. <b>Jamás accedemos a chats privados, SMS personales, fotos ni contactos.</b></li>
+<li><b>Seguridad y auditoría:</b> identificador criptográfico de dispositivo, huella de integridad Android, dirección IP abreviada y bitácora de consentimientos.</li>
 </ul>
-<h2>2. Para qué los usamos (finalidades)</h2>
+<h2>3. Consentimiento expreso y finalidades</h2>
+<p>Solicitamos tu <b>consentimiento libre, previo, expreso, informado e inequívoco</b> mediante casilla desmarcada por defecto antes de crear tu cuenta, para:</p>
 <ul>
-<li>Crear y administrar tu cuenta, verificar tu identidad y prevenir fraude y lavado de activos.</li>
-<li>Evaluar y otorgar tu línea de crédito, calcular tu score y gestionar cobranzas.</li>
-<li>Emitir links y QR de cobro, procesar pagos y conciliar abonos.</li>
-<li>Cumplir obligaciones legales y atender requerimientos de autoridades.</li>
-<li>Atender consultas, reclamos y brindar soporte.</li>
+<li>Gestionar tu cuenta de comercio o comprador, autenticar tu acceso mediante PIN o biometría y prevenir fraude.</li>
+<li>Emitir códigos QR, enlaces KuotaPay y órdenes de pago 360 Pay, conciliar abonos y emitir comprobantes electrónicos.</li>
+<li>Operar el asistente de Inteligencia Artificial <b>Rocki</b> y conectores MCP respetando estrictamente tus límites de gasto.</li>
+<li>Atender consultas, solicitudes ARCO y Hojas del Libro de Reclamaciones Virtual.</li>
 </ul>
-<p>El uso de tus datos para <b>ofertas comerciales o publicidad</b> requiere tu consentimiento separado y puedes retirarlo en cualquier momento.</p>
-<h2>3. Base legal y consentimiento</h2>
-<p>Tratamos tus datos con tu <b>consentimiento libre, previo, expreso, informado e inequívoco</b> al registrarte, y sin necesidad de este cuando es indispensable para ejecutar la relación contractual o cumplir una obligación legal.</p>
-<h2>4. Destinatarios y encargados</h2>
-<p>Para prestar el servicio compartimos únicamente los datos necesarios con proveedores que actúan como <b>encargados de tratamiento</b>: <b>Vercel Inc.</b> (infraestructura web/API), <b>Supabase Inc.</b> (base de datos PostgreSQL), <b>360 Pay</b> (infraestructura de cobros y liquidación) y <b>Didit</b> (verificación de identidad KYC). Todos están sujetos a confidencialidad y medidas de seguridad equivalentes. Podemos entregar información a autoridades competentes cuando la ley lo exija.</p>
-<h2>5. Transferencias internacionales</h2>
-<p>Proveedores tecnológicos como Vercel Inc., Supabase Inc. y Didit alojan o tratan datos fuera del Perú (EE. UU. / UE) bajo garantías contractuales y medidas de seguridad conformes a la Ley 29733 y el DS 016-2024-JUS.</p>
-<h2>6. Plazo de conservación</h2>
-<p>Conservamos tus datos mientras mantengas una relación con Kuota y, después, por los plazos exigidos por la normativa financiera, tributaria y de medios de pago (hasta 5 años para registros de operaciones). Luego se eliminan o anonimizan.</p>
-<h2>7. Seguridad e incidentes (48 horas)</h2>
-<p>Aplicamos medidas técnicas y organizativas: PIN almacenado con hash robusto (scrypt + pepper), sesiones cortas ligadas al dispositivo, cifrado en tránsito (TLS), control de acceso por privilegio mínimo y bitácora inmutable de operaciones. Ante un incidente que afecte tus datos personales, notificaremos a la Autoridad Nacional de Protección de Datos Personales (ANPD) y al Centro Nacional de Seguridad Digital en un plazo máximo de <b>48 horas</b> conforme al DS 016-2024-JUS.</p>
-<h2>8. Tus derechos (ARCO, portabilidad y eliminación de cuenta)</h2>
-<p>Puedes ejercer en cualquier momento tus derechos de <b>acceso, rectificación, cancelación, oposición</b> y <b>portabilidad</b>, revocar tu consentimiento o solicitar la eliminación de tu cuenta en <a href="/legal/eliminar-cuenta">/legal/eliminar-cuenta</a> o por ${contactLine()}; responderemos dentro del plazo legal. Si consideras que no se atendió tu solicitud, puedes acudir a la Autoridad Nacional de Protección de Datos Personales (Ministerio de Justicia y Derechos Humanos).</p>
-<h2>9. Decisiones automatizadas</h2>
-<p>El score comercial y cualquier evaluación crediticia futura se apoyan en procesos automatizados. Puedes solicitar revisión humana de una decisión que te afecte.</p>
-<h2>10. Cambios</h2>
-<p>Si actualizamos esta política te lo comunicaremos en la app y en <b>kuota.pro/privacidad</b>. Versión vigente: <b>2026.2</b>.</p>`
+<p>El envío de <b>comunicaciones promocionales o publicitarias</b> se solicita en una casilla opcional independiente y puede revocarse en cualquier momento.</p>
+<h2>4. Transparencia en Inteligencia Artificial · Rocki (Ley N.° 31814)</h2>
+<p>Cuando interactúas con <b>Rocki</b> (en la app Kuota, en WhatsApp o en simuladores web), <b>Rocki siempre te informa desde el primer mensaje que estás conversando con un sistema de Inteligencia Artificial (IA)</b>. Tus conversaciones y notas de voz se utilizan exclusivamente para atender tu solicitud comercial o búsqueda de compra, sin emplearse para entrenar modelos públicos de terceros. Siempre puedes solicitar atención humana o revisar/borrar lo que el agente aprendió en la pestaña <i>Mis preferencias</i>.</p>
+<h2>5. Declaración de transferencia internacional de datos (Flujo Transfronterizo)</h2>
+<p>Conforme al artículo 15 de la Ley N.° 29733 y el artículo 26 del D.S. N.° 016-2024-JUS, declaramos de forma transparente que para operar infraestructura cloud de alta disponibilidad, mensajería oficial, verificación biométrica e IA multimodal realizamos flujo transfronterizo de datos hacia los siguientes encargados internacionales (<a href="/legal/transferencias-internacionales">ver declaración detallada</a>):</p>
+${renderCrossBorderTableHtml()}
+<p>Adicionalmente, en territorio peruano operamos con encargados locales sujetos a la Ley N.° 29733 como <b>360 Pay Perú</b> (procesamiento y liquidación de órdenes de pago) y <b>Decolecta Perú</b> (validación documental RENIEC/SUNAT).</p>
+<h2>6. Seguridad y notificación de incidentes (48 horas)</h2>
+<p>Protegemos tu información con cifrado TLS 1.3 en tránsito, AES-256 en reposo, PIN protegido con <code>scrypt + pepper</code>, sesiones atadas criptográficamente al dispositivo y redacción automática de PII en registros técnicos. Ante cualquier incidente de seguridad que afecte significativamente tus datos personales, notificaremos a la ANPDP y al Centro Nacional de Seguridad Digital dentro del plazo máximo de <b>48 horas</b> previsto en el D.S. N.° 016-2024-JUS.</p>
+<h2>7. Derechos ARCO, portabilidad y eliminación de cuenta</h2>
+<p>Puedes ejercer gratuitamente tus derechos de <b>acceso, rectificación, cancelación, oposición y portabilidad</b> desde la app (<i>Mi cuenta › Exportar datos ARCO / Eliminar mi cuenta</i>), en nuestro formulario web <a href="/legal/eliminar-cuenta">/legal/eliminar-cuenta</a> o mediante ${contactLine()}. Atenderemos las solicitudes de cancelación/eliminación en un máximo de <b>10 días hábiles</b>. De no estar conforme, puedes acudir ante la Autoridad Nacional de Protección de Datos Personales (MINJUSDH).</p>
+<p class="note">Versión vigente: <b>${KUOTA_LEGAL_VERSION}</b> · Publicada en <b>kuota.pro/privacidad</b> y en la app móvil Kuota.</p>`
+    )
+  );
+});
+
+// ------------------------------------------------ Declaración dedicada de Flujo Transfronterizo
+legalRouter.get('/legal/transferencias-internacionales', (_req: Request, res: Response) => {
+  send(
+    res,
+    page(
+      'Declaración de Transferencia Internacional de Datos',
+      `Flujo transfronterizo de datos personales · Art. 15 Ley N.° 29733 y D.S. N.° 016-2024-JUS · Versión ${KUOTA_LEGAL_VERSION}`,
+      `<p>En cumplimiento de la obligación de transparencia e información previa sobre el <b>flujo transfronterizo de datos personales</b> establecida en la Ley N.° 29733 y su Reglamento (D.S. N.° 016-2024-JUS), <b>Kuota</b> declara la relación actualizada de destinatarios y encargados tecnológicos situados fuera de la República del Perú:</p>
+${renderCrossBorderTableHtml()}
+<h2>Garantías jurídicas y técnicas exigidas</h2>
+<ul>
+<li>Todos los encargados internacionales operan bajo contratos de encargo de tratamiento (<i>Data Processing Addendum - DPA</i>) que prohíben comercializar o usar los datos para fines distintos a la prestación del servicio de Kuota.</li>
+<li>Cifrado obligatorio en tránsito (TLS 1.3) y en reposo (AES-256), certificaciones internacionales SOC 2 Type II / ISO 27001 y políticas de minimización de datos.</li>
+<li>Comunicación formal de flujo transfronterizo ante la Autoridad Nacional de Protección de Datos Personales (ANPDP - MINJUSDH) conforme al procedimiento administrativo vigente.</li>
+</ul>`
+    )
+  );
+});
+
+// ------------------------------------------------ Inventario público de Bancos de Datos RNPDP
+legalRouter.get('/legal/rnpdp', (_req: Request, res: Response) => {
+  send(
+    res,
+    page(
+      'Registro de Bancos de Datos Personales (RNPDP)',
+      `Inventario normativo ANPDP - MINJUSDH · Ley N.° 29733 y D.S. N.° 016-2024-JUS · Versión ${KUOTA_LEGAL_VERSION}`,
+      `<p>Relación oficial de los bancos de datos personales administrados por <b>Kuota</b> para su inscripción y actualización ante el <b>Registro Nacional de Protección de Datos Personales (RNPDP)</b> de la Autoridad Nacional de Protección de Datos Personales del Perú:</p>
+${renderRnpdpTableHtml()}
+<p class="note">Para ejercer tus derechos ARCO sobre cualquiera de estos bancos de datos, utiliza la opción <b>Mi cuenta</b> en la app, el formulario <a href="/legal/eliminar-cuenta">/legal/eliminar-cuenta</a> o el <a href="/reclamaciones">Libro de Reclamaciones Virtual</a>.</p>`
     )
   );
 });
@@ -139,35 +344,84 @@ legalRouter.get('/legal/terminos', (_req: Request, res: Response) => {
     res,
     page(
       'Términos y Condiciones',
-      'Servicio Kuota · Versión 2026.2',
-      `<p>Estos términos regulan el uso de la app, Kuota Studio y los servicios de ${esc(c.name)}${entityNote}. <b>Aviso de fase piloto:</b> los cobros con tarjeta vía 360 Pay operan actualmente en modo pruebas/sandbox (<code>KUOTA_SANDBOX=1</code>) sin movimiento de dinero real hasta completar el alta societaria y contractual. Al registrarte aceptas estas condiciones y la <a href="/legal/privacidad">Política de Privacidad</a>.</p>
-<h2>1. El servicio</h2>
-<p>Kuota ofrece a comercios y proveedores herramientas tecnológicas para registrar ventas, validar notificaciones de abonos Yape/Plin en Android, emitir boletas y generar <b>links y QR de cobro</b> sobre riel 360 Pay (sin captación de depósitos del público ni custodia de saldos). El módulo de financiamiento comercial <b>aKuotas!</b> se encuentra en <b>Fase 2 (pre-lanzamiento)</b> y no otorga créditos reales hasta completar la constitución societaria, el Registro previo UIF-Perú (Res. SBS 650-2024), SPLAFT y Hoja Resumen TCEA.</p>
-<h2>2. Tu cuenta y tu PIN</h2>
+      `Condiciones generales de uso de App Kuota, KuotaPay, Kuota Studio y Comercio Agéntico · Versión ${KUOTA_LEGAL_VERSION}`,
+      `<p>Estos Términos y Condiciones regulan el acceso y uso de la aplicación móvil <b>Kuota</b>, <b>Kuota Studio</b>, los servidores <b>MCP / UCP de Comercio Agéntico</b> y el portal <b>kuota.pro</b> operados por ${esc(c.name)}${entityNote}. Para crear una cuenta debes otorgar tu aceptación expresa junto con nuestra <a href="/legal/privacidad">Política de Privacidad</a> y la <a href="/legal/transferencias-internacionales">Declaración de Transferencia Internacional de Datos</a>.</p>
+<h2>1. Alcance de los servicios</h2>
 <ul>
-<li>Debes ser mayor de edad y brindar información veraz. Podemos pedirte verificar tu identidad.</li>
-<li>Tu <b>PIN de 6 dígitos es personal e intransferible</b>. Kuota nunca te lo pedirá por llamada, WhatsApp ni mensaje.</li>
-<li>Eres responsable de las operaciones autorizadas con tu PIN. Si sospechas un uso no autorizado, cambia tu PIN, desvincula el dispositivo y escríbenos de inmediato.</li>
+<li><b>Terminal móvil de ventas y KuotaPay:</b> registro de ventas, validación automática de notificaciones Yape/Plin autorizadas en Android, emisión de boletas electrónicas y generación de QR o enlaces de pago con liquidación directa a la cuenta bancaria (CCI) del comercio.</li>
+<li><b>Comercio Agéntico Unificado (MCP / UCP + 360 Pay):</b> permite a los comercios publicar su catálogo con stock atómico hacia asistentes de IA (Rocki, Claude, ChatGPT, Gemini, Cursor) y a los compradores solicitar productos y recibir un botón/código oficial de pago <b>360 Pay</b>. <b>Kuota no capta ahorros del público ni custodia saldos prepagados.</b></li>
+<li><b>Asistente de IA Rocki:</b> agente conversacional automatizado que informa siempre en su primer mensaje que el usuario interactúa con una Inteligencia Artificial (Ley N.° 31814), permitiendo derivar a atención humana en cualquier momento.</li>
+<li><b>aKuotas! (Fase 2 · pre-lanzamiento):</b> módulo crediticio en desarrollo no habilitado aún para desembolsos reales hasta completar el Registro UIF-Perú (Res. SBS 650-2024), SPLAFT y Hoja Resumen TEA/TCEA.</li>
 </ul>
-<h2>3. Tarifas, cobros y liquidación</h2>
-<p>Planes vigentes: <b>Freemium S/ 0</b> (hasta 3 ventas/día), <b>Basic S/ 80 + IGV/mes</b> (hasta S/ 5,000/tx, hasta 2 usuarios) y <b>Pro S/ 120 + IGV/mes</b> (sin tope, Multi-POS, hasta 5 usuarios). Comisión por cobro con tarjeta: <b>1 % + IGV (mínimo S/ 4.50 + IGV)</b>; pagos Yape/Plin: 0 % comisión Kuota. Cualquier cambio de tarifas será notificado con al menos <b>30 días calendario</b> de anticipación. Los links de cobro tienen monto, titular y vencimiento fijos, con liquidación estimada de hasta 48 horas hábiles al CCI del comercio.</p>
-<h2>4. Crédito aKuotas! (Fase 2 · Pre-lanzamiento)</h2>
+<h2>2. Cuenta, PIN de seguridad y límites obligatorios anti-error IA</h2>
 <ul>
-<li>Actualmente <b>no operativo con dinero real</b>. Toda operación futura requerirá aceptación expresa de la <b>Hoja Resumen con monto financiado, interés total, total a pagar, cronograma y TEA/TCEA</b>, sujeta a cumplimiento previo del Registro UIF-Perú (Res. SBS 650-2024) y normativa aplicable.</li>
-<li>Solo podrá mantenerse una compra a crédito activa a la vez, con opción de pago anticipado.</li>
+<li>Debes ser mayor de 18 años y registrar datos veraces verificables (DNI, CE o RUC).</li>
+<li>Tu <b>PIN de 6 dígitos es confidencial e intransferible</b>. Kuota jamás solicita tu PIN por WhatsApp, llamada ni correo electrónico.</li>
+<li>En el perfil <i>Quiero comprar</i> es obligatorio configurar previamente un <b>límite máximo por compra y un presupuesto mensual</b> autorizados con PIN. Nuestro servidor bloquea e impide por idempotencia cualquier orden de IA que supere dichos topes o intente duplicarse.</li>
 </ul>
-<h2>5. Uso permitido</h2>
-<p>No puedes usar Kuota para actividades ilícitas, lavado de activos, fraude, suplantación de identidad ni para vulnerar la seguridad del servicio. Podemos suspender o cerrar cuentas que incumplan estos términos.</p>
-<h2>6. Prevención de lavado de activos</h2>
-<p>Aplicamos controles de conocimiento del cliente (KYC) y monitoreo antifraude; podemos solicitar información adicional y reportar operaciones sospechosas a las autoridades competentes conforme a ley.</p>
-<h2>7. Responsabilidad</h2>
-<p>Hacemos esfuerzos razonables para mantener el servicio disponible. Kuota no responde por interrupciones de terceros (redes, bancos, billeteras, pasarelas) ni por operaciones autorizadas por ti con tu PIN.</p>
-<h2>8. Reclamos</h2>
-<p>Puedes presentar un reclamo o queja en el <a href="/reclamaciones">Libro de Reclamaciones virtual</a>. Responderemos en un plazo máximo de <b>15 días hábiles improrrogables</b> (Ley N.° 31435).</p>
-<h2>9. Ley aplicable</h2>
-<p>Estos términos se rigen por las leyes del Perú. Versión vigente: <b>2026.2</b>.</p>`
+<h2>3. Tarifas, planes y plazos de liquidación</h2>
+<p>Planes comerciales vigentes: <b>Freemium S/ 0</b> (hasta 3 ventas/día), <b>Basic S/ 80 + IGV/mes</b> y <b>Pro S/ 120 + IGV/mes</b>. Comisión por cobro procesado vía enlace/tarjeta KuotaPay: <b>1 % + IGV</b> (comisión mínima <b>S/ 4.50 + IGV</b>); validación de abonos directos Yape/Plin: 0 % comisión Kuota. Cualquier modificación tarifaria se comunica con al menos <b>30 días calendario</b> de anticipación. Las operaciones liquidadas se transfieren al CCI titular del comercio en un plazo estimado de hasta 48 horas hábiles.</p>
+<h2>4. Uso permitido y prevención de fraude</h2>
+<p>Queda prohibido utilizar Kuota para actividades ilícitas, fraude, suplantación de identidad, lavado de activos o manipulación técnica de APIs/MCP. Kuota podrá suspender preventivamente cuentas u operaciones que presenten alertas verificables de seguridad y colaborar con las autoridades competentes.</p>
+<h2>5. Limitación de responsabilidad</h2>
+<p>Kuota mantiene controles de alta disponibilidad y respaldo, pero no asume responsabilidad por caídas imputables a redes de telecomunicaciones, entidades bancarias, billeteras externas o proveedores de LLMs externos, ni por órdenes confirmadas directamente con las credenciales del titular.</p>
+<h2>6. Libro de Reclamaciones Virtual y ley aplicable</h2>
+<p>Tienes a tu disposición nuestro <a href="/reclamaciones">Libro de Reclamaciones Virtual</a> tanto dentro de la aplicación móvil como en <b>kuota.pro/libro-de-reclamaciones</b>, con plazo máximo improrrogable de respuesta de <b>15 días hábiles</b> (Ley N.° 29571 y Ley N.° 31435). Estos términos se rigen por las leyes de la República del Perú. Versión vigente: <b>${KUOTA_LEGAL_VERSION}</b>.</p>`
     )
   );
+});
+
+// ------------------------------------------------ API JSON de cumplimiento normativo + registro de consentimientos
+legalRouter.get('/api/v1/legal/compliance-manifest', (_req: Request, res: Response) => {
+  res.json({
+    version: KUOTA_LEGAL_VERSION,
+    country: 'PE',
+    frameworks: ['Ley N.° 29733', 'D.S. N.° 016-2024-JUS', 'Ley N.° 29571', 'Ley N.° 31435', 'Ley N.° 31814'],
+    urls: {
+      privacy_policy: '/legal/privacidad',
+      terms_and_conditions: '/legal/terminos',
+      cross_border_transfer: '/legal/transferencias-internacionales',
+      rnpdp_registry: '/legal/rnpdp',
+      complaints_book: '/reclamaciones',
+      account_deletion_arco: '/legal/eliminar-cuenta'
+    },
+    ai_transparency: {
+      agent_name: 'Rocki',
+      mandatory_first_message_disclosure: true,
+      trains_external_models_with_pii: false,
+      human_handoff_available: true
+    },
+    complaints_sla_business_days: 15,
+    arco_deletion_sla_business_days: 10,
+    rnpdp_data_banks: RNPDP_DATA_BANKS_MANIFEST,
+    cross_border_processors: CROSS_BORDER_PROCESSORS_MANIFEST
+  });
+});
+
+legalRouter.post('/api/v1/legal/consents', rateLimit({ name: 'legal-consents', windowMs: 10 * 60_000, max: 30 }), async (req: Request, res: Response) => {
+  const b = (req.body ?? {}) as Record<string, unknown>;
+  if (b.accepted !== true) {
+    return fail(res, 422, 'CONSENT_REQUIRED', 'Debes aceptar expresamente la Política de Privacidad y los Términos y Condiciones.');
+  }
+  const actorType = b.actor_type === 'MERCHANT' || b.actor_type === 'BUYER' ? b.actor_type : 'VISITOR';
+  const saved = await recordLegalConsent({
+    actorType,
+    actorId: typeof b.actor_id === 'string' ? b.actor_id.trim().slice(0, 60) : null,
+    phone: typeof b.phone === 'string' ? b.phone : null,
+    privacyVersion: typeof b.privacy_version === 'string' ? b.privacy_version.slice(0, 20) : KUOTA_LEGAL_VERSION,
+    termsVersion: typeof b.terms_version === 'string' ? b.terms_version.slice(0, 20) : KUOTA_LEGAL_VERSION,
+    crossBorderAccepted: b.cross_border_accepted !== false,
+    marketingOptIn: Boolean(b.marketing_opt_in),
+    source: typeof b.source === 'string' ? b.source : 'APP',
+    ip: clientIp(req)
+  });
+  res.status(201).json({
+    consent_id: saved.id,
+    version: saved.version,
+    cross_border_accepted: b.cross_border_accepted !== false,
+    marketing_opt_in: Boolean(b.marketing_opt_in),
+    recorded_at: saved.recorded_at
+  });
 });
 
 // ---------------------------------------------------------------------- Libro de Reclamaciones
@@ -270,10 +524,10 @@ legalRouter.post('/api/v1/complaints', rateLimit({ name: 'complaints', windowMs:
   const docNumber = str(b.doc_number, 12).replace(/\D/g, '');
   const phone = str(b.phone, 9).replace(/\D/g, '');
   const email = str(b.email, 120).toLowerCase();
-  const description = str(b.description, 2000);
-  const request = str(b.request, 1000);
+  const description = str(b.description ?? b.detail, 2000);
+  const request = str(b.request ?? b.consumer_request, 1000);
   const address = str(b.address, 160);
-  const service = str(b.service, 80);
+  const service = str(b.service ?? b.good_description ?? b.good_type, 80);
   const amountRaw = str(b.claim_amount, 12).replace(',', '.');
   const amount = amountRaw ? Number(amountRaw) : null;
 
@@ -308,7 +562,7 @@ legalRouter.post('/api/v1/complaints', rateLimit({ name: 'complaints', windowMs:
     code, kind, full_name: fullName, email, phone, doc_type: docType, doc_number: docNumber,
     service, description, request, claim_amount_cents: amount === null ? null : Math.round(amount * 100), due_label: dateLabel(due)
   }).catch(() => ({ customer: false, ops: false }));
-  res.status(201).json({ code, kind, due_at: due.toISOString(), due_date_label: dateLabel(due), email_sent: mailed.customer });
+  res.status(201).json({ code, number: code, kind, due_at: due.toISOString(), due_date_label: dateLabel(due), email_sent: mailed.customer });
 });
 
 // ------------------------------------------------ APK-062 · Eliminación web de cuenta (Google Play + Ley 29733 ARCO)

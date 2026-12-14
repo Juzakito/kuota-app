@@ -271,10 +271,16 @@
     const activity = Array.isArray(mcp.recent_activity) ? mcp.recent_activity : [];
     const latest = state.lastCreatedMcpToken;
 
+    const mcpJsonSnippet = JSON.stringify({
+      mcpServers: {
+        'kuota-store': { url: oauthUrl }
+      }
+    });
+
     return (
       '<div class="page-head">' +
-      '<div><h1 class="page-title">Agentes IA · Centro de Control MCP</h1><p class="page-sub">Conecta tu tienda a Claude.ai, ChatGPT o Cursor con OAuth 2.1 (Celular + PIN), audita qué productos suben tus agentes y revoca accesos en un clic.</p></div>' +
-      '<span class="pill pill-purple">' + activeConns.length + ' ' + (activeConns.length === 1 ? 'LLM activo' : 'LLMs activos') + ' · ' + (mcp.tools_count || 25) + ' herramientas</span>' +
+      '<div><h1 class="page-title">Agentes IA · Centro de Control MCP</h1><p class="page-sub">Conecta tu tienda a Claude.ai, ChatGPT o Cursor con OAuth 2.1 (Celular + PIN), activa el Botón de Pago Universal 360 Pay en cualquier LLM y audita cada acción.</p></div>' +
+      '<span class="pill pill-purple">' + activeConns.length + ' ' + (activeConns.length === 1 ? 'LLM activo' : 'LLMs activos') + ' · ' + (mcp.tools_count || 28) + ' herramientas</span>' +
       '</div>' +
       '<div class="editor-grid">' +
       '<div class="stack-sm">' +
@@ -284,12 +290,13 @@
       '<div class="row-nowrap mb-12">' +
       '<input class="input mono" readonly aria-label="URL del servidor MCP OAuth" value="' + esc(oauthUrl) + '" />' +
       '<button type="button" class="btn btn-primary btn-sm" data-copy="' + esc(oauthUrl) + '">Copiar URL</button>' +
+      '<button type="button" class="btn btn-outline btn-sm" data-copy="' + esc(mcpJsonSnippet) + '">JSON Claude/Cursor</button>' +
       '</div>' +
       '<div class="mcp-info-box">' +
-      '<strong>Qué puede hacer tu LLM al iniciar sesión:</strong><br/>' +
-      '• Crear, editar y eliminar productos individuales o subir <strong>hasta 100 productos en lote</strong> (<code>merchant_bulk_upsert_products</code>).<br/>' +
-      '• Subir y alojar fotos de producto directamente en Kuota (<code>merchant_upload_product_photo</code>).<br/>' +
-      '• Consultar pedidos y avanzar estados (<code>accept</code>, <code>ship</code>, <code>reject</code>) sincronizados al instante con tu app móvil.' +
+      '<strong>Flujo Unificado en cualquier LLM (Compra en 2 pasos + Gestión):</strong><br/>' +
+      '• <strong>Compra directa con Botón de Pago:</strong> <code>kuota_search_products</code> → el comprador confirma → <code>kuota_confirm_order</code> renderiza el <strong>Botón de Pago 360 Pay</strong> (MCP Apps <code>ui://kuota/checkout-card.html</code> + enlace universal).<br/>' +
+      '• <strong>Catálogo y fotos desde tu LLM:</strong> sube hasta 100 productos en lote (<code>merchant_bulk_upsert_products</code>) y fotos (<code>merchant_upload_product_photo</code>).<br/>' +
+      '• <strong>Pedidos en vivo:</strong> consulta y despacha (<code>accept</code>, <code>ship</code>, <code>reject</code>) sincronizando al instante con tu app móvil.' +
       '</div></div>' +
       '<div class="card card-pad">' +
       '<div class="row-between mb-12"><div class="card-label card-label-tight">LLMs y sesiones conectadas (' + connectors.length + ')</div><button type="button" class="btn btn-outline btn-sm" id="btnRefreshMcp">Actualizar</button></div>' +

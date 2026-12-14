@@ -65,9 +65,9 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
   const shakeAnim = shakeKey ? { x: [-9, 9, -7, 7, -4, 4, 0] } : { x: 0 };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col justify-between bg-[#E6EDFD] text-[#0B2545] px-5 pt-[max(14px,env(safe-area-inset-top))] pb-[max(20px,env(safe-area-inset-bottom))] select-none overflow-hidden">
+    <div className="flex-1 min-h-0 flex flex-col justify-between bg-[#E6EDFD] text-[#0B2545] px-4 sm:px-5 pt-[max(10px,env(safe-area-inset-top))] pb-[max(14px,env(safe-area-inset-bottom))] select-none overflow-y-auto overflow-x-hidden">
       {/* Cabecera limpia tipo Yape */}
-      <div className="grid grid-cols-3 items-center shrink-0 min-h-[42px]">
+      <div className="grid grid-cols-3 items-center shrink-0 min-h-[38px]">
         <div className="justify-self-start">
           {onBack && (
             <button
@@ -75,7 +75,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
               disabled={busy}
               onClick={onBack}
               aria-label={backIcon === 'close' ? 'Cerrar' : 'Volver'}
-              className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] active:scale-95 transition cursor-pointer disabled:opacity-40"
+              className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] active:scale-95 transition cursor-pointer disabled:opacity-40"
             >
               {backIcon === 'close' ? <X size={18} /> : <ArrowLeft size={18} />}
             </button>
@@ -85,16 +85,16 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
           <img
             src="/brand/LogoKuota_.png"
             alt="Kuota"
-            className="w-8 h-8 rounded-full object-contain"
+            className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-contain"
           />
         </div>
         <div className="justify-self-end">{topRight}</div>
       </div>
 
       {/* Zona central superior: título + resumen opcional + 6 puntos circulares */}
-      <div className="flex flex-col items-center text-center px-2 my-auto py-2 space-y-4">
-        <div className="space-y-1 max-w-[300px]">
-          <h1 className="font-display text-[22px] leading-tight font-bold text-[#0B2545] tracking-[-0.01em]">
+      <div className="kuota-pinpad-center flex flex-col items-center text-center px-2 my-auto py-1.5 flex-col gap-3">
+        <div className="space-y-0.5 max-w-[300px]">
+          <h1 className="font-display text-[clamp(19px,5.4vw,22px)] leading-tight font-bold text-[#0B2545] tracking-[-0.01em]">
             {title}
           </h1>
           {subtitle && (
@@ -103,7 +103,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
         </div>
 
         {actionSummary && (
-          <div className="w-full max-w-[310px] px-4 py-2.5 rounded-[18px] kuota-card-soft text-center">
+          <div className="w-full max-w-[310px] px-3.5 py-2 rounded-[18px] kuota-card-soft text-center">
             <p className="font-display text-xs font-semibold text-[#0B2545] leading-snug">
               {actionSummary}
             </p>
@@ -113,7 +113,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
         {warning && (
           <div
             role="alert"
-            className="w-full max-w-[310px] px-3.5 py-2 rounded-[16px] bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900 leading-snug"
+            className="w-full max-w-[310px] px-3 py-1.5 rounded-[16px] bg-amber-50 border border-amber-200 text-[11px] font-medium text-amber-900 leading-snug"
           >
             {warning}
           </div>
@@ -126,7 +126,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
           transition={{ duration: 0.36 }}
           aria-live="polite"
           aria-label={`${pinLength} de ${maxLength} dígitos`}
-          className="inline-flex items-center justify-center gap-4 px-6 py-4 rounded-full kuota-card"
+          className="inline-flex items-center justify-center gap-3.5 sm:gap-4 px-5 py-3 sm:px-6 sm:py-3.5 rounded-full kuota-card"
         >
           {Array.from({ length: maxLength }, (_, i) => {
             const filled = i < pinLength;
@@ -153,7 +153,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
         </m.div>
 
         {/* Línea de estado fija (evita saltos de encuadre) */}
-        <div className="min-h-[22px] flex items-center justify-center px-2" role="alert">
+        <div className="min-h-[20px] flex items-center justify-center px-2" role="alert">
           {success ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#1A3BB0]">
               <CheckCircle2 size={15} /> Clave verificada
@@ -171,8 +171,8 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
       </div>
 
       {/* Teclado numérico ergonómico estilo Yape en zona de pulgar */}
-      <div className="w-full max-w-[312px] mx-auto shrink-0 space-y-3">
-        <div className="grid grid-cols-3 gap-x-4 gap-y-2.5">
+      <div className="w-full max-w-[312px] mx-auto shrink-0 space-y-2">
+        <div className="kuota-pinpad-keys grid grid-cols-3 gap-x-3 sm:gap-x-4 gap-y-2">
           {KEYS.map((key) => {
             if (key === 'LEFT') {
               if (biometricAvailable && onBiometric) {
@@ -186,9 +186,9 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
                       onBiometric();
                     }}
                     aria-label="Usar huella o rostro"
-                    className="h-[clamp(52px,7.2dvh,64px)] rounded-[22px] bg-[#D6E3FC] text-[#1A3BB0] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40"
+                    className="h-[clamp(44px,6.8dvh,62px)] rounded-[20px] bg-[#D6E3FC] text-[#1A3BB0] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40"
                   >
-                    <Fingerprint size={25} strokeWidth={2} />
+                    <Fingerprint size={24} strokeWidth={2} />
                   </button>
                 );
               }
@@ -202,7 +202,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
                       hapticLight();
                       onLeftAction();
                     }}
-                    className="h-[clamp(52px,7.2dvh,64px)] rounded-[22px] bg-transparent text-xs font-semibold text-[#4A5F7E] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40"
+                    className="h-[clamp(44px,6.8dvh,62px)] rounded-[20px] bg-transparent text-xs font-semibold text-[#4A5F7E] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40"
                   >
                     {leftActionLabel}
                   </button>
@@ -222,9 +222,9 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
                     onDelete();
                   }}
                   aria-label="Borrar dígito"
-                  className="h-[clamp(52px,7.2dvh,64px)] rounded-[22px] bg-transparent text-[#0B2545] flex items-center justify-center active:scale-90 transition cursor-pointer disabled:opacity-30"
+                  className="h-[clamp(44px,6.8dvh,62px)] rounded-[20px] bg-transparent text-[#0B2545] flex items-center justify-center active:scale-90 transition cursor-pointer disabled:opacity-30"
                 >
-                  <Delete size={24} strokeWidth={2} />
+                  <Delete size={23} strokeWidth={2} />
                 </button>
               );
             }
@@ -238,7 +238,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
                   hapticLight();
                   onDigit(key);
                 }}
-                className="h-[clamp(52px,7.2dvh,64px)] rounded-[22px] lg-key font-display text-[26px] font-semibold text-[#0B2545] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40 tabular-nums"
+                className="h-[clamp(44px,6.8dvh,62px)] rounded-[20px] lg-key font-display text-[clamp(22px,5.8vw,26px)] font-semibold text-[#0B2545] flex items-center justify-center active:scale-95 transition cursor-pointer disabled:opacity-40 tabular-nums"
               >
                 {key}
               </button>
@@ -246,7 +246,7 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
           })}
         </div>
 
-        {footer && <div className="pt-1 flex items-center justify-center w-full">{footer}</div>}
+        {footer && <div className="pt-0.5 flex items-center justify-center w-full">{footer}</div>}
       </div>
     </div>
   );

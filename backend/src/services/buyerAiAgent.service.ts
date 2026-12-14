@@ -282,6 +282,29 @@ Si el audio está completamente en silencio o solo tiene ruido sin voz humana, d
   };
 }
 
+export const ROCKI_AI_DISCLOSURE_RE =
+  /\b(inteligencia artificial|asistente de ia|agente de ia|soy una ia)\b/i;
+
+/**
+ * Garantiza por diseño y cumplimiento normativo (Ley N.° 31814 / Transparencia IA)
+ * que Rocki SIEMPRE avise explícitamente en el primer mensaje que el usuario habla con una Inteligencia Artificial (IA).
+ */
+export function ensureRockiFirstMessageAiDisclosure(reply: string, isFirstAgentTurn: boolean): string {
+  const trimmed = reply.trim();
+  if (!isFirstAgentTurn || !trimmed) return trimmed;
+  if (ROCKI_AI_DISCLOSURE_RE.test(trimmed) && /\brocki\b/i.test(trimmed)) {
+    return trimmed;
+  }
+  const greetMatch = trimmed.match(/^(¡?Hola(?:\s+[^!.,:\n]{1,30})?[!.,:])\s*/i);
+  if (greetMatch) {
+    const rest = trimmed
+      .slice(greetMatch[0].length)
+      .replace(/^Soy\s+(?:tu\s+)?(?:Rocki[,\s]+)?Agente\s+de\s+Compras\s+Kuota[.,!\s]*/i, '');
+    return `${greetMatch[1]} Soy Rocki, una Inteligencia Artificial (IA) y tu asistente de compras en Kuota. ${rest}`.trim();
+  }
+  return `Hola, soy Rocki, una Inteligencia Artificial (IA) de Kuota. ${trimmed}`;
+}
+
 interface CatalogItemCandidate {
   merchant_id: string;
   store_slug: string;
@@ -389,8 +412,10 @@ async function callBuyerAgentLlm(params: {
         .join('\n')
     : '(Inicio de conversación)';
 
-  const systemPrompt = `Eres **Rocki, el Agente Personal de Compras IA de Kuota** en Perú (Agentic Commerce con 360 Pay · Modo A cero custodia).
+  const isFirstTurn = !params.recentHistory.some((m) => m.sender === 'AGENT');
+  const systemPrompt = `Eres **Rocki, el Agente Personal de Compras de Inteligencia Artificial (IA) de Kuota** en Perú (Agentic Commerce con 360 Pay · Modo A cero custodia).
 Atiendes a ${params.buyerFirstName} por ${params.channel === 'VOICE' ? 'nota de voz recién transcrita' : 'chat en la app'}.
+${isFirstTurn ? 'REGLA LEGAL OBLIGATORIA DE PRIMER MENSAJE (Ley N.° 31814): Este es tu PRIMER mensaje con el usuario; inicia SIEMPRE avisando explícitamente que eres Rocki, una Inteligencia Artificial (IA) de Kuota.' : ''}
 
 CONTEXTO FINANCIERO Y REGLAS DURAS:
 - Tope máximo disponible para su siguiente orden (incluyendo envío): **${formatSoles(params.maxAllowedCents)}** (Tope por compra: ${formatSoles(params.perOrderMaxCents)}, Cupo mensual restante: ${formatSoles(params.remainingMonthCents)}).
@@ -931,6 +956,9 @@ export async function runBuyerShoppingAgent(params: {
         ? ['¿Hay opción más económica?', '¿Qué otras tiendas hay?']
         : ['¿Qué tiendas hay disponibles?', '¿Cuánto cupo me queda?'];
   }
+
+  const isFirstAgentTurn = !recentHistory.some((m) => m.sender === 'AGENT');
+  agentReply = ensureRockiFirstMessageAiDisclosure(agentReply, isFirstAgentTurn);
 
   await db
     .prepare(

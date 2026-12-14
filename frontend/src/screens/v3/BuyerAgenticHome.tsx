@@ -8,6 +8,7 @@
 //   B9 Pago automático (Modo B · Fase 3c al sumar segundo proveedor)
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { API_ORIGIN } from '../../api/client';
 import { v2Api } from '../../api/v2';
 import {
   v3Api,
@@ -24,6 +25,7 @@ import {
   Copy,
   Cpu,
   CreditCard,
+  ExternalLink,
   FileAudio,
   FileText,
   KeyRound,
@@ -55,6 +57,10 @@ interface BuyerAgenticHomeProps {
   onOpenNetwork?: () => void;
   agentShortcut?: { storeSlug: string; storeName: string; prompt?: string } | null;
   onConsumeAgentShortcut?: () => void;
+  directPayOrder?: StoreOrder | null;
+  onConsumeDirectPayOrder?: () => void;
+  openLimitsShortcut?: boolean;
+  onConsumeLimitsShortcut?: () => void;
 }
 
 type BuyerSubView = 'B1' | 'B2' | 'B4' | 'B5' | 'B7' | 'B9';
@@ -82,15 +88,21 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   onOpenPrefs,
   onOpenNetwork,
   agentShortcut = null,
-  onConsumeAgentShortcut
+  onConsumeAgentShortcut,
+  directPayOrder = null,
+  onConsumeDirectPayOrder,
+  openLimitsShortcut = false,
+  onConsumeLimitsShortcut
 }) => {
   const toast = useToast();
-  const [view, setView] = useState<BuyerSubView>(() => (agentShortcut ? 'B2' : 'B1'));
+  const [view, setView] = useState<BuyerSubView>(() =>
+    directPayOrder ? 'B4' : openLimitsShortcut ? 'B7' : agentShortcut ? 'B2' : 'B1'
+  );
   const [budget, setBudget] = useState<BuyerBudgetSummary | null>(null);
   const [messages, setMessages] = useState<BuyerAgentChatMessage[]>([]);
   const [proposals, setProposals] = useState<BuyerAgentProposal[]>([]);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
-  const [activePayOrder, setActivePayOrder] = useState<StoreOrder | null>(null);
+  const [activePayOrder, setActivePayOrder] = useState<StoreOrder | null>(() => directPayOrder);
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -208,7 +220,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
     return () => clearTimeout(t);
   }, [loadAll]);
 
-  // Aplicar y limpiar atajo desde la Red de Comercios
+  // Aplicar y limpiar atajo desde la Red de Comercios (chat o pago directo 360 Pay)
   useEffect(() => {
     if (!agentShortcut) return;
     const t = window.setTimeout(() => {
@@ -219,6 +231,26 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
     }, 0);
     return () => window.clearTimeout(t);
   }, [agentShortcut, onConsumeAgentShortcut]);
+
+  useEffect(() => {
+    if (!directPayOrder) return;
+    const t = window.setTimeout(() => {
+      setActivePayOrder(directPayOrder);
+      setView('B4');
+      void loadAll();
+      onConsumeDirectPayOrder?.();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [directPayOrder, onConsumeDirectPayOrder, loadAll]);
+
+  useEffect(() => {
+    if (!openLimitsShortcut) return;
+    const t = window.setTimeout(() => {
+      setView('B7');
+      onConsumeLimitsShortcut?.();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [openLimitsShortcut, onConsumeLimitsShortcut]);
 
   // Auto-scroll suave al último mensaje en el hilo del Agente IA
   useEffect(() => {
@@ -965,15 +997,20 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </div>
           )}
 
-          {/* Hilo conversacional Liquid Glass con auto-scroll y burbujas animadas */}
+          {/* Hilo conversacional Liquid Glass con auto-scroll, aviso obligatorio de IA en el 1er mensaje y burbujas animadas */}
           <div className="p-3 rounded-[24px] kuota-card space-y-2.5 min-h-[250px] max-h-[45dvh] overflow-y-auto">
             {messages.length === 0 ? (
-              <div className="p-3.5 rounded-[18px] bg-[#E6EDFD]/70 space-y-2">
-                <p className="font-display text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
-                  <Sparkles size={14} className="text-[#1A3BB0]" /> ¡Hola, {buyerName.split(' ')[0]}! ¿Qué buscamos hoy?
-                </p>
-                <p className="text-xs text-[#4A5F7E] leading-relaxed">
-                  Escríbeme, graba una nota de voz con el micrófono o sube un archivo de audio. Comparo comercios reales de la Red Kuota Commerce dentro de tus límites.
+              <div className="p-3.5 rounded-[18px] bg-[#E6EDFD]/80 border border-[#AFC5F6]/55 space-y-2">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="font-display text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
+                    <Sparkles size={14} className="text-[#1A3BB0]" /> ¡Hola, {buyerName.split(' ')[0]}! Soy Rocki
+                  </p>
+                  <span className="px-2 py-0.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[10px] font-bold text-[#1A3BB0]">
+                    Asistente de IA
+                  </span>
+                </div>
+                <p className="text-xs text-[#0B2545] leading-relaxed">
+                  <strong>Aviso:</strong> estás hablando con <strong>Rocki, un agente de Inteligencia Artificial (IA)</strong> de Kuota. Escríbeme o envíame una nota de voz para buscar productos con stock real y generar tu orden de pago <strong>360 Pay</strong> dentro de tus límites.
                 </p>
               </div>
             ) : (
@@ -1201,44 +1238,84 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         </div>
       )}
 
-      {/* ── B4 · Pagar con 360 Pay (Modo A: «Apruébalo en tu banco») ─────────── */}
+      {/* ── B4 · Pagar con 360 Pay (Modo A: «Apruébalo en tu banco» + Botón Universal) ─────────── */}
       {view === 'B4' && activePayOrder && (
-        <section className="p-5 rounded-3xl bg-white border border-[#e1e8f8] space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <p className="text-[10px] font-black uppercase text-[#1a3bb0]">Pago seguro · 360 Pay</p>
-              <h2 className="text-base font-black text-[#0b2545]">Pedido {activePayOrder.id}</h2>
+        <section className="p-4 sm:p-5 rounded-[26px] kuota-card space-y-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="min-w-0">
+              <p className="font-display text-[11px] font-bold uppercase tracking-wider text-[#1A3BB0]">Pago seguro · 360 Pay</p>
+              <h2 className="font-display text-base font-bold text-[#0B2545] truncate">
+                {activePayOrder.store_name || activePayOrder.store_slug} · {activePayOrder.id}
+              </h2>
             </div>
-            <span className={`px-2.5 py-1 rounded-full text-[10px] font-black ${['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED'].includes(activePayOrder.status) ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-900'}`}>
+            <span className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold shrink-0 ${['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED'].includes(activePayOrder.status) ? 'bg-emerald-100 text-emerald-800' : 'bg-[#E6EDFD] text-[#1A3BB0]'}`}>
               {ORDER_STATUS_LABEL[activePayOrder.status] || activePayOrder.status}
             </span>
           </div>
 
           {['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status) && activePayOrder.payment ? (
             <>
-              <div className="p-4 rounded-2xl bg-[#eff3ff] border-2 border-dashed border-[#8fb0fa] text-center space-y-2">
-                <p className="text-[11px] font-bold text-[#4a5f7e]">Código de pago 360 Pay</p>
-                <p className="font-mono text-2xl font-black tracking-widest text-[#00248b]">{activePayOrder.payment.payment_code}</p>
+              <div className="p-4 rounded-[22px] bg-[#E6EDFD]/75 border border-[#AFC5F6] text-center space-y-2">
+                <p className="text-[11px] font-semibold text-[#4A5F7E]">Código de pago 360 Pay</p>
+                <p className="font-mono text-xl sm:text-2xl font-bold tracking-widest text-[#1A3BB0] break-all">
+                  {activePayOrder.payment.payment_code}
+                </p>
                 <div className="flex justify-center pt-1">
-                  <div className="p-2 rounded-xl bg-white kuota-qr-frame">
-                    <QrCode value={activePayOrder.payment.qr_payload || activePayOrder.payment.payment_code} size={120} label={`QR 360 Pay ${activePayOrder.payment.payment_code}`} />
+                  <div className="p-2 rounded-[16px] bg-white kuota-qr-frame">
+                    <QrCode value={activePayOrder.payment.qr_payload || activePayOrder.payment.payment_code} size={124} label={`QR 360 Pay ${activePayOrder.payment.payment_code}`} />
                   </div>
                 </div>
-                <p className="text-sm font-black text-[#0b2545]">{soles(activePayOrder.total_cents)}</p>
+                <p className="font-display text-lg font-bold text-[#0B2545] tabular-nums">{soles(activePayOrder.total_cents)}</p>
               </div>
-              <ol className="text-xs text-[#4a5f7e] space-y-1 list-decimal pl-4">
+              <ol className="text-xs text-[#4A5F7E] space-y-1 list-decimal pl-4">
                 {(activePayOrder.payment.instructions?.steps || []).map((st, i) => <li key={i}>{st}</li>)}
               </ol>
-              <button
-                type="button"
-                onClick={() => {
-                  navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
-                  toast.success('Código 360 Pay copiado');
-                }}
-                className="w-full py-3 rounded-full lg-btn-primary text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Copy size={14} /> Copiar código 360 Pay
-              </button>
+
+              <div className="space-y-2">
+                <a
+                  href={`${API_ORIGIN}/pay/order/${encodeURIComponent(activePayOrder.id)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2"
+                >
+                  <CreditCard size={15} />
+                  <span>Abrir pasarela 360 Pay · {soles(activePayOrder.total_cents)}</span>
+                  <ExternalLink size={13} />
+                </a>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(activePayOrder.payment!.payment_code);
+                    toast.success('Código 360 Pay copiado');
+                  }}
+                  className="w-full h-11 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy size={14} className="text-[#1A3BB0]" /> Copiar código 360 Pay
+                </button>
+
+                {Boolean(activePayOrder.payment.instructions?.sandbox_label) && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={async () => {
+                      setBusy(true);
+                      try {
+                        await v3Api.simulatePay360Order(activePayOrder.id, 'YAPE');
+                        toast.success('Pago 360 Pay confirmado (modo sandbox).');
+                        await loadAll();
+                      } catch (e: any) {
+                        toast.error(e?.message || 'No pudimos simular el pago.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                    className="w-full h-10 rounded-full bg-[#D6E3FC] border border-[#AFC5F6] text-[#1A3BB0] font-display text-[11.5px] font-semibold cursor-pointer disabled:opacity-50"
+                  >
+                    Simular pago aprobado (Sandbox Yape / 360 Pay)
+                  </button>
+                )}
+              </div>
               <button
                 type="button"
                 disabled={busy}
@@ -1596,32 +1673,56 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             )}
 
             {revealedToken && (
-              <div className="p-3 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2">
-                <p className="text-[11px] font-black text-emerald-900 flex items-center gap-1.5">
-                  <CheckCircle2 size={14} /> Llave emitida (cópiala ahora, no se vuelve a mostrar)
+              <div className="p-3 rounded-[20px] bg-emerald-50 border border-emerald-200 space-y-2">
+                <p className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
+                  <CheckCircle2 size={14} /> Llave emitida (cópiala ahora, solo se muestra una vez)
                 </p>
-                <p className="font-mono text-[11px] break-all bg-white p-2 rounded-xl border border-emerald-200 text-[#0b2545] font-bold">
+                <p className="font-mono text-[11px] break-all bg-white p-2.5 rounded-[14px] border border-emerald-200 text-[#0B2545] font-bold">
                   {revealedToken.token}
                 </p>
-                <div className="flex gap-2">
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(revealedToken.token).catch(() => {});
                       toast.success('Token MCP copiado');
                     }}
-                    className="flex-1 py-2 rounded-xl bg-emerald-600 text-white text-[11px] font-black flex items-center justify-center gap-1 cursor-pointer"
+                    className="py-2 px-2.5 rounded-full bg-[#1A3BB0] text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                   >
                     <Copy size={12} /> Copiar token
                   </button>
                   <button
                     type="button"
-                    onClick={() => setRevealedToken(null)}
-                    className="px-3 py-2 rounded-xl bg-white border border-emerald-300 text-emerald-900 text-[11px] font-bold cursor-pointer"
+                    onClick={() => {
+                      const jsonCfg = JSON.stringify(
+                        {
+                          mcpServers: {
+                            'kuota-commerce': {
+                              url: revealedToken.mcp_server_url,
+                              headers: {
+                                Authorization: `Bearer ${revealedToken.token}`
+                              }
+                            }
+                          }
+                        },
+                        null,
+                        2
+                      );
+                      navigator.clipboard?.writeText(jsonCfg).catch(() => {});
+                      toast.success('Config JSON para Claude / Cursor copiada');
+                    }}
+                    className="py-2 px-2.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
                   >
-                    Ocultar
+                    <Copy size={12} /> JSON Claude/Cursor
                   </button>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => setRevealedToken(null)}
+                  className="w-full py-1.5 rounded-full text-emerald-900 text-[11px] font-semibold cursor-pointer"
+                >
+                  Ocultar llave
+                </button>
               </div>
             )}
 

@@ -564,12 +564,25 @@ export const v2Api = {
   }) => apiRequest('/agent/charge', { method: 'POST', body: JSON.stringify(data) }),
 
   // U1–U8 · Comprador ("Quiero comprar" Kuota Commerce · 360 Pay Modo A)
+  recordLegalConsent: (data: {
+    actor_type: 'MERCHANT' | 'BUYER' | 'VISITOR';
+    actor_id?: string;
+    phone?: string;
+    cross_border_accepted?: boolean;
+    marketing_opt_in?: boolean;
+    source?: string;
+  }) =>
+    apiRequest<{ ok: boolean; id: string; version: string; recorded_at: string }>('/legal/consents', {
+      method: 'POST',
+      body: JSON.stringify({ accepted: true, ...data })
+    }),
   registerBuyer: (data: {
     phone: string;
     full_name: string;
     email?: string;
     pin: string;
     whatsapp_authorized: boolean;
+    marketing_opt_in?: boolean;
     preferences: { categories: string[]; brands_or_tastes: string; restrictions: string; frequency: string };
     budget?: { monthly_cents: number; per_order_max_cents: number; daily_cents?: number | null };
   }) =>

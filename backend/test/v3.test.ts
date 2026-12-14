@@ -850,9 +850,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     const wkJson = (await wk.json()) as Json;
     assert.equal(wkJson.protocol, 'ucp/2026-01');
     assert.equal(wkJson.custody, false);
-    assert.equal(wkJson.operations.length, 25);
+    assert.equal(wkJson.operations.length, 28);
 
-    // 2. Registrar agente externo UCP/MCP y probar las 25 herramientas vía servidor MCP JSON-RPC 2.0
+    // 2. Registrar agente externo UCP/MCP y probar las 28 herramientas vía servidor MCP JSON-RPC 2.0
     const regAg = await call('POST', '/ucp/agents/register', { name: 'ChatGPT Pilot', owner: 'openai-demo', protocol: 'MCP' });
     assert.equal(regAg.status, 201);
     assert.ok(String(regAg.body.api_key).startsWith('kag_'));
@@ -860,7 +860,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const mcpList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/list' });
     assert.equal(mcpList.status, 200);
-    assert.equal(mcpList.body.result.tools.length, 25);
+    assert.equal(mcpList.body.result.tools.length, 28);
 
     // MCP: store.describe + catalog.search + cart.quote + order.create + order.payment + order.status + order.cancel
     const mcpQuote = await call(
@@ -2148,7 +2148,9 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(wkJson.capabilities?.realtime_bank_reconciliation, true);
     assert.equal(wkJson.capabilities?.whatsapp_voucher_vision_ocr, true);
     assert.equal(wkJson.capabilities?.mcp_idempotency, true);
-    assert.equal(wkJson.operations.length, 25);
+    assert.equal(wkJson.capabilities?.mcp_apps_ui, true);
+    assert.equal(wkJson.capabilities?.universal_llm_payment_button, true);
+    assert.equal(wkJson.operations.length, 28);
 
     // ── Pilar 2 · Conector personal BYO-Agent MCP (kbm_...) con PIN ──────────
     const badConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Desktop', pin: '000000' }, buyerHeaders);
@@ -2455,9 +2457,10 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(batchJson.length, 5);
     assert.equal(batchJson[0].id, 1);
     assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'kuota://ucp'));
+    assert.ok(batchJson[1].result.resources.some((r: Json) => r.uri === 'ui://kuota/checkout-card.html'));
     assert.ok(String(batchJson[2].result.contents[0].text).includes('ucp/2026-01'));
     assert.ok(batchJson[3].result.prompts.length >= 1);
-    assert.equal(batchJson[4].result.tools.length, 25);
+    assert.equal(batchJson[4].result.tools.length, 28);
 
     // GET /mcp con Accept: text/event-stream abre canal SSE Streamable HTTP
     const mcpSseAc = new AbortController();
@@ -2644,7 +2647,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(deep.body.version, KUOTA_API_VERSION);
     assert.ok(deep.body.checks?.realtime_bus?.mode);
     assert.equal(typeof deep.body.checks?.outbox_queue?.pending, 'number');
-    assert.equal(deep.body.checks?.mcp?.tools, 25);
+    assert.equal(deep.body.checks?.mcp?.tools, 28);
     assert.equal(deep.body.checks?.mcp?.oauth21, true);
     assert.equal(deep.body.checks?.mcp?.semantic_search, 'hybrid_vector_fts');
     assert.equal(deep.body.checks?.mcp?.realtime_reconciliation, true);
@@ -2831,7 +2834,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
 
     const listTools = await oauthMcpCall({ jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.equal(listTools.status, 200);
-    assert.equal(listTools.body.result.tools.length, 25);
+    assert.equal(listTools.body.result.tools.length, 28);
 
     // 7. Agregar producto a la tienda desde cualquier LLM vía OAuth + foto + variantes -> aparece en App y Tienda web
     const addItem = await oauthMcpCall({
@@ -4468,5 +4471,242 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(voiceRes.body.audio_mime_type, 'audio/wav');
     assert.ok(String(voiceRes.body.transcript).toLowerCase().includes('polera'));
     assert.ok(Array.isArray(voiceRes.body.proposals) && voiceRes.body.proposals.length >= 1);
+  });
+
+  test('v5.18 · Cumplimiento Legal RNPDP/Flujo Transfronterizo + Libro Reclamaciones CORS + Rocki Aviso IA + Flujo MCP Unificado con Botón de Pago Universal', async () => {
+    // 1. Páginas legales públicas v2026.3, RNPDP, Flujo Transfronterizo y manifiesto JSON
+    const privHtml = await fetch(`${origin}/legal/privacidad`);
+    assert.equal(privHtml.status, 200);
+    const privText = await privHtml.text();
+    assert.ok(privText.includes('2026.3'));
+    assert.ok(privText.includes('BD-KUOTA-01'));
+    assert.ok(privText.includes('Transferencia Internacional de Datos') || privText.includes('Flujo Transfronterizo'));
+
+    const termsHtml = await fetch(`${origin}/legal/terminos`);
+    assert.equal(termsHtml.status, 200);
+    assert.ok((await termsHtml.text()).includes('2026.3'));
+
+    const crossHtml = await fetch(`${origin}/legal/transferencias-internacionales`);
+    assert.equal(crossHtml.status, 200);
+    assert.ok((await crossHtml.text()).includes('Vercel Inc.'));
+
+    const rnpdpHtml = await fetch(`${origin}/legal/rnpdp`);
+    assert.equal(rnpdpHtml.status, 200);
+    assert.ok((await rnpdpHtml.text()).includes('BD-KUOTA-05'));
+
+    const manifestRes = await call('GET', '/legal/compliance-manifest');
+    assert.equal(manifestRes.status, 200);
+    assert.equal(manifestRes.body.version, '2026.3');
+    assert.equal(manifestRes.body.rnpdp_data_banks.length, 5);
+    assert.ok(manifestRes.body.cross_border_processors.length >= 7);
+
+    // 2. Registro de consentimiento auditable + Libro de Reclamaciones Virtual con CORS desde https://kuota.pro
+    const cnsRes = await call('POST', '/legal/consents', {
+      accepted: true,
+      actor_type: 'VISITOR',
+      phone: '944112233',
+      cross_border_accepted: true,
+      marketing_opt_in: false,
+      source: 'TEST_V518'
+    });
+    assert.equal(cnsRes.status, 201);
+    assert.equal(cnsRes.body.version, '2026.3');
+
+    const compCorsRes = await fetch(`${origin}/api/v1/complaints`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Origin: 'https://kuota.pro'
+      },
+      body: JSON.stringify({
+        kind: 'RECLAMO',
+        doc_type: 'DNI',
+        doc_number: '46889911',
+        full_name: 'Lucía Paredes Quispe',
+        phone: '944112233',
+        email: 'lucia@ejemplo.pe',
+        address: 'Av. Arequipa 1420, Lince, Lima',
+        good_type: 'SERVICIO',
+        good_description: 'Consulta sobre liquidación 360 Pay en app Kuota',
+        detail: 'Solicito detalle del estado de mi orden generada en modo comprador.',
+        consumer_request: 'Confirmación del número de operación por correo electrónico.'
+      })
+    });
+    assert.equal(compCorsRes.status, 201);
+    assert.equal(compCorsRes.headers.get('access-control-allow-origin'), 'https://kuota.pro');
+    const compJson = (await compCorsRes.json()) as Json;
+    assert.ok(String(compJson.number || '').startsWith('HR-'));
+
+    // 3. Rocki SIEMPRE avisa en el primer mensaje que el usuario habla con una IA (App Comprador + WhatsApp)
+    const freshBuyerReg = await call('POST', '/buyer/register', {
+      phone: '955889900',
+      full_name: 'Valeria Mendoza',
+      email: 'valeria.v518@kuota.pe',
+      pin: '482915',
+      whatsapp_authorized: true,
+      marketing_opt_in: false,
+      preferences: { categories: ['Ropa y moda'], brands_or_tastes: 'Algodón pima', restrictions: '', frequency: 'WEEKLY' },
+      budget: { monthly_cents: 90_000, per_order_max_cents: 25_000, daily_cents: null }
+    });
+    assert.equal(freshBuyerReg.status, 201);
+    const v518BuyerHeaders = {
+      'X-Buyer-Id': String(freshBuyerReg.body.buyer_id),
+      'X-Buyer-Token': String(freshBuyerReg.body.buyer_token)
+    };
+
+    const firstRockiTurn = await call(
+      'POST',
+      '/buyer/agent/messages',
+      { body: '¿Qué opciones tienes hoy para mí?' },
+      v518BuyerHeaders
+    );
+    assert.equal(firstRockiTurn.status, 201);
+    assert.match(String(firstRockiTurn.body.reply), /inteligencia artificial|\bIA\b/i);
+    assert.match(String(firstRockiTurn.body.reply), /rocki/i);
+
+    // También en WhatsApp: el primer mensaje a un cliente nuevo lleva aviso explícito de Inteligencia Artificial (IA)
+    const storesDir = await call('GET', '/ucp/stores');
+    assert.equal(storesDir.status, 200);
+    const activeStore = storesDir.body.stores[0];
+    assert.ok(activeStore?.slug);
+    const storeRow = (await db
+      .prepare('SELECT merchant_id FROM merchant_stores WHERE slug = ? LIMIT 1')
+      .get(activeStore.slug)) as { merchant_id: string };
+
+    const waFirstMsg = await processIncomingWhatsAppMessage(
+      {
+        wamid: 'wamid.v518.first.1',
+        businessPhone: '987111222',
+        merchantIdHint: storeRow.merchant_id,
+        customerPhone: '933774411',
+        customerName: 'Diego Salas',
+        text: 'Hola, qué productos venden y precios por favor'
+      },
+      origin
+    );
+    assert.match(String(waFirstMsg.reply || ''), /Inteligencia Artificial \(IA\)/i);
+
+    // 4. Pedido directo en 1 toque desde Red de Comercios del Comprador -> Cupón + Hosted Checkout /pay/order/:id
+    const storeCat = await call('GET', `/ucp/stores/${activeStore.slug}/catalog`);
+    assert.equal(storeCat.status, 200);
+    const targetProd = storeCat.body.products.find((p: Json) => Number(p.price_cents) <= 20_000) || storeCat.body.products[0];
+    assert.ok(targetProd?.product_id);
+
+    const directOrd = await call(
+      'POST',
+      '/buyer/orders/direct',
+      {
+        store_slug: activeStore.slug,
+        items: [{ product_id: targetProd.product_id, qty: 1 }],
+        delivery_type: 'PICKUP'
+      },
+      v518BuyerHeaders
+    );
+    assert.equal(directOrd.status, 201);
+    assert.ok(String(directOrd.body.checkout_url || '').includes(`/pay/order/${directOrd.body.order.id}`));
+
+    // 5. Flujo MCP Unificado en 2 pasos (Claude / cualquier LLM): kuota_search_products -> kuota_confirm_order -> Botón de Pago Universal
+    const mcpConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Unified v5.18', pin: '482915' }, v518BuyerHeaders);
+    assert.equal(mcpConn.status, 201);
+    const mcpAuth = { Authorization: `Bearer ${mcpConn.body.token}` };
+
+    // Leer recurso MCP App ui://kuota/checkout-card.html (SEP-1865)
+    const mcpAppRead = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 5180, method: 'resources/read', params: { uri: 'ui://kuota/checkout-card.html' } },
+      mcpAuth
+    );
+    assert.equal(mcpAppRead.status, 200);
+    assert.equal(mcpAppRead.body.result.contents[0].mimeType, 'text/html;profile=mcp-app');
+    assert.ok(String(mcpAppRead.body.result.contents[0].text).includes('ui/notifications/tool-result'));
+    assert.ok(String(mcpAppRead.body.result.contents[0].text).includes('#1A3BB0'));
+
+    // Paso 1: kuota_search_products
+    const step1Search = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 5181,
+        method: 'tools/call',
+        params: {
+          name: 'kuota_search_products',
+          arguments: { query: targetProd.name.split(' ')[0], store_slug: activeStore.slug, max_price_soles: 250 }
+        }
+      },
+      mcpAuth
+    );
+    assert.equal(step1Search.status, 200);
+    assert.equal(step1Search.body.result.isError, false);
+    assert.equal(step1Search.body.result.structuredContent.flow, 'KUOTA_UNIFIED_STEP_1_SEARCH');
+    assert.ok(step1Search.body.result.structuredContent.options.length >= 1);
+
+    // Paso 2: kuota_confirm_order -> devuelve checkout_url, payment_button_markdown y segundo bloque Markdown clicable
+    const step2Confirm = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 5182,
+        method: 'tools/call',
+        params: {
+          name: 'kuota_confirm_order',
+          arguments: {
+            store_slug: activeStore.slug,
+            product_id: targetProd.product_id,
+            qty: 1,
+            delivery_type: 'PICKUP',
+            idempotency_key: 'claude-unified-5182'
+          }
+        }
+      },
+      mcpAuth
+    );
+    assert.equal(step2Confirm.status, 200);
+    assert.equal(step2Confirm.body.result.isError, false);
+    const sc2 = step2Confirm.body.result.structuredContent;
+    const mcpOrderId = String(sc2.order.id);
+    assert.equal(sc2.flow, 'KUOTA_UNIFIED_STEP_2_PAYMENT_READY');
+    assert.ok(String(sc2.checkout_url).endsWith(`/pay/order/${mcpOrderId}`));
+    assert.ok(String(sc2.payment_button_markdown).includes(`/pay/order/${mcpOrderId}`));
+    assert.equal(step2Confirm.body.result.content.length, 2);
+    assert.ok(String(step2Confirm.body.result.content[1].text).includes('Pagar'));
+
+    // Verificar página pública /pay/order/:orderId y API pública sanitizada (cero exposición de PII)
+    const payPageHtml = await fetch(`${origin}/pay/order/${mcpOrderId}`);
+    assert.equal(payPageHtml.status, 200);
+    assert.ok((await payPageHtml.text()).includes('360 Pay'));
+
+    const payInfoRes = await call('GET', `/public/orders/${mcpOrderId}/pay-info`);
+    assert.equal(payInfoRes.status, 200);
+    assert.equal(payInfoRes.body.order_id, mcpOrderId);
+    assert.equal(payInfoRes.body.buyer_phone, undefined);
+    assert.equal(payInfoRes.body.delivery_code, null); // Oculto mientras no esté pagada
+
+    // Pagar la orden desde el botón 360 Pay Sandbox -> emite boleta SUNAT y habilita código de entrega
+    const payExec = await call('POST', '/sandbox/360pay/pay-order', {
+      order_id: mcpOrderId,
+      payment_code: sc2.payment.payment_code,
+      method: 'YAPE'
+    });
+    assert.equal(payExec.status, 200);
+
+    // Paso 3: kuota_order_status confirma PAID + boleta electrónica SUNAT
+    const step3Status = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 5183,
+        method: 'tools/call',
+        params: { name: 'kuota_order_status', arguments: { order_id: mcpOrderId } }
+      },
+      mcpAuth
+    );
+    assert.equal(step3Status.status, 200);
+    assert.equal(step3Status.body.result.structuredContent.is_paid, true);
+    assert.equal(step3Status.body.result.structuredContent.order.status, 'PAID');
+    assert.ok(step3Status.body.result.structuredContent.order.boleta_number);
   });
 });

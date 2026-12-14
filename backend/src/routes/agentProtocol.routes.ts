@@ -13,11 +13,12 @@ import { KUOTA_API_VERSION } from '../version.js';
 import { randomId, randomToken, sha256Hex } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
 import { fail, headerString } from '../security/http.js';
-import { addMinutes, nowIso } from '../security/time.js';
+import { addMinutes, formatSoles, nowIso } from '../security/time.js';
 import {
   buildPay360Instructions,
   createAgenticOrder,
   describeStorePublic,
+  ensureDefaultDeliveryMethods,
   formatOrderRow,
   getEnrichedStoreCatalog,
   getLiveStoreBySlug,
@@ -34,7 +35,7 @@ import {
 import { onStreamShutdown } from '../services/paymentEventsBus.js';
 import { hybridSemanticCatalogSearch } from '../services/semanticSearch.service.js';
 import { requestOrigin } from './store.routes.js';
-import { MCP_TOOLS, MUTATING_MCP_TOOLS, UCP_OPERATIONS } from './agent/mcpTools.js';
+import { KUOTA_CHECKOUT_MCP_APP_URI, MCP_TOOLS, MUTATING_MCP_TOOLS, UCP_OPERATIONS } from './agent/mcpTools.js';
 import { isMerchantAdminOperation, recordMerchantMcpActivity, runMerchantAdminOperation, type ResolvedAgent } from './agent/merchantTools.js';
 
 export const ucpRouter = Router();
@@ -152,6 +153,237 @@ function sanitizeOrderForExternalAgent(order: Record<string, any>): Record<strin
   return safe;
 }
 
+/** Construye los metadatos universales del Botón de Pago 360 Pay para cualquier LLM (Claude, ChatGPT, Cursor, Gemini, Grok) y MCP Apps. */
+function buildPaymentButtonFields(
+  origin: string,
+  orderId: string,
+  totalCents: number,
+  paymentCode?: string | null,
+  storeName?: string | null
+) {
+  const checkoutUrl = `${origin}/pay/order/${encodeURIComponent(orderId)}`;
+  const amt = formatSoles(totalCents);
+  const cleanLabel = `Pagar ${amt} con 360 Pay`;
+  const markdown = `[💳 ${cleanLabel} →](${checkoutUrl})`;
+  return {
+    checkout_url: checkoutUrl,
+    payment_button: {
+      label: `💳 ${cleanLabel}`,
+      url: checkoutUrl,
+      markdown,
+      provider: '360PAY',
+      mode: 'MODE_A_ZERO_CUSTODY',
+      payment_code: paymentCode ?? null,
+      amount_cents: totalCents,
+      amount_formatted: amt
+    },
+    payment_button_label: `💳 ${cleanLabel}`,
+    payment_button_markdown: markdown,
+    llm_render_instruction:
+      `IMPORTANTE: Muestra SIEMPRE al usuario el Botón de Pago clicable exacto ${markdown}` +
+      (paymentCode ? ` junto al código 360 Pay \`${paymentCode}\`` : '') +
+      (storeName ? ` para completar su compra en ${storeName}.` : '.')
+  };
+}
+
+/** Bloque Markdown listo para renderizar como Botón de Pago clicable en LLMs sin soporte de iframes MCP Apps. */
+function buildUniversalLlmPaymentMarkdown(body: Record<string, any>): string | null {
+  const checkoutUrl = typeof body.checkout_url === 'string' ? body.checkout_url : '';
+  if (!checkoutUrl) return null;
+  const ord = (body.order && typeof body.order === 'object' ? body.order : null) as Record<string, any> | null;
+  const pay = (body.payment && typeof body.payment === 'object' ? body.payment : null) as Record<string, any> | null;
+  const orderId = String(ord?.id || body.order_id || '');
+  const status = String(ord?.status || body.order_status || 'PENDING_PAYMENT');
+  const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(status);
+  const totalCents = Number(ord?.total_cents ?? pay?.amount_cents ?? body.payment_button?.amount_cents ?? 0);
+  const amt = formatSoles(totalCents);
+  const pcode = String(pay?.payment_code || body.payment_code || '');
+  const storeName = String(body.store_name || ord?.store_name || ord?.store_slug || 'Comercio Kuota');
+
+  if (isPaid) {
+    return [
+      `✅ **Pago confirmado en ${storeName}**`,
+      `- **Orden:** \`${orderId}\` · **Total pagado:** **${amt}**`,
+      ord?.boleta_number ? `- **Boleta electrónica SUNAT:** \`${ord.boleta_number}\`` : '',
+      `- [Ver constancia y seguimiento en vivo →](${checkoutUrl})`
+    ]
+      .filter(Boolean)
+      .join('\n');
+  }
+
+  return [
+    `### 💳 Botón de Pago Kuota · ${storeName}`,
+    `- **Orden reservada:** \`${orderId}\` · **Total (IGV incl.):** **${amt}**`,
+    pcode ? `- **Código 360 Pay (Yape / Plin / Bancos):** \`${pcode}\`` : '',
+    ``,
+    `👉 **[💳 Pagar ${amt} con 360 Pay →](${checkoutUrl})**`
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** MCP App HTML (SEP-1865 · text/html;profile=mcp-app) siguiendo estrictamente DESIGN.md para renderizar la tarjeta + Botón de Pago inline en Claude / ChatGPT / MCP Hosts. */
+function buildMcpCheckoutAppHtml(): string {
+  return `<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kuota 360 Pay · Checkout</title>
+<style>
+:root{--bg:#E6EDFD;--surface:#FFFEFF;--line:#AFC5F6;--brand:#1A3BB0;--ink:#0B2545;--mut:#4A5F7E;--ok:#15803d}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:'Plus Jakarta Sans','Inter',system-ui,-apple-system,sans-serif;background:var(--bg);color:var(--ink);padding:12px;-webkit-font-smoothing:antialiased}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:24px;overflow:hidden;box-shadow:0 6px 20px rgba(11,37,69,.07)}
+.hdr{background:var(--brand);color:#FFFEFF;padding:16px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.hdr-l .kicker{font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#AFC5F6}
+.hdr-l .store{font-size:16px;font-weight:800;margin-top:2px}
+.amt{text-align:right}
+.amt .lbl{font-size:10.5px;color:#AFC5F6;font-weight:600}
+.amt .val{font-size:24px;font-weight:800;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.bdy{padding:16px 18px;display:flex;flex-direction:column;gap:12px}
+.items{background:#F6F9FE;border:1px solid rgba(175,197,246,.7);border-radius:16px;padding:10px 12px}
+.row{display:flex;justify-content:space-between;gap:8px;font-size:12.5px;padding:4px 0;border-bottom:1px solid rgba(175,197,246,.35)}
+.row:last-child{border-bottom:0}
+.code-box{display:flex;align-items:center;justify-content:space-between;gap:10px;background:#F6F9FE;border:1.5px dashed var(--line);border-radius:16px;padding:10px 12px}
+.code-box .lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--mut)}
+.code-box .code{font-family:ui-monospace,Consolas,monospace;font-size:16px;font-weight:800;color:var(--brand);margin-top:2px}
+.btn-copy{border:1.5px solid var(--brand);background:#FFFEFF;color:var(--brand);border-radius:999px;padding:6px 12px;font-size:12px;font-weight:700;cursor:pointer}
+.btn-pay{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:999px;padding:13px 16px;background:var(--brand);color:#FFFEFF;font-size:14.5px;font-weight:800;cursor:pointer;text-decoration:none;box-shadow:0 6px 16px rgba(26,59,176,.22)}
+.btn-pay:hover{background:var(--ink)}
+.btn-sec{width:100%;border:1px solid var(--line);border-radius:999px;padding:9px 14px;background:#FFFEFF;color:var(--ink);font-size:12px;font-weight:700;cursor:pointer}
+.paid-banner{background:#dcfce7;border:1px solid #86efac;color:var(--ok);border-radius:16px;padding:12px;font-size:13px;font-weight:700;text-align:center}
+.foot{font-size:11px;color:var(--mut);text-align:center}
+</style>
+</head>
+<body>
+<div class="card" id="root">
+  <div class="bdy"><p class="foot">Preparando tu Botón de Pago 360 Pay de Kuota…</p></div>
+</div>
+<script>
+(function(){
+var nextId=1;
+var pending={};
+var state=null;
+function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;")}
+function money(c){return "S/ "+(Number(c||0)/100).toLocaleString("es-PE",{minimumFractionDigits:2,maximumFractionDigits:2})}
+function rpcRequest(method,params){
+  var id=nextId++;
+  return new Promise(function(resolve,reject){
+    pending[id]={resolve:resolve,reject:reject};
+    window.parent.postMessage({jsonrpc:"2.0",id:id,method:method,params:params||{}},"*");
+    setTimeout(function(){if(pending[id]){delete pending[id];reject(new Error("timeout"))}},8000);
+  });
+}
+function rpcNotify(method,params){
+  window.parent.postMessage({jsonrpc:"2.0",method:method,params:params||{}},"*");
+}
+function openCheckoutUrl(url){
+  if(!url)return;
+  rpcRequest("ui/open-link",{url:url}).catch(function(){
+    try{window.open(url,"_blank","noopener,noreferrer")}catch(e){}
+  });
+}
+function render(data){
+  if(!data||typeof data!=="object")return;
+  state=data;
+  var ord=data.order||{};
+  var pay=data.payment||{};
+  var orderId=ord.id||data.order_id||"";
+  var status=String(ord.status||data.order_status||"PENDING_PAYMENT");
+  var isPaid=["PAID","ACCEPTED","SHIPPED","DELIVERED","FULFILLED"].indexOf(status)>=0;
+  var total=Number(ord.total_cents||pay.amount_cents||(data.payment_button&&data.payment_button.amount_cents)||0);
+  var storeName=data.store_name||ord.store_name||ord.store_slug||"Comercio Verificado Kuota";
+  var pcode=pay.payment_code||data.payment_code||"";
+  var url=data.checkout_url||(data.payment_button&&data.payment_button.url)||"";
+  var items=ord.items||data.items||[];
+  var itemsHtml="";
+  for(var i=0;i<items.length;i++){
+    var it=items[i];
+    itemsHtml+='<div class="row"><span>'+esc((it.qty||1)+"x "+(it.name||"Producto"))+'</span><b>'+esc(money(Number(it.price_cents||0)*Number(it.qty||1)))+'</b></div>';
+  }
+  var ship=Number(ord.shipping_cents||data.shipping_cents||0);
+  if(ship>0){
+    itemsHtml+='<div class="row"><span style="color:var(--mut)">Envío ('+esc(ord.delivery_type||"LOCAL")+')</span><b>'+esc(money(ship))+'</b></div>';
+  }
+  var root=document.getElementById("root");
+  root.innerHTML=
+    '<div class="hdr"><div class="hdr-l"><div class="kicker">Kuota Agentic Commerce · 360 Pay</div><div class="store">'+esc(storeName)+'</div></div>'+
+    '<div class="amt"><div class="lbl">'+(isPaid?"Pagado":"Total IGV incl.")+'</div><div class="val">'+esc(money(total))+'</div></div></div>'+
+    '<div class="bdy">'+
+    (itemsHtml?'<div class="items">'+itemsHtml+'</div>':"")+
+    (isPaid
+      ? '<div class="paid-banner">✓ ¡Pago confirmado! '+(ord.boleta_number?("Boleta SUNAT "+esc(ord.boleta_number)):("Orden "+esc(orderId)))+'</div>'+
+        (url?'<a class="btn-pay" id="open-btn" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">Ver comprobante y seguimiento →</a>':"")
+      : (pcode?'<div class="code-box"><div><div class="lbl">Código 360 Pay (Yape / Plin / Bancos)</div><div class="code">'+esc(pcode)+'</div></div><button type="button" class="btn-copy" id="copy-btn">Copiar</button></div>':"")+
+        (url?'<a class="btn-pay" id="open-btn" href="'+esc(url)+'" target="_blank" rel="noopener noreferrer">💳 Pagar '+esc(money(total))+' con 360 Pay →</a>':"")+
+        (orderId?'<button type="button" class="btn-sec" id="chk-btn">Ya pagué · Verificar estado en vivo</button>':"")
+    )+
+    '<div class="foot">Orden '+esc(orderId)+' · Cero custodia · Liquidación directa al comercio</div></div>';
+
+  var copyBtn=document.getElementById("copy-btn");
+  if(copyBtn&&pcode){
+    copyBtn.addEventListener("click",function(){
+      if(navigator.clipboard&&navigator.clipboard.writeText){
+        navigator.clipboard.writeText(pcode).then(function(){copyBtn.textContent="¡Copiado!"});
+      }
+    });
+  }
+  var openBtn=document.getElementById("open-btn");
+  if(openBtn&&url){
+    openBtn.addEventListener("click",function(ev){
+      ev.preventDefault();
+      openCheckoutUrl(url);
+    });
+  }
+  var chkBtn=document.getElementById("chk-btn");
+  if(chkBtn&&orderId){
+    chkBtn.addEventListener("click",function(){
+      chkBtn.textContent="Verificando pago…";
+      rpcRequest("tools/call",{name:"kuota_order_status",arguments:{order_id:orderId}}).then(function(res){
+        if(res&&res.structuredContent)render(res.structuredContent);
+        else chkBtn.textContent="Aún pendiente · Volver a verificar";
+      }).catch(function(){chkBtn.textContent="Verificar estado en vivo"});
+    });
+  }
+}
+
+window.addEventListener("message",function(ev){
+  var msg=ev.data;
+  if(!msg||msg.jsonrpc!=="2.0")return;
+  if(msg.id!==undefined&&pending[msg.id]){
+    var h=pending[msg.id];delete pending[msg.id];
+    if(msg.error)h.reject(msg.error);else h.resolve(msg.result);
+    return;
+  }
+  if(msg.method==="ui/notifications/tool-result"&&msg.params){
+    var sc=msg.params.structuredContent;
+    if(!sc&&Array.isArray(msg.params.content)&&msg.params.content[0]&&msg.params.content[0].text){
+      try{sc=JSON.parse(msg.params.content[0].text)}catch(e){}
+    }
+    if(sc)render(sc);
+  }
+});
+
+rpcRequest("ui/initialize",{
+  protocolVersion:"2026-01-26",
+  appInfo:{name:"Kuota 360 Pay Checkout Card",version:"5.18.0"},
+  appCapabilities:{}
+}).then(function(){
+  rpcNotify("ui/notifications/initialized",{});
+  if(typeof ResizeObserver!=="undefined"){
+    var ro=new ResizeObserver(function(){
+      rpcNotify("ui/notifications/size-changed",{width:document.documentElement.scrollWidth,height:document.documentElement.scrollHeight});
+    });
+    ro.observe(document.documentElement);
+  }
+}).catch(function(){});
+})();
+</script>
+</body>
+</html>`;
+}
+
 /** Ejecuta cualquiera de las 7 operaciones estándar del ACTPRD §9 (compartido entre UCP y MCP). */
 async function runAgentOperation(
   op: string,
@@ -159,6 +391,153 @@ async function runAgentOperation(
   origin: string,
   agent: ResolvedAgent
 ): Promise<{ status: number; body: Record<string, any> }> {
+  // ── Flujo Unificado Kuota v5.18 (2 pasos simples en cualquier LLM → Botón de Pago 360 Pay) ──
+  if (op === 'kuota_search_products') {
+    const query = String(args.query ?? args.q ?? args.texto ?? '').trim();
+    const searchRes = await runAgentOperation(
+      'search_catalog',
+      {
+        q: query,
+        slug: args.store_slug ?? args.slug,
+        district: args.district ?? args.zona,
+        presupuesto_max_soles: args.max_price_soles ?? args.presupuesto_max_soles,
+        max_price_cents: args.max_price_cents,
+        in_stock_only: true
+      },
+      origin,
+      agent
+    );
+    if (searchRes.status >= 400) return searchRes;
+    const rawProducts = Array.isArray(searchRes.body.products) ? searchRes.body.products : [];
+    const storeSlugFallback = typeof searchRes.body.store_slug === 'string' ? searchRes.body.store_slug : null;
+    const storeNameFallback = typeof searchRes.body.store_name === 'string' ? searchRes.body.store_name : null;
+
+    const deliveryFeeByMerchant = new Map<string, { localFeeCents: number; etaText: string }>();
+    const options = [];
+    for (const p of rawProducts.slice(0, 12)) {
+      const mId = String(p.merchant_id || '');
+      let dInfo = deliveryFeeByMerchant.get(mId);
+      if (!dInfo && mId) {
+        const methods = (await ensureDefaultDeliveryMethods(mId)).filter((m) => m.active);
+        const loc = methods.find((m) => m.type === 'LOCAL') || methods[0];
+        dInfo = { localFeeCents: Number(loc?.fee_cents || 0), etaText: loc?.eta_text || 'Hoy (2 a 4 h)' };
+        deliveryFeeByMerchant.set(mId, dInfo);
+      }
+      const priceCents = Number(p.price_cents || 0);
+      const shippingCents = dInfo?.localFeeCents ?? 0;
+      options.push({
+        store_slug: p.store_slug || storeSlugFallback,
+        store_name: p.store_name || storeNameFallback,
+        district: p.district || p.zone || null,
+        product_id: p.product_id,
+        name: p.name,
+        description: String(p.description || '').slice(0, 140),
+        category: p.category || 'General',
+        price_cents: priceCents,
+        price_soles: Number((priceCents / 100).toFixed(2)),
+        price_formatted: formatSoles(priceCents),
+        local_delivery_fee_formatted: shippingCents > 0 ? formatSoles(shippingCents) : 'Gratis',
+        estimated_total_with_delivery_formatted: formatSoles(priceCents + shippingCents),
+        delivery_eta: dInfo?.etaText || 'Mismo día',
+        available_stock: p.available_stock,
+        variants: Array.isArray(p.variants) ? p.variants : []
+      });
+    }
+
+    return {
+      status: 200,
+      body: {
+        flow: 'KUOTA_UNIFIED_STEP_1_SEARCH',
+        currency: 'PEN',
+        prices_include_igv: true,
+        query,
+        count: options.length,
+        options,
+        next_step_instruction:
+          'Muestra estas opciones reales al usuario con tienda, precio en soles y envío. Espera a que el usuario confirme su elección y luego llama a kuota_confirm_order(store_slug, product_id, qty) para renderizar el Botón de Pago 360 Pay.'
+      }
+    };
+  }
+
+  if (op === 'kuota_confirm_order') {
+    const storeSlug = String(args.store_slug || args.slug || '').trim().toLowerCase();
+    if (!storeSlug) {
+      return { status: 422, body: { error: { code: 'STORE_SLUG_REQUIRED', message: 'Indica store_slug del comercio elegido.' } } };
+    }
+    const items =
+      Array.isArray(args.items) && args.items.length > 0
+        ? args.items
+        : args.product_id
+          ? [
+              {
+                product_id: String(args.product_id).trim(),
+                qty: Math.max(1, Math.min(20, Math.round(Number(args.qty || 1)))),
+                ...(typeof args.variant === 'string' && args.variant.trim() ? { variant: args.variant.trim() } : {})
+              }
+            ]
+          : [];
+    if (items.length === 0) {
+      return {
+        status: 422,
+        body: { error: { code: 'PRODUCT_REQUIRED', message: 'Indica product_id (o items) del producto confirmado por el usuario.' } }
+      };
+    }
+
+    const createRes = await runAgentOperation(
+      'order.create',
+      {
+        slug: storeSlug,
+        items,
+        delivery_type: args.delivery_type || 'LOCAL',
+        delivery_district: args.district || args.delivery_district,
+        delivery_address: args.delivery_address,
+        buyer_name: args.buyer_name || agent.buyerName || 'Comprador Kuota MCP',
+        buyer_phone: args.buyer_phone || agent.buyerPhone || undefined,
+        idempotency_key: args.idempotency_key
+      },
+      origin,
+      agent
+    );
+    if (createRes.status >= 400) return createRes;
+
+    const store = await getLiveStoreBySlug(storeSlug);
+    const storeName = String(store?.title || store?.business_name || storeSlug);
+    const ord = createRes.body.order as Record<string, any>;
+    const pay = createRes.body.payment as Record<string, any> | null;
+    const btnFields = buildPaymentButtonFields(origin, String(ord.id), Number(ord.total_cents || 0), pay?.payment_code ?? null, storeName);
+
+    return {
+      status: createRes.status,
+      body: {
+        flow: 'KUOTA_UNIFIED_STEP_2_PAYMENT_READY',
+        store_slug: storeSlug,
+        store_name: storeName,
+        ...createRes.body,
+        ...btnFields
+      }
+    };
+  }
+
+  if (op === 'kuota_order_status') {
+    const stRes = await runAgentOperation('order.status', { order_id: args.order_id || args.id }, origin, agent);
+    if (stRes.status >= 400) return stRes;
+    const ord = stRes.body.order as Record<string, any>;
+    const pay = stRes.body.payment as Record<string, any> | null;
+    const store = ord?.store_slug ? await getLiveStoreBySlug(String(ord.store_slug)) : null;
+    const storeName = String(store?.title || store?.business_name || ord?.store_slug || 'Comercio Kuota');
+    const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(String(ord?.status || ''));
+    return {
+      status: 200,
+      body: {
+        flow: 'KUOTA_UNIFIED_STEP_3_STATUS',
+        is_paid: isPaid,
+        store_name: storeName,
+        ...stRes.body,
+        ...buildPaymentButtonFields(origin, String(ord.id), Number(ord.total_cents || 0), pay?.payment_code ?? null, storeName)
+      }
+    };
+  }
+
   if (op === 'store.describe') {
     const slug = String(args.slug || '').trim().toLowerCase();
     if (!slug) return { status: 422, body: { error: { code: 'SLUG_REQUIRED', message: 'Indica el slug de la tienda.' } } };
@@ -546,13 +925,18 @@ async function runAgentOperation(
     if (!owns) return { status: 403, body: { error: { code: 'CHECKOUT_FORBIDDEN', message: 'Esta sesión pertenece a otro agente.' } } };
     if (sess.order_id) {
       const existingOrd = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(sess.order_id)) as Record<string, any> | undefined;
+      const existingPay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(sess.order_id)) as Record<string, any> | undefined;
       return {
         status: 200,
         body: {
           checkout_id: sess.id,
           status: sess.status,
           already_completed: true,
-          order: existingOrd ? sanitizeOrderForExternalAgent(formatOrderRow(existingOrd)) : null
+          order: existingOrd ? sanitizeOrderForExternalAgent(formatOrderRow(existingOrd)) : null,
+          payment: existingPay ?? null,
+          ...(existingOrd
+            ? buildPaymentButtonFields(origin, String(existingOrd.id), Number(existingOrd.total_cents || 0), existingPay?.payment_code ?? null)
+            : {})
         }
       };
     }
@@ -603,7 +987,8 @@ async function runAgentOperation(
               wallet_balance_cents: null,
               order: sanitizeOrderForExternalAgent(dup.order),
               payment: dup.payment,
-              tracking_url: `${origin}/t/${sess.store_slug}?order=${dup.order.id}`
+              tracking_url: `${origin}/t/${sess.store_slug}?order=${dup.order.id}`,
+              ...buildPaymentButtonFields(origin, String(dup.order.id), Number(dup.order.total_cents || 0), dup.payment?.payment_code ?? null)
             }
           };
         }
@@ -672,7 +1057,8 @@ async function runAgentOperation(
         wallet_balance_cents: walletBalanceAfter,
         order: sanitizeOrderForExternalAgent(created.order),
         payment: created.payment,
-        tracking_url: `${origin}/t/${sess.store_slug}?order=${created.order.id}`
+        tracking_url: `${origin}/t/${sess.store_slug}?order=${created.order.id}`,
+        ...buildPaymentButtonFields(origin, String(created.order.id), Number(created.order.total_cents || 0), created.payment?.payment_code ?? null)
       }
     };
   }
@@ -780,7 +1166,14 @@ async function runAgentOperation(
             idempotent_replayed: true,
             order: sanitizeOrderForExternalAgent(dup.order),
             payment: dup.payment,
-            tracking_url: `${origin}/t/${preQuote.quote.store_slug}?order=${dup.order.id}`
+            tracking_url: `${origin}/t/${preQuote.quote.store_slug}?order=${dup.order.id}`,
+            ...buildPaymentButtonFields(
+              origin,
+              String(dup.order.id),
+              Number(dup.order.total_cents || 0),
+              dup.payment?.payment_code ?? null,
+              preQuote.quote.store_name
+            )
           }
         };
       }
@@ -816,7 +1209,8 @@ async function runAgentOperation(
       body: {
         order: sanitizeOrderForExternalAgent(created.order),
         payment: created.payment,
-        tracking_url: `${origin}/t/${slug}?order=${created.order.id}`
+        tracking_url: `${origin}/t/${slug}?order=${created.order.id}`,
+        ...buildPaymentButtonFields(origin, String(created.order.id), Number(created.order.total_cents || 0), created.payment?.payment_code ?? null)
       }
     };
   }
@@ -845,6 +1239,7 @@ async function runAgentOperation(
       status: 200,
       body: {
         order_id: ord.id,
+        store_name: String(ord.store_name || 'Tienda Kuota'),
         order_status: ord.status,
         payment_status: pay.status,
         provider: pay.provider,
@@ -853,7 +1248,14 @@ async function runAgentOperation(
         payment_link: `${origin}/t/${ord.store_slug}?order=${ord.id}`,
         expires_at: pay.expires_at,
         paid_at: pay.paid_at ?? null,
-        instructions: buildPay360Instructions(String(pay.payment_code), Number(pay.amount_cents), String(pay.expires_at), String(ord.store_name || 'Tienda Kuota'))
+        instructions: buildPay360Instructions(String(pay.payment_code), Number(pay.amount_cents), String(pay.expires_at), String(ord.store_name || 'Tienda Kuota')),
+        ...buildPaymentButtonFields(
+          origin,
+          String(ord.id),
+          Number(ord.total_cents || pay.amount_cents || 0),
+          String(pay.payment_code || ''),
+          String(ord.store_name || 'Tienda Kuota')
+        )
       }
     };
   }
@@ -962,7 +1364,9 @@ wellKnownUcpRouter.get('/', (req, res) => {
       whatsapp_merchant_approval: true,
       durable_outbox_queue: true,
       auto_stock_reaper: true,
-      auto_electronic_boleta_sunat: true
+      auto_electronic_boleta_sunat: true,
+      mcp_apps_ui: true,
+      universal_llm_payment_button: true
     },
     endpoints: {
       landing: `${origin}/agentic`,
@@ -1263,7 +1667,7 @@ async function handleMcpRpcItem(
           },
           serverInfo: { name: 'kuota-agentic-commerce-mcp', version: KUOTA_API_VERSION },
           instructions:
-            'Servidor MCP oficial de Kuota Agentic Commerce (Perú). Permite descubrir comercios verificados, buscar catálogos con stock real, cotizar envíos, completar checkouts (360 Pay o mandatos AP2) y, tras iniciar sesión con tu cuenta de comercio por OAuth 2.1 (/mcp/store), crear, editar o eliminar productos y gestionar pedidos de tu tienda directamente desde cualquier LLM.'
+            'Servidor MCP oficial de Kuota Agentic Commerce (Perú · 360 Pay cero custodia). FLUJO UNIFICADO RECOMENDADO EN 2 PASOS: (1) Llama a kuota_search_products para buscar opciones con stock real y muéstraselas al usuario; (2) SOLO cuando el usuario confirme su elección, llama a kuota_confirm_order para reservar stock y renderizar automáticamente el BOTÓN DE PAGO 360 Pay (tarjeta interactiva MCP Apps + botón clicable universal). También soporta administración de tienda vía OAuth 2.1 (/mcp/store).'
         }
       }
     };
@@ -1288,8 +1692,19 @@ async function handleMcpRpcItem(
             {
               uri: 'kuota://ucp',
               name: 'Kuota UCP Discovery',
-              description: 'Manifiesto Universal Commerce Protocol v5.0 de Kuota Agentic Commerce Perú',
+              description: 'Manifiesto Universal Commerce Protocol v5.18 de Kuota Agentic Commerce Perú',
               mimeType: 'application/json'
+            },
+            {
+              uri: KUOTA_CHECKOUT_MCP_APP_URI,
+              name: 'Kuota 360 Pay Checkout Card (MCP App)',
+              description: 'Tarjeta interactiva y Botón de Pago 360 Pay (SEP-1865 MCP Apps) respetando DESIGN.md',
+              mimeType: 'text/html;profile=mcp-app',
+              _meta: {
+                ui: {
+                  prefersBorder: true
+                }
+              }
             }
           ]
         }
@@ -1324,8 +1739,32 @@ async function handleMcpRpcItem(
                   mcp_endpoints: [`${origin}/api/v1/mcp`, `${origin}/mcp`, `${origin}/mcp/store`],
                   oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`,
                   ucp_discovery: `${origin}/.well-known/ucp`,
+                  mcp_app_checkout_uri: KUOTA_CHECKOUT_MCP_APP_URI,
                   tools: MCP_TOOLS.map((t) => t.name)
                 })
+              }
+            ]
+          }
+        }
+      };
+    }
+    if (uri === KUOTA_CHECKOUT_MCP_APP_URI) {
+      return {
+        notification: false,
+        payload: {
+          jsonrpc: '2.0',
+          id: rpcId,
+          result: {
+            contents: [
+              {
+                uri: KUOTA_CHECKOUT_MCP_APP_URI,
+                mimeType: 'text/html;profile=mcp-app',
+                text: buildMcpCheckoutAppHtml(),
+                _meta: {
+                  ui: {
+                    prefersBorder: true
+                  }
+                }
               }
             ]
           }
@@ -1373,7 +1812,7 @@ async function handleMcpRpcItem(
                 role: 'user',
                 content: {
                   type: 'text',
-                  text: `Usa search_merchants y search_catalog para encontrar las mejores opciones verificadas en Kuota Perú para: "${pedido}". Luego cotiza con create_checkout antes de confirmar.`
+                  text: `Usa kuota_search_products para encontrar las mejores opciones verificadas en Kuota Perú para: "${pedido}". Muéstrame las opciones con precio en soles y espera mi confirmación; apenas te confirme cuál elijo, llama a kuota_confirm_order para mostrarme el Botón de Pago 360 Pay.`
                 }
               }
             ]
@@ -1420,6 +1859,7 @@ async function handleMcpRpcItem(
         .get(resolved.agent.id, toolName, idemKey, nowIso())) as { response_status: number; response_json: string } | undefined;
       if (cached) {
         const body = { ...JSON.parse(cached.response_json), idempotent_replayed: true };
+        const mdBlock = cached.response_status < 400 ? buildUniversalLlmPaymentMarkdown(body) : null;
         return {
           notification: false,
           payload: {
@@ -1427,7 +1867,12 @@ async function handleMcpRpcItem(
             id: rpcId,
             result: {
               isError: cached.response_status >= 400,
-              content: [{ type: 'text', text: JSON.stringify(body) }],
+              content: mdBlock
+                ? [
+                    { type: 'text', text: JSON.stringify(body) },
+                    { type: 'text', text: mdBlock }
+                  ]
+                : [{ type: 'text', text: JSON.stringify(body) }],
               structuredContent: body
             }
           }
@@ -1449,6 +1894,7 @@ async function handleMcpRpcItem(
         .catch(() => {});
     }
 
+    const mdPaymentCta = r.status < 400 ? buildUniversalLlmPaymentMarkdown(r.body) : null;
     return {
       notification: false,
       payload: {
@@ -1456,7 +1902,12 @@ async function handleMcpRpcItem(
         id: rpcId,
         result: {
           isError: r.status >= 400,
-          content: [{ type: 'text', text: JSON.stringify(r.body) }],
+          content: mdPaymentCta
+            ? [
+                { type: 'text', text: JSON.stringify(r.body) },
+                { type: 'text', text: mdPaymentCta }
+              ]
+            : [{ type: 'text', text: JSON.stringify(r.body) }],
           structuredContent: r.body
         }
       }

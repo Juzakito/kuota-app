@@ -445,7 +445,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       </div>
 
       {/* Sub-pestañas limpias DESIGN.md §6.5 */}
-      <div className="grid grid-cols-3 gap-2 text-[13px] font-semibold">
+      <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-[clamp(11px,3.2vw,13px)] font-semibold">
         {[
           { id: 'movimientos', label: 'Movimientos' },
           { id: 'boletas', label: 'Boletas' },
@@ -455,7 +455,7 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id as 'movimientos' | 'boletas' | 'liquidaciones')}
-            className={`h-9 px-3 rounded-full whitespace-nowrap transition cursor-pointer text-center ${
+            className={`h-9 px-1.5 sm:px-3 rounded-full whitespace-nowrap transition cursor-pointer text-center ${
               subTab === t.id
                 ? 'bg-[#1A3BB0] text-[#FFFEFF]'
                 : 'bg-[#FFFEFF] text-[#0B2545] border border-[#AFC5F6]/60'
@@ -483,14 +483,14 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             </div>
 
             {summary.by_channel && (
-              <div className="relative z-10 grid grid-cols-4 gap-1.5 text-left">
+              <div className="relative z-10 grid grid-cols-2 min-[375px]:grid-cols-4 gap-1.5 text-left">
                 {[
                   { k: 'Yape', v: summary.by_channel.yape_cents || 0 },
                   { k: 'Plin', v: summary.by_channel.plin_cents || 0 },
                   { k: 'KuotaPay', v: summary.by_channel.kuota_payments_cents || 0 },
                   { k: 'Agente', v: summary.by_channel.agent_cents || 0 }
                 ].map((c) => (
-                  <div key={c.k} className="px-2 py-2 rounded-[14px] bg-[#FFFEFF]/12 min-w-0">
+                  <div key={c.k} className="px-2.5 py-2 rounded-[14px] bg-[#FFFEFF]/12 min-w-0">
                     <p className="text-[11px] text-[#AFC5F6] truncate">{c.k}</p>
                     <p className="font-display text-xs font-semibold text-[#FFFEFF] tabular-nums truncate mt-0.5">
                       {soles(c.v)}

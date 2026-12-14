@@ -12,6 +12,7 @@ import { YapePinPad } from '../../components/YapePinPad';
 import {
   ArrowLeft,
   ArrowRight,
+  BookOpen,
   Fingerprint,
   Phone,
   AlertCircle,
@@ -21,6 +22,8 @@ import {
   ShoppingBag,
   Store
 } from 'lucide-react';
+import { ComplaintsBookModal } from '../../components/ComplaintsBookModal';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
 
 export type V2AccountKind = 'COMMERCE' | 'BUYER';
 
@@ -50,6 +53,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
   const [pinLocked, setPinLocked] = useState<boolean>(false);
   const [shake, setShake] = useState(false);
   const [bioReady, setBioReady] = useState(false);
+  const [complaintsOpen, setComplaintsOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -417,6 +422,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
 
   return (
     <div className="flex-1 min-h-0 flex flex-col overflow-y-auto">
+      <ComplaintsBookModal
+        open={complaintsOpen}
+        onClose={() => setComplaintsOpen(false)}
+        prefill={{ phone }}
+      />
+      <LegalDocumentModal
+        open={legalTab !== null}
+        initialTab={legalTab || 'privacy'}
+        onClose={() => setLegalTab(null)}
+      />
       {/* Header Apple Liquid Glass */}
       <div className="flex items-center gap-3 px-4 pt-3.5 sm:pt-5 pb-2 shrink-0">
         <button
@@ -553,6 +568,20 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   <span>Continuar con PIN</span>
                   <ArrowRight size={16} />
                 </m.button>
+
+                <div className="pt-1 flex items-center justify-center gap-3 flex-wrap text-[11px] text-[#4A5F7E]">
+                  <button type="button" onClick={() => setLegalTab('terms')} className="underline font-semibold text-[#1A3BB0] cursor-pointer">
+                    Términos
+                  </button>
+                  <span>·</span>
+                  <button type="button" onClick={() => setLegalTab('privacy')} className="underline font-semibold text-[#1A3BB0] cursor-pointer">
+                    Privacidad
+                  </button>
+                  <span>·</span>
+                  <button type="button" onClick={() => setComplaintsOpen(true)} className="inline-flex items-center gap-1 underline font-semibold text-[#0B2545] cursor-pointer">
+                    <BookOpen size={12} className="text-[#1A3BB0]" /> Libro de Reclamaciones
+                  </button>
+                </div>
               </div>
             </m.div>
           )}

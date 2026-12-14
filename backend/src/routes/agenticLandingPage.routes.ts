@@ -93,6 +93,7 @@ agenticLandingRouter.get('/', (req, res) => {
       --surface: #FFFEFF;
       --surface-tint: #F4F7FE;
       --navy: #0B2545;
+      --legacy-navy: #00248b;
       --royal: #1A3BB0;
       --bright: #1A3BB0;
       --ink: #0B2545;
@@ -386,28 +387,28 @@ agenticLandingRouter.get('/', (req, res) => {
     <svg class="proto-wire" viewBox="0 0 1000 22" preserveAspectRatio="none"><line x1="40" y1="11" x2="960" y2="11"/></svg>
     <div class="steps-4">
       <div class="step-card">
-        <span class="step-num">01 · Descubrir</span>
-        <h3>Red multi-comercio</h3>
-        <p>Los agentes buscan comercios verificados y productos con stock real filtrando por distrito, categoría y presupuesto en soles.</p>
-        <div class="tools-list"><span class="tool-tag">search_merchants</span><span class="tool-tag">search_catalog</span><span class="tool-tag">/.well-known/ucp</span></div>
+        <span class="step-num">01 · Pedir en Claude / LLM</span>
+        <h3>1 sola tool de búsqueda</h3>
+        <p>El usuario pide cualquier producto en lenguaje natural y el LLM consulta stock real en comercios peruanos verificados.</p>
+        <div class="tools-list"><span class="tool-tag">kuota_search_products</span><span class="tool-tag">/.well-known/ucp</span></div>
       </div>
       <div class="step-card">
-        <span class="step-num">02 · Checkout</span>
-        <h3>Sesión persistente</h3>
-        <p>Mantiene ítems, dirección, delivery y cotización vigente por 30 minutos a través de múltiples turnos de conversación.</p>
-        <div class="tools-list"><span class="tool-tag">create_checkout</span><span class="tool-tag">get_checkout</span><span class="tool-tag">update_checkout</span></div>
+        <span class="step-num">02 · Confirmar elección</span>
+        <h3>Botón de Pago en cualquier LLM</h3>
+        <p>El comprador confirma su opción y el agente renderiza al instante la tarjeta interactiva MCP Apps y el Botón de Pago 360 Pay.</p>
+        <div class="tools-list"><span class="tool-tag">kuota_confirm_order</span><span class="tool-tag">ui://kuota/checkout-card.html</span></div>
       </div>
       <div class="step-card">
-        <span class="step-num">03 · Pagar / AP2</span>
-        <h3>Rieles peruanos + AP2</h3>
-        <p>Cobra con cupón 360 Pay (Yape, Plin, bancos) o ejecuta un mandato delegado AP2 firmado con PIN y topes estrictos.</p>
-        <div class="tools-list"><span class="tool-tag">complete_checkout</span><span class="tool-tag">ap2/2026-01</span><span class="tool-tag">360 Pay</span></div>
+        <span class="step-num">03 · Pagar sin custodia</span>
+        <h3>360 Pay · Yape, Plin o Banco</h3>
+        <p>El usuario toca el Botón de Pago y aprueba en su banco o Yape respetando sus topes configurados con PIN o mandato AP2.</p>
+        <div class="tools-list"><span class="tool-tag">/pay/order/:id</span><span class="tool-tag">360 Pay</span><span class="tool-tag">ap2/2026-01</span></div>
       </div>
       <div class="step-card">
-        <span class="step-num">04 · Orden</span>
-        <h3>Operación y boleta</h3>
-        <p>El comercio aprueba desde la app, Studio o respondiendo "1" en WhatsApp. Stock y boleta SUNAT se concilian al instante.</p>
-        <div class="tools-list"><span class="tool-tag">order.status</span><span class="tool-tag">cancel_checkout</span><span class="tool-tag">WhatsApp "1/2"</span></div>
+        <span class="step-num">04 · Boleta + Orden</span>
+        <h3>Conciliación instantánea</h3>
+        <p>El comercio aprueba desde la app, Studio PC o respondiendo "1" en WhatsApp. Stock y boleta electrónica SUNAT listos al segundo.</p>
+        <div class="tools-list"><span class="tool-tag">kuota_order_status</span><span class="tool-tag">Boleta SUNAT</span><span class="tool-tag">WhatsApp "1/2"</span></div>
       </div>
     </div>
   </section>
@@ -472,7 +473,9 @@ agenticLandingRouter.get('/', (req, res) => {
       <a href="/.well-known/ucp">UCP v${KUOTA_API_VERSION}</a>
       <a href="/legal/privacidad">Privacidad</a>
       <a href="/legal/terminos">Términos</a>
-      <a href="/reclamaciones">Libro de Reclamaciones</a>
+      <a href="/legal/transferencias-internacionales">Flujo Internacional</a>
+      <a href="/legal/rnpdp">Bancos RNPDP</a>
+      <a href="/libro-de-reclamaciones">Libro de Reclamaciones</a>
     </div>
   </footer>
 
@@ -507,10 +510,17 @@ agenticLandingRouter.get('/', (req, res) => {
           <button type="button" class="btn btn-outline btn-sm" data-copy="${ucpUrl}">Copiar</button>
         </div>
       </div>
+      <div class="field">
+        <label>JSON listo para Claude Desktop / Cursor (<code>mcp.json</code>)</label>
+        <div style="display:flex;gap:8px">
+          <input class="input" readonly value='{"mcpServers":{"kuota":{"url":"${origin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}' />
+          <button type="button" class="btn btn-outline btn-sm" data-copy='{"mcpServers":{"kuota":{"url":"${origin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}'>Copiar JSON</button>
+        </div>
+      </div>
       <div style="background:var(--surface-tint);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12.5px;color:var(--ink);line-height:1.6">
-        <strong>Para comercios (Claude / ChatGPT / Cursor):</strong> pega <code>${origin}/mcp/store</code> → se abrirá el login oficial de Kuota (Celular + PIN) para crear tu tienda, subir hasta 100 productos en lote, alojar fotos y gestionar pedidos.<br/>
-        <strong>Para compradores (BYO-Agent):</strong> pega <code>${origin}/mcp</code> con tu llave <code>kbm_...</code> generada en la app.<br/>
-        <strong>Herramientas activas (25):</strong> búsqueda semántica vectorial en PostgreSQL (<code>search_catalog</code>), <code>merchant_upsert_store</code>, <code>merchant_create_product</code>, <code>merchant_bulk_upsert_products</code>, <code>merchant_upload_product_photo</code>, <code>merchant_reconcile_status</code>, <code>merchant_import_bank_statement</code>, pedidos y checkout AP2 completo.
+        <strong>Flujo Unificado para Compradores (2 pasos → Botón de Pago):</strong> pide un producto en Claude/ChatGPT (<code>kuota_search_products</code>), confirma tu elección y el agente renderiza automáticamente el <strong>Botón de Pago 360 Pay</strong> (<code>kuota_confirm_order</code> + MCP App <code>ui://kuota/checkout-card.html</code>).<br/>
+        <strong>Para comercios (OAuth 2.1):</strong> pega <code>${origin}/mcp/store</code> → autoriza con Celular + PIN para gestionar catálogo, hasta 100 productos en lote, fotos y conciliación.<br/>
+        <strong>Herramientas activas (28):</strong> 3 tools unificadas con Botón de Pago universal + 14 operaciones UCP/AP2 + 11 tools administrativas de comercio.
       </div>
     </div>
   </div>
@@ -638,13 +648,14 @@ agenticLandingRouter.get('/', (req, res) => {
         const b = document.createElement('div');
         b.className = 'bubble agent';
         b.innerHTML =
+          '<div style="font-size:11px;font-weight:700;color:var(--royal);margin-bottom:4px">🤖 Hola, soy Rocki, una Inteligencia Artificial (IA) de Kuota.</div>' +
           'Encontré disponibilidad real en <strong>' + sc.store.split(' · ')[0] + '</strong>:' +
           '<div class="quote-card"><strong>' + sc.quoteTitle + '</strong> · <strong style="color:var(--navy)">' + sc.quotePrice + '</strong><div style="font-size:11.5px;color:var(--muted);margin-top:3px">' + sc.quoteSub + '</div></div>' +
           '<div class="rail-row">' +
           '<button type="button" class="rail-btn picked" data-rail="Yape / 360 Pay">Yape</button>' +
           '<button type="button" class="rail-btn" data-rail="Plin / 360 Pay">Plin</button>' +
-          '<button type="button" class="rail-btn" data-rail="Mandato AP2">Mandato AP2</button>' +
-          '<button type="button" class="rail-btn" style="background:var(--emerald);color:#fff;border-color:var(--emerald)" id="btnDemoConfirm">Sí, confirmar pedido</button>' +
+          '<button type="button" class="rail-btn" data-rail="Banco / 360 Pay">Banco</button>' +
+          '<button type="button" class="rail-btn" style="background:var(--royal);color:#FFFEFF;border-color:var(--royal);border-radius:999px;padding:6px 14px" id="btnDemoConfirm">💳 Pagar con 360 Pay →</button>' +
           '</div>';
         feed.appendChild(b);
         document.getElementById('mOrderTitle').textContent = 'Cotización creada · esperando confirmación';
@@ -791,7 +802,7 @@ agenticLandingRouter.get('/sandbox', (req, res) => {
   <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
   <link rel="stylesheet" href="/fonts/kuota-fonts.css" />
   <style>
-    :root{--bg:#f7f9ff;--card:#fff;--navy:#00248b;--royal:#1a3bb0;--ink:#0b2545;--muted:#4a5f7e;--line:#dfe7fa;--soft:#eff3ff;--ok:#10b981;--ok-soft:#ecfdf5;--ok-ink:#065f46}
+    :root{--bg:#E6EDFD;--card:#FFFEFF;--navy:#0B2545;--royal:#1A3BB0;--ink:#0B2545;--muted:#4A5F7E;--line:#AFC5F6;--soft:#E6EDFD;--ok:#1A3BB0;--ok-soft:#D6E3FC;--ok-ink:#0B2545}
     *{box-sizing:border-box}
     body{margin:0;background:var(--bg);color:var(--ink);font-family:'Inter',system-ui,sans-serif;-webkit-font-smoothing:antialiased}
     h1,h2,h3,.num{font-family:'Plus Jakarta Sans','Inter',sans-serif}

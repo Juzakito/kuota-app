@@ -749,6 +749,20 @@ export const v3Api = {
     buyerRequest<StoreOrder>(`/buyer/orders/${encodeURIComponent(id)}/confirm-delivery`, { method: 'POST', body: '{}' }),
   cancelBuyerOrder: (id: string) =>
     buyerRequest<StoreOrder>(`/buyer/orders/${encodeURIComponent(id)}/cancel`, { method: 'POST', body: '{}' }),
+  createDirectBuyerOrder: (data: {
+    store_slug: string;
+    items: Array<{ product_id: string; qty: number }>;
+    delivery_type?: 'PICKUP' | 'LOCAL' | 'PROVINCE';
+    delivery_address?: string;
+    delivery_district?: string;
+  }) =>
+    buyerRequest<{ order: StoreOrder; payment: StoreOrder['payment']; checkout_url: string; idempotent_replayed?: boolean }>(
+      '/buyer/orders/direct',
+      {
+        method: 'POST',
+        body: JSON.stringify(data)
+      }
+    ),
   rateBuyerOrder: (id: string, rating: number, comment?: string) =>
     buyerRequest<{ rated: boolean; rating: number; learned_preferences: BuyerBudgetSummary['learned_preferences'] }>(
       `/buyer/orders/${encodeURIComponent(id)}/rate`,

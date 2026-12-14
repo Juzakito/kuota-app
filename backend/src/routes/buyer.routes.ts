@@ -20,9 +20,11 @@ import {
   ensureDefaultDeliveryMethods,
   formatOrderRow,
   getEnrichedStoreCatalog,
+  quoteStoreCart,
   transitionAgenticOrder,
   type DeliveryType
 } from '../services/agenticCommerce.service.js';
+import { recordLegalConsent } from './legal.routes.js';
 import {
   computeOrderIntentHash,
   enforceBuyerOrderGuardrails,
@@ -267,6 +269,15 @@ buyerRouter.post('/register', buyerLimiter, async (req, res) => {
     );
 
   await audit({ actorType: 'MERCHANT', actorId: buyerId, action: 'BUYER_REGISTERED', result: 'OK', ip: clientIp(req) });
+  await recordLegalConsent({
+    actorType: 'BUYER',
+    actorId: buyerId,
+    phone: p9,
+    crossBorderAccepted: true,
+    marketingOptIn: Boolean(b.marketing_opt_in),
+    source: 'BUYER_REGISTER',
+    ip: clientIp(req)
+  }).catch(() => {});
   const deviceId = typeof b.device_id === 'string' && b.device_id.trim() ? b.device_id.trim().slice(0, 64) : 'dev_buyer_default';
   const deviceLabel = typeof b.device_label === 'string' && b.device_label.trim() ? b.device_label.trim().slice(0, 60) : 'Este dispositivo';
   await db
@@ -1441,6 +1452,93 @@ buyerRouter.post('/proposals/:id/choose', walletLimiter, async (req, res) => {
   res.status(201).json({
     order: created.order,
     payment: created.payment,
+    mode: 'MODE_A_APPROVE_IN_BANK',
+    sandbox: config.sandboxEnabled
+  });
+});
+
+// B3.5 · Pedido directo en 1 toque desde el catálogo de la Red de Comercios (sin salir al chat) con cupón 360 Pay y guardrails duros
+buyerRouter.post('/orders/direct', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
+  const gate = await requireBuyerLimitsConfigured(buyer.id);
+  if (!gate.ok) return fail(res, gate.status, gate.code, gate.message);
+
+  const b = (req.body ?? {}) as Record<string, any>;
+  const storeSlug = typeof b.store_slug === 'string' ? b.store_slug.trim().toLowerCase() : '';
+  if (!storeSlug) return fail(res, 422, 'STORE_SLUG_REQUIRED', 'Selecciona un comercio válido.');
+  const rawItems = Array.isArray(b.items) ? b.items : [];
+  if (rawItems.length === 0) return fail(res, 422, 'ITEMS_REQUIRED', 'Selecciona al menos un producto para continuar.');
+
+  const deliveryType = (['PICKUP', 'LOCAL', 'PROVINCE'].includes(String(b.delivery_type || '').toUpperCase())
+    ? String(b.delivery_type).toUpperCase()
+    : undefined) as DeliveryType | undefined;
+  const deliveryAddress = typeof b.delivery_address === 'string' && b.delivery_address.trim() ? b.delivery_address.trim().slice(0, 180) : null;
+  const deliveryDistrict = typeof b.delivery_district === 'string' && b.delivery_district.trim() ? b.delivery_district.trim().slice(0, 80) : null;
+
+  const q = await quoteStoreCart({
+    slug: storeSlug,
+    items: rawItems.map((it: any) => ({
+      product_id: String(it?.product_id || ''),
+      qty: Math.max(1, Math.min(20, Math.round(Number(it?.qty || 1)))),
+      ...(typeof it?.variant === 'string' && it.variant.trim() ? { variant: it.variant.trim().slice(0, 60) } : {})
+    })),
+    deliveryType,
+    district: deliveryDistrict || undefined,
+    agentType: 'KUOTA',
+    agentId: 'kuota_buyer_app'
+  });
+  if (!q.ok) return fail(res, q.status, q.code, q.message);
+
+  const origin = requestOrigin(req);
+  const orderIntentHash = computeOrderIntentHash({
+    buyerId: buyer.id,
+    storeSlug: q.quote.store_slug,
+    items: q.quote.items
+  });
+
+  const existingDup = await findRecentDuplicatePendingOrder(buyer.id, orderIntentHash);
+  if (existingDup) {
+    return res.status(200).json({
+      order: existingDup.order,
+      payment: existingDup.payment,
+      checkout_url: `${origin}/pay/order/${existingDup.order.id}`,
+      deduplicated: true,
+      mode: 'MODE_A_APPROVE_IN_BANK',
+      sandbox: config.sandboxEnabled
+    });
+  }
+
+  const guard = await enforceBuyerOrderGuardrails({
+    buyerId: buyer.id,
+    merchantId: String(q.quote.merchant_id),
+    amountCents: Number(q.quote.total_cents)
+  });
+  if (!guard.ok) return fail(res, guard.status, guard.code, guard.message);
+
+  const created = await createAgenticOrder({
+    slug: q.quote.store_slug,
+    items: q.quote.items,
+    buyerId: buyer.id,
+    buyerName: buyer.full_name,
+    buyerPhone: buyer.phone,
+    channel: 'KUOTA_AGENT',
+    paymentMethod: 'PAY360_COUPON',
+    deliveryType: q.quote.delivery_type,
+    deliveryAddress,
+    deliveryDistrict,
+    agentId: 'kuota_buyer_app',
+    agentName: 'App Kuota Comprador',
+    quoteId: q.quote.quote_id,
+    orderIntentHash,
+    autoMarkPaid: false
+  });
+  if (!created.ok) return fail(res, created.status, created.code, created.message);
+
+  res.status(201).json({
+    order: created.order,
+    payment: created.payment,
+    checkout_url: `${origin}/pay/order/${created.order.id}`,
     mode: 'MODE_A_APPROVE_IN_BANK',
     sandbox: config.sandboxEnabled
   });

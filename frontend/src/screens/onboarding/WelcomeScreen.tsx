@@ -1,14 +1,17 @@
 import React, { useState } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
-import { API_ORIGIN, api } from '../../api/client';
+import { api } from '../../api/client';
 import { FEE_PCT } from '../../config/fee';
 import { hapticLight, hapticMedium } from '../../lib/haptics';
 import {
   ArrowRight,
+  BookOpen,
   Compass,
   ShoppingBag,
   Store
 } from 'lucide-react';
+import { ComplaintsBookModal } from '../../components/ComplaintsBookModal';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
 
 interface WelcomeScreenProps {
   /** A1 v2: "Soy comercio" (MERCHANT) o "Quiero comprar" (BUYER). */
@@ -25,6 +28,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onOpenIntro
 }) => {
   const [creatingRole, setCreatingRole] = useState<'MERCHANT' | 'BUYER' | null>(null);
+  const [complaintsOpen, setComplaintsOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null);
   const reduced = useReducedMotion();
 
   const handleChoose = async (role: 'MERCHANT' | 'BUYER') => {
@@ -48,8 +53,14 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col justify-between px-5 py-4 overflow-y-auto">
-      <div className="space-y-5 pt-1">
+    <div className="flex-1 min-h-0 flex flex-col justify-between px-4 sm:px-5 py-3.5 sm:py-4 overflow-y-auto">
+      <ComplaintsBookModal open={complaintsOpen} onClose={() => setComplaintsOpen(false)} />
+      <LegalDocumentModal
+        open={legalTab !== null}
+        initialTab={legalTab || 'privacy'}
+        onClose={() => setLegalTab(null)}
+      />
+      <div className="space-y-4 sm:space-y-5 pt-0.5">
         {/* Encabezado limpio DESIGN.md §6.2 */}
         <div className="flex items-center justify-between gap-2">
           <img
@@ -170,27 +181,43 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <span>Ya tengo cuenta · Iniciar sesión</span>
         </m.button>
 
-        <p className="text-xs leading-relaxed text-center text-[#4A5F7E] px-2 pt-1">
-          Al continuar, aceptas nuestros{' '}
-          <a
-            href={`${API_ORIGIN}/legal/terminos`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline font-medium text-[#1A3BB0]"
+        <div className="pt-1 space-y-1.5 text-center">
+          <p className="text-xs leading-relaxed text-[#4A5F7E] px-1">
+            Consulta nuestros{' '}
+            <button
+              type="button"
+              onClick={() => setLegalTab('terms')}
+              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+            >
+              Términos
+            </button>
+            ,{' '}
+            <button
+              type="button"
+              onClick={() => setLegalTab('privacy')}
+              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+            >
+              Privacidad
+            </button>{' '}
+            y{' '}
+            <button
+              type="button"
+              onClick={() => setLegalTab('cross_border')}
+              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+            >
+              Transferencia internacional
+            </button>
+            .
+          </p>
+          <button
+            type="button"
+            onClick={() => setComplaintsOpen(true)}
+            className="mx-auto px-3 py-1 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/75 text-[11.5px] font-semibold text-[#0B2545] inline-flex items-center gap-1.5 cursor-pointer"
           >
-            Términos
-          </a>{' '}
-          y{' '}
-          <a
-            href={`${API_ORIGIN}/legal/privacidad`}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="underline font-medium text-[#1A3BB0]"
-          >
-            Privacidad
-          </a>
-          .
-        </p>
+            <BookOpen size={13} className="text-[#1A3BB0]" />
+            <span>Libro de Reclamaciones Virtual</span>
+          </button>
+        </div>
       </div>
     </div>
   );

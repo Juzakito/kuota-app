@@ -123,12 +123,13 @@ describe('Migraciones', () => {
         '0057_v5_8_pricing_and_pos_points.sql',
         '0058_v5_8_kuota_cx_calling.sql',
         '0059_v5_8_cx_enterprise_livekit.sql',
-        '0060_v5_9_agentic_buyer_guardrails.sql'
+        '0060_v5_9_agentic_buyer_guardrails.sql',
+        '0061_v5_18_legal_consents_rnpdp.sql'
       ]
     );
     await migrate(db);
     const again = await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM public.schema_migrations');
-    assert.equal(again!.n, 60);
+    assert.equal(again!.n, 61);
   });
 
   test('las tablas de dinero viven en el esquema payments', async () => {

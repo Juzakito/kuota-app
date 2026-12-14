@@ -1,5 +1,68 @@
-// Registro modular de herramientas MCP v5.4 (25 herramientas: 14 descubrimiento semántico/compra + 11 administración de tienda, catálogo y conciliación bancaria).
+// Registro modular de herramientas MCP v5.18 (28 herramientas: 3 Flujo Unificado 2-pasos con Botón de Pago MCP Apps + 14 descubrimiento/checkout UCP + 11 administración de tienda y conciliación bancaria).
+export const KUOTA_CHECKOUT_MCP_APP_URI = 'ui://kuota/checkout-card.html';
+
+const CHECKOUT_UI_META = {
+  ui: { resourceUri: KUOTA_CHECKOUT_MCP_APP_URI },
+  'ui/resourceUri': KUOTA_CHECKOUT_MCP_APP_URI
+} as const;
+
 export const MCP_TOOLS = [
+  {
+    name: 'kuota_search_products',
+    description:
+      'Paso 1 (Flujo Unificado Kuota): Busca productos reales en stock en comercios verificados de Perú por lenguaje natural, presupuesto en soles y distrito. Muestra las opciones al usuario y espera su confirmación antes de llamar a kuota_confirm_order.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        query: { type: 'string', description: 'Qué desea comprar el usuario (ej. "café de especialidad", "casaca negra talla M", "zapatillas blancas").' },
+        max_price_soles: { type: 'number', description: 'Presupuesto máximo opcional en soles (PEN, IGV incluido).' },
+        district: { type: 'string', description: 'Distrito o zona opcional en Perú (ej. "Miraflores", "Gamarra", "Surco").' },
+        store_slug: { type: 'string', description: 'Slug opcional si el usuario pidió un comercio específico.' }
+      },
+      required: ['query']
+    }
+  },
+  {
+    name: 'kuota_confirm_order',
+    description:
+      'Paso 2 (Flujo Unificado Kuota): Llámalo ÚNICAMENTE cuando el usuario confirme su elección. Valida límites de gasto e idempotencia, reserva stock y renderiza la tarjeta interactiva y el BOTÓN DE PAGO 360 Pay (Yape/Plin/Banco) en cualquier LLM.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        store_slug: { type: 'string', description: 'Slug exacto del comercio devuelto por kuota_search_products.' },
+        product_id: { type: 'string', description: 'ID del producto confirmado (atajo directo para 1 producto).' },
+        qty: { type: 'integer', description: 'Cantidad confirmada (por defecto 1).' },
+        items: {
+          type: 'array',
+          description: 'Lista opcional cuando el usuario confirmó varios productos del mismo comercio.',
+          items: {
+            type: 'object',
+            properties: { product_id: { type: 'string' }, qty: { type: 'integer' }, variant: { type: 'string' } },
+            required: ['product_id', 'qty']
+          }
+        },
+        delivery_type: { type: 'string', enum: ['PICKUP', 'LOCAL', 'PROVINCE'], description: 'PICKUP (recojo) o LOCAL (delivery).' },
+        district: { type: 'string' },
+        delivery_address: { type: 'string' },
+        buyer_name: { type: 'string' },
+        buyer_phone: { type: 'string' },
+        idempotency_key: { type: 'string', description: 'Clave opcional de idempotencia anti-duplicados.' }
+      },
+      required: ['store_slug']
+    },
+    _meta: CHECKOUT_UI_META
+  },
+  {
+    name: 'kuota_order_status',
+    description:
+      'Paso 3 (Flujo Unificado Kuota): Verifica en tiempo real si el usuario ya pagó con el Botón de Pago 360 Pay y devuelve estado, boleta electrónica SUNAT y código/enlace de seguimiento.',
+    inputSchema: {
+      type: 'object',
+      properties: { order_id: { type: 'string', description: 'ID de la orden (ej. ord_...).' } },
+      required: ['order_id']
+    },
+    _meta: CHECKOUT_UI_META
+  },
   {
     name: 'search_merchants',
     description: 'Descubre comercios verificados en Perú dentro de la red Kuota filtrando por texto, categoría, distrito o zona.',
@@ -75,7 +138,8 @@ export const MCP_TOOLS = [
         idempotency_key: { type: 'string', description: 'Clave única de idempotencia para evitar generar órdenes 360 Pay duplicadas.' }
       },
       required: ['checkout_id']
-    }
+    },
+    _meta: CHECKOUT_UI_META
   },
   {
     name: 'cancel_checkout',
@@ -123,12 +187,14 @@ export const MCP_TOOLS = [
         idempotency_key: { type: 'string', description: 'Clave única de idempotencia anti-duplicados.' }
       },
       required: ['buyer_name']
-    }
+    },
+    _meta: CHECKOUT_UI_META
   },
   {
     name: 'order.payment',
     description: 'Obtiene el código de pago, QR, link y vencimiento de 360 Pay para mostrar al usuario.',
-    inputSchema: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] }
+    inputSchema: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] },
+    _meta: CHECKOUT_UI_META
   },
   {
     name: 'order.status',
@@ -330,6 +396,7 @@ export const MCP_TOOLS = [
 export const UCP_OPERATIONS = MCP_TOOLS.map((t) => t.name);
 
 export const MUTATING_MCP_TOOLS = new Set([
+  'kuota_confirm_order',
   'create_checkout',
   'complete_checkout',
   'order.create',

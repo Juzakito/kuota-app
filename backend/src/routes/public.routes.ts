@@ -1,7 +1,13 @@
 import { Router } from 'express';
 import { db } from '../db/database.js';
+import { config } from '../security/config.js';
 import { rateLimit } from '../security/guards.js';
+import { fail } from '../security/http.js';
+import { formatSoles } from '../security/time.js';
+import { buildPay360Instructions } from '../services/agenticCommerce.service.js';
 import { getMediaObject } from '../services/mediaStorage.service.js';
+import { KUOTA_LEGAL_VERSION } from './legal.routes.js';
+import { requestOrigin } from './store.routes.js';
 
 export const publicRouter = Router();
 
@@ -15,22 +21,135 @@ publicRouter.get('/stats', (req, res) => {
 });
 
 publicRouter.get('/legal/documents', (req, res) => {
-  const origin = `${req.protocol}://${req.get('host')}`;
+  const origin = requestOrigin(req);
   res.json({
+    version: KUOTA_LEGAL_VERSION,
     terms: {
-      version: '2026.1',
+      version: KUOTA_LEGAL_VERSION,
       title: 'Términos y Condiciones del Servicio Kuota Perú',
       url: `${origin}/legal/terminos`,
-      published_at: '2026-01-01T00:00:00Z'
+      published_at: '2026-12-14T00:00:00Z'
     },
     privacy: {
-      version: '2026.1',
-      title: 'Política de Privacidad y Tratamiento de Datos Personales (Ley 29733)',
+      version: KUOTA_LEGAL_VERSION,
+      title: 'Política de Privacidad y Tratamiento de Datos Personales (Ley N.° 29733)',
       url: `${origin}/legal/privacidad`,
-      published_at: '2026-01-01T00:00:00Z'
+      published_at: '2026-12-14T00:00:00Z'
+    },
+    cross_border: {
+      version: KUOTA_LEGAL_VERSION,
+      title: 'Declaración de Transferencia Internacional de Datos (Flujo Transfronterizo)',
+      url: `${origin}/legal/transferencias-internacionales`,
+      published_at: '2026-12-14T00:00:00Z'
+    },
+    rnpdp: {
+      version: KUOTA_LEGAL_VERSION,
+      title: 'Registro de Bancos de Datos Personales (RNPDP · ANPDP)',
+      url: `${origin}/legal/rnpdp`,
+      published_at: '2026-12-14T00:00:00Z'
+    },
+    complaints_book: {
+      title: 'Libro de Reclamaciones Virtual (Ley N.° 29571 · INDECOPI)',
+      url: `${origin}/libro-de-reclamaciones`
     }
   });
 });
+
+// Kuota v5.18 · Resumen público sanitizado de orden 360 Pay para Botón de Pago Universal (/pay/order/:orderId y MCP Apps)
+// Sin sesión ni exposición de PII del comprador (nunca expone teléfono, dirección ni buyer_id).
+publicRouter.get(
+  '/orders/:orderId/pay-info',
+  rateLimit({ name: 'public-order-pay-info', windowMs: 60_000, max: 120 }),
+  async (req, res) => {
+    const orderId = String(req.params.orderId || '').trim();
+    if (!/^ord_[A-Za-z0-9_-]{4,40}$/.test(orderId)) {
+      return fail(res, 404, 'ORDER_NOT_FOUND', 'Orden de pago no encontrada.');
+    }
+
+    const row = (await db
+      .prepare(
+        `SELECT o.id, o.store_slug, o.status, o.items_json, o.subtotal_cents, o.shipping_cents, o.total_cents,
+                o.delivery_type, o.boleta_number, o.delivery_code, o.expires_at AS order_expires_at, o.created_at,
+                ms.title AS store_name, ms.logo_url,
+                mp.business_name, mp.district, mp.zone, mp.ruc, mp.ruc_verified,
+                op.payment_code, op.qr_payload, op.status AS payment_status, op.provider, op.expires_at AS payment_expires_at, op.paid_at
+         FROM store_orders o
+         LEFT JOIN merchant_stores ms ON ms.merchant_id = o.merchant_id
+         LEFT JOIN merchant_profiles mp ON mp.id = o.merchant_id
+         LEFT JOIN order_payments op ON op.order_id = o.id
+         WHERE o.id = ?
+         LIMIT 1`
+      )
+      .get(orderId)) as Record<string, any> | undefined;
+
+    if (!row) {
+      return fail(res, 404, 'ORDER_NOT_FOUND', 'Orden de pago no encontrada.');
+    }
+
+    let parsedItems: Array<{ product_id?: string; name: string; price_cents: number; qty: number; variant?: string }> = [];
+    try {
+      const raw = JSON.parse(String(row.items_json || '[]'));
+      if (Array.isArray(raw)) {
+        parsedItems = raw.map((it: any) => ({
+          product_id: typeof it?.product_id === 'string' ? it.product_id : undefined,
+          name: String(it?.name || 'Producto'),
+          price_cents: Number(it?.price_cents || 0),
+          qty: Math.max(1, Number(it?.qty || 1)),
+          ...(it?.variant ? { variant: String(it.variant) } : {})
+        }));
+      }
+    } catch {
+      parsedItems = [];
+    }
+
+    const status = String(row.status || 'PENDING_PAYMENT');
+    const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(status);
+    const rucStr = row.ruc ? String(row.ruc) : '';
+    const rucMasked = rucStr.length === 11 ? `${rucStr.slice(0, 4)}••••${rucStr.slice(-3)}` : null;
+    const storeName = String(row.store_name || row.business_name || row.store_slug || 'Comercio Kuota');
+    const origin = requestOrigin(req);
+    const expiresAt = String(row.payment_expires_at || row.order_expires_at || '');
+    const totalCents = Number(row.total_cents || 0);
+
+    res.json({
+      order_id: String(row.id),
+      status,
+      is_paid: isPaid,
+      sandbox: config.sandboxEnabled,
+      currency: 'PEN',
+      store: {
+        slug: String(row.store_slug || ''),
+        name: storeName,
+        verified: Boolean(row.ruc_verified),
+        ruc_masked: rucMasked,
+        city: [row.zone, row.district].filter(Boolean).join(', ') || 'Lima, Perú',
+        avatar_url: typeof row.logo_url === 'string' && row.logo_url.startsWith('/api/v1/public/') ? row.logo_url : null,
+        tracking_url: row.store_slug ? `${origin}/t/${row.store_slug}?order=${row.id}` : null
+      },
+      items: parsedItems,
+      subtotal_cents: Number(row.subtotal_cents || totalCents),
+      shipping_cents: Number(row.shipping_cents || 0),
+      total_cents: totalCents,
+      total_formatted: formatSoles(totalCents),
+      delivery_type: String(row.delivery_type || 'LOCAL'),
+      boleta_number: row.boleta_number ? String(row.boleta_number) : null,
+      delivery_code: isPaid && row.delivery_code ? String(row.delivery_code) : null,
+      checkout_url: `${origin}/pay/order/${row.id}`,
+      payment: row.payment_code
+        ? {
+            provider: String(row.provider || '360PAY'),
+            payment_code: String(row.payment_code),
+            qr_payload: String(row.qr_payload || row.payment_code),
+            status: String(row.payment_status || (isPaid ? 'PAID' : 'PENDING')),
+            expires_at: expiresAt,
+            paid_at: row.paid_at ? String(row.paid_at) : null,
+            instructions: buildPay360Instructions(String(row.payment_code), totalCents, expiresAt, storeName)
+          }
+        : null,
+      created_at: String(row.created_at || '')
+    });
+  }
+);
 
 publicRouter.get(['/catalogs/business-categories', '/business-categories'], (req, res) => {
   res.json([

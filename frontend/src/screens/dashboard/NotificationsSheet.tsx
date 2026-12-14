@@ -1,5 +1,6 @@
 // P11 · Centro de notificaciones real (Kuota v5.15 · encuadre limpio con cabecera fija y cero botones simulados).
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor } from '@capacitor/core';
 import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { v2Api } from '../../api/v2';
@@ -36,9 +37,13 @@ const formatWhen = (iso: string) => {
   }
 };
 
-export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ isOpen, onClose, onSeen }) => (
-  <AnimatePresence>{isOpen && <InboxSheetContent onClose={onClose} onSeen={onSeen} />}</AnimatePresence>
-);
+export const NotificationsSheet: React.FC<NotificationsSheetProps> = ({ isOpen, onClose, onSeen }) => {
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <AnimatePresence>{isOpen && <InboxSheetContent onClose={onClose} onSeen={onSeen} />}</AnimatePresence>,
+    document.body
+  );
+};
 
 const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> = ({ onClose, onSeen }) => {
   const reduceMotion = useReducedMotion();
@@ -104,7 +109,7 @@ const InboxSheetContent: React.FC<{ onClose: () => void; onSeen?: () => void }> 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col justify-end items-center">
+    <div className="kuota-lg-scope fixed inset-0 z-[78] flex flex-col justify-end items-center">
       <m.div
         aria-hidden="true"
         initial={{ opacity: 0 }}

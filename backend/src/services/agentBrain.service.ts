@@ -126,6 +126,30 @@ export interface AgentBrainDecision {
   buttons: WhatsAppReplyButton[];
 }
 
+export const WHATSAPP_AI_DISCLOSURE_RE =
+  /\b(inteligencia artificial|asistente de ia|agente de ia|soy una ia)\b/i;
+
+/**
+ * Garantiza por cumplimiento normativo (Ley N.° 31814 / Transparencia IA)
+ * que Rocki / el Agente de WhatsApp SIEMPRE informe explícitamente en el primer mensaje
+ * de cada conversación que el usuario está hablando con una Inteligencia Artificial (IA).
+ */
+export function ensureWhatsAppFirstMessageAiDisclosure(
+  reply: string,
+  isFirstAgentTurn: boolean,
+  agentName?: string | null,
+  storeName?: string | null
+): string {
+  const trimmed = reply.trim();
+  if (!isFirstAgentTurn || !trimmed) return trimmed;
+  if (WHATSAPP_AI_DISCLOSURE_RE.test(trimmed)) return trimmed;
+  const rawName = (agentName || '').trim();
+  const displayName = !rawName || /^(el\s+)?asistente$/i.test(rawName) ? 'Rocki' : rawName;
+  const shop = (storeName || '').trim();
+  const notice = `🤖 Soy *${displayName}*, una *Inteligencia Artificial (IA)*${shop ? ` que asiste a *${shop}*` : ' de Kuota'}.`;
+  return `${notice}\n${trimmed}`;
+}
+
 const DEFAULT_HOURS: BusinessHoursConfig = {
   tz: 'America/Lima',
   days: [1, 2, 3, 4, 5, 6],
@@ -747,8 +771,12 @@ function buildSystemPrompt(input: AgentBrainInput): string {
       ].join('\n')
     : '';
 
+  const isFirstAgentTurn = !input.history.some((h) => h.sender === 'AGENT');
   return [
-    `Eres ${cfg.agent_name || 'Asistente'}, asesor comercial experto de "${persona.storeName}" en Perú, atendiendo por WhatsApp.`,
+    `Eres ${cfg.agent_name || 'Rocki'}, asistente comercial de Inteligencia Artificial (IA) de "${persona.storeName}" en Perú, atendiendo por WhatsApp.`,
+    isFirstAgentTurn
+      ? `REGLA OBLIGATORIA DE PRIMER MENSAJE (Ley N.° 31814): Este es tu PRIMER mensaje al cliente; avisa explícitamente al inicio que eres ${cfg.agent_name || 'Rocki'}, una Inteligencia Artificial (IA) de "${persona.storeName}".`
+      : '',
     `PERFIL AUTOMÁTICO DEL COMERCIO:`,
     `- Rubro: ${persona.industryLabel}. ${persona.expertiseHint}`,
     persona.tagline ? `- Propuesta de valor: ${persona.tagline}` : '',

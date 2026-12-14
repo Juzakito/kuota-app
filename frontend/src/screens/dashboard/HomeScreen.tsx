@@ -414,22 +414,22 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           <AnimatedAmount cents={data.today_sales.total_cents} />
         </div>
 
-        <div className="relative z-10 grid grid-cols-3 gap-2 pt-0.5">
-          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2.5 py-2.5 min-w-0">
-            <p className="text-[11.5px] text-[#AFC5F6] font-normal truncate">Yape / Plin</p>
-            <p className="font-display font-semibold text-[13px] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
+        <div className="relative z-10 grid grid-cols-3 gap-1.5 sm:gap-2 pt-0.5">
+          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2 sm:px-2.5 py-2 sm:py-2.5 min-w-0">
+            <p className="text-[11px] sm:text-[11.5px] text-[#AFC5F6] font-normal truncate">Yape / Plin</p>
+            <p className="font-display font-semibold text-[clamp(11.5px,3.3vw,13px)] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
               {soles(data.today_sales.by_channel.yape_plin_cents)}
             </p>
           </div>
-          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2.5 py-2.5 min-w-0">
-            <p className="text-[11.5px] text-[#AFC5F6] font-normal truncate">KuotaPay</p>
-            <p className="font-display font-semibold text-[13px] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
+          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2 sm:px-2.5 py-2 sm:py-2.5 min-w-0">
+            <p className="text-[11px] sm:text-[11.5px] text-[#AFC5F6] font-normal truncate">KuotaPay</p>
+            <p className="font-display font-semibold text-[clamp(11.5px,3.3vw,13px)] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
               {soles(data.today_sales.by_channel.pos_cents)}
             </p>
           </div>
-          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2.5 py-2.5 min-w-0">
-            <p className="text-[11.5px] text-[#AFC5F6] font-normal truncate">Agente</p>
-            <p className="font-display font-semibold text-[13px] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
+          <div className="rounded-[16px] bg-[#FFFEFF]/12 px-2 sm:px-2.5 py-2 sm:py-2.5 min-w-0">
+            <p className="text-[11px] sm:text-[11.5px] text-[#AFC5F6] font-normal truncate">Agente</p>
+            <p className="font-display font-semibold text-[clamp(11.5px,3.3vw,13px)] text-[#FFFEFF] mt-0.5 tabular-nums truncate">
               {soles(data.today_sales.by_channel.agent_cents)}
             </p>
           </div>
@@ -482,7 +482,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
               hapticLight();
               item.onClick();
             }}
-            className="px-1.5 py-2.5 rounded-[20px] kuota-card flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition relative"
+            className="px-1 sm:px-1.5 py-2.5 rounded-[20px] kuota-card flex flex-col items-center gap-1.5 text-center cursor-pointer active:scale-95 transition relative"
           >
             {item.locked && (
               <span
@@ -506,7 +506,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 className="w-10 h-10 rounded-full object-contain"
               />
             </div>
-            <span className="font-display text-[11px] font-semibold tracking-normal text-[#0B2545] leading-tight truncate w-full">
+            <span className="font-display text-[clamp(9.8px,2.9vw,11.5px)] font-semibold tracking-tight text-[#0B2545] leading-tight truncate w-full">
               {item.label}
             </span>
           </button>

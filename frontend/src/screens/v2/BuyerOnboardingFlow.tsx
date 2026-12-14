@@ -2,6 +2,7 @@
 import React, { useState } from 'react';
 import { v2Api } from '../../api/v2';
 import { YapePinPad } from '../../components/YapePinPad';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
 import {
   AlertCircle,
   ArrowLeft,
@@ -99,6 +100,9 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [legalAccepted, setLegalAccepted] = useState(false);
+  const [marketingOptIn, setMarketingOptIn] = useState(false);
+  const [legalModalTab, setLegalModalTab] = useState<LegalDocTab | null>(null);
 
   const toggleCategory = (cat: string) => {
     setCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]));
@@ -110,9 +114,22 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
       setError('Ingresa un celular peruano de 9 dígitos (empieza con 9).');
       return;
     }
+    if (!legalAccepted) {
+      setError('Acepta los Términos, la Política de Privacidad y el Flujo Internacional de Datos para continuar.');
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
+      void v2Api
+        .recordLegalConsent({
+          actor_type: 'BUYER',
+          phone: digits,
+          cross_border_accepted: true,
+          marketing_opt_in: marketingOptIn,
+          source: 'BUYER_ONBOARDING'
+        })
+        .catch(() => {});
       const res = await v2Api.sendOtp(digits, 'BUYER_REGISTER', 'WHATSAPP');
       setOtpId(res.otp_id);
       setDevOtpHint(res.dev_code ?? null);
@@ -159,6 +176,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
         email: email.trim() || undefined,
         pin: confirmedPinStr,
         whatsapp_authorized: whatsappAuthorized,
+        marketing_opt_in: marketingOptIn,
         preferences: {
           categories,
           brands_or_tastes: brands.trim(),
@@ -330,6 +348,79 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 <p className="text-[10px] text-[#4a5f7e]">
                   Si ya tienes cuenta de comercio con este número, podrás usar ambas desde la misma app.
                 </p>
+              </div>
+
+              <div className="p-3 rounded-2xl bg-[#FFFEFF] border border-[#AFC5F6]/70 space-y-2">
+                <label className="flex items-start gap-2.5 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={legalAccepted}
+                    onChange={(e) => {
+                      setLegalAccepted(e.target.checked);
+                      if (e.target.checked) setError(null);
+                    }}
+                    className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                  />
+                  <span className="text-[11px] text-[#0B2545] leading-snug">
+                    Acepto los{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('terms');
+                      }}
+                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                    >
+                      Términos y Condiciones
+                    </button>
+                    , la{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('privacy');
+                      }}
+                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                    >
+                      Política de Privacidad
+                    </button>{' '}
+                    y el{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('cross_border');
+                      }}
+                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
+                    >
+                      Flujo Internacional de Datos
+                    </button>{' '}
+                    (Ley N.° 29733 ·{' '}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        setLegalModalTab('rnpdp');
+                      }}
+                      className="font-semibold text-[#1A3BB0] underline cursor-pointer"
+                    >
+                      RNPDP
+                    </button>
+                    ). *
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-2.5 pt-2 border-t border-[#E6EDFD] cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={marketingOptIn}
+                    onChange={(e) => setMarketingOptIn(e.target.checked)}
+                    className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                  />
+                  <span className="text-[11px] text-[#4A5F7E] leading-snug">
+                    Deseo recibir novedades y ofertas de comercios Kuota (opcional).
+                  </span>
+                </label>
               </div>
             </div>
 
@@ -805,6 +896,11 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
           </div>
         )}
       </div>
+      <LegalDocumentModal
+        open={legalModalTab !== null}
+        initialTab={legalModalTab ?? 'privacy'}
+        onClose={() => setLegalModalTab(null)}
+      />
     </div>
   );
 };

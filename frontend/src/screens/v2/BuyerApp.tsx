@@ -1,7 +1,6 @@
 // App del Comprador · B1–B7 & B9 (Inicio, Chat, Propuestas, 360 Pay Modo A, Pedidos, Presupuesto con PIN, Auto 3c)
 // + B8 Mis preferencias y lo que el agente aprendió (Ley 29733) + U8 Mi cuenta y seguridad.
 import React, { useEffect, useState } from 'react';
-import { API_ORIGIN } from '../../api/client';
 import { v2Api, type BuyerProfile } from '../../api/v2';
 import { v3Api, type BuyerBudgetSummary } from '../../api/v3';
 import { supportDisplay, whatsappLink } from '../../config/support';
@@ -11,9 +10,14 @@ import { Avatar } from '../../components/Avatar';
 import { PhotoSourceSheet } from '../../components/PhotoSourceSheet';
 import { BuyerAgenticHome } from '../v3/BuyerAgenticHome';
 import { BuyerNetworkView } from '../v3/BuyerNetworkView';
+import { ComplaintsBookModal } from '../../components/ComplaintsBookModal';
+import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
+import type { StoreOrder } from '../../api/v3';
 import {
+  BookOpen,
   Brain,
   Camera,
+  ChevronRight,
   Compass,
   ExternalLink,
   KeyRound,
@@ -68,6 +72,10 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   const [retryTick, setRetryTick] = useState(0);
   const [saving, setSaving] = useState(false);
   const [agentShortcut, setAgentShortcut] = useState<{ storeSlug: string; storeName: string; prompt?: string } | null>(null);
+  const [directPayOrder, setDirectPayOrder] = useState<StoreOrder | null>(null);
+  const [openLimitsShortcut, setOpenLimitsShortcut] = useState(false);
+  const [complaintsOpen, setComplaintsOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalDocTab | null>(null);
 
   // B8 / U7 editable state + lo que el agente aprendió (borrable Ley 29733)
   const [categories, setCategories] = useState<string[]>([]);
@@ -237,6 +245,10 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         onOpenNetwork={() => onTabChange('buyer_network')}
         agentShortcut={agentShortcut}
         onConsumeAgentShortcut={() => setAgentShortcut(null)}
+        directPayOrder={directPayOrder}
+        onConsumeDirectPayOrder={() => setDirectPayOrder(null)}
+        openLimitsShortcut={openLimitsShortcut}
+        onConsumeLimitsShortcut={() => setOpenLimitsShortcut(false)}
       />
     );
   }
@@ -249,6 +261,14 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           setAgentShortcut({ storeSlug, storeName, prompt });
           onTabChange('buyer_home');
         }}
+        onDirectOrderCreated={(ord) => {
+          setDirectPayOrder(ord);
+          onTabChange('buyer_home');
+        }}
+        onLimitsRequired={() => {
+          setOpenLimitsShortcut(true);
+          onTabChange('buyer_home');
+        }}
       />
     );
   }
@@ -256,14 +276,14 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   // ── B8 · Mis preferencias + Lo que el agente aprendió (editable y borrable · Ley 29733) ──
   if (activeTab === 'buyer_prefs') {
     return (
-      <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
+      <div className="flex-1 p-4 space-y-4 bg-[#E6EDFD] overflow-y-auto pb-8">
         <div>
-          <h1 className="text-lg font-black text-[#0b2545]">Mis preferencias</h1>
-          <p className="text-xs text-[#4a5f7e]">Controlas lo que tu agente sabe y recuerda.</p>
+          <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em]">Mis preferencias</h1>
+          <p className="text-xs text-[#4A5F7E]">Controlas lo que tu agente sabe y recuerda.</p>
         </div>
 
-        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-          <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Categorías de interés</h2>
+        <section className="p-4 rounded-[24px] kuota-card space-y-3">
+          <h2 className="font-display text-xs font-semibold text-[#4A5F7E]">Categorías de interés</h2>
           <div className="flex flex-wrap gap-2">
             {CATEGORIES.map((cat) => {
               const active = categories.includes(cat);
@@ -274,10 +294,10 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                   onClick={() =>
                     setCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]))
                   }
-                  className={`px-3 py-1.5 rounded-2xl text-xs font-bold border transition cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold border transition cursor-pointer ${
                     active
-                      ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]'
-                      : 'bg-[#f9f9ff] text-[#151c27] border-[#d3dcf2]'
+                      ? 'bg-[#1A3BB0] text-[#FFFEFF] border-[#1A3BB0]'
+                      : 'bg-[#E6EDFD]/70 text-[#0B2545] border-[#AFC5F6]/70'
                   }`}
                 >
                   {cat}
@@ -287,39 +307,39 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           </div>
         </section>
 
-        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+        <section className="p-4 rounded-[24px] kuota-card space-y-3">
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-[#0b2545]">Marcas, gustos o tallas</span>
+            <span className="font-display text-xs font-semibold text-[#0B2545]">Marcas, gustos o tallas</span>
             <textarea
               rows={3}
               value={brands}
               onChange={(e) => setBrands(e.target.value)}
               placeholder="Ej. Ropa algodón pima, café orgánico, entregas en Miraflores…"
-              className="w-full p-3 rounded-2xl bg-[#f9f9ff] border border-[#d3dcf2] text-xs outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
+              className="w-full p-3 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs outline-none focus:border-[#1A3BB0]"
             />
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-bold text-[#0b2545]">Restricciones o notas</span>
+            <span className="font-display text-xs font-semibold text-[#0B2545]">Restricciones o notas</span>
             <input
               type="text"
               value={restrictions}
               onChange={(e) => setRestrictions(e.target.value)}
               placeholder="Ej. Sin azúcar, alergias, horario preferido"
-              className="w-full h-11 px-3.5 rounded-2xl bg-[#f9f9ff] border border-[#d3dcf2] text-xs outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
+              className="w-full h-11 px-3.5 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs outline-none focus:border-[#1A3BB0]"
             />
           </label>
           <div className="space-y-1.5">
-            <span className="text-xs font-bold text-[#0b2545] block">Frecuencia de compra</span>
+            <span className="font-display text-xs font-semibold text-[#0B2545] block">Frecuencia de compra</span>
             <div className="grid grid-cols-2 gap-2">
               {FREQUENCIES.map((f) => (
                 <button
                   key={f.id}
                   type="button"
                   onClick={() => setFrequency(f.id)}
-                  className={`p-2.5 rounded-xl border text-xs font-bold cursor-pointer ${
+                  className={`p-2.5 rounded-full border text-xs font-semibold cursor-pointer ${
                     frequency === f.id
-                      ? 'bg-[#eff3ff] border-[#1a3bb0] text-[#00248b]'
-                      : 'bg-white border-[#e1e8f8] text-[#4a5f7e]'
+                      ? 'bg-[#1A3BB0] border-[#1A3BB0] text-[#FFFEFF]'
+                      : 'bg-[#FFFEFF] border-[#AFC5F6]/70 text-[#4A5F7E]'
                   }`}
                 >
                   {f.label}
@@ -333,7 +353,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           type="button"
           disabled={saving}
           onClick={() => void savePrefs()}
-          className="w-full h-12 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-bold text-sm shadow-md cursor-pointer disabled:opacity-60"
+          className="w-full h-12 rounded-full lg-btn-primary text-[#FFFEFF] font-display font-semibold text-sm cursor-pointer disabled:opacity-60"
         >
           {saving ? 'Guardando…' : 'Guardar cambios'}
         </button>
@@ -398,7 +418,22 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
 
   // ── U8 · Mi cuenta del Comprador ─────────────────────────────────────────────
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
+    <div className="flex-1 p-4 space-y-4 bg-[#E6EDFD] overflow-y-auto pb-8">
+      <ComplaintsBookModal
+        open={complaintsOpen}
+        onClose={() => setComplaintsOpen(false)}
+        prefill={{
+          fullName: profile?.full_name || fullName,
+          phone: profile?.phone,
+          email: profile?.email || email,
+          defaultService: 'Comercio Agéntico (compras IA, MCP y 360 Pay)'
+        }}
+      />
+      <LegalDocumentModal
+        open={legalTab !== null}
+        initialTab={legalTab || 'privacy'}
+        onClose={() => setLegalTab(null)}
+      />
       {photoSheet && (
         <PhotoSourceSheet
           hasPhoto={!!profile?.avatar_url}
@@ -626,13 +661,13 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         )}
       </section>
 
-      <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2">
-        <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Soporte y legal</h2>
+      <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
+        <h2 className="font-display text-xs font-semibold text-[#4A5F7E]">Soporte y legal</h2>
         {onOpenTour && (
           <button
             type="button"
             onClick={onOpenTour}
-            className="w-full flex items-center justify-between p-3 rounded-2xl lg-pill text-[#1a3bb0] text-xs font-black cursor-pointer"
+            className="w-full flex items-center justify-between p-3 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-xs font-semibold cursor-pointer"
           >
             <span className="flex items-center gap-2">
               <Compass size={15} /> Ver guía interactiva de compras
@@ -644,35 +679,45 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           href={whatsappLink('Hola Kuota, tengo una consulta sobre mi cuenta de comprador.')}
           target="_blank"
           rel="noopener noreferrer"
-          className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#00248b] text-white text-xs font-bold"
+          className="w-full h-12 px-4 flex items-center justify-between rounded-full lg-btn-primary text-[#FFFEFF] text-xs font-semibold"
         >
           <span className="flex items-center gap-2">
             <Send size={15} /> Soporte WhatsApp ({supportDisplay()})
           </span>
           <ExternalLink size={14} />
         </a>
-        <a
-          href={`${API_ORIGIN}/legal/privacidad`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] text-xs font-medium text-[#151c27]"
-        >
-          <span className="flex items-center gap-2">
-            <Shield size={15} className="text-[#4a5f7e]" /> Privacidad y Ley 29733
-          </span>
-          <ExternalLink size={14} className="text-[#4a5f7e]" />
-        </a>
-        <a
-          href={`${API_ORIGIN}/legal/terminos`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="w-full flex items-center justify-between p-2.5 rounded-xl hover:bg-[#eff3ff] text-xs font-medium text-[#151c27]"
-        >
-          <span className="flex items-center gap-2">
-            <Shield size={15} className="text-[#4a5f7e]" /> Términos y condiciones
-          </span>
-          <ExternalLink size={14} className="text-[#4a5f7e]" />
-        </a>
+        <div className="divide-y divide-[#AFC5F6]/35 pt-1">
+          <button
+            type="button"
+            onClick={() => setLegalTab('privacy')}
+            className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Shield size={15} className="text-[#4A5F7E]" /> Privacidad, RNPDP y flujo internacional
+            </span>
+            <ChevronRight size={14} className="text-[#4A5F7E]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setLegalTab('terms')}
+            className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-medium text-[#0B2545] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <Shield size={15} className="text-[#4A5F7E]" /> Términos y condiciones
+            </span>
+            <ChevronRight size={14} className="text-[#4A5F7E]" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setComplaintsOpen(true)}
+            className="w-full flex items-center justify-between py-2.5 px-1 text-xs font-semibold text-[#1A3BB0] cursor-pointer"
+          >
+            <span className="flex items-center gap-2">
+              <BookOpen size={15} className="text-[#1A3BB0]" /> Libro de Reclamaciones Virtual
+            </span>
+            <ChevronRight size={14} className="text-[#1A3BB0]" />
+          </button>
+        </div>
       </section>
 
       <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">

@@ -27,6 +27,7 @@ import { storePageRouter } from './routes/storePage.routes.js';
 import { studioPageRouter } from './routes/studioPage.routes.js';
 import { agenticLandingRouter, agenticLeadsPublicRouter } from './routes/agenticLandingPage.routes.js';
 import { mcpRouter, mcpStoreRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
+import { MCP_TOOLS } from './routes/agent/mcpTools.js';
 import { mcpOAuthRouter, mcpOAuthWellKnownRouter } from './routes/mcpOAuth.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
 import { assertProductionEnv, config, isAllowedOrigin } from './security/config.js';
@@ -227,7 +228,7 @@ export async function createApp() {
         mcp: {
           protocol: '2025-06-18',
           transport: 'streamable-http',
-          tools: 25,
+          tools: MCP_TOOLS.length,
           oauth21: true,
           semantic_search: 'hybrid_vector_fts',
           realtime_reconciliation: true,

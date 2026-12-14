@@ -7,6 +7,7 @@ import { formatSoles, nowIso } from '../security/time.js';
 import { markWhatsAppAsRead } from '../integrations/messaging.js';
 import { createAgenticOrder, getEnrichedStoreCatalog, transitionAgenticOrder } from '../services/agenticCommerce.service.js';
 import {
+  ensureWhatsAppFirstMessageAiDisclosure,
   evaluateBusinessHours,
   evaluateContactPolicy,
   generateAgentDecision,
@@ -251,6 +252,15 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     )
     .run('amsg_' + uuidv4().substring(0, 10), conv.id, msg.text || '[Captura de pantalla enviada]', msg.wamid ?? null, inboundProvider, ts);
 
+  // Cumplimiento Ley N.° 31814 · Detectar si es el primer mensaje de IA en la conversación para avisar siempre que habla con una IA
+  const priorAgentRow = await db
+    .prepare("SELECT 1 AS ok FROM agent_messages WHERE conversation_id = ? AND sender = 'AGENT' LIMIT 1")
+    .get(conv.id);
+  const isFirstAgentTurn = !priorAgentRow;
+  const shopDisplayName = liveStore?.title || merchant.business_name || null;
+  const withFirstTurnAiNotice = (rawReply: string) =>
+    ensureWhatsAppFirstMessageAiDisclosure(rawReply, isFirstAgentTurn, cfg.agent_name, shopDisplayName);
+
   // Kuota v5.5 · OCR Multimodal (Visión IA + SHA-256 anti-fraude) para capturas de pantalla de vouchers por WhatsApp
   if (msg.media?.kind === 'image') {
     const vision = await analyzeVoucherScreenshot({
@@ -283,11 +293,13 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
 
       const amtLabel = formatSoles(vision.amountCents);
       const refTag = rec.voucher.operation_ref ? ` (Ref: ${rec.voucher.operation_ref})` : '';
-      const vReply = rec.duplicate_fraud_alert
-        ? `Alerta: esta captura de pago por ${amtLabel}${refTag} ya fue registrada anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
-        : rec.voucher.status === 'AUTO_MATCHED'
-          ? `Captura verificada automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
-          : `Recibimos tu captura de pago por ${amtLabel}${refTag}. En cuanto figure el abono en ${vision.bankName} se validará automáticamente.`;
+      const vReply = withFirstTurnAiNotice(
+        rec.duplicate_fraud_alert
+          ? `Alerta: esta captura de pago por ${amtLabel}${refTag} ya fue registrada anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
+          : rec.voucher.status === 'AUTO_MATCHED'
+            ? `Captura verificada automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
+            : `Recibimos tu captura de pago por ${amtLabel}${refTag}. En cuanto figure el abono en ${vision.bankName} se validará automáticamente.`
+      );
 
       const outMsgId = 'amsg_' + uuidv4().substring(0, 10);
       const sent = await sendMerchantWhatsAppText(cfg, customerE164, vReply);
@@ -314,7 +326,9 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
 
     // Imagen recibida sin monto legible: pedir confirmación breve sin dejar al cliente sin respuesta
     if (!msg.text.trim()) {
-      const askReply = 'Recibimos tu imagen. Si es una captura de Yape, Plin o transferencia, indícanos el monto y el código de seguridad o nro. de operación para validarlo al instante.';
+      const askReply = withFirstTurnAiNotice(
+        'Recibimos tu imagen. Si es una captura de Yape, Plin o transferencia, indícanos el monto y el código de seguridad o nro. de operación para validarlo al instante.'
+      );
       const sent = await sendMerchantWhatsAppText(cfg, customerE164, askReply);
       await db
         .prepare(
@@ -352,11 +366,13 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     });
     const amtLabel = formatSoles(parsedVoucher.amountCents);
     const refTag = rec.voucher.operation_ref ? ` (Ref: ${rec.voucher.operation_ref})` : '';
-    const vReply = rec.duplicate_fraud_alert
-      ? `Este comprobante por ${amtLabel}${refTag} ya fue registrado anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
-      : rec.voucher.status === 'AUTO_MATCHED'
-        ? `Pago verificado automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
-        : `Recibimos tu comprobante de ${amtLabel}${refTag}. En cuanto figure el abono en ${parsedVoucher.bankName} se validará automáticamente.`;
+    const vReply = withFirstTurnAiNotice(
+      rec.duplicate_fraud_alert
+        ? `Este comprobante por ${amtLabel}${refTag} ya fue registrado anteriormente. El comercio verificará tu pago manualmente antes de despachar.`
+        : rec.voucher.status === 'AUTO_MATCHED'
+          ? `Pago verificado automáticamente por ${amtLabel}${refTag}.${rec.reconciled_order_id ? ` Tu pedido ${rec.reconciled_order_id} quedó confirmado.` : ' Gracias por tu compra.'}`
+          : `Recibimos tu comprobante de ${amtLabel}${refTag}. En cuanto figure el abono en ${parsedVoucher.bankName} se validará automáticamente.`
+    );
 
     const outMsgId = 'amsg_' + uuidv4().substring(0, 10);
     const sent = await sendMerchantWhatsAppText(cfg, customerE164, vReply);
@@ -416,7 +432,9 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
       if (Date.now() - lastAwayMs < twoHoursMs) {
         return { conversation_id: conv.id, status: 'AFTER_HOURS_AWAY_COOLDOWN' };
       }
-      const awayText = `${hoursEval.awayMessage}${storeUrl ? `\n\n🛍️ Compra 24/7 en nuestra tienda online: ${storeUrl}` : ''}`;
+      const awayText = withFirstTurnAiNotice(
+        `${hoursEval.awayMessage}${storeUrl ? `\n\n🛍️ Compra 24/7 en nuestra tienda online: ${storeUrl}` : ''}`
+      );
       const delivery = await sendMerchantWhatsAppText(cfg, customerE164, awayText);
       const deliveryStatus = delivery.provider === 'SANDBOX' ? 'SANDBOX' : delivery.delivered ? 'SENT' : 'FAILED';
       await db
@@ -547,9 +565,10 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
   // Derivación a asesor humano
   if (decision.intent === 'HANDOFF' || resolvedButtonReplyId === 'HUMAN') {
     await db.prepare("UPDATE agent_conversations SET taken_by_owner = TRUE, status = 'NEEDS_HELP' WHERE id = ?").run(conv.id);
-    const handoff =
+    const handoff = withFirstTurnAiNotice(
       decision.reply ||
-      `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`;
+        `Perfecto ${msg.customerName}, acabo de avisar a ${merchant.business_name || 'nuestro equipo'} para que te responda directamente aquí en WhatsApp.`
+    );
     const delivery = await sendMerchantWhatsAppText(cfg, customerE164, handoff);
     await db
       .prepare(
@@ -703,6 +722,8 @@ export async function processIncomingWhatsAppMessage(msg: IncomingWhatsAppMessag
     replyText = `${greet} Soy ${cfg.agent_name || 'el asistente'} de ${merchant.business_name || 'nuestro negocio'}.${storeUrl ? ` Visita nuestra tienda: ${storeUrl}` : ''} Cuéntame qué producto buscas y te ayudo al instante.`;
     buttons = [{ id: 'HUMAN', title: 'Hablar con asesor' }];
   }
+
+  replyText = withFirstTurnAiNotice(replyText);
 
   const delivery =
     buttons.length > 0
