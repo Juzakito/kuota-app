@@ -42,6 +42,9 @@ const {
   sanitizeBox2D,
   validateGs1Gtin
 } = await import('../src/services/aiProductScanner.service.js');
+const { buildGeminiModelCascade, normalizeActiveGeminiModel } = await import(
+  '../src/integrations/geminiPool.js'
+);
 const { detectAudioMimeType } = await import('../src/services/buyerAiAgent.service.js');
 
 let base = '';
@@ -4782,5 +4785,13 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(graphScan.body.scan?.evidence?.dual_scale_used, true);
     assert.ok(Array.isArray(graphScan.body.scan?.candidates) && graphScan.body.scan.candidates.length >= 1);
     assert.equal(graphScan.body.scan?.duplicate_match?.name, 'Leche Evaporada Gloria Azul 390 g');
+
+    // 4. Remapeo automático de modelos retirados (gemini-2.0-flash / gemini-2.5-flash -> gemini-3.5-flash-lite)
+    assert.equal(normalizeActiveGeminiModel('gemini-2.5-flash'), 'gemini-3.5-flash-lite');
+    assert.equal(normalizeActiveGeminiModel('gemini-2.0-flash'), 'gemini-3.5-flash-lite');
+    assert.equal(normalizeActiveGeminiModel('models/gemini-2.5-flash-lite'), 'gemini-3.5-flash-lite');
+    const cascade = buildGeminiModelCascade('gemini-2.5-flash');
+    assert.equal(cascade[0], 'gemini-3.5-flash-lite');
+    assert.ok(cascade.includes('gemini-3.1-flash-lite'));
   });
 });

@@ -2,6 +2,12 @@
 // Extrae monto, canal (Yape/Plin/BCP/BBVA/Interbank/Scotiabank), nro. de operación, cód. de seguridad (3 dígitos) y pagador
 // desde screenshots reales, calcula SHA-256 binario anti-fraude y guarda miniatura segura en store_product_media.
 import { decryptSecret, sha256Hex } from '../security/crypto.js';
+import {
+  callGeminiWithPool,
+  isLikelyGeminiApiKey,
+  normalizeActiveGeminiModel,
+  resolveGeminiKeyPool
+} from '../integrations/geminiPool.js';
 import { saveValidatedProductMedia } from '../routes/agent/merchantTools.js';
 import { parseWhatsAppVoucherText, type PaymentChannel } from './reconciliation.service.js';
 
@@ -49,14 +55,15 @@ function detectMimeFromMagic(buf: Buffer): 'image/jpeg' | 'image/png' | 'image/w
 function resolveVisionProvider(cfg?: Record<string, any>): { provider: 'GEMINI' | 'OPENAI' | 'NONE'; apiKey: string | null; model: string; baseUrl?: string } {
   const pref = String(cfg?.ai_provider || 'AUTO').toUpperCase();
   const customKey = cfg?.ai_api_key_enc ? decryptSecret(String(cfg.ai_api_key_enc)) : null;
-  const geminiKey = (pref === 'GEMINI' && customKey) || (customKey?.startsWith('AIza') ? customKey : null) || (process.env.GEMINI_API_KEY || '').trim() || null;
+  const geminiKeys = resolveGeminiKeyPool(pref === 'GEMINI' || isLikelyGeminiApiKey(customKey) ? customKey : null);
+  const geminiKey = geminiKeys[0] || null;
   const openaiKey = (pref === 'OPENAI' && customKey) || (customKey?.startsWith('sk-') ? customKey : null) || (process.env.OPENAI_API_KEY || '').trim() || null;
 
   if ((pref === 'GEMINI' || pref === 'AUTO') && geminiKey) {
     return {
       provider: 'GEMINI',
       apiKey: geminiKey,
-      model: process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-2.5-flash'
+      model: normalizeActiveGeminiModel(process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL)
     };
   }
   if ((pref === 'OPENAI' || pref === 'AUTO') && openaiKey) {
@@ -185,30 +192,27 @@ async function callVisionApi(
   const timer = setTimeout(() => ac.abort(), 14_000);
   try {
     if (ai.provider === 'GEMINI') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(ai.model)}:generateContent?key=${encodeURIComponent(ai.apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ac.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: VISION_OCR_PROMPT },
-                { inline_data: { mime_type: mimeType, data: b64 } }
-              ]
-            }
-          ],
-          generationConfig: { temperature: 0.1, responseMimeType: 'application/json' }
-        })
+      const customKey = cfg?.ai_api_key_enc ? decryptSecret(String(cfg.ai_api_key_enc)) : null;
+      const gemRes = await callGeminiWithPool({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: VISION_OCR_PROMPT },
+              { inline_data: { mime_type: mimeType, data: b64 } }
+            ]
+          }
+        ],
+        preferredModel: ai.model,
+        temperature: 0.1,
+        thinkingBudget: 128,
+        timeoutMs: 9500,
+        merchantCustomKey: customKey
       });
-      if (!res.ok) return null;
-      const data = (await res.json()) as Record<string, any>;
-      const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      if (!cleaned) return null;
-      return { provider: 'GEMINI_VISION', json: JSON.parse(cleaned) };
+      if (gemRes?.json) {
+        return { provider: 'GEMINI_VISION', json: gemRes.json };
+      }
+      return null;
     }
 
     if (ai.provider === 'OPENAI') {

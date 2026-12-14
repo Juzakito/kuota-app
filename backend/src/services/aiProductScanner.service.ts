@@ -11,7 +11,15 @@
 //     (eliminando el sesgo de confirmación solo-texto) + detector de duplicados sensible a peso/volumen/talla.
 import crypto from 'node:crypto';
 import { db } from '../db/database.js';
+import {
+  callGeminiWithPool,
+  extractFirstJsonObject,
+  extractGeminiResponseText,
+  resolveGeminiKeyPool
+} from '../integrations/geminiPool.js';
 import { randomId } from '../security/crypto.js';
+
+export { extractFirstJsonObject, extractGeminiResponseText };
 
 export type LensBox2D = [number, number, number, number]; // [ymin, xmin, ymax, xmax] en escala 0..1000
 
@@ -429,72 +437,6 @@ export function sanitizeBox2D(raw: unknown): LensBox2D | null {
   return [ymin, xmin, ymax, xmax];
 }
 
-/** Extrae de forma segura el primer objeto JSON balanceado ignorando bloques thought o markdown. */
-export function extractFirstJsonObject(raw: string): Record<string, any> | null {
-  const trimmed = raw.replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
-  if (!trimmed) return null;
-  try {
-    const parsed = JSON.parse(trimmed);
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
-  } catch {
-    /* buscar llaves balanceadas */
-  }
-  const start = trimmed.indexOf('{');
-  if (start < 0) return null;
-  let depth = 0;
-  let inStr = false;
-  let esc = false;
-  for (let i = start; i < trimmed.length; i++) {
-    const ch = trimmed[i]!;
-    if (esc) {
-      esc = false;
-      continue;
-    }
-    if (ch === '\\' && inStr) {
-      esc = true;
-      continue;
-    }
-    if (ch === '"') {
-      inStr = !inStr;
-      continue;
-    }
-    if (!inStr) {
-      if (ch === '{') depth += 1;
-      else if (ch === '}') {
-        depth -= 1;
-        if (depth === 0) {
-          try {
-            const candidate = JSON.parse(trimmed.slice(start, i + 1));
-            if (candidate && typeof candidate === 'object' && !Array.isArray(candidate)) return candidate;
-          } catch {
-            return null;
-          }
-        }
-      }
-    }
-  }
-  return null;
-}
-
-/** Extrae el texto útil de Gemini ignorando partes internas `thought: true` de Gemini 2.5. */
-export function extractGeminiResponseText(data: Record<string, any>): string {
-  const parts = data?.candidates?.[0]?.content?.parts;
-  if (!Array.isArray(parts)) return '';
-  const nonThought = parts
-    .filter((p: any) => p && !p.thought && typeof p.text === 'string' && p.text.trim())
-    .map((p: any) => String(p.text).trim());
-  if (nonThought.length > 0) {
-    for (let i = nonThought.length - 1; i >= 0; i--) {
-      if (nonThought[i]!.includes('{')) return nonThought[i]!;
-    }
-    return nonThought.join('\n');
-  }
-  return parts
-    .filter((p: any) => typeof p?.text === 'string')
-    .map((p: any) => String(p.text).trim())
-    .join('\n');
-}
-
 function inferCategoryFromExternalText(rawCategories: string, fallback: string): string {
   const catLower = rawCategories.toLowerCase();
   if (/bebida|leche|galleta|snack|abarrote|food|drink|beverage|dairy|cafe|chocolate|cerveza|agua|grocery/.test(catLower)) {
@@ -735,110 +677,6 @@ export async function lookupBarcodeGlobalRegistry(rawCode: string): Promise<Barc
   return best;
 }
 
-/**
- * Esquema OpenAPI estricto para Gemini 2.5 Flash: obliga a extraer slots verificables de evidencia
- * visual ANTES de construir el nombre comercial y genera Top-3 candidatos + objetos espaciales `box_2d`.
- */
-const LENS_STRUCTURED_RESPONSE_SCHEMA = {
-  type: 'OBJECT',
-  properties: {
-    recognized: { type: 'BOOLEAN' },
-    confidence: { type: 'NUMBER' },
-    visual_archetype: {
-      type: 'STRING',
-      enum: [
-        'PACKAGED_CPG',
-        'FASHION_APPAREL',
-        'FOOTWEAR',
-        'ELECTRONICS_TECH',
-        'PREPARED_DISH',
-        'FRESH_PRODUCE',
-        'BEAUTY_PHARMA',
-        'HOME_HARDWARE',
-        'OTHER'
-      ]
-    },
-    evidence: {
-      type: 'OBJECT',
-      properties: {
-        ocr_lines: { type: 'ARRAY', items: { type: 'STRING' } },
-        brand_detected: { type: 'STRING', nullable: true },
-        product_line: { type: 'STRING', nullable: true },
-        variant_or_flavor: { type: 'STRING', nullable: true },
-        net_content_or_size: { type: 'STRING', nullable: true },
-        packaging_form: { type: 'STRING', nullable: true },
-        barcode_digits: { type: 'STRING', nullable: true }
-      },
-      required: ['ocr_lines']
-    },
-    name: { type: 'STRING' },
-    brand: { type: 'STRING', nullable: true },
-    category: {
-      type: 'STRING',
-      enum: [...VALID_CATEGORIES]
-    },
-    description: { type: 'STRING' },
-    suggested_price_pen: { type: 'NUMBER' },
-    unit: { type: 'STRING' },
-    box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } },
-    tags: { type: 'ARRAY', items: { type: 'STRING' } },
-    color: { type: 'STRING', nullable: true },
-    presentation: { type: 'STRING', nullable: true },
-    material: { type: 'STRING', nullable: true },
-    visual_summary: { type: 'STRING' },
-    candidates: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          name: { type: 'STRING' },
-          brand: { type: 'STRING', nullable: true },
-          category: { type: 'STRING' },
-          presentation: { type: 'STRING', nullable: true },
-          suggested_price_pen: { type: 'NUMBER' },
-          confidence: { type: 'NUMBER' },
-          reason: { type: 'STRING' }
-        },
-        required: ['name', 'suggested_price_pen', 'confidence', 'reason']
-      }
-    },
-    detected_objects: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          name: { type: 'STRING' },
-          brand: { type: 'STRING', nullable: true },
-          category: { type: 'STRING' },
-          description: { type: 'STRING' },
-          suggested_price_pen: { type: 'NUMBER' },
-          unit: { type: 'STRING' },
-          presentation: { type: 'STRING', nullable: true },
-          color: { type: 'STRING', nullable: true },
-          confidence: { type: 'NUMBER' },
-          box_2d: { type: 'ARRAY', items: { type: 'INTEGER' } }
-        },
-        required: ['name', 'suggested_price_pen', 'confidence', 'box_2d']
-      }
-    }
-  },
-  required: [
-    'recognized',
-    'confidence',
-    'visual_archetype',
-    'evidence',
-    'name',
-    'category',
-    'description',
-    'suggested_price_pen',
-    'unit',
-    'box_2d',
-    'visual_summary',
-    'candidates',
-    'detected_objects'
-  ]
-};
-
 function buildDualScaleEvidencePrompt(params: {
   hint?: string;
   barcodeMatch?: BarcodeRegistryMatch | null;
@@ -854,30 +692,81 @@ function buildDualScaleEvidencePrompt(params: {
 
   const dualImageNote = params.hasRoiCrop
     ? `ENTRADA ÓPTICA PIRAMIDAL DUAL-SCALE:
-- Imagen 1: Escena completa (contexto general, silueta del producto y coordenadas espaciales \`box_2d\` 0..1000 sobre la Imagen 1).
-- Imagen 2: Recorte Macro 1:1 de alta densidad sobre el punto enfocado por el usuario${params.focusBox2d ? ` (región [${params.focusBox2d.join(', ')}])` : ''} para leer letras pequeñas, gramos/ml, modelo exacto y logotipos sin pérdida de resolución.`
-    : 'ENTRADA ÓPTICA: Fotografía del producto a catalogar.';
+- Imagen 1: Escena completa (contexto general, silueta industrial del objeto y coordenadas espaciales \`box_2d\` 0..1000 sobre la Imagen 1).
+- Imagen 2: Recorte Macro 1:1 con corrección cromática de balance de blancos y contraste adaptativo${params.focusBox2d ? ` (región [${params.focusBox2d.join(', ')}])` : ''} para identificar color real de fábrica, logotipos, modelo exacto y letras pequeñas.`
+    : 'ENTRADA ÓPTICA: Fotografía del producto u objeto comercial a catalogar.';
 
-  return `Eres el motor global de visión comercial **Kuota Lens v2 (OpenRetail ViT + GS1 + Dense Scene OCR)** calibrado para retail, moda, gastronomía, tecnología y comercio minorista de Perú y Latinoamérica.
+  return `Eres el motor global de visión comercial **Kuota Lens v3 (Gemini 3.5 Multimodal + OpenRetail ViT + GS1 + Dense OCR)** calibrado para retail, electrónica, gaming, moda, calzado, gastronomía, belleza y abarrotes de Perú.
 
 ${dualImageNote}
 ${params.hint ? `PISTA EXPLÍCITA DEL USUARIO: "${params.hint}".` : ''}
 ${barcodeContext}
 
-PROTOCOLO ESTRICTO BASADO EN EVIDENCIA (CERO ALUCINACIÓN):
-1. **Clasificación de Arquetipo Visual (\`visual_archetype\`)**: identifica primero si el objeto es un producto envasado CPG (\`PACKAGED_CPG\`), prenda textil (\`FASHION_APPAREL\`), calzado (\`FOOTWEAR\`), dispositivo electrónico (\`ELECTRONICS_TECH\`), plato preparado (\`PREPARED_DISH\`), producto fresco/granel (\`FRESH_PRODUCE\`), belleza/farmacia (\`BEAUTY_PHARMA\`) o ferretería/hogar (\`HOME_HARDWARE\`).
-2. **Extracción Literal de Slots (\`evidence\`)**:
-   - \`ocr_lines\`: transcribe literalmente los textos legibles (marca, línea, sabor/variante, peso/volumen neto g/kg/ml/L, octógonos peruanos "ALTO EN AZÚCAR/SODIO/GRASAS SATURADAS", modelo técnico o etiqueta de talla). Ignora slogans publicitarios al nombrar el producto.
-   - \`brand_detected\`: escribe la marca SOLO si es legible o inequívocamente reconocible por su isotipo/diseño industrial; si es una prenda sin marca visible, plato casero o producto a granel, devuelve \`null\` (JAMÁS inventes una marca).
-   - \`barcode_digits\`: incluye dígitos SOLO si ves un código EAN/UPC completo de 8, 12, 13 o 14 dígitos (NUNCA confundas el RUC peruano de 11 dígitos ni teléfonos con el código de barras).
-3. **Síntesis del Nombre Comercial Canónico (\`name\`)**:
-   - Formato estándar retail Perú: \`[Tipo de producto] [Marca si existe] [Línea / Modelo / Sabor] [Presentación o Color]\` (ej. "Gaseosa Inca Kola Sin Azúcar 600 ml", "Leche Evaporada Gloria Azul 390 g", "Detergente Bolívar Active Duo 750 g", "Audífonos Bluetooth JBL Tune 520BT Negros", "Polera Oversize Algodón Franela Azul Marino", "Lomo Saltado Clásico").
-4. **Top-3 Candidatos (\`candidates\`)**:
-   - Candidato #1 = tu mejor identificación exacta.
-   - Si el tamaño/volumen exacto o variante cercana podría ser otro formato comercial habitual en Perú (ej. 500 ml vs 600 ml, Original vs Zero, o modelo hermano), incluye hasta 3 alternativas reales ordenadas por probabilidad con su precio estimado en Soles (\`suggested_price_pen\`).
-5. **Localización Espacial (\`box_2d\`)**: coordenadas \`[ymin, xmin, ymax, xmax]\` de 0 a 1000 sobre la Imagen 1 para el objeto principal y hasta 4 productos distintos en \`detected_objects\`.
+PROTOCOLO ESTRICTO DE PRECISIÓN VISUAL (CERO ALUCINACIÓN + CONSTANCIA DE COLOR):
+1. **Compensación de Iluminación Ambiental**: si la habitación tiene luces LED cálidas, naranjas, rojas, azules o penumbra, compensa el iluminante ambiental para deducir el **color real de fábrica** del producto (ej. un mando DualSense PS5 blanco iluminado con luz naranja sigue siendo color "Blanco y Negro", no naranja ni negro genérico).
+2. **Reconocimiento Industrial y de Empaque**:
+   - Identifica tanto productos envasados con texto/OCR como **objetos sin caja** por su diseño industrial, silueta, botones, puertos, logotipo o textura (ej. "Control Inalámbrico Sony DualSense PS5 Blanco", "iPhone 15 Pro", "Zapatillas Nike Air Force 1 Blancas", "Lomo Saltado Clásico", "Gaseosa Inca Kola Sin Azúcar 600 ml").
+   - \`brand_detected\`: marca real por texto o diseño industrial inequívoco (ej. "Sony", "Gloria", "Apple", "Nike"), o \`null\` si es genérico/artesanal.
+   - \`barcode_digits\`: SOLO si ves un código EAN/UPC de 8, 12, 13 o 14 dígitos (NUNCA uses el RUC peruano de 11 dígitos ni teléfonos).
+3. **Nombre Comercial Canónico en Perú (\`name\`) y Precio Minorista (\`suggested_price_pen\`)**:
+   - Formato: \`[Tipo de producto] [Marca] [Modelo / Línea / Sabor] [Presentación o Color]\`.
+   - Precio realista de venta minorista en Perú en Soles (PEN).
+4. **Top-3 Candidatos (\`candidates\`) y Localización Espacial (\`box_2d\` 0..1000)**.
 
-Devuelve JSON válido cumpliendo el esquema solicitado. Si la toma está totalmente negra, vacía o irreconocible, devuelve \`"recognized": false\` y \`"confidence": 0.12\`.`;
+Devuelve ÚNICAMENTE un objeto JSON válido con esta estructura exacta:
+{
+  "recognized": true,
+  "confidence": 0.95,
+  "visual_archetype": "PACKAGED_CPG | FASHION_APPAREL | FOOTWEAR | ELECTRONICS_TECH | PREPARED_DISH | FRESH_PRODUCE | BEAUTY_PHARMA | HOME_HARDWARE | OTHER",
+  "evidence": {
+    "ocr_lines": ["texto leído en etiqueta o serigrafía"],
+    "brand_detected": "Marca o null",
+    "product_line": "Línea o modelo (ej. DualSense PS5, Azul, Tune 520BT) o null",
+    "variant_or_flavor": "Variante/sabor o null",
+    "net_content_or_size": "Peso/volumen/talla/capacidad o null",
+    "packaging_form": "Tipo de objeto o envase",
+    "barcode_digits": null
+  },
+  "name": "Nombre comercial exacto en español (máx. 85 caracteres)",
+  "brand": "Marca o null",
+  "category": "Ropa y moda | Calzado | Bodega y alimentos | Restaurantes y cafés | Tecnología | Hogar y decoración | Belleza y cuidado | Deportes y mascotas | Accesorios | General",
+  "description": "Descripción comercial atractiva de 1 a 2 oraciones lista para catálogo y WhatsApp.",
+  "suggested_price_pen": 299.00,
+  "unit": "unidad | par | pack | botella | lata | bolsa | caja | kg | porción",
+  "box_2d": [160, 180, 840, 820],
+  "tags": ["marca", "modelo", "categoria"],
+  "color": "Color real de fábrica del producto",
+  "presentation": "Presentación/modelo/peso o null",
+  "material": "Material o envase",
+  "visual_summary": "Qué producto, diseño industrial y detalles identificó el lente",
+  "candidates": [
+    {
+      "name": "Mejor coincidencia exacta",
+      "brand": "Marca o null",
+      "category": "Categoría válida",
+      "presentation": "Presentación o modelo",
+      "suggested_price_pen": 299.00,
+      "confidence": 0.95,
+      "reason": "Mejor coincidencia óptica"
+    }
+  ],
+  "detected_objects": [
+    {
+      "name": "Objeto principal (y objetos adicionales si hay varios distintos en la escena)",
+      "brand": "Marca o null",
+      "category": "Categoría válida",
+      "description": "Descripción breve",
+      "suggested_price_pen": 299.00,
+      "unit": "unidad",
+      "presentation": null,
+      "color": "Blanco",
+      "confidence": 0.95,
+      "box_2d": [160, 180, 840, 820]
+    }
+  ]
+}
+
+Solo si la imagen está 100% negra, tapada o vacía sin ningún objeto visible, devuelve \`"recognized": false\` y \`"confidence": 0.12\`.`;
 }
 
 async function callDualScaleStructuredVision(params: {
@@ -889,19 +778,15 @@ async function callDualScaleStructuredVision(params: {
   merchantCustomKey?: string | null;
 }): Promise<{ provider: 'GEMINI_VISION' | 'OPENAI_VISION'; json: Record<string, any> } | null> {
   const custom = (params.merchantCustomKey || '').trim();
-  const geminiKey = (custom.startsWith('AIza') ? custom : '') || (process.env.GEMINI_API_KEY || '').trim();
+  const geminiKeys = resolveGeminiKeyPool(custom);
   const openaiKey = (custom.startsWith('sk-') ? custom : '') || (process.env.OPENAI_API_KEY || '').trim();
-  if (!geminiKey && !openaiKey) return null;
+  if (geminiKeys.length === 0 && !openaiKey) return null;
 
   const fullB64 = params.fullBuf.toString('base64');
   const roiB64 = params.roiBuf ? params.roiBuf.toString('base64') : null;
 
-  if (geminiKey) {
+  if (geminiKeys.length > 0) {
     const configuredModel = (process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || '').trim();
-    const candidateModels = Array.from(
-      new Set([configuredModel || 'gemini-2.5-flash', 'gemini-2.5-flash', 'gemini-2.0-flash'].filter(Boolean))
-    );
-
     const imageParts: Array<Record<string, any>> = [
       { text: params.prompt },
       { inline_data: { mime_type: params.fullMime, data: fullB64 } }
@@ -910,34 +795,16 @@ async function callDualScaleStructuredVision(params: {
       imageParts.push({ inline_data: { mime_type: params.roiMime, data: roiB64 } });
     }
 
-    for (const model of candidateModels) {
-      try {
-        const isGemini25 = model.startsWith('gemini-2.5');
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(15_000),
-          body: JSON.stringify({
-            contents: [{ role: 'user', parts: imageParts }],
-            generationConfig: {
-              temperature: 0.06,
-              responseMimeType: 'application/json',
-              responseSchema: LENS_STRUCTURED_RESPONSE_SCHEMA,
-              ...(isGemini25 ? { thinkingConfig: { thinkingBudget: 512 } } : {})
-            }
-          })
-        });
-        if (!res.ok) continue;
-        const data = (await res.json()) as Record<string, any>;
-        const rawText = extractGeminiResponseText(data);
-        const parsed = extractFirstJsonObject(rawText);
-        if (parsed && typeof parsed.name === 'string') {
-          return { provider: 'GEMINI_VISION', json: parsed };
-        }
-      } catch {
-        /* continuar cascada */
-      }
+    const gemRes = await callGeminiWithPool({
+      contents: [{ role: 'user', parts: imageParts }],
+      preferredModel: configuredModel || undefined,
+      temperature: 0.06,
+      thinkingBudget: 128,
+      timeoutMs: 9500,
+      merchantCustomKey: custom || null
+    });
+    if (gemRes?.json && typeof gemRes.json.name === 'string') {
+      return { provider: 'GEMINI_VISION', json: gemRes.json };
     }
   }
 
@@ -1018,8 +885,7 @@ async function verifyProductWithMultimodalSearchGrounding(params: {
   sources: Array<{ title: string; url: string }>;
 } | null> {
   const custom = (params.merchantCustomKey || '').trim();
-  const geminiKey = (custom.startsWith('AIza') ? custom : '') || (process.env.GEMINI_API_KEY || '').trim();
-  if (!geminiKey || process.env.NODE_ENV === 'test') return null;
+  if (resolveGeminiKeyPool(custom).length === 0 || process.env.NODE_ENV === 'test') return null;
 
   // Productos frescos a granel o platos caseros sin marca no requieren búsqueda SKU comercial, salvo que tengan OCR/marca
   const isBrandedOrPackaged =
@@ -1048,34 +914,27 @@ Responde ÚNICAMENTE un objeto JSON válido (sin markdown ni texto extra):
 {"verified_name":"Nombre comercial exacto en Perú con marca y presentación","verified_brand":"Marca exacta o null","verified_presentation":"Peso/volumen/modelo/talla o null","verified_price_pen":0.00,"verified_description":"Descripción comercial precisa de 1 oración","alternate_candidates":[{"name":"Variante o presentación alternativa cercana en Perú","presentation":"Formato","price_pen":0.00,"reason":"Variante cercana"}]}`;
 
   try {
-    const model = 'gemini-2.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
     const imgB64 = params.imageBuf.toString('base64');
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal: AbortSignal.timeout(6500),
-      body: JSON.stringify({
-        contents: [
-          {
-            role: 'user',
-            parts: [
-              { text: groundingPrompt },
-              { inline_data: { mime_type: params.imageMime, data: imgB64 } }
-            ]
-          }
-        ],
-        tools: [{ google_search: {} }],
-        generationConfig: {
-          temperature: 0.05,
-          thinkingConfig: { thinkingBudget: 256 }
+    const groundedRes = await callGeminiWithPool({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: groundingPrompt },
+            { inline_data: { mime_type: params.imageMime, data: imgB64 } }
+          ]
         }
-      })
+      ],
+      tools: [{ google_search: {} }],
+      jsonMode: false,
+      temperature: 0.05,
+      thinkingBudget: 128,
+      timeoutMs: 5200,
+      merchantCustomKey: custom || null
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as Record<string, any>;
-    const rawText = extractGeminiResponseText(data);
-    const parsed = extractFirstJsonObject(rawText);
+    if (!groundedRes) return null;
+    const data = groundedRes.rawResponse;
+    const parsed = groundedRes.json;
 
     const chunks = data?.candidates?.[0]?.groundingMetadata?.groundingChunks;
     const sources: Array<{ title: string; url: string }> = [];
@@ -1186,7 +1045,7 @@ function buildOfflineTestDraft(params: {
       confidence: 0.2,
       name: '',
       brand: null,
-      category: params.defaultCategory,
+      category: 'General',
       description: '',
       suggested_price_cents: params.medianPriceCents > 0 ? params.medianPriceCents : 1500,
       unit: 'unidad',
@@ -1537,8 +1396,10 @@ export async function scanProductWithAi(params: {
       }
     }
 
-    // Capa 4 · Multimodal Visual Google Search Grounding (enviando la imagen macro real + evidencia OCR/GS1)
-    if (recognized && name) {
+    // Capa 4 · Multimodal Visual Google Search Grounding:
+    // Se activa selectivamente cuando la confianza óptica inicial es < 0.86 o hay ambigüedad de código EAN sin registro local,
+    // manteniendo ~1.6 s de latencia ultra rápida cuando Gemini 3.5 ya identificó el producto con alta certeza.
+    if (recognized && name && (confidence < 0.86 || (barcode && !activeBarcodeMatch))) {
       const groundingImageBuf = roiDecoded?.buf ?? buf;
       const groundingImageMime = roiDecoded?.mime ?? mime;
       const grounded = await verifyProductWithMultimodalSearchGrounding({

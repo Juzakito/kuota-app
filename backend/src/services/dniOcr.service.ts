@@ -2,6 +2,7 @@
 // + validación cruzada en tiempo real contra RENIEC (cuando KUOTA_RENIEC_API_TOKEN está activo).
 // Cumplimiento Ley 29733 (minimización de datos): nunca guarda la foto cruda del DNI en disco.
 import { sha256Hex } from '../security/crypto.js';
+import { callGeminiWithPool, hasPlatformGeminiKey } from '../integrations/geminiPool.js';
 import { lookupReniecDni, namesMatchReniec, reniecEnabled } from '../integrations/reniec.js';
 
 export const MAX_DNI_IMAGE_BYTES = 2_600_000; // ~2.5 MB máx.
@@ -66,7 +67,7 @@ export function decodeBase64Image(raw: unknown): { buffer: Buffer; mimeType: 'im
 }
 
 export function dniOcrCapabilities(): { live: boolean; provider: 'GEMINI_VISION' | 'OPENAI_VISION' | null } {
-  if ((process.env.GEMINI_API_KEY || '').trim()) return { live: true, provider: 'GEMINI_VISION' };
+  if (hasPlatformGeminiKey()) return { live: true, provider: 'GEMINI_VISION' };
   if ((process.env.OPENAI_API_KEY || '').trim()) return { live: true, provider: 'OPENAI_VISION' };
   return { live: false, provider: null };
 }
@@ -99,40 +100,33 @@ async function callDniVision(
   buf: Buffer,
   mimeType: string
 ): Promise<{ provider: 'GEMINI_VISION' | 'OPENAI_VISION'; json: Record<string, any> } | null> {
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const hasGemini = hasPlatformGeminiKey();
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
-  if (!geminiKey && !openaiKey) return null;
+  if (!hasGemini && !openaiKey) return null;
 
   const b64 = buf.toString('base64');
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), 14_000);
   try {
-    if (geminiKey) {
-      const model = process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: ac.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: DNI_OCR_PROMPT },
-                { inline_data: { mime_type: mimeType, data: b64 } }
-              ]
-            }
-          ],
-          generationConfig: { temperature: 0.05, responseMimeType: 'application/json' }
-        })
+    if (hasGemini) {
+      const gemRes = await callGeminiWithPool({
+        contents: [
+          {
+            role: 'user',
+            parts: [
+              { text: DNI_OCR_PROMPT },
+              { inline_data: { mime_type: mimeType, data: b64 } }
+            ]
+          }
+        ],
+        preferredModel: process.env.GEMINI_VISION_MODEL || process.env.GEMINI_MODEL || undefined,
+        temperature: 0.05,
+        thinkingBudget: 128,
+        timeoutMs: 9500
       });
-      if (!res.ok) return null;
-      const data = (await res.json()) as Record<string, any>;
-      const rawText = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      const cleaned = rawText.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-      if (!cleaned) return null;
-      return { provider: 'GEMINI_VISION', json: JSON.parse(cleaned) };
+      if (gemRes?.json) {
+        return { provider: 'GEMINI_VISION', json: gemRes.json };
+      }
     }
 
     if (openaiKey) {

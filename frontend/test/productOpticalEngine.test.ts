@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+  applyVonKriesColorConstancy,
   computeRoiCropRect,
   evaluateProductOpticalFrame,
   validateGs1Gtin
@@ -103,5 +104,32 @@ describe('Kuota Lens Global Standard · GS1 GTIN & Optical Telemetry Engine', ()
     assert.equal(corner.sy, 540);
     assert.ok(corner.sx + corner.sw <= 1920);
     assert.ok(corner.sy + corner.sh <= 1080);
+  });
+
+  it('neutraliza dominante LED naranja extrema (Von Kries) sin alterar imágenes ya balanceadas', () => {
+    const w = 24;
+    const h = 24;
+    // Simular iluminación LED naranja intensa como en foto real (R=165, G=61, B=30)
+    const orangeFrame = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < orangeFrame.length; i += 4) {
+      orangeFrame[i] = 165;
+      orangeFrame[i + 1] = 61;
+      orangeFrame[i + 2] = 30;
+      orangeFrame[i + 3] = 255;
+    }
+    const applied = applyVonKriesColorConstancy(orangeFrame, w, h);
+    assert.equal(applied, true);
+    assert.ok(orangeFrame[0]! < 130, 'Debe atenuar canal rojo saturado');
+    assert.ok(orangeFrame[2]! > 55, 'Debe recuperar canal azul comprimido');
+
+    // Escena neutra (R=140, G=138, B=135) -> no aplica transformación innecesaria
+    const neutralFrame = new Uint8ClampedArray(w * h * 4);
+    for (let i = 0; i < neutralFrame.length; i += 4) {
+      neutralFrame[i] = 140;
+      neutralFrame[i + 1] = 138;
+      neutralFrame[i + 2] = 135;
+      neutralFrame[i + 3] = 255;
+    }
+    assert.equal(applyVonKriesColorConstancy(neutralFrame, w, h), false);
   });
 });

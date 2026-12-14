@@ -4,6 +4,13 @@
 // Soporta Google Gemini (GEMINI_API_KEY o llave propia del comercio), OpenAI-compatible (OPENAI_API_KEY)
 // y motor inteligente local (SMART_LOCAL v5.6) con búsqueda semántica, cotizador, variantes y seguimiento de pedidos.
 import { decryptSecret } from '../security/crypto.js';
+import {
+  callGeminiWithPool,
+  hasPlatformGeminiKey,
+  isLikelyGeminiApiKey,
+  normalizeActiveGeminiModel,
+  resolveGeminiKeyPool
+} from '../integrations/geminiPool.js';
 import { formatSoles } from '../security/time.js';
 import type { WhatsAppReplyButton } from '../integrations/messaging.js';
 import { computeSemanticEmbedding, cosineSimilarityJs, normalizeSpanishText } from './semanticSearch.service.js';
@@ -640,18 +647,17 @@ function resolveAiProvider(cfg: Record<string, any>): {
   }
   const pref = String(cfg?.ai_provider || 'AUTO').toUpperCase();
   const customKey = cfg?.ai_api_key_enc ? decryptSecret(String(cfg.ai_api_key_enc)) : null;
-  const geminiKey =
-    (pref === 'GEMINI' && customKey) ||
-    (customKey?.startsWith('AIza') ? customKey : null) ||
-    (process.env.GEMINI_API_KEY || '').trim() ||
-    null;
+  const geminiKeys = resolveGeminiKeyPool(pref === 'GEMINI' || isLikelyGeminiApiKey(customKey) ? customKey : null);
+  const geminiKey = geminiKeys[0] || null;
   const openaiKey =
     (pref === 'OPENAI' && customKey) ||
     (customKey?.startsWith('sk-') ? customKey : null) ||
     (process.env.OPENAI_API_KEY || '').trim() ||
     null;
 
-  const geminiModel = (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.GEMINI_MODEL || 'gemini-2.5-flash';
+  const geminiModel = normalizeActiveGeminiModel(
+    (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.GEMINI_MODEL
+  );
   const openaiModel = (typeof cfg?.ai_model === 'string' && cfg.ai_model.trim()) || process.env.OPENAI_MODEL || 'gpt-4o-mini';
   const openaiBase = (process.env.OPENAI_BASE_URL || 'https://api.openai.com/v1').replace(/\/+$/, '');
 
@@ -837,24 +843,19 @@ async function callSingleProvider(
         contents.push({ role: 'user', parts: [{ text: currentMsg }] });
       }
 
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(resolved.model)}:generateContent?key=${encodeURIComponent(resolved.apiKey)}`;
-      const res = await fetch(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: AbortSignal.timeout(12_000),
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents,
-          generationConfig: {
-            responseMimeType: 'application/json',
-            temperature: 0.3,
-            maxOutputTokens: 700
-          }
-        })
+      const customKey = input.cfg?.ai_api_key_enc ? decryptSecret(String(input.cfg.ai_api_key_enc)) : null;
+      const gemRes = await callGeminiWithPool({
+        systemInstructionText: systemPrompt,
+        contents,
+        preferredModel: resolved.model,
+        temperature: 0.3,
+        maxOutputTokens: 700,
+        thinkingBudget: 128,
+        timeoutMs: 9500,
+        merchantCustomKey: customKey
       });
-      if (!res.ok) return null;
-      const json = (await res.json()) as any;
-      rawText = String(json?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
+      if (!gemRes?.rawText) return null;
+      rawText = gemRes.rawText;
     } else {
       const messages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }> = [
         { role: 'system', content: systemPrompt },
@@ -1400,6 +1401,6 @@ export function describeAiBrainStatus(cfg: Record<string, any>) {
     active_engine: resolved.provider,
     model: resolved.model,
     has_custom_api_key: Boolean(cfg?.ai_api_key_enc),
-    has_platform_ai_key: Boolean((process.env.GEMINI_API_KEY || process.env.OPENAI_API_KEY || '').trim())
+    has_platform_ai_key: Boolean(hasPlatformGeminiKey() || (process.env.OPENAI_API_KEY || '').trim())
   };
 }

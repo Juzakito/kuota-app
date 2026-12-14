@@ -290,13 +290,54 @@ export function computeRoiCropRect(
 }
 
 /**
- * Estiramiento suave de contraste (percentiles 2 % – 98 %) exclusivamente sobre el recorte macro OCR
- * cuando el contraste de etiqueta es bajo (luz tenue o empaque mate), mejorando legibilidad de letras pequeñas.
+ * Adaptación cromática amortiguada Von Kries / Gray-World (65 %) sobre un buffer RGBA:
+ * neutraliza dominantes extremas de iluminación LED interior (naranja/roja/azul/tungsteno, ej. R=165 vs B=30)
+ * para que objetos blancos/grises conserven su color real de fábrica en el recorte macro enviado a Visión IA.
+ */
+export function applyVonKriesColorConstancy(rgba: Uint8ClampedArray, width: number, height: number): boolean {
+  const pxCount = width * height;
+  if (pxCount < 16 || rgba.length < pxCount * 4) return false;
+
+  let sumR = 0;
+  let sumG = 0;
+  let sumB = 0;
+  for (let i = 0; i < rgba.length; i += 4) {
+    sumR += rgba[i]!;
+    sumG += rgba[i + 1]!;
+    sumB += rgba[i + 2]!;
+  }
+  const mR = Math.max(12, sumR / pxCount);
+  const mG = Math.max(12, sumG / pxCount);
+  const mB = Math.max(12, sumB / pxCount);
+  const maxC = Math.max(mR, mG, mB);
+  const minC = Math.min(mR, mG, mB);
+
+  // Activar solo cuando hay dominante cromática marcada de iluminación ambiental (>= 1.38x entre canales)
+  if (maxC / minC < 1.38) return false;
+
+  const avg = (mR + mG + mB) / 3;
+  const gR = Math.min(2.35, Math.max(0.55, 1 + 0.65 * (avg / mR - 1)));
+  const gG = Math.min(2.35, Math.max(0.55, 1 + 0.65 * (avg / mG - 1)));
+  const gB = Math.min(2.35, Math.max(0.55, 1 + 0.65 * (avg / mB - 1)));
+
+  for (let i = 0; i < rgba.length; i += 4) {
+    rgba[i] = Math.max(0, Math.min(255, Math.round(rgba[i]! * gR)));
+    rgba[i + 1] = Math.max(0, Math.min(255, Math.round(rgba[i + 1]! * gG)));
+    rgba[i + 2] = Math.max(0, Math.min(255, Math.round(rgba[i + 2]! * gB)));
+  }
+  return true;
+}
+
+/**
+ * Corrección cromática Von Kries + estiramiento suave de contraste (percentiles 2 % – 98 %)
+ * exclusivamente sobre el recorte macro OCR (la foto principal de catálogo permanece natural).
  */
 function enhanceMacroLabelContrast(ctx: CanvasRenderingContext2D, width: number, height: number): void {
   try {
     const imgData = ctx.getImageData(0, 0, width, height);
     const d = imgData.data;
+    let mutated = applyVonKriesColorConstancy(d, width, height);
+
     const hist = new Uint32Array(256);
     const pxCount = width * height;
     for (let i = 0; i < d.length; i += 4) {
@@ -324,7 +365,6 @@ function enhanceMacroLabelContrast(ctx: CanvasRenderingContext2D, width: number,
       }
     }
     const span = maxLum - minLum;
-    // Solo estirar si el rango dinámico es estrecho pero válido (evita sobreprocesar fotos ya contrastadas)
     if (span >= 45 && span <= 185) {
       const scale = 242 / span;
       for (let i = 0; i < d.length; i += 4) {
@@ -332,6 +372,9 @@ function enhanceMacroLabelContrast(ctx: CanvasRenderingContext2D, width: number,
         d[i + 1] = Math.max(0, Math.min(255, Math.round((d[i + 1]! - minLum) * scale + 6)));
         d[i + 2] = Math.max(0, Math.min(255, Math.round((d[i + 2]! - minLum) * scale + 6)));
       }
+      mutated = true;
+    }
+    if (mutated) {
       ctx.putImageData(imgData, 0, 0);
     }
   } catch {

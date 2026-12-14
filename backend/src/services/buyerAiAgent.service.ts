@@ -14,7 +14,11 @@ import {
 } from './agenticCommerce.service.js';
 import type { BuyerSpendState } from './buyerGuardrails.service.js';
 import { hybridSemanticCatalogSearch } from './semanticSearch.service.js';
-import { extractFirstJsonObject, extractGeminiResponseText } from './aiProductScanner.service.js';
+import {
+  callGeminiWithPool,
+  extractFirstJsonObject,
+  hasPlatformGeminiKey
+} from '../integrations/geminiPool.js';
 
 export interface BuyerAgentProposalOut {
   id: string;
@@ -156,65 +160,48 @@ export async function transcribeBuyerVoiceAudio(params: {
     };
   }
 
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const hasGemini = hasPlatformGeminiKey();
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
 
-  if (geminiKey) {
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+  if (hasGemini) {
     const audioPrompt = `Escucha atentamente este mensaje de voz de un comprador en Perú hablando con su Agente de Compras Kuota.
 Transcribe con precisión lo que dice en español peruano (incluyendo productos, marcas, cantidades, tallas, precios en soles o distritos como Miraflores, Surco, Gamarra, San Isidro, etc.).
 Devuelve ÚNICAMENTE un JSON válido:
 {"transcript":"Transcripción limpia y exacta de lo dicho por el usuario","intelligible":true}
 Si el audio está completamente en silencio o solo tiene ruido sin voz humana, devuelve {"transcript":"","intelligible":false}.`;
 
-    for (const model of models) {
-      try {
-        const supportsThinking = model.startsWith('gemini-2.5');
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(16_000),
-          body: JSON.stringify({
-            contents: [
-              {
-                role: 'user',
-                parts: [
-                  { text: audioPrompt },
-                  { inline_data: { mime_type: mimeType, data: buf.toString('base64') } }
-                ]
-              }
-            ],
-            generationConfig: {
-              temperature: 0.05,
-              responseMimeType: 'application/json',
-              ...(supportsThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-            }
-          })
-        });
-        if (!res.ok) continue;
-        const data = (await res.json()) as Record<string, any>;
-        const rawText = extractGeminiResponseText(data);
-        const parsed = extractFirstJsonObject(rawText);
-        const transcript = typeof parsed?.transcript === 'string' ? parsed.transcript.trim() : '';
-        if (parsed?.intelligible === false || transcript.length < 2) {
-          return {
-            ok: false,
-            status: 422,
-            code: 'AUDIO_UNINTELLIGIBLE',
-            message: 'No escuchamos voz clara en el audio. Habla cerca del micrófono o escribe tu pedido.'
-          };
+    const gemRes = await callGeminiWithPool({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: audioPrompt },
+            { inline_data: { mime_type: mimeType, data: buf.toString('base64') } }
+          ]
         }
+      ],
+      temperature: 0.05,
+      thinkingBudget: 128,
+      timeoutMs: 12_000
+    });
+    if (gemRes?.json) {
+      const parsed = gemRes.json;
+      const transcript = typeof parsed?.transcript === 'string' ? parsed.transcript.trim() : '';
+      if (parsed?.intelligible === false || transcript.length < 2) {
         return {
-          ok: true,
-          transcript: transcript.slice(0, 400),
-          provider: 'GEMINI_AUDIO',
-          mime_type: mimeType,
-          bytes: buf.length
+          ok: false,
+          status: 422,
+          code: 'AUDIO_UNINTELLIGIBLE',
+          message: 'No escuchamos voz clara en el audio. Habla cerca del micrófono o escribe tu pedido.'
         };
-      } catch {
-        /* intentar siguiente modelo */
       }
+      return {
+        ok: true,
+        transcript: transcript.slice(0, 400),
+        provider: 'GEMINI_AUDIO',
+        mime_type: mimeType,
+        bytes: buf.length
+      };
     }
   }
 
@@ -391,9 +378,9 @@ async function callBuyerAgentLlm(params: {
   }>;
   suggested_replies: string[];
 } | null> {
-  const geminiKey = (process.env.GEMINI_API_KEY || '').trim();
+  const hasGemini = hasPlatformGeminiKey();
   const openaiKey = (process.env.OPENAI_API_KEY || '').trim();
-  if (!geminiKey && !openaiKey) return null;
+  if (!hasGemini && !openaiKey) return null;
 
   const catalogBlock = params.catalogCandidates.length
     ? params.catalogCandidates
@@ -459,50 +446,31 @@ Devuelve ÚNICAMENTE un objeto JSON válido con esta forma exacta:
 
   const userTurn = `Mensaje actual del comprador: "${params.userText}"`;
 
-  if (geminiKey) {
-    const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    for (const model of models) {
-      try {
-        const supportsThinking = model.startsWith('gemini-2.5');
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`;
-        const res = await fetch(url, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: AbortSignal.timeout(13_500),
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: systemPrompt }] },
-            contents: [{ role: 'user', parts: [{ text: userTurn }] }],
-            generationConfig: {
-              temperature: 0.25,
-              responseMimeType: 'application/json',
-              maxOutputTokens: 900,
-              ...(supportsThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-            }
-          })
-        });
-        if (!res.ok) continue;
-        const data = (await res.json()) as Record<string, any>;
-        const rawText = extractGeminiResponseText(data);
-        const parsed = extractFirstJsonObject(rawText);
-        if (parsed && typeof parsed.reply === 'string' && parsed.reply.trim().length >= 5) {
-          return {
-            provider: 'GEMINI_AGENT',
-            intent: (['PROPOSE_PRODUCTS', 'STORE_DISCOVERY', 'BUDGET_INFO', 'CLARIFY', 'OVER_BUDGET'].includes(parsed.intent)
-              ? parsed.intent
-              : 'CLARIFY') as BuyerShoppingAgentResult['intent'],
-            reply: parsed.reply.trim().slice(0, 750),
-            selected_proposals: Array.isArray(parsed.selected_proposals) ? parsed.selected_proposals.slice(0, 3) : [],
-            suggested_replies: Array.isArray(parsed.suggested_replies)
-              ? parsed.suggested_replies
-                  .map((s: unknown) => String(s || '').trim().slice(0, 42))
-                  .filter(Boolean)
-                  .slice(0, 4)
-              : []
-          };
-        }
-      } catch {
-        /* siguiente modelo */
-      }
+  if (hasGemini) {
+    const gemRes = await callGeminiWithPool({
+      systemInstructionText: systemPrompt,
+      contents: [{ role: 'user', parts: [{ text: userTurn }] }],
+      temperature: 0.25,
+      maxOutputTokens: 900,
+      thinkingBudget: 128,
+      timeoutMs: 10_000
+    });
+    const parsed = gemRes?.json;
+    if (parsed && typeof parsed.reply === 'string' && parsed.reply.trim().length >= 5) {
+      return {
+        provider: 'GEMINI_AGENT',
+        intent: (['PROPOSE_PRODUCTS', 'STORE_DISCOVERY', 'BUDGET_INFO', 'CLARIFY', 'OVER_BUDGET'].includes(parsed.intent)
+          ? parsed.intent
+          : 'CLARIFY') as BuyerShoppingAgentResult['intent'],
+        reply: parsed.reply.trim().slice(0, 750),
+        selected_proposals: Array.isArray(parsed.selected_proposals) ? parsed.selected_proposals.slice(0, 3) : [],
+        suggested_replies: Array.isArray(parsed.suggested_replies)
+          ? parsed.suggested_replies
+              .map((s: unknown) => String(s || '').trim().slice(0, 42))
+              .filter(Boolean)
+              .slice(0, 4)
+          : []
+      };
     }
   }
 
