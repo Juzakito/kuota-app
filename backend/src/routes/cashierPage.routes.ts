@@ -119,8 +119,8 @@ cashierPageRouter.get(
       scope: `/caja/${encodedToken}`,
       display: 'standalone',
       orientation: 'portrait',
-      background_color: '#f4f7ff',
-      theme_color: '#065f46',
+      background_color: '#E6EDFD',
+      theme_color: '#1A3BB0',
       lang: 'es-PE',
       icons: [
         { src: '/brand/LogoKuota_.png', sizes: '528x528', type: 'image/png', purpose: 'any maskable' },
@@ -142,17 +142,17 @@ cashierPageRouter.get(
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; manifest-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
+      "default-src 'self'; font-src 'self'; manifest-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"
     );
 
     if (!ctx) {
       return res.status(404).send(`<!doctype html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex, nofollow"><title>Enlace revocado · Kuota</title>
-<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;background:#f4f7ff;color:#0b2545}
-.card{max-width:360px;background:#fff;border:1px solid #dce4f7;border-radius:24px;padding:28px;text-align:center;box-shadow:0 12px 30px rgba(0,36,139,.08)}
-h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.5;margin:0}</style>
-</head><body><div class="card"><h1>Enlace de caja revocado</h1><p>El dueño del comercio desactivó o rotó este acceso. Pídele el nuevo enlace o QR desde Modo Mostrador en Kuota.</p></div></body></html>`);
+<meta name="robots" content="noindex, nofollow"><link rel="stylesheet" href="/fonts/kuota-fonts.css"><title>Enlace revocado · Kuota</title>
+<style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px;font-family:'Inter',system-ui,-apple-system,sans-serif;background:#E6EDFD;color:#0B2545}
+.card{max-width:360px;background:#FFFEFF;border:1px solid rgba(175,197,246,.7);border-radius:24px;padding:28px;text-align:center;box-shadow:0 8px 24px rgba(11,37,69,.08)}
+h1{font-family:'Plus Jakarta Sans',sans-serif;font-size:19px;font-weight:700;margin:0 0 8px}p{font-size:13.5px;color:#4A5F7E;line-height:1.5;margin:0}</style>
+</head><body><div class="card"><h1>Enlace de caja revocado</h1><p>El dueño desactivó este acceso. Pídele el nuevo enlace desde Mostrador en Kuota.</p></div></body></html>`);
     }
 
     const encodedToken = encodeURIComponent(token);
@@ -164,7 +164,7 @@ h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
-<meta name="theme-color" content="#065f46">
+<meta name="theme-color" content="#E6EDFD">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -173,41 +173,43 @@ h1{font-size:19px;margin:0 0 8px}p{font-size:13.5px;color:#4a5f7e;line-height:1.
 <link rel="icon" type="image/png" href="/brand/LogoKuota_.png">
 <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg">
 <link rel="apple-touch-icon" href="/brand/LogoKuota_.png">
+<link rel="stylesheet" href="/fonts/kuota-fonts.css">
 <title>${esc(title)} · Caja en Vivo Kuota</title>
 <style>
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
-body{font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:#f4f7ff;color:#0b2545;padding:max(14px,env(safe-area-inset-top)) 14px max(28px,env(safe-area-inset-bottom))}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:#E6EDFD;color:#0B2545;padding:max(14px,env(safe-area-inset-top)) 14px max(28px,env(safe-area-inset-bottom));-webkit-font-smoothing:antialiased}
+h1,.amt,.btn,.bar b,.verdict,.codebox b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif}
 .wrap{max-width:460px;margin:0 auto;display:flex;flex-direction:column;gap:12px}
-.hero{background:linear-gradient(135deg,#065f46,#059669);color:#fff;border-radius:24px;padding:18px;box-shadow:0 12px 26px rgba(5,150,105,.24)}
+.hero{background:#1A3BB0;color:#FFFEFF;border-radius:28px;padding:20px;box-shadow:0 8px 24px rgba(11,37,69,.12)}
 .hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:800;background:rgba(255,255,255,.18);padding:4px 10px;border-radius:999px}
-.dot{width:8px;height:8px;border-radius:50%;background:#6ee7b7;animation:pulse 1.6s infinite}
+.pill{display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;background:rgba(255,254,255,.16);padding:5px 11px;border-radius:999px}
+.dot{width:8px;height:8px;border-radius:50%;background:#FFFEFF;animation:pulse 1.6s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
-.hero h1{font-size:20px;font-weight:900;margin-top:10px;line-height:1.15}
-.hero p{font-size:12px;opacity:.9;margin-top:4px}
-.bar{background:#fff;border:1px solid #dce4f7;border-radius:18px;padding:12px 14px;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.bar b{display:block;font-size:13px}
-.bar span{font-size:11px;color:#4a5f7e}
+.hero h1{font-size:21px;font-weight:700;letter-spacing:-.02em;margin-top:12px;line-height:1.15}
+.hero p{font-size:12.5px;color:#AFC5F6;margin-top:4px}
+.bar{background:#FFFEFF;border:1px solid rgba(175,197,246,.65);border-radius:22px;padding:13px 15px;display:flex;align-items:center;justify-content:space-between;gap:10px;box-shadow:0 2px 8px rgba(11,37,69,.05)}
+.bar b{display:block;font-size:13.5px;font-weight:600}
+.bar span{font-size:11.5px;color:#4A5F7E}
 .btns{display:flex;gap:6px}
-.btn{border:1px solid #d4dff5;background:#eef3ff;color:#00248b;border-radius:12px;padding:8px 11px;font-size:11.5px;font-weight:800;cursor:pointer}
-.btn.on{background:#059669;border-color:#059669;color:#fff}
-.search{width:100%;padding:13px 15px;border-radius:16px;border:1.5px solid #cbd7f2;background:#fff;font-size:14px;font-weight:700;color:#0b2545;outline:none}
-.search:focus{border-color:#059669}
-.verdict{border-radius:18px;padding:14px;font-size:13px;font-weight:800;display:none}
-.verdict.ok{display:block;background:#059669;color:#fff;box-shadow:0 8px 18px rgba(5,150,105,.25)}
-.verdict.warn{display:block;background:#fef3c7;border:1px solid #fcd34d;color:#78350f}
-.sec{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:800;color:#4a5f7e;text-transform:uppercase;letter-spacing:.05em;padding:2px 4px}
-.list{display:flex;flex-direction:column;gap:9px}
-.item{background:#fff;border:1px solid #e1e8f8;border-radius:18px;padding:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 6px rgba(11,37,69,.04)}
-.item.fresh{border-color:#10b981;background:#ecfdf5}
-.amt{font-size:21px;font-weight:900;font-variant-numeric:tabular-nums}
-.payer{font-size:13px;font-weight:700;color:#304670;margin-top:2px}
-.meta{font-size:11px;color:#5a6b8c;margin-top:2px}
-.codebox{background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;border-radius:14px;padding:7px 11px;text-align:center;flex-shrink:0}
-.codebox small{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.06em}
-.codebox b{font-family:Consolas,monospace;font-size:18px;font-weight:900}
-.empty{background:#fff;border:1.5px dashed #cbd7f2;border-radius:18px;padding:28px 18px;text-align:center;font-size:13px;color:#4a5f7e}
-.foot{text-align:center;font-size:11px;color:#64748b;margin-top:6px}
+.btn{border:1px solid #AFC5F6;background:#E6EDFD;color:#0B2545;border-radius:999px;padding:8px 12px;font-size:11.5px;font-weight:600;cursor:pointer}
+.btn.on{background:#1A3BB0;border-color:#1A3BB0;color:#FFFEFF}
+.search{width:100%;padding:14px 16px;border-radius:999px;border:1px solid #AFC5F6;background:#FFFEFF;font-size:14px;font-weight:500;color:#0B2545;outline:none}
+.search:focus{border-color:#1A3BB0;box-shadow:0 0 0 3px rgba(26,59,176,.14)}
+.verdict{border-radius:20px;padding:14px 16px;font-size:13px;font-weight:600;display:none}
+.verdict.ok{display:block;background:#1A3BB0;color:#FFFEFF}
+.verdict.warn{display:block;background:#D6E3FC;border:1px solid #AFC5F6;color:#0B2545}
+.sec{display:flex;align-items:center;justify-content:space-between;font-family:'Plus Jakarta Sans',sans-serif;font-size:12px;font-weight:600;color:#4A5F7E;padding:2px 4px}
+.list{display:flex;flex-direction:column;gap:10px}
+.item{background:#FFFEFF;border:1px solid rgba(175,197,246,.65);border-radius:22px;padding:15px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 2px 8px rgba(11,37,69,.05)}
+.item.fresh{border-color:#1A3BB0;background:#F4F7FE}
+.amt{font-size:21px;font-weight:700;font-variant-numeric:tabular-nums;color:#0B2545}
+.payer{font-size:13px;font-weight:600;color:#0B2545;margin-top:2px}
+.meta{font-size:11.5px;color:#4A5F7E;margin-top:2px}
+.codebox{background:#E6EDFD;border:1px solid #AFC5F6;color:#1A3BB0;border-radius:16px;padding:7px 12px;text-align:center;flex-shrink:0}
+.codebox small{display:block;font-size:9px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:#4A5F7E}
+.codebox b{font-size:18px;font-weight:700}
+.empty{background:#FFFEFF;border:1px dashed #AFC5F6;border-radius:22px;padding:28px 18px;text-align:center;font-size:13px;color:#4A5F7E}
+.foot{text-align:center;font-size:11.5px;color:#4A5F7E;margin-top:6px}
 </style>
 </head>
 <body>

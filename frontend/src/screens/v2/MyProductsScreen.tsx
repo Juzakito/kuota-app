@@ -160,39 +160,36 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
       key={p.code}
       type="button"
       onClick={() => setSelected(p)}
-      className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] hover:border-[#b6ccfd] shadow-xs flex items-center justify-between gap-3 text-left cursor-pointer transition"
+      className="w-full p-4 rounded-[24px] kuota-card flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
     >
-      <div className="flex items-start gap-3 min-w-0">
-        <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${
-          p.status === 'UPCOMING' ? 'bg-slate-100 text-slate-500' : 'bg-[#eff3ff] text-[#1a3bb0]'
+      <div className="flex items-center gap-3 min-w-0">
+        <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
+          p.status === 'UPCOMING' ? 'bg-[#E6EDFD] text-[#4A5F7E]' : 'bg-[#D6E3FC] text-[#0B2545]'
         }`}>
           {iconFor(p.code)}
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-xs font-black text-[#0b2545]">{p.name}</span>
-            <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${chipStyle(p.status)}`}>
+            <span className="font-display text-sm font-semibold text-[#0B2545]">{p.name}</span>
+            <span className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${chipStyle(p.status)}`}>
               {p.status === 'REQUIRES_RUC' && <Lock size={10} />}
               {p.chip}
             </span>
           </div>
-          <p className="text-[11px] text-[#4a5f7e] mt-0.5 leading-snug">{p.tagline}</p>
+          <p className="text-xs text-[#4A5F7E] mt-0.5 leading-snug truncate">{p.tagline}</p>
         </div>
       </div>
-      <ChevronRight size={16} className="text-[#4a5f7e] shrink-0" />
+      <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
     </button>
   );
 
   return (
-    <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-8">
-      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 flex items-center gap-3">
-        <button type="button" aria-label="Volver" onClick={onBack} className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer">
+    <div className="flex-1 flex flex-col bg-[#E6EDFD] pb-8">
+      <div className="sticky top-0 z-20 bg-[#E6EDFD]/95 backdrop-blur-md px-4 py-3.5 flex items-center gap-3">
+        <button type="button" aria-label="Volver" onClick={onBack} className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] cursor-pointer active:scale-95 transition">
           <ArrowLeft size={18} />
         </button>
-        <div>
-          <h1 className="text-base font-black text-[#0b2545]">Mis productos</h1>
-          <p className="text-[11px] text-[#4a5f7e]">Todo lo que Kuota ofrece para tu comercio</p>
-        </div>
+        <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em]">Mis productos</h1>
       </div>
 
       {loading || (loadError && products.length === 0) ? (
@@ -207,22 +204,22 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
       ) : (
         <div className="p-4 space-y-5">
           {inUse.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">En uso</h2>
+            <section className="space-y-2.5">
+              <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E] px-1">En uso</h2>
               {inUse.map(renderCard)}
             </section>
           )}
 
           {available.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Disponibles para ti</h2>
+            <section className="space-y-2.5">
+              <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E] px-1">Disponibles</h2>
               {available.map(renderCard)}
             </section>
           )}
 
           {upcoming.length > 0 && (
-            <section className="space-y-2">
-              <h2 className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Próximamente</h2>
+            <section className="space-y-2.5">
+              <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E] px-1">Próximamente</h2>
               {upcoming.map(renderCard)}
             </section>
           )}
@@ -231,40 +228,41 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
 
       {/* M2 · Ficha de producto (plantilla única) */}
       {selected && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setSelected(null)}>
-          <div ref={detailModalRef} role="dialog" aria-modal="true" aria-label={selected.name} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4 max-h-[85vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-[#0B2545]/45 backdrop-blur-xs flex items-end justify-center" onClick={() => setSelected(null)}>
+          <div ref={detailModalRef} role="dialog" aria-modal="true" aria-label={selected.name} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FFFEFF] rounded-t-[28px] p-5 pb-7 space-y-4 max-h-[85vh] overflow-y-auto">
+            <div className="w-10 h-1 rounded-full bg-[#AFC5F6] mx-auto" />
             <div className="flex items-start justify-between gap-2">
               <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
+                <div className="w-12 h-12 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
                   {iconFor(selected.code)}
                 </div>
                 <div>
-                  <h3 className="text-base font-black text-[#0b2545]">{selected.name}</h3>
-                  <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold ${chipStyle(selected.status)}`}>
+                  <h3 className="font-display text-lg font-bold text-[#0B2545]">{selected.name}</h3>
+                  <span className={`inline-flex items-center gap-1 mt-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold ${chipStyle(selected.status)}`}>
                     {selected.status === 'REQUIRES_RUC' && <Lock size={10} />}
                     {selected.chip}
                   </span>
                 </div>
               </div>
-              <button type="button" onClick={() => setSelected(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+              <button type="button" onClick={() => setSelected(null)} className="w-9 h-9 rounded-full bg-[#E6EDFD] flex items-center justify-center text-[#0B2545] cursor-pointer">
                 <X size={16} />
               </button>
             </div>
 
-            <ul className="space-y-2 text-xs text-[#0b2545]">
+            <ul className="space-y-2.5 text-sm text-[#0B2545]">
               {selected.bullets.map((b) => (
-                <li key={b} className="flex items-start gap-2">
-                  <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
+                <li key={b} className="flex items-start gap-2.5">
+                  <CheckCircle2 size={16} className="text-[#1A3BB0] shrink-0 mt-0.5" />
                   <span>{b}</span>
                 </li>
               ))}
             </ul>
 
-            <div className="grid grid-cols-1 gap-2 p-3.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] text-xs">
-              <div><span className="text-[#4a5f7e]">Para quién es:</span> <strong className="text-[#0b2545]">{selected.audience}</strong></div>
-              <div><span className="text-[#4a5f7e]">Requisitos:</span> <strong className="text-[#0b2545]">{selected.requirements}</strong></div>
+            <div className="grid grid-cols-1 gap-2 p-4 rounded-[20px] bg-[#E6EDFD]/70 border border-[#AFC5F6]/50 text-xs">
+              <div><span className="text-[#4A5F7E]">Para quién:</span> <strong className="text-[#0B2545]">{selected.audience}</strong></div>
+              <div><span className="text-[#4A5F7E]">Requisitos:</span> <strong className="text-[#0B2545]">{selected.requirements}</strong></div>
               {selected.status !== 'UPCOMING' && (
-                <div><span className="text-[#4a5f7e]">Tarifa:</span> <strong className="text-[#1a3bb0]">{selected.pricing_summary}</strong></div>
+                <div><span className="text-[#4A5F7E]">Tarifa:</span> <strong className="text-[#1A3BB0]">{selected.pricing_summary}</strong></div>
               )}
             </div>
 
@@ -273,12 +271,12 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 <button
                   type="button"
                   onClick={() => { const c = selected.code; setSelected(null); onConfigureProduct(c); }}
-                  className="w-full py-3.5 rounded-2xl bg-[#1a3bb0] text-white font-black text-sm cursor-pointer"
+                  className="w-full h-14 rounded-full lg-btn-primary font-semibold text-sm cursor-pointer"
                 >
                   Configurar
                 </button>
                 {(selected.code === 'KUOTA_POS' || selected.code === 'SALES_AGENT') && (
-                  <button type="button" onClick={() => openPlansM3(selected)} className="w-full py-2.5 text-xs font-bold text-[#1a3bb0] cursor-pointer">
+                  <button type="button" onClick={() => openPlansM3(selected)} className="w-full h-11 rounded-full bg-[#E6EDFD] text-xs font-semibold text-[#1A3BB0] cursor-pointer">
                     Cambiar plan
                   </button>
                 )}
@@ -296,7 +294,7 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                     openPlansM3(selected);
                   }
                 }}
-                className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer"
+                className="w-full h-14 rounded-full lg-btn-primary font-semibold text-sm cursor-pointer"
               >
                 Activar {selected.name}
               </button>
@@ -305,9 +303,9 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
               <button
                 type="button"
                 onClick={() => { setSelected(null); onOpenFormalize(); }}
-                className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer"
+                className="w-full h-14 rounded-full lg-btn-primary font-semibold text-sm cursor-pointer"
               >
-                Formalizar mi negocio (registrar RUC)
+                Activar con tu RUC
               </button>
             )}
             {selected.action === 'NOTIFY' && (
@@ -315,12 +313,12 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 type="button"
                 disabled={busy || selected.interest_saved}
                 onClick={() => void handleInterest(selected)}
-                className={`w-full py-3.5 rounded-2xl font-black text-sm flex items-center justify-center gap-2 cursor-pointer ${
-                  selected.interest_saved ? 'bg-emerald-100 text-emerald-800' : 'bg-[#1a3bb0] text-white'
+                className={`w-full h-14 rounded-full font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer ${
+                  selected.interest_saved ? 'bg-[#D6E3FC] text-[#0B2545]' : 'lg-btn-primary'
                 }`}
               >
                 <Bell size={16} />
-                <span>{selected.interest_saved ? 'Aviso activado · te notificaremos' : 'Avísame cuando llegue'}</span>
+                <span>{selected.interest_saved ? 'Aviso activado' : 'Avísame cuando llegue'}</span>
               </button>
             )}
           </div>
@@ -329,20 +327,21 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
 
       {/* M3 · Planes y activación */}
       {activating && (
-        <div className="fixed inset-0 z-50 bg-black/45 flex items-end justify-center" onClick={() => setActivating(null)}>
-          <div ref={plansModalRef} role="dialog" aria-modal="true" aria-label={`Planes ${activating.name}`} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-white rounded-t-3xl p-5 pb-7 space-y-4 max-h-[88vh] overflow-y-auto">
+        <div className="fixed inset-0 z-50 bg-[#0B2545]/45 backdrop-blur-xs flex items-end justify-center" onClick={() => setActivating(null)}>
+          <div ref={plansModalRef} role="dialog" aria-modal="true" aria-label={`Planes ${activating.name}`} onClick={(e) => e.stopPropagation()} className="w-full max-w-md bg-[#FFFEFF] rounded-t-[28px] p-5 pb-7 space-y-4 max-h-[88vh] overflow-y-auto">
+            <div className="w-10 h-1 rounded-full bg-[#AFC5F6] mx-auto" />
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-black text-[#0b2545]">Planes · {activating.name}</h3>
-              <button type="button" onClick={() => setActivating(null)} className="w-8 h-8 rounded-full bg-[#eff3ff] flex items-center justify-center text-[#4a5f7e] cursor-pointer">
+              <h3 className="font-display text-lg font-bold text-[#0B2545]">Planes · {activating.name}</h3>
+              <button type="button" onClick={() => setActivating(null)} className="w-9 h-9 rounded-full bg-[#E6EDFD] flex items-center justify-center text-[#0B2545] cursor-pointer">
                 <X size={16} />
               </button>
             </div>
 
-            {/* Selector Mensual / Anual con píldora deslizante + insignia de ahorro */}
-            <div className="relative grid grid-cols-2 p-1 bg-[#eff3ff] rounded-2xl border border-[#dbe6ff]">
+            {/* Selector Mensual / Anual con píldora deslizante */}
+            <div className="relative grid grid-cols-2 p-1 bg-[#E6EDFD] rounded-full border border-[#AFC5F6]/70">
               <span
                 aria-hidden="true"
-                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-xl bg-white shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full bg-[#FFFEFF] shadow-xs transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                   billingCycle === 'ANNUAL' ? 'translate-x-full' : 'translate-x-0'
                 }`}
               />
@@ -350,8 +349,8 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 type="button"
                 onClick={() => setBillingCycle('MONTHLY')}
                 aria-pressed={billingCycle === 'MONTHLY'}
-                className={`relative z-10 py-2.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
-                  billingCycle === 'MONTHLY' ? 'text-[#00248b]' : 'text-[#4a5f7e]'
+                className={`relative z-10 py-2.5 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                  billingCycle === 'MONTHLY' ? 'text-[#0B2545]' : 'text-[#4A5F7E]'
                 }`}
               >
                 Mensual

@@ -46,17 +46,17 @@ const soles = (cents: number) =>
 const statusBadge = (status: string) => {
   switch (status) {
     case 'PAID':
-      return { label: 'Pagado', cls: 'bg-emerald-100 text-emerald-800' };
+      return { label: 'Pagado', cls: 'bg-[#1A3BB0] text-[#FFFEFF]' };
     case 'ACTIVE':
-      return { label: 'Esperando pago', cls: 'bg-blue-100 text-[#00248b]' };
+      return { label: 'Esperando pago', cls: 'bg-[#AFC5F6]/60 text-[#0B2545]' };
     case 'EXPIRED':
-      return { label: 'Vencido', cls: 'bg-amber-100 text-amber-900' };
+      return { label: 'Vencido', cls: 'bg-[#E6EDFD] text-[#4A5F7E]' };
     case 'CANCELLED':
-      return { label: 'Cancelado', cls: 'bg-slate-200 text-slate-700' };
+      return { label: 'Cancelado', cls: 'bg-[#E6EDFD] text-[#4A5F7E]' };
     case 'ON_HOLD':
-      return { label: 'En revisión', cls: 'bg-amber-100 text-amber-800' };
+      return { label: 'En revisión', cls: 'bg-[#0B2545] text-[#FFFEFF]' };
     default:
-      return { label: status, cls: 'bg-slate-100 text-slate-700' };
+      return { label: status, cls: 'bg-[#E6EDFD] text-[#0B2545]' };
   }
 };
 
@@ -153,19 +153,33 @@ export const CobrosFlow: React.FC<CobrosFlowProps> = ({ onBack, onNavigateTab, i
     }
   };
 
-  // ── K2 · Elegir cliente (agenda frecuentes + lookup celular) ─────────────────
+  // ── K2 · Cobro directo en 1 toque o elegir cliente ─────────────────
   if (view === 'K2') {
     return (
-      <div className="flex-1 flex flex-col bg-[#f9f9ff]">
-        <div className="px-4 pt-3 pb-1 flex items-center justify-between">
-          <span className="text-[11px] font-black text-[#4a5f7e] uppercase tracking-wider">Elegir cliente</span>
-          <button
-            type="button"
-            onClick={() => setView('K1')}
-            className="text-xs font-bold text-[#1a3bb0] underline cursor-pointer"
-          >
-            Mis cobros POS
-          </button>
+      <div className="flex-1 flex flex-col">
+        <div className="px-5 pt-4 pb-2 flex items-center justify-between gap-2">
+          <h1 className="font-display text-[22px] font-semibold text-[#0B2545]">KuotaPay</h1>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setContact(null);
+                setPrefillAmount(null);
+                setPrefillConcept(null);
+                setView('K3');
+              }}
+              className="h-9 px-3.5 rounded-full bg-[#1A3BB0] text-[#FFFEFF] font-display text-xs font-semibold cursor-pointer"
+            >
+              Cobro rápido →
+            </button>
+            <button
+              type="button"
+              onClick={() => setView('K1')}
+              className="h-9 px-3.5 rounded-full lg-pill text-[#0B2545] font-display text-xs font-semibold cursor-pointer"
+            >
+              Historial
+            </button>
+          </div>
         </div>
         <CobrosHubScreen
           onBack={onBack}

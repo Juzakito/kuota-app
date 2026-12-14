@@ -71,21 +71,18 @@ export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => 
             aria-modal="true"
             aria-label="Ayuda y soporte"
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md lg-surface-strong rounded-t-[34px] p-5 pb-8 space-y-4 max-h-[85vh] overflow-y-auto"
+            className="w-full max-w-md bg-[#FFFEFF] rounded-t-[28px] p-5 pb-8 space-y-4 max-h-[85vh] overflow-y-auto shadow-[0_8px_24px_rgba(11,37,69,0.16)]"
           >
-            <div className="w-10 h-1.5 bg-[#94a3b8]/45 rounded-full mx-auto -mt-1" />
+            <div className="w-10 h-1 bg-[#AFC5F6] rounded-full mx-auto -mt-1" />
             <div className="flex items-center justify-between">
-              <div>
-                <h2 className="text-lg font-black text-[#0b2545] tracking-tight">¿Necesitas ayuda?</h2>
-                <p className="text-[11px] text-[#4a5f7e]">Guía interactiva, respuestas rápidas y soporte humano</p>
-              </div>
+              <h2 className="font-display text-[20px] font-semibold text-[#0B2545]">Ayuda</h2>
               <button
                 type="button"
                 onClick={() => setOpen(false)}
                 aria-label="Cerrar"
-                className="w-9 h-9 rounded-full lg-pill flex items-center justify-center cursor-pointer"
+                className="w-10 h-10 rounded-full bg-[#E6EDFD] flex items-center justify-center cursor-pointer"
               >
-                <X size={17} className="text-[#0b2545]" />
+                <X size={18} className="text-[#0B2545]" />
               </button>
             </div>
 
@@ -97,18 +94,15 @@ export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => 
                   setOpen(false);
                   onStartTour();
                 }}
-                className="w-full p-3.5 rounded-2xl lg-surface flex items-center justify-between gap-3 text-left cursor-pointer"
+                className="w-full p-3.5 rounded-[20px] bg-[#E6EDFD] flex items-center justify-between gap-3 text-left cursor-pointer"
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <span className="w-10 h-10 rounded-2xl bg-[#1a3bb0]/12 text-[#1a3bb0] flex items-center justify-center shrink-0">
-                    <Compass size={20} />
+                  <span className="w-10 h-10 rounded-full bg-[#FFFEFF] text-[#1A3BB0] flex items-center justify-center shrink-0">
+                    <Compass size={19} />
                   </span>
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-[#0b2545]">Ver guía interactiva de Kuota</p>
-                    <p className="text-[11px] text-[#4a5f7e]">Recorrido paso a paso por todas las funciones</p>
-                  </div>
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Guía interactiva</p>
                 </div>
-                <span className="text-[11px] font-black text-[#1a3bb0] shrink-0">Iniciar →</span>
+                <span className="font-display text-xs font-semibold text-[#1A3BB0] shrink-0">Abrir →</span>
               </button>
             )}
 
@@ -116,10 +110,10 @@ export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => 
               href={whatsappLink(message)}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2"
+              className="w-full h-14 rounded-full lg-btn-primary text-[#FFFEFF] font-display font-semibold text-[15px] flex items-center justify-center gap-2"
             >
               <MessageCircle size={18} />
-              Escribir a soporte por WhatsApp
+              Soporte por WhatsApp
             </a>
 
             <div className="space-y-2">

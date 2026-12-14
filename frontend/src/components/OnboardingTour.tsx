@@ -33,20 +33,20 @@ interface OnboardingTourProps {
 
 const ACCENT_STYLES: Record<TourStepDef['accent'], { badge: string; iconBox: string }> = {
   sapphire: {
-    badge: 'bg-[#1a3bb0]/12 text-[#1a3bb0] border border-[#1a3bb0]/20',
-    iconBox: 'lg-orb-sapphire text-white'
+    badge: 'bg-[#E6EDFD] text-[#1A3BB0]',
+    iconBox: 'bg-[#1A3BB0] text-[#FFFEFF]'
   },
   emerald: {
-    badge: 'bg-emerald-500/14 text-emerald-800 border border-emerald-500/25',
-    iconBox: 'bg-gradient-to-br from-emerald-400 to-emerald-600 text-white shadow-lg shadow-emerald-600/30 border border-white/40'
+    badge: 'bg-[#E6EDFD] text-[#0B2545]',
+    iconBox: 'bg-[#0B2545] text-[#FFFEFF]'
   },
   indigo: {
-    badge: 'bg-indigo-500/14 text-indigo-800 border border-indigo-500/25',
-    iconBox: 'bg-gradient-to-br from-indigo-500 to-blue-700 text-white shadow-lg shadow-indigo-600/30 border border-white/40'
+    badge: 'bg-[#D6E3FC] text-[#0B2545]',
+    iconBox: 'bg-[#1A3BB0] text-[#FFFEFF]'
   },
   violet: {
-    badge: 'bg-violet-500/14 text-violet-800 border border-violet-500/25',
-    iconBox: 'bg-gradient-to-br from-violet-500 to-indigo-700 text-white shadow-lg shadow-violet-600/30 border border-white/40'
+    badge: 'bg-[#D6E3FC] text-[#0B2545]',
+    iconBox: 'bg-[#0B2545] text-[#FFFEFF]'
   }
 };
 
@@ -193,49 +193,38 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
               >
                 <div className="flex items-center gap-3">
                   <div
-                    className={`w-12 h-12 rounded-[18px] flex items-center justify-center shrink-0 ${ACCENT_STYLES[current.accent].iconBox}`}
+                    className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${ACCENT_STYLES[current.accent].iconBox}`}
                   >
                     {renderStepIcon(current.iconKey)}
                   </div>
                   <div className="min-w-0">
-                    <span
-                      className={`inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black ${ACCENT_STYLES[current.accent].badge}`}
-                    >
-                      {current.badge}
-                    </span>
                     <h2
                       id="kuota-tour-title"
-                      className="text-[17px] font-black text-[#0b2545] tracking-tight leading-snug mt-0.5"
+                      className="font-display text-[17px] font-semibold text-[#0B2545] leading-snug"
                     >
                       {current.title}
                     </h2>
+                    <span className="font-display text-xs font-semibold text-[#1A3BB0]">
+                      {current.badge}
+                    </span>
                   </div>
                 </div>
 
-                <p className="text-[12.5px] text-[#4a5f7e] leading-relaxed">
+                <p className="text-[13px] text-[#4A5F7E] leading-relaxed">
                   {current.description}
                 </p>
 
                 <ul className="space-y-1.5">
-                  {current.highlights.map((item) => (
+                  {current.highlights.slice(0, 2).map((item) => (
                     <li
                       key={item}
-                      className="flex items-start gap-2 rounded-2xl bg-[#eff3ff]/65 px-3 py-2 text-[11.5px] font-semibold text-[#0b2545] leading-snug"
+                      className="flex items-start gap-2 rounded-[16px] bg-[#E6EDFD]/70 px-3 py-2 text-xs font-medium text-[#0B2545] leading-snug"
                     >
-                      <CheckCircle2 size={14} className="text-emerald-600 shrink-0 mt-0.5" />
+                      <CheckCircle2 size={15} className="text-[#1A3BB0] shrink-0 mt-0.5" />
                       <span>{item}</span>
                     </li>
                   ))}
                 </ul>
-
-                {current.dockHint && (
-                  <div className="flex items-center justify-center gap-1.5 text-[10.5px] font-bold text-[#1a3bb0] pt-0.5">
-                    <span>Ubícalo en tu barra inferior:</span>
-                    <span className="px-2.5 py-0.5 rounded-full bg-[#1a3bb0]/12 border border-[#1a3bb0]/20 font-black">
-                      {current.dockHint}
-                    </span>
-                  </div>
-                )}
               </m.div>
             </AnimatePresence>
 

@@ -11,7 +11,6 @@ import { AgentBotStudio, type BotStudioTab } from './AgentBotStudio';
 import { AgentConnectPanel } from './AgentConnectPanel';
 import {
   ArrowLeft,
-  Bot,
   Brain,
   CheckCheck,
   CheckCircle2,
@@ -343,32 +342,40 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
   // Si el agente no está activo → ficha M2 con CTA Activar
   if (!overview?.active) {
     return (
-      <div className="flex-1 p-5 bg-[#f9f9ff] flex flex-col justify-between">
-        <div className="space-y-4 pt-2">
-          <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white flex items-center justify-center shadow-md">
-            <Bot size={28} />
+      <div className="flex-1 px-5 py-5 flex flex-col justify-between">
+        <div className="space-y-4 pt-1">
+          <div className="lg-hero-sapphire rounded-[28px] p-5 text-[#FFFEFF] flex items-center gap-4">
+            <div className="relative z-10 w-18 h-18 rounded-[20px] bg-[#FFFEFF] p-1 flex items-center justify-center shrink-0">
+              <img src="/brand/rocki-agente.png" alt="Agente Kuota" className="w-16 h-16 object-contain" />
+            </div>
+            <div className="relative z-10 min-w-0">
+              <p className="font-display text-xs font-semibold text-[#AFC5F6]">Desde S/ 17 / mes</p>
+              <h1 className="font-display text-[22px] font-bold leading-tight mt-0.5">Agente WhatsApp IA</h1>
+              <p className="text-xs text-[#AFC5F6] mt-1 leading-snug">Responde, cotiza y cobra 24/7.</p>
+            </div>
           </div>
-          <div>
-            <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black mb-1">
-              IA Generativa · Desde S/ 17/mes
-            </span>
-            <h1 className="text-2xl font-black text-[#0b2545]">Agente de venta WhatsApp</h1>
-            <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
-              Atiende clientes 24/7 con IA en tu WhatsApp, filtra chats personales, cobra y registra tus ventas automáticamente.
-            </p>
-          </div>
-          <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] space-y-2.5 text-xs text-[#0b2545]">
-            <div className="flex items-start gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" /> <span><strong>Informal:</strong> cobra y confirma depósitos con tu QR de Yape o Plin.</span></div>
-            <div className="flex items-start gap-2"><CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" /> <span><strong>Formal (RUC):</strong> cobra con 360 Pay y emite boleta electrónica automática.</span></div>
-            <div className="flex items-start gap-2"><Sparkles size={15} className="text-[#1a3bb0] shrink-0 mt-0.5" /> <span><strong>Escudo personal:</strong> distingue clientes de familia/amigos y respeta tu horario.</span></div>
+
+          <div className="p-4 rounded-[24px] kuota-card space-y-3 text-sm text-[#0B2545]">
+            <div className="flex items-center gap-3">
+              <CheckCircle2 size={18} className="text-[#1A3BB0] shrink-0" />
+              <span>Cobra por Yape, Plin o KuotaPay</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <CheckCircle2 size={18} className="text-[#1A3BB0] shrink-0" />
+              <span>Emite boleta automática con RUC</span>
+            </div>
+            <div className="flex items-center gap-3">
+              <Sparkles size={18} className="text-[#1A3BB0] shrink-0" />
+              <span>Filtra chats personales y respeta horarios</span>
+            </div>
           </div>
         </div>
         <button
           type="button"
           onClick={onOpenProductsActivate}
-          className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer shadow-lg"
+          className="w-full h-14 rounded-full lg-btn-primary text-[#FFFEFF] font-display font-semibold text-base cursor-pointer"
         >
-          Ver planes y activar mi agente
+          Activar agente
         </button>
       </div>
     );
@@ -562,33 +569,27 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
         />
       )}
 
-      {/* ── G3 · Mi agente (pestaña principal) ─────────────────────────────────────────── */}
+      {/* ── G3 · Mi agente (pestaña principal DESIGN.md) ───────────────────────────────── */}
       {view === 'G3' && (
         <>
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-3">
-              {!overview.paused ? (
-                <span className="kuota-agent-orb" aria-hidden="true">
-                  <Bot size={14} className="text-white" />
-                </span>
-              ) : (
-                <span className="w-7 h-7 rounded-full bg-slate-200 text-slate-500 inline-flex items-center justify-center shrink-0" aria-hidden="true">
-                  <Bot size={14} />
-                </span>
-              )}
-              <div>
-                <h1 className="text-xl font-black text-[#0b2545]">{overview.config.agent_name}</h1>
-                <p className="text-[11px] text-[#4a5f7e]">Plan {overview.plan.name} · {overview.config.whatsapp_phone || 'Sin vincular'}</p>
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-11 h-11 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/60 p-0.5 flex items-center justify-center shrink-0 overflow-hidden">
+                <img src="/brand/rocki-agente.png" alt="Agente" className="w-10 h-10 object-contain" />
+              </div>
+              <div className="min-w-0">
+                <h1 className="font-display text-[20px] font-bold text-[#0B2545] truncate">{overview.config.agent_name}</h1>
+                <p className="text-xs text-[#4A5F7E] truncate">{overview.config.whatsapp_phone || 'Sin vincular'}</p>
               </div>
             </div>
             <button
               type="button"
               onClick={() => void togglePaused()}
-              className={`px-3 py-1.5 rounded-full text-xs font-black cursor-pointer ${
-                overview.paused ? 'bg-slate-200 text-slate-700' : 'bg-emerald-100 text-emerald-800'
+              className={`h-9 px-3.5 rounded-full font-display text-xs font-semibold cursor-pointer shrink-0 ${
+                overview.paused ? 'bg-[#AFC5F6]/50 text-[#0B2545]' : 'bg-[#1A3BB0] text-[#FFFEFF]'
               }`}
             >
-              {overview.paused ? 'Pausado' : '● En línea'}
+              {overview.paused ? 'Pausado' : 'Activo'}
             </button>
           </div>
 
@@ -596,49 +597,39 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           <button
             type="button"
             onClick={() => setView('G1')}
-            className={`w-full p-3 rounded-2xl border flex items-center justify-between gap-2 text-left cursor-pointer ${
-              overview.openwa?.live || overview.meta_cloud?.live
-                ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
-                : 'bg-[#eff3ff] border-[#c7d7fe] text-[#00248b]'
-            }`}
+            className="w-full px-4 py-3.5 rounded-[24px] kuota-card-soft flex items-center justify-between gap-3 text-left cursor-pointer"
           >
             <div className="min-w-0">
-              <p className="text-xs font-black">
-                {overview.openwa?.live
-                  ? 'WhatsApp conectado en vivo'
-                  : overview.meta_cloud?.live
-                    ? 'WhatsApp Business · Conectado'
-                    : 'Conectar tu WhatsApp (QR o código)'}
+              <p className="font-display text-[14px] font-semibold text-[#0B2545] truncate">
+                {overview.openwa?.live || overview.meta_cloud?.live ? 'WhatsApp conectado' : 'Conectar WhatsApp'}
               </p>
-              <p className="text-[10px] opacity-85 truncate">
-                {overview.openwa?.live || overview.meta_cloud?.live
-                  ? 'Responde clientes, verifica stock y cierra ventas en WhatsApp.'
-                  : 'Vincula tu WhatsApp en 10 segundos con código de 8 dígitos o QR.'}
+              <p className="text-xs text-[#4A5F7E] truncate">
+                {overview.openwa?.live || overview.meta_cloud?.live ? 'Responde y cobra en vivo' : 'Vincula con código o QR'}
               </p>
             </div>
-            <span className="text-[11px] font-black shrink-0 underline">
+            <span className="font-display text-xs font-semibold text-[#1A3BB0] shrink-0">
               {overview.openwa?.live || overview.meta_cloud?.live ? 'Gestionar' : 'Conectar'}
             </span>
           </button>
 
           {/* Control rápido del Cerebro IA · Horarios · Escudo personal */}
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-3 gap-2.5">
             <button
               type="button"
               onClick={() => {
                 setStudioTab('ai');
                 setView('G9');
               }}
-              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+              className="p-3 rounded-[20px] kuota-card text-left space-y-1 cursor-pointer"
             >
-              <Brain size={15} className="text-[#1a3bb0]" />
-              <p className="text-[10px] font-black text-[#0b2545]">Cerebro IA</p>
-              <p className="text-[9.5px] font-bold text-emerald-700 truncate">
+              <Brain size={17} className="text-[#1A3BB0]" />
+              <p className="font-display text-xs font-semibold text-[#0B2545]">Cerebro IA</p>
+              <p className="text-[11px] text-[#4A5F7E] truncate">
                 {overview.ai_brain?.active_engine === 'GEMINI'
-                  ? 'Gemini activo'
+                  ? 'Gemini'
                   : overview.ai_brain?.active_engine === 'OPENAI'
-                    ? 'OpenAI activo'
-                    : 'IA Kuota'}
+                    ? 'OpenAI'
+                    : 'Kuota IA'}
               </p>
             </button>
             <button
@@ -647,16 +638,16 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 setStudioTab('schedule');
                 setView('G9');
               }}
-              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+              className="p-3 rounded-[20px] kuota-card text-left space-y-1 cursor-pointer"
             >
-              <Clock size={15} className="text-[#1a3bb0]" />
-              <p className="text-[10px] font-black text-[#0b2545]">Horario</p>
-              <p className="text-[9.5px] font-bold text-[#4a5f7e] truncate">
+              <Clock size={17} className="text-[#1A3BB0]" />
+              <p className="font-display text-xs font-semibold text-[#0B2545]">Horario</p>
+              <p className="text-[11px] text-[#4A5F7E] truncate">
                 {overview.schedule?.enabled
                   ? overview.schedule.now_eval?.isOpen
-                    ? 'Abierto ahora'
-                    : 'Fuera de hora'
-                  : 'Activo 24/7'}
+                    ? 'Abierto'
+                    : 'Cerrado'
+                  : '24/7'}
               </p>
             </button>
             <button
@@ -665,44 +656,48 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
                 setStudioTab('filter');
                 setView('G9');
               }}
-              className="p-2.5 rounded-2xl bg-white border border-[#e1e8f8] text-left space-y-1 cursor-pointer hover:border-[#1a3bb0]/40"
+              className="p-3 rounded-[20px] kuota-card text-left space-y-1 cursor-pointer"
             >
-              <Shield size={15} className="text-[#1a3bb0]" />
-              <p className="text-[10px] font-black text-[#0b2545]">Escudo</p>
-              <p className="text-[9.5px] font-bold text-[#4a5f7e] truncate">
+              <Shield size={17} className="text-[#1A3BB0]" />
+              <p className="font-display text-xs font-semibold text-[#0B2545]">Escudo</p>
+              <p className="text-[11px] text-[#4A5F7E] truncate">
                 {overview.contact_filter?.mode === 'ALLOWLIST_ONLY'
-                  ? 'Solo pruebas'
+                  ? 'Pruebas'
                   : overview.contact_filter?.mode === 'ALL_EXCEPT_EXCLUDED'
-                    ? `${overview.contact_filter.excluded_phones.length} excluidos`
-                    : 'Solo clientes'}
+                    ? `${overview.contact_filter.excluded_phones.length} excl.`
+                    : 'Clientes'}
               </p>
             </button>
           </div>
 
-          {/* Uso de conversaciones mensuales (V2-015) */}
-          <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8] space-y-1.5">
-            <div className="flex justify-between text-xs font-bold">
-              <span className="text-[#0b2545]">Conversaciones del mes</span>
-              <span className="text-[#1a3bb0]">{overview.plan.used_this_month} / {overview.plan.monthly_limit}</span>
+          {/* Uso de conversaciones mensuales */}
+          <div className="p-4 rounded-[24px] kuota-card space-y-2">
+            <div className="flex justify-between text-xs">
+              <span className="font-display font-semibold text-[#0B2545]">Conversaciones del mes</span>
+              <span className="font-display font-semibold text-[#1A3BB0] tabular-nums">
+                {overview.plan.used_this_month} / {overview.plan.monthly_limit}
+              </span>
             </div>
-            <div className="h-2 bg-[#eff3ff] rounded-full overflow-hidden">
+            <div className="h-2 bg-[#AFC5F6]/45 rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#1a3bb0] rounded-full"
+                className="h-full bg-[#1A3BB0] rounded-full"
                 style={{ width: `${Math.min(100, Math.round((overview.plan.used_this_month / overview.plan.monthly_limit) * 100))}%` }}
               />
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8]">
-              <p className="text-[10px] font-bold text-[#4a5f7e] uppercase">Pagos confirmados</p>
-              <p className="text-lg font-black text-emerald-700 mt-0.5">{soles(overview.metrics.payments_confirmed_cents)}</p>
-              <p className="text-[10px] text-[#4a5f7e]">{overview.metrics.payments_confirmed_count} ventas cerradas</p>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-4 rounded-[24px] kuota-card">
+              <p className="text-xs text-[#4A5F7E]">Confirmados</p>
+              <p className="font-display text-xl font-bold text-[#0B2545] tabular-nums mt-1">
+                {soles(overview.metrics.payments_confirmed_cents)}
+              </p>
             </div>
-            <div className="p-3.5 rounded-2xl bg-white border border-[#e1e8f8]">
-              <p className="text-[10px] font-bold text-[#4a5f7e] uppercase">Por confirmar</p>
-              <p className="text-lg font-black text-amber-700 mt-0.5">{soles(overview.metrics.payments_pending_cents)}</p>
-              <p className="text-[10px] text-[#4a5f7e]">{overview.metrics.payments_pending_count} cobros esperando</p>
+            <div className="p-4 rounded-[24px] kuota-card-soft">
+              <p className="text-xs text-[#4A5F7E]">Por confirmar</p>
+              <p className="font-display text-xl font-bold text-[#0B2545] tabular-nums mt-1">
+                {soles(overview.metrics.payments_pending_cents)}
+              </p>
             </div>
           </div>
 
@@ -710,33 +705,34 @@ export const AgentScreen: React.FC<AgentScreenProps> = ({
           <button
             type="button"
             onClick={() => setView('G8')}
-            className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm flex items-center justify-center gap-2 shadow-md cursor-pointer"
+            className="w-full h-14 rounded-full lg-btn-primary text-[#FFFEFF] font-display font-semibold text-[15px] flex items-center justify-center gap-2 cursor-pointer"
           >
-            <Send size={16} /> Enviar cobro por WhatsApp
+            <Send size={17} /> Enviar cobro por WhatsApp
           </button>
 
-          {/* Accesos G4, G6, G9 */}
-          <div className="space-y-2">
-            <button type="button" onClick={() => void openConversations()} className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between cursor-pointer">
+          {/* Accesos G4, G6, G9 en lista limpia DESIGN.md §6.8 */}
+          <div className="rounded-[24px] kuota-card overflow-hidden divide-y divide-[#E6EDFD]">
+            <button type="button" onClick={() => void openConversations()} className="w-full px-4 py-3.5 min-h-[60px] flex items-center justify-between cursor-pointer">
               <div className="flex items-center gap-3">
-                <MessageCircle size={18} className="text-[#1a3bb0]" />
+                <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
+                  <MessageCircle size={18} />
+                </span>
                 <div className="text-left">
-                  <p className="text-xs font-black text-[#0b2545]">Conversaciones</p>
-                  <p className="text-[10px] text-[#4a5f7e]">{overview.metrics.conversations_today} chats activos</p>
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Conversaciones</p>
+                  <p className="text-xs text-[#4A5F7E]">{overview.metrics.conversations_today} activas hoy</p>
                 </div>
               </div>
-              <span className="text-xs font-bold text-[#1a3bb0]">Ver</span>
+              <span className="font-display text-xs font-semibold text-[#1A3BB0]">Ver</span>
             </button>
 
-            <button type="button" onClick={() => void openPendingPayments()} className="w-full p-3.5 rounded-2xl bg-white border border-[#e1e8f8] flex items-center justify-between cursor-pointer">
+            <button type="button" onClick={() => void openPendingPayments()} className="w-full px-4 py-3.5 min-h-[60px] flex items-center justify-between cursor-pointer">
               <div className="flex items-center gap-3">
-                <Clock size={18} className="text-amber-600" />
-                <div className="text-left">
-                  <p className="text-xs font-black text-[#0b2545]">Pagos por confirmar</p>
-                  <p className="text-[10px] text-[#4a5f7e]">Se validan solos al llegar el pago</p>
-                </div>
+                <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Clock size={18} />
+                </span>
+                <p className="font-display text-sm font-semibold text-[#0B2545]">Pagos por confirmar</p>
               </div>
-              <span className="text-xs font-bold text-[#1a3bb0]">{overview.metrics.payments_pending_count}</span>
+              <span className="font-display text-xs font-semibold text-[#1A3BB0] tabular-nums">{overview.metrics.payments_pending_count}</span>
             </button>
 
             <button

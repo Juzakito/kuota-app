@@ -26,11 +26,9 @@ interface AgenticStoreScreenProps {
 }
 
 const STUDIO_FEATURES = [
-  'Diseño web en vivo, colores, banner y portada',
-  'Catálogo de productos, fotos múltiples, colecciones e inventario',
-  'Gestión de pedidos online, envíos y clientes',
-  'Conciliación bancaria en tiempo real y capturas de vouchers',
-  'Centro de Control MCP (OAuth 2.1) y SEO para agentes IA'
+  'Catálogo, inventario y diseño web en vivo',
+  'Pedidos online, envíos y conciliación',
+  'Canales IA y conector MCP (OAuth 2.1)'
 ];
 
 export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
@@ -76,38 +74,33 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   const studioUrl = data?.studio_url || KUOTA_STUDIO_URL;
 
   return (
-    <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-10">
-      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 flex items-center justify-between gap-2">
+    <div className="flex-1 flex flex-col bg-[#E6EDFD] pb-10">
+      <div className="sticky top-0 z-20 bg-[#E6EDFD]/95 backdrop-blur-md px-4 py-3.5 flex items-center justify-between gap-2">
         <div className="flex items-center gap-3 min-w-0">
           <m.button
             type="button"
             whileTap={reduced ? undefined : { scale: 0.92 }}
             aria-label="Volver"
             onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer shrink-0 shadow-xs"
+            className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] cursor-pointer shrink-0"
           >
             <ArrowLeft size={18} />
           </m.button>
           <div className="min-w-0">
-            <h1 className="text-base font-black text-[#0b2545] truncate">Kuota Studio</h1>
-            <p className="text-[11px] text-[#4a5f7e] truncate flex items-center gap-1.5">
-              <span className="relative flex h-2 w-2 shrink-0">
-                {syncStatus === 'live' && (
-                  <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
-                )}
-                <span className={`relative inline-flex rounded-full h-2 w-2 ${syncStatus === 'live' ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-              </span>
-              {syncStatus === 'live' ? 'Sincronizado en vivo con tu PC' : 'Administración web de tu tienda'}
+            <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em] truncate">Kuota Studio</h1>
+            <p className="text-xs text-[#4A5F7E] truncate flex items-center gap-1.5">
+              <span className={`inline-flex rounded-full h-2 w-2 shrink-0 ${syncStatus === 'live' ? 'bg-[#1A3BB0]' : 'bg-[#AFC5F6]'}`} />
+              {syncStatus === 'live' ? 'Sincronizado en vivo' : 'Web PC'}
             </p>
           </div>
         </div>
         {data?.store && (
           <span
-            className={`px-2.5 py-1 rounded-full text-[10px] font-black shrink-0 ${
-              data.store.active ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-700'
+            className={`px-3 py-1 rounded-full text-xs font-semibold shrink-0 ${
+              data.store.active ? 'bg-[#1A3BB0] text-white' : 'bg-[#FFFEFF] text-[#4A5F7E] border border-[#AFC5F6]'
             }`}
           >
-            {data.store.active ? 'EN LÍNEA' : 'PAUSADA'}
+            {data.store.active ? 'En línea' : 'Pausada'}
           </span>
         )}
       </div>
@@ -118,93 +111,94 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         <LoadState error={true} onRetry={() => { setLoading(true); load(); }} />
       ) : !data.is_formal ? (
         <div className="p-4">
-          <div className="p-5 rounded-3xl bg-amber-50 border border-amber-200 space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-amber-100 text-amber-800 flex items-center justify-center">
-              <Lock size={22} />
+          <div className="p-5 rounded-[28px] kuota-card-soft space-y-4">
+            <div className="w-12 h-12 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center">
+              <Lock size={20} />
             </div>
-            <h2 className="text-base font-black text-[#0b2545]">Requiere RUC verificado</h2>
-            <p className="text-xs text-[#4a5f7e] leading-relaxed">
-              Formaliza tu comercio desde esta app para publicar tu tienda en Kuota Studio, cobrar con 360 Pay y emitir boletas automáticas.
-            </p>
+            <div className="space-y-1.5">
+              <h2 className="font-display text-lg font-bold text-[#0B2545]">Requiere RUC verificado</h2>
+              <p className="text-sm text-[#4A5F7E] leading-relaxed">
+                Registra tu RUC para publicar tu tienda en Kuota Studio, cobrar con 360 Pay y emitir boletas.
+              </p>
+            </div>
             <button
               type="button"
               onClick={onOpenFormalize}
-              className="w-full py-3.5 rounded-2xl bg-amber-500 text-white font-black text-sm cursor-pointer"
+              className="w-full h-14 rounded-full lg-btn-primary font-semibold text-sm cursor-pointer"
             >
-              Formalizar mi negocio ahora
+              Activar con tu RUC
             </button>
           </div>
         </div>
       ) : (
         <div className="p-4 space-y-4">
-          {/* Tarjeta principal Kuota Studio (escritorio web) */}
-          <section className="rounded-3xl bg-white border border-[#e1e8f8] shadow-sm overflow-hidden">
-            <div className="px-4 py-2.5 bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white flex items-center justify-between gap-2">
-              <span className="text-[11px] font-black flex items-center gap-1.5">
-                <Monitor size={14} /> Gestiona tu e-commerce desde PC
+          {/* Hero principal Kuota Studio (escritorio web) */}
+          <section className="rounded-[28px] lg-hero-sapphire p-5 text-white space-y-4">
+            <div className="relative z-10 flex items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AFC5F6]">
+                <Monitor size={15} /> Web PC
               </span>
-              <span className="text-[10px] font-bold bg-white/15 px-2 py-0.5 rounded-full">
+              <span className="text-xs font-semibold bg-white/14 px-3 py-1 rounded-full tabular-nums">
                 {data.catalog_count} productos
               </span>
             </div>
 
-            <div className="p-4 space-y-4">
-              <p className="text-xs text-[#4a5f7e] leading-relaxed">
-                Para que tu app móvil sea más rápida y enfocada en ventas y cobros, toda la configuración de tu tienda vive en{' '}
-                <strong className="text-[#0b2545]">Kuota Studio</strong>. Inicia sesión en tu computadora con tu mismo celular y PIN.
+            <div className="relative z-10 space-y-1">
+              <h2 className="font-display text-xl font-bold tracking-[-0.02em]">Gestiona tu tienda desde PC</h2>
+              <p className="text-xs text-[#E6EDFD]/90 leading-relaxed">
+                Entra con tu mismo celular y PIN desde cualquier computadora.
               </p>
-
-              <ul className="space-y-2 text-xs text-[#0b2545]">
-                {STUDIO_FEATURES.map((item) => (
-                  <li key={item} className="flex items-start gap-2">
-                    <CheckCircle2 size={15} className="text-emerald-600 shrink-0 mt-0.5" />
-                    <span>{item}</span>
-                  </li>
-                ))}
-              </ul>
-
-              <div className="p-2.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] text-[11px] font-mono text-[#00248b] break-all">
-                {studioUrl}
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <a
-                  href={studioUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="py-3 rounded-xl bg-[#00248b] hover:bg-[#1a3bb0] text-white text-xs font-black flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <ExternalLink size={14} /> Abrir Studio
-                </a>
-                <m.button
-                  type="button"
-                  whileTap={reduced ? undefined : { scale: 0.97 }}
-                  onClick={() => copyText(studioUrl, 'Enlace Kuota Studio')}
-                  className="py-3 rounded-xl bg-[#eff3ff] border border-[#d4e0ff] text-[#00248b] text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                >
-                  <Copy size={14} /> Copiar enlace
-                </m.button>
-              </div>
             </div>
+
+            <div className="relative z-10 grid grid-cols-2 gap-2">
+              <a
+                href={studioUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="h-12 rounded-full bg-[#FFFEFF] text-[#1A3BB0] text-xs font-semibold flex items-center justify-center gap-1.5 active:scale-[0.98] transition"
+              >
+                <ExternalLink size={14} /> Abrir Studio
+              </a>
+              <m.button
+                type="button"
+                whileTap={reduced ? undefined : { scale: 0.97 }}
+                onClick={() => copyText(studioUrl, 'Enlace Kuota Studio')}
+                className="h-12 rounded-full bg-white/14 border border-white/25 text-white text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Copy size={14} /> Copiar enlace
+              </m.button>
+            </div>
+          </section>
+
+          <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
+            <ul className="space-y-2 text-sm text-[#0B2545]">
+              {STUDIO_FEATURES.map((item) => (
+                <li key={item} className="flex items-center gap-2.5">
+                  <CheckCircle2 size={16} className="text-[#1A3BB0] shrink-0" />
+                  <span>{item}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="px-3 py-2 rounded-[14px] bg-[#E6EDFD]/70 text-xs font-mono text-[#1A3BB0] break-all">
+              {studioUrl}
+            </p>
           </section>
 
           {/* Enlace rápido y QR para compartir en mostrador si la tienda ya está publicada */}
           {data.store && data.storefront_url && (
-            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] shadow-xs space-y-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0 space-y-1">
-                  <p className="text-[10px] font-black uppercase tracking-wider text-[#4a5f7e]">
-                    Enlace público de tu tienda
-                  </p>
-                  <h2 className="text-sm font-black text-[#0b2545] truncate">
+            <section className="p-4 rounded-[24px] kuota-card space-y-3">
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0 space-y-0.5">
+                  <p className="text-xs font-medium text-[#4A5F7E]">Tu tienda pública</p>
+                  <h2 className="font-display text-base font-bold text-[#0B2545] truncate">
                     {data.store.hero_title || data.store.title}
                   </h2>
-                  <p className="text-xs font-semibold text-[#1a3bb0] truncate">
+                  <p className="text-xs font-semibold text-[#1A3BB0] truncate">
                     {data.storefront_url.replace(/^https?:\/\//, '')}
                   </p>
                 </div>
-                <div className="p-1.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] shrink-0">
-                  <QrCode value={data.storefront_url} size={58} label={`Código QR de ${data.store.title}`} />
+                <div className="p-2 rounded-[16px] bg-[#E6EDFD] shrink-0">
+                  <QrCode value={data.storefront_url} size={62} label={`Código QR de ${data.store.title}`} />
                 </div>
               </div>
 
@@ -213,9 +207,9 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                   type="button"
                   whileTap={reduced ? undefined : { scale: 0.97 }}
                   onClick={() => copyText(data.storefront_url!, 'Enlace de tienda')}
-                  className="py-2.5 rounded-xl bg-[#eff3ff] text-[#00248b] text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="h-11 rounded-full bg-[#E6EDFD] text-[#0B2545] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Copy size={13} /> Copiar tienda
+                  <Copy size={14} /> Copiar
                 </m.button>
                 <m.button
                   type="button"
@@ -224,9 +218,9 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
                     const msg = `Compra en ${data.store!.title}. Catálogo actualizado con boleta electrónica: ${data.storefront_url}`;
                     window.open(`https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank', 'noopener');
                   }}
-                  className="py-2.5 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="h-11 rounded-full lg-btn-primary text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                 >
-                  <Share2 size={13} /> WhatsApp
+                  <Share2 size={14} /> Compartir
                 </m.button>
               </div>
             </section>

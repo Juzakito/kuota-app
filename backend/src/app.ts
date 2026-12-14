@@ -291,19 +291,22 @@ export async function createApp() {
     res.setHeader('Content-Type', 'text/html; charset=utf-8');
     res.setHeader(
       'Content-Security-Policy',
-      "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'"
+      "default-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'; frame-ancestors 'none'"
     );
     res.send(`<!DOCTYPE html>
 <html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#E6EDFD">
+<link rel="stylesheet" href="/fonts/kuota-fonts.css">
 <title>Kuota · Verificación enviada</title>
 <style>
-body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:linear-gradient(160deg,#eef3fc,#dbe7ff);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#0b2545;padding:20px}
-.card{max-width:380px;width:100%;background:rgba(255,255,255,.88);backdrop-filter:blur(22px);border:1px solid #fff;border-radius:28px;padding:28px 24px;text-align:center;box-shadow:0 20px 48px rgba(11,37,69,.14)}
-.icon{width:64px;height:64px;margin:0 auto 14px;border-radius:999px;background:#10b981;color:#fff;display:flex;align-items:center;justify-content:center;font-size:30px;font-weight:900}
-h1{font-size:20px;margin:0 0 8px;font-weight:900}p{font-size:13px;color:#4a5f7e;line-height:1.5;margin:0 0 20px}
-a{display:block;padding:14px 20px;border-radius:999px;background:linear-gradient(180deg,#2149d1,#002180);color:#fff;text-decoration:none;font-weight:800;font-size:14px}
-</style></head><body><div class="card"><div class="icon">✓</div><h1>¡Verificación recibida!</h1>
-<p>Tu identidad biométrica está siendo confirmada por Didit. Ya puedes volver a tu app de Kuota.</p>
+body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#E6EDFD;font-family:'Inter',system-ui,-apple-system,sans-serif;color:#0B2545;padding:20px;-webkit-font-smoothing:antialiased}
+.card{max-width:380px;width:100%;background:#FFFEFF;border:1px solid rgba(175,197,246,.7);border-radius:28px;padding:30px 24px;text-align:center;box-shadow:0 8px 24px rgba(11,37,69,.08)}
+.icon{width:64px;height:64px;margin:0 auto 16px;border-radius:999px;background:#1A3BB0;color:#FFFEFF;display:flex;align-items:center;justify-content:center;font-size:28px;font-weight:700;font-family:'Plus Jakarta Sans',sans-serif}
+h1{font-family:'Plus Jakarta Sans',sans-serif;font-size:21px;margin:0 0 8px;font-weight:700;letter-spacing:-.02em}
+p{font-size:14px;color:#4A5F7E;line-height:1.5;margin:0 0 22px}
+a{display:block;padding:15px 22px;border-radius:999px;background:#1A3BB0;color:#FFFEFF;text-decoration:none;font-family:'Plus Jakarta Sans',sans-serif;font-weight:600;font-size:15px}
+</style></head><body><div class="card"><div class="icon">✓</div><h1>Verificación recibida</h1>
+<p>Tu identidad está siendo confirmada. Ya puedes volver a Kuota.</p>
 <a href="kuota://kyc/callback?status=completed">Volver a Kuota</a></div>
 <script>setTimeout(function(){window.location.href='kuota://kyc/callback?status=completed';},600);</script></body></html>`);
   });

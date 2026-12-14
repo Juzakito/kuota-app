@@ -420,16 +420,34 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
   }
 
   return (
-    <PullToRefresh onRefresh={loadSummary} className="flex-1 p-4 space-y-4 bg-[#f9f9ff] pb-8">
-      <div className="pt-0.5">
-        <h1 className="text-xl font-black text-[#0b2545] tracking-tight">Ventas</h1>
-        <p className="text-[11px] text-[#4a5f7e]">Pagos físicos y online validados automáticamente.</p>
+    <PullToRefresh onRefresh={loadSummary} className="flex-1 px-5 py-4 space-y-4 pb-8">
+      <div className="flex items-center justify-between pt-0.5">
+        <h1 className="font-display text-[26px] font-bold text-[#0B2545] tracking-[-0.015em]">Ventas</h1>
+        <div className="flex gap-1 bg-[#D6E3FC]/75 p-1 rounded-full text-xs font-semibold">
+          {(['today', 'week', 'month'] as const).map((p) => (
+            <button
+              key={p}
+              type="button"
+              onClick={() => setPeriod(p)}
+              className={`relative px-3 py-1 rounded-full cursor-pointer transition-colors ${period === p ? 'text-[#FFFEFF]' : 'text-[#0B2545]'}`}
+            >
+              {period === p && (
+                <m.span
+                  layoutId="sales-period-pill"
+                  transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 }}
+                  className="absolute inset-0 rounded-full bg-[#1A3BB0]"
+                />
+              )}
+              <span className="relative z-10">{p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}</span>
+            </button>
+          ))}
+        </div>
       </div>
 
-      {/* Sub-pestañas esenciales de caja móvil (Catálogo, Pedidos y Conciliación viven en Kuota Studio) */}
-      <div className="grid grid-cols-3 gap-1.5 text-xs font-bold">
+      {/* Sub-pestañas limpias DESIGN.md §6.5 */}
+      <div className="grid grid-cols-3 gap-2 text-[13px] font-semibold">
         {[
-          { id: 'movimientos', label: 'Ventas' },
+          { id: 'movimientos', label: 'Movimientos' },
           { id: 'boletas', label: 'Boletas' },
           { id: 'liquidaciones', label: 'Abonos' }
         ].map((t) => (
@@ -437,10 +455,10 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
             key={t.id}
             type="button"
             onClick={() => setSubTab(t.id as 'movimientos' | 'boletas' | 'liquidaciones')}
-            className={`px-3 py-2 rounded-full whitespace-nowrap transition cursor-pointer border text-center ${
+            className={`h-9 px-3 rounded-full whitespace-nowrap transition cursor-pointer text-center ${
               subTab === t.id
-                ? 'bg-[#1a3bb0] text-white border-[#1a3bb0] shadow-xs font-black'
-                : 'bg-white text-[#4a5f7e] border-[#e1e8f8]'
+                ? 'bg-[#1A3BB0] text-[#FFFEFF]'
+                : 'bg-[#FFFEFF] text-[#0B2545] border border-[#AFC5F6]/60'
             }`}
           >
             {t.label}
@@ -451,120 +469,87 @@ export const SalesScreen: React.FC<SalesScreenProps> = ({
       {/* ── V1 · Movimientos y caja móvil ──────────────────────────────────────────────── */}
       {subTab === 'movimientos' && summary && (
         <>
-          <div className="p-4 bg-white rounded-3xl border border-[#e1e8f8] shadow-xs space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e]">Total validado</span>
-              <div className="flex gap-1 lg-segmented p-1 rounded-full text-[10px] font-bold">
-                {(['today', 'week', 'month'] as const).map((p) => (
-                  <button
-                    key={p}
-                    type="button"
-                    onClick={() => setPeriod(p)}
-                    className={`relative px-3 py-1 rounded-full cursor-pointer transition-colors ${period === p ? 'text-white' : 'text-[#4a5f7e]'}`}
-                  >
-                    {period === p && (
-                      <m.span
-                        layoutId="sales-period-pill"
-                        transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 34 }}
-                        className="absolute inset-0 rounded-full lg-btn-primary"
-                      />
-                    )}
-                    <span className="relative z-10">{p === 'today' ? 'Hoy' : p === 'week' ? 'Semana' : 'Mes'}</span>
-                  </button>
-                ))}
-              </div>
+          {/* Tarjeta Hero única DESIGN.md §6.3 (Persian Blue #1A3BB0) */}
+          <div className="p-5 rounded-[28px] lg-hero-sapphire text-[#FFFEFF] space-y-4">
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="font-display text-sm font-semibold text-[#AFC5F6]">Total validado</span>
+              <span className="font-display text-xs font-semibold text-[#AFC5F6] tabular-nums">
+                {summary.verified?.count || 0} ventas
+              </span>
             </div>
 
-            <div className="text-3xl font-black text-[#0b2545] tabular-nums">
+            <div className="relative z-10 kuota-hero-amount tabular-nums">
               <AnimatedAmount cents={summary.total_revenue_cents || 0} />
             </div>
 
-            {/* v4.1 · Acciones principales claras (2 botones) + 4 accesos compactos + hoja Más */}
-            <div className="space-y-2">
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setCounterOpen(true)}
-                  className="py-2.5 px-3 rounded-2xl bg-emerald-600 text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <ShieldCheck size={15} /> Mostrador
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setQuickPosOpen(true)}
-                  className="py-2.5 px-3 rounded-2xl bg-[#00248b] text-white text-xs font-black flex items-center justify-center gap-1.5 shadow-xs cursor-pointer"
-                >
-                  <ShoppingCart size={15} /> Venta rápida
-                </button>
-              </div>
-              <div className="grid grid-cols-4 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setDailyCloseOpen(true)}
-                  className="py-2 px-1 rounded-xl bg-[#eff3ff] text-[#00248b] flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
-                >
-                  <BarChart3 size={14} />
-                  <span>Cierre</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setFiadoOpen(true)}
-                  className="py-2 px-1 rounded-xl bg-indigo-50 text-indigo-800 border border-indigo-100 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
-                >
-                  <BookOpenCheck size={14} />
-                  <span>Fiado</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setExpensesOpen(true)}
-                  className="py-2 px-1 rounded-xl bg-rose-50 text-rose-800 border border-rose-100 flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
-                >
-                  <Receipt size={14} />
-                  <span>Gastos</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMoreToolsOpen(true)}
-                  className="py-2 px-1 rounded-xl bg-slate-100 text-[#0b2545] flex flex-col items-center justify-center gap-1 text-[10px] font-extrabold cursor-pointer"
-                >
-                  <MoreHorizontal size={14} />
-                  <span>Más…</span>
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-[#e1e8f8] text-[11px]">
-              <div className="p-2.5 rounded-xl bg-emerald-50/70">
-                <p className="font-bold text-emerald-800">Validadas ({summary.verified?.count || 0})</p>
-                <p className="text-sm font-black text-[#0b2545] mt-0.5">{soles(summary.verified?.total_cents || 0)}</p>
-              </div>
-              <div className="p-2.5 rounded-xl bg-amber-50/70">
-                <p className="font-bold text-amber-800">Pendientes ({summary.pending?.count || 0})</p>
-                <p className="text-sm font-black text-[#0b2545] mt-0.5">{soles(summary.pending?.total_cents || 0)}</p>
-              </div>
-            </div>
-
             {summary.by_channel && (
-              <div className="grid grid-cols-4 gap-1.5 text-center pt-1 text-[10px]">
-                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
-                  <p className="text-[#4a5f7e]">Yape</p>
-                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.yape_cents || 0)}</p>
-                </div>
-                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
-                  <p className="text-[#4a5f7e]">Plin</p>
-                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.plin_cents || 0)}</p>
-                </div>
-                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
-                  <p className="text-[#4a5f7e]">POS</p>
-                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.kuota_payments_cents || 0)}</p>
-                </div>
-                <div className="p-1.5 rounded-xl bg-[#f7f9ff]">
-                  <p className="text-[#4a5f7e]">Agente</p>
-                  <p className="font-black text-[#0b2545]">{soles(summary.by_channel.agent_cents || 0)}</p>
-                </div>
+              <div className="relative z-10 grid grid-cols-4 gap-1.5 text-left">
+                {[
+                  { k: 'Yape', v: summary.by_channel.yape_cents || 0 },
+                  { k: 'Plin', v: summary.by_channel.plin_cents || 0 },
+                  { k: 'KuotaPay', v: summary.by_channel.kuota_payments_cents || 0 },
+                  { k: 'Agente', v: summary.by_channel.agent_cents || 0 }
+                ].map((c) => (
+                  <div key={c.k} className="px-2 py-2 rounded-[14px] bg-[#FFFEFF]/12 min-w-0">
+                    <p className="text-[11px] text-[#AFC5F6] truncate">{c.k}</p>
+                    <p className="font-display text-xs font-semibold text-[#FFFEFF] tabular-nums truncate mt-0.5">
+                      {soles(c.v)}
+                    </p>
+                  </div>
+                ))}
               </div>
             )}
           </div>
+
+          {/* Acciones rápidas 1-toque (sin arcoíris) */}
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={() => setCounterOpen(true)}
+              className="h-12 px-4 rounded-full lg-btn-primary text-[#FFFEFF] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShieldCheck size={17} /> Mostrador
+            </button>
+            <button
+              type="button"
+              onClick={() => setQuickPosOpen(true)}
+              className="h-12 px-4 rounded-full bg-[#AFC5F6]/70 text-[#0B2545] text-sm font-semibold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <ShoppingCart size={17} /> Venta rápida
+            </button>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2">
+            {[
+              { label: 'Cierre', Icon: BarChart3, onClick: () => setDailyCloseOpen(true) },
+              { label: 'Fiado', Icon: BookOpenCheck, onClick: () => setFiadoOpen(true) },
+              { label: 'Gastos', Icon: Receipt, onClick: () => setExpensesOpen(true) },
+              { label: 'Más', Icon: MoreHorizontal, onClick: () => setMoreToolsOpen(true) }
+            ].map(({ label, Icon, onClick }) => (
+              <button
+                key={label}
+                type="button"
+                onClick={onClick}
+                className="py-3 px-1.5 rounded-[20px] kuota-card text-[#0B2545] flex flex-col items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer active:scale-95 transition"
+              >
+                <span className="w-8 h-8 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center">
+                  <Icon size={16} strokeWidth={1.9} />
+                </span>
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+
+          {(summary.pending?.count || 0) > 0 && (
+            <div className="px-4 py-3 rounded-[24px] kuota-card-soft flex items-center justify-between text-xs">
+              <span className="font-display font-semibold text-[#0B2545]">
+                Pendientes ({summary.pending?.count || 0})
+              </span>
+              <span className="font-body font-medium text-[#0B2545] tabular-nums">
+                {soles(summary.pending?.total_cents || 0)}
+              </span>
+            </div>
+          )}
 
           {/* v3.7 · Tendencia 7 días y Clientes frecuentes automáticos */}
           <SalesInsightsCard />

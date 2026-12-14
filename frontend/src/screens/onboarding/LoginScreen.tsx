@@ -400,53 +400,51 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
             >
               <div className="space-y-5 pt-3">
                 <div>
-                  <h1 className="text-2xl font-black text-[#0b2545] tracking-tight">
+                  <h1 className="font-display text-[26px] font-bold text-[#0B2545] tracking-[-0.015em]">
                     Iniciar sesión
                   </h1>
-                  <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
-                    Elige cómo quieres entrar e ingresa tu número de celular.
+                  <p className="text-sm text-[#4A5F7E] mt-1">
+                    Ingresa tu celular para continuar.
                   </p>
                 </div>
 
-                {/* Selector doble Apple Liquid Glass: Quiero comprar vs Soy comercio */}
-                <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[24px] lg-segmented" role="radiogroup" aria-label="Tipo de cuenta">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={loginIntent === 'BUYER'}
-                    onClick={() => setLoginIntent('BUYER')}
-                    className={`p-3 rounded-[19px] text-left transition cursor-pointer ${
-                      loginIntent === 'BUYER'
-                        ? 'lg-surface-strong ring-1 ring-[#1a3bb0]/25'
-                        : 'bg-transparent hover:bg-white/40'
-                    }`}
-                  >
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 ${
-                      loginIntent === 'BUYER' ? 'bg-emerald-600 text-white shadow-xs' : 'bg-white/70 text-[#1a3bb0]'
-                    }`}>
-                      <ShoppingBag size={16} />
-                    </div>
-                    <p className="text-xs font-black text-[#0b2545]">Quiero comprar</p>
-                    <p className="text-[10px] text-[#4a5f7e] leading-snug mt-0.5">Agente IA · 360 Pay</p>
-                  </button>
+                {/* Selector doble limpio DESIGN.md */}
+                <div className="grid grid-cols-2 gap-2 p-1.5 rounded-[24px] bg-[#D6E3FC]/70" role="radiogroup" aria-label="Tipo de cuenta">
                   <button
                     type="button"
                     role="radio"
                     aria-checked={loginIntent === 'COMMERCE'}
                     onClick={() => setLoginIntent('COMMERCE')}
-                    className={`p-3 rounded-[19px] text-left transition cursor-pointer ${
+                    className={`p-3 rounded-[18px] text-left transition cursor-pointer flex items-center gap-2.5 ${
                       loginIntent === 'COMMERCE'
-                        ? 'lg-surface-strong ring-1 ring-[#1a3bb0]/25'
-                        : 'bg-transparent hover:bg-white/40'
+                        ? 'bg-[#FFFEFF] shadow-[0_2px_8px_rgba(11,37,69,0.08)]'
+                        : 'bg-transparent'
                     }`}
                   >
-                    <div className={`w-8 h-8 rounded-xl flex items-center justify-center mb-1.5 ${
-                      loginIntent === 'COMMERCE' ? 'bg-[#00248b] text-white shadow-xs' : 'bg-white/70 text-[#00248b]'
+                    <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                      loginIntent === 'COMMERCE' ? 'bg-[#1A3BB0] text-[#FFFEFF]' : 'bg-[#FFFEFF]/75 text-[#0B2545]'
                     }`}>
-                      <Store size={16} />
+                      <Store size={17} />
                     </div>
-                    <p className="text-xs font-black text-[#0b2545]">Soy comercio</p>
-                    <p className="text-[10px] text-[#4a5f7e] leading-snug mt-0.5">Ventas, POS y Tienda</p>
+                    <p className="font-display text-[13px] font-semibold text-[#0B2545] leading-tight">Soy comercio</p>
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={loginIntent === 'BUYER'}
+                    onClick={() => setLoginIntent('BUYER')}
+                    className={`p-3 rounded-[18px] text-left transition cursor-pointer flex items-center gap-2.5 ${
+                      loginIntent === 'BUYER'
+                        ? 'bg-[#FFFEFF] shadow-[0_2px_8px_rgba(11,37,69,0.08)]'
+                        : 'bg-transparent'
+                    }`}
+                  >
+                    <div className={`w-9 h-9 rounded-full flex items-center justify-center shrink-0 ${
+                      loginIntent === 'BUYER' ? 'bg-[#1A3BB0] text-[#FFFEFF]' : 'bg-[#FFFEFF]/75 text-[#0B2545]'
+                    }`}>
+                      <ShoppingBag size={17} />
+                    </div>
+                    <p className="font-display text-[13px] font-semibold text-[#0B2545] leading-tight">Quiero comprar</p>
                   </button>
                 </div>
 

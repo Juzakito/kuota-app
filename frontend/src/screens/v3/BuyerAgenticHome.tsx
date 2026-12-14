@@ -19,7 +19,6 @@ import { useToast } from '../../components/toast-context';
 import { QrCode } from '../../components/QrCode';
 import { supportDisplay, whatsappLink } from '../../config/support';
 import {
-  Bot,
   CheckCircle2,
   Copy,
   Cpu,
@@ -36,7 +35,6 @@ import {
   Send,
   ShieldCheck,
   Sliders,
-  Sparkles,
   Star,
   Store,
   Trash2,
@@ -444,20 +442,26 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   const usedPct = budget && budget.monthly_cents > 0 ? Math.min(100, Math.round((usedMonthWithPending / budget.monthly_cents) * 100)) : 0;
 
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#f9f9ff] overflow-y-auto pb-8">
+    <div className="flex-1 p-4 space-y-4 bg-[#E6EDFD] overflow-y-auto pb-8">
       {/* Cabecera y navegación rápida B1–B7 / B9 */}
-      <div className="space-y-2.5">
-        <div className="flex items-start justify-between gap-2">
+      <div className="space-y-3">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            <img src="/brand/LogoKuota_.png" alt="Kuota" className="w-9 h-9 rounded-xl shadow-xs shrink-0 object-contain" />
+            <img src="/brand/LogoKuota_.png" alt="Kuota" className="w-9 h-9 rounded-full shrink-0 object-contain" />
             <div className="min-w-0">
-              <p className="text-[11px] font-bold uppercase tracking-wider text-[#1a3bb0] truncate">Kuota Agentic Commerce</p>
-              <h1 className="text-xl font-black text-[#0b2545] tracking-tight truncate">Hola, {buyerName.split(' ')[0]}</h1>
+              <p className="text-xs font-medium text-[#4A5F7E] truncate">Modo comprador</p>
+              <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em] truncate">
+                Hola, {buyerName.split(' ')[0]}
+              </h1>
             </div>
           </div>
           {hasCommerceAccount && onSwitchToCommerce && (
-            <button type="button" onClick={onSwitchToCommerce} className="px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[11px] font-black cursor-pointer">
-              Ir a Comercio
+            <button
+              type="button"
+              onClick={onSwitchToCommerce}
+              className="px-3.5 py-2 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] text-xs font-semibold cursor-pointer active:scale-95 transition shrink-0"
+            >
+              Comercio
             </button>
           )}
         </div>
@@ -466,20 +470,20 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           {(
             [
               { id: 'B1', label: 'Inicio' },
-              { id: 'B2', label: `Mi agente${openProposals.length ? ` (${openProposals.length})` : ''}` },
-              { id: 'B5', label: `Pedidos (${orders.length})` },
-              { id: 'B7', label: 'Presupuesto' },
-              { id: 'B9', label: 'MCP & AP2' }
+              { id: 'B2', label: `Agente${openProposals.length ? ` (${openProposals.length})` : ''}` },
+              { id: 'B5', label: `Pedidos${orders.length ? ` (${orders.length})` : ''}` },
+              { id: 'B7', label: 'Límites' },
+              { id: 'B9', label: 'MCP' }
             ] as const
           ).map((t) => (
             <button
               key={t.id}
               type="button"
               onClick={() => setView(t.id)}
-              className={`px-3.5 py-1.5 rounded-full text-[11px] font-black whitespace-nowrap cursor-pointer transition ${
+              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
                 view === t.id || (view === 'B4' && t.id === 'B5')
-                  ? 'lg-btn-primary text-white'
-                  : 'lg-pill text-[#4a5f7e]'
+                  ? 'bg-[#1A3BB0] text-white'
+                  : 'bg-[#FFFEFF] text-[#4A5F7E] border border-[#AFC5F6]/70'
               }`}
             >
               {t.label}
@@ -493,85 +497,91 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         <>
           {/* Hard-Gate Fase 1: límites obligatorios antes de comprar o emitir órdenes 360 Pay */}
           {limitsLocked && (
-            <section className="p-4 rounded-3xl bg-amber-50 border-2 border-amber-400 space-y-2.5 shadow-sm">
-              <div className="flex items-start gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-400 text-[#0b2545] flex items-center justify-center shrink-0">
+            <section className="p-4 rounded-[24px] kuota-card-soft space-y-3">
+              <div className="flex items-start gap-3">
+                <div className="w-10 h-10 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center shrink-0">
                   <Lock size={18} />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-black text-amber-950">Configura tus límites antes de empezar a comprar</p>
-                  <p className="text-[11px] text-amber-900 mt-0.5 leading-snug">
-                    Por seguridad, tu agente (y tus conectores MCP) están bloqueados hasta que definas tu tope por compra y presupuesto mensual con tu PIN.
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Fija tus límites antes de comprar</p>
+                  <p className="text-xs text-[#4A5F7E] mt-0.5 leading-snug">
+                    Protege tu cuenta definiendo tope por compra y presupuesto mensual con PIN.
                   </p>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => setView('B7')}
-                className="w-full py-2.5 rounded-2xl bg-[#00248b] text-white text-xs font-black cursor-pointer"
+                className="w-full h-12 rounded-full lg-btn-primary text-sm font-semibold cursor-pointer"
               >
-                Definir mis límites ahora (con PIN)
+                Fijar límites con PIN
               </button>
             </section>
           )}
 
-          <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3">
+          <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
             <div className="relative z-10 flex items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/16 backdrop-blur-md border border-white/22 text-[10px] font-black uppercase">
-                <ShieldCheck size={12} /> 360 Pay · Cero custodia
-              </span>
-              <button type="button" onClick={() => setView('B7')} className="text-[11px] font-black underline cursor-pointer">
-                {limitsLocked ? 'Configurar con PIN' : 'Ajustar con PIN'}
+              <span className="text-xs font-semibold text-[#AFC5F6]">Cupo mensual disponible</span>
+              <button
+                type="button"
+                onClick={() => setView('B7')}
+                className="px-3 py-1 rounded-full bg-white/14 text-xs font-semibold text-white cursor-pointer"
+              >
+                {limitsLocked ? 'Configurar' : 'Ajustar'}
               </button>
             </div>
             <div className="relative z-10">
-              <p className="text-[11px] text-blue-100">Cupo disponible este mes</p>
-              <p className="text-3xl font-black tracking-tight tabular-nums">{soles(budget?.remaining_month_cents ?? 60000)}</p>
-              <p className="text-[11px] text-blue-100 mt-0.5">
-                Usado: {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra
+              <p className="font-display text-[36px] leading-none font-bold tracking-[-0.03em] tabular-nums">
+                {soles(budget?.remaining_month_cents ?? 60000)}
+              </p>
+              <p className="text-xs text-[#E6EDFD]/90 mt-2 tabular-nums">
+                Usado {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra
               </p>
               {budget?.daily_cents ? (
-                <p className="text-[10.5px] text-emerald-200 font-bold mt-0.5">
-                  Tope diario restante: {soles(budget.remaining_today_cents ?? budget.daily_cents)} de {soles(budget.daily_cents)}
+                <p className="text-xs text-[#AFC5F6] mt-1 tabular-nums">
+                  Hoy disponible: {soles(budget.remaining_today_cents ?? budget.daily_cents)} de {soles(budget.daily_cents)}
                 </p>
               ) : null}
               {(budget?.pending_orders_count ?? 0) > 0 && (
-                <p className="text-[10.5px] text-amber-200 font-bold mt-0.5">
-                  {budget?.pending_orders_count}/{budget?.max_pending_orders ?? 3} órdenes 360 Pay pendientes ({soles(budget?.pending_orders_cents ?? 0)} reservados)
+                <p className="text-xs text-[#E6EDFD] mt-1 tabular-nums">
+                  {budget?.pending_orders_count}/{budget?.max_pending_orders ?? 3} pendientes · {soles(budget?.pending_orders_cents ?? 0)}
                 </p>
               )}
             </div>
             <div className="relative z-10 w-full h-2 rounded-full bg-white/20 overflow-hidden">
-              <div className="h-full bg-emerald-300 rounded-full transition-all" style={{ width: `${usedPct}%` }} />
+              <div className="h-full bg-[#FFFEFF] rounded-full transition-all" style={{ width: `${usedPct}%` }} />
             </div>
-            <p className="relative z-10 text-[10px] text-blue-100/90 leading-snug">
-              Sin recargar saldo: tus límites protegen contra errores de IA y cada compra se paga en tu banco o Yape vía 360 Pay.
-            </p>
           </section>
 
           <button
             type="button"
             onClick={() => setView(limitsLocked ? 'B7' : 'B2')}
-            className={`w-full p-4 rounded-3xl bg-white border-2 flex items-center justify-between text-left cursor-pointer shadow-xs ${
-              limitsLocked ? 'border-amber-300 opacity-85' : 'border-[#1a3bb0]'
-            }`}
+            className="w-full p-4 rounded-[24px] kuota-card flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
           >
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center">
-                {limitsLocked ? <Lock size={20} /> : <Bot size={22} />}
-              </div>
-              <div>
-                <p className="text-sm font-black text-[#0b2545]">
-                  {limitsLocked ? 'Activa tu agente fijando límites' : 'Pedir algo a mi agente'}
+            <div className="flex items-center gap-3 min-w-0">
+              {limitsLocked ? (
+                <div className="w-12 h-12 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                  <Lock size={20} />
+                </div>
+              ) : (
+                <img
+                  src="/brand/rocki-agente.png"
+                  alt="Mi agente"
+                  className="w-12 h-12 rounded-[16px] object-contain shrink-0 bg-[#E6EDFD] p-1"
+                />
+              )}
+              <div className="min-w-0">
+                <p className="font-display text-sm font-semibold text-[#0B2545]">
+                  {limitsLocked ? 'Activa tu agente con límites' : 'Pedir a mi agente'}
                 </p>
-                <p className="text-[11px] text-[#4a5f7e]">
-                  {limitsLocked
-                    ? 'Requiere configurar tus topes con PIN (seguridad anti-error IA)'
-                    : 'Busca en la red Kuota y genera órdenes 360 Pay dentro de tus topes'}
+                <p className="text-xs text-[#4A5F7E] truncate">
+                  {limitsLocked ? 'Define tus topes con PIN' : 'Cotiza y genera orden 360 Pay'}
                 </p>
               </div>
             </div>
-            <Sparkles size={18} className="text-[#1a3bb0] shrink-0" />
+            <span className="px-3.5 py-2 rounded-full bg-[#1A3BB0] text-white text-xs font-semibold shrink-0">
+              {limitsLocked ? 'Fijar' : 'Pedir'}
+            </span>
           </button>
 
           {/* Acceso directo a la Red de Comercios Kuota Commerce */}
@@ -579,68 +589,74 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             <button
               type="button"
               onClick={onOpenNetwork}
-              className="w-full p-4 rounded-3xl bg-white border border-[#dbe3f6] hover:border-[#1a3bb0] flex items-center justify-between text-left cursor-pointer shadow-xs transition"
+              className="w-full p-4 rounded-[24px] kuota-card-soft flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
             >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-2xl bg-emerald-100 text-emerald-800 flex items-center justify-center shrink-0">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-full bg-[#FFFEFF] text-[#1A3BB0] flex items-center justify-center shrink-0">
                   <Store size={20} />
                 </div>
-                <div>
-                  <p className="text-xs font-black text-[#0b2545]">Explorar Red de Comercios Kuota</p>
-                  <p className="text-[10.5px] text-[#4a5f7e]">Ver tiendas verificadas con RUC y pedir directo con tu agente</p>
+                <div className="min-w-0">
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Red de Comercios</p>
+                  <p className="text-xs text-[#4A5F7E] truncate">Tiendas verificadas con RUC</p>
                 </div>
               </div>
-              <span className="px-2.5 py-1 rounded-full bg-[#eff3ff] text-[#00248b] text-[10px] font-black shrink-0">Ver red</span>
+              <span className="px-3.5 py-2 rounded-full bg-[#FFFEFF] text-[#0B2545] text-xs font-semibold shrink-0">
+                Explorar
+              </span>
             </button>
           )}
 
           {/* Pedidos en curso */}
           {activeOrders.length > 0 && (
-            <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
+            <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
               <div className="flex items-center justify-between">
-                <h2 className="text-xs font-black uppercase text-[#4a5f7e]">Pedidos en curso ({activeOrders.length})</h2>
-                <button type="button" onClick={() => setView('B5')} className="text-[11px] font-black text-[#1a3bb0] cursor-pointer">Ver todos</button>
-              </div>
-              {activeOrders.slice(0, 3).map((ord) => (
-                <button
-                  key={ord.id}
-                  type="button"
-                  onClick={() => {
-                    if (ord.status === 'PENDING' || ord.status === 'PENDING_PAYMENT') {
-                      setActivePayOrder(ord);
-                      setView('B4');
-                    } else {
-                      setSelectedOrder(ord);
-                      setView('B5');
-                    }
-                  }}
-                  className="w-full p-3 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] flex items-center justify-between text-left cursor-pointer"
-                >
-                  <div className="min-w-0">
-                    <p className="text-xs font-black text-[#0b2545] truncate">{ord.store_name || ord.store_slug}</p>
-                    <p className="text-[10px] font-bold text-[#1a3bb0]">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
-                  </div>
-                  <span className="text-xs font-black text-[#00248b] shrink-0">{soles(ord.total_cents)}</span>
+                <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E]">Pedidos en curso ({activeOrders.length})</h2>
+                <button type="button" onClick={() => setView('B5')} className="text-xs font-semibold text-[#1A3BB0] cursor-pointer">
+                  Ver todos
                 </button>
-              ))}
+              </div>
+              <div className="divide-y divide-[#AFC5F6]/35">
+                {activeOrders.slice(0, 3).map((ord) => (
+                  <button
+                    key={ord.id}
+                    type="button"
+                    onClick={() => {
+                      if (ord.status === 'PENDING' || ord.status === 'PENDING_PAYMENT') {
+                        setActivePayOrder(ord);
+                        setView('B4');
+                      } else {
+                        setSelectedOrder(ord);
+                        setView('B5');
+                      }
+                    }}
+                    className="w-full py-2.5 flex items-center justify-between text-left cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-display text-sm font-semibold text-[#0B2545] truncate">{ord.store_name || ord.store_slug}</p>
+                      <p className="text-xs text-[#1A3BB0]">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
+                    </div>
+                    <span className="font-display text-sm font-bold text-[#0B2545] shrink-0 tabular-nums">{soles(ord.total_cents)}</span>
+                  </button>
+                ))}
+              </div>
             </section>
           )}
 
           {/* Sugerencias de recompra */}
-          <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
-            <h2 className="text-xs font-black uppercase text-[#4a5f7e]">Sugerencias rápidas</h2>
+          <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
+            <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E]">Pedir rápido</h2>
             <div className="flex flex-wrap gap-2">
               {(orders.length > 0 && orders[0].items?.[0]
                 ? [`Repetir ${orders[0].items[0].name}`, 'Casaca denim premium', 'Polo algodón pima']
-                : ['Busco casaca denim', 'Quiero un polo de algodón', 'Productos disponibles hoy']
+                : ['Busco casaca denim', 'Polo de algodón', 'Disponibles hoy']
               ).map((sug) => (
                 <button
                   key={sug}
                   type="button"
                   onClick={() => void sendMessage(sug)}
-                  className="px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[11px] font-bold cursor-pointer"
+                  className="px-3.5 py-2 rounded-full bg-[#E6EDFD] text-[#0B2545] text-xs font-semibold cursor-pointer active:scale-95 transition"
                 >
-                  ✨ {sug}
+                  {sug}
                 </button>
               ))}
             </div>
@@ -649,16 +665,18 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           <button
             type="button"
             onClick={onOpenPrefs}
-            className="w-full p-4 rounded-3xl bg-white border border-[#e1e8f8] flex items-center justify-between text-left cursor-pointer"
+            className="w-full p-4 rounded-[24px] kuota-card flex items-center justify-between text-left cursor-pointer active:scale-[0.99] transition"
           >
             <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center"><Sliders size={17} /></div>
+              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+                <Sliders size={18} />
+              </div>
               <div>
-                <p className="text-xs font-black text-[#0b2545]">Mis preferencias y aprendizaje (B8)</p>
-                <p className="text-[10px] text-[#4a5f7e]">{budget?.learned_preferences?.length || 0} recuerdos guardados · editable y borrable (Ley 29733)</p>
+                <p className="font-display text-sm font-semibold text-[#0B2545]">Mis preferencias</p>
+                <p className="text-xs text-[#4A5F7E]">{budget?.learned_preferences?.length || 0} guardadas · Ley 29733</p>
               </div>
             </div>
-            <CheckCircle2 size={16} className="text-emerald-600" />
+            <CheckCircle2 size={17} className="text-[#1A3BB0]" />
           </button>
         </>
       )}
@@ -667,36 +685,40 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       {view === 'B2' && (
         <div className="space-y-3">
           {limitsLocked && (
-            <div className="p-4 rounded-3xl bg-amber-50 border-2 border-amber-400 space-y-2">
-              <p className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                <Lock size={14} /> Configura tus límites para usar tu agente
+            <div className="p-4 rounded-[24px] kuota-card-soft space-y-2.5">
+              <p className="font-display text-sm font-semibold text-[#0B2545] flex items-center gap-1.5">
+                <Lock size={15} className="text-[#1A3BB0]" /> Configura tus límites primero
               </p>
-              <p className="text-[11px] text-amber-900">
-                Antes de cotizar o generar órdenes 360 Pay, define tu máximo por compra y presupuesto mensual.
+              <p className="text-xs text-[#4A5F7E]">
+                Define tu tope por compra y mensual antes de generar órdenes 360 Pay.
               </p>
               <button
                 type="button"
                 onClick={() => setView('B7')}
-                className="w-full py-2 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer"
+                className="w-full h-11 rounded-full lg-btn-primary text-xs font-semibold cursor-pointer"
               >
-                Ir a Presupuesto y límites
+                Ir a Límites
               </button>
             </div>
           )}
 
-          <div className="flex items-center justify-between bg-white p-3 rounded-2xl border border-[#e1e8f8]">
-            <div className="flex items-center gap-2">
-              <Bot size={18} className="text-[#1a3bb0]" />
+          <div className="flex items-center justify-between kuota-card p-3.5 rounded-[20px]">
+            <div className="flex items-center gap-2.5">
+              <img
+                src="/brand/rocki-agente.png"
+                alt="Agente"
+                className="w-9 h-9 rounded-full object-contain bg-[#E6EDFD] p-0.5 shrink-0"
+              />
               <div>
-                <p className="text-xs font-black text-[#0b2545]">Agente de compras Kuota</p>
-                <p className="text-[10px] text-[#4a5f7e]">Tope: {soles(budget?.per_order_max_cents ?? 15000)}/compra · 360 Pay</p>
+                <p className="font-display text-sm font-semibold text-[#0B2545]">Agente de compras</p>
+                <p className="text-xs text-[#4A5F7E] tabular-nums">Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra</p>
               </div>
             </div>
             <a
               href={whatsappLink(`Hola Agente Kuota, quiero continuar mi búsqueda de compras desde WhatsApp (${buyerName}).`)}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-2.5 py-1.5 rounded-xl bg-emerald-500 text-white text-[10px] font-black flex items-center gap-1"
+              className="px-3 py-1.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-xs font-semibold flex items-center gap-1"
             >
               <MessageCircle size={12} /> WhatsApp
             </a>

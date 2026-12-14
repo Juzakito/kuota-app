@@ -175,7 +175,6 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   const usedCreditCents = Number(creditLine?.line?.used_cents ?? 0);
   const availableCreditCents = Number(creditLine?.line?.available_cents ?? Math.max(0, totalLimitCents - usedCreditCents));
   const scoreValue = Number(creditScore?.total ?? (creditScore as any)?.score ?? 600);
-  const scoreLabel = creditScore?.label || creditScore?.tier || 'Inicial';
   const maxPurchaseAllowedCents =
     currentDownPct < 100 ? Math.floor((availableCreditCents * 100) / (100 - currentDownPct)) : availableCreditCents;
 
@@ -382,27 +381,24 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
   });
 
   return (
-    <div className="flex-1 flex flex-col bg-[#f9f9ff] pb-10">
-      <div className="sticky top-0 z-20 bg-[#f9f9ff]/95 backdrop-blur border-b border-[#e1e8f8] px-4 py-3 space-y-2.5">
+    <div className="flex-1 flex flex-col bg-[#E6EDFD] pb-10">
+      <div className="sticky top-0 z-20 bg-[#E6EDFD]/95 backdrop-blur-md px-4 py-3.5 space-y-3">
         <div className="flex items-center gap-3">
           <button
             type="button"
             aria-label="Volver"
             onClick={onBack}
-            className="w-9 h-9 rounded-full bg-white border border-[#e1e8f8] flex items-center justify-center text-[#1a3bb0] cursor-pointer shrink-0"
+            className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] cursor-pointer shrink-0 active:scale-95 transition"
           >
             <ArrowLeft size={18} />
           </button>
-          <div>
-            <h1 className="text-base font-black text-[#0b2545]">Capital y Red Kuota</h1>
-            <p className="text-[11px] text-[#4a5f7e]">BNPL 0% · Crédito · Cashback 2.5% · Proveedores</p>
-          </div>
+          <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em]">Crédito y Red</h1>
         </div>
 
-        <div className="grid grid-cols-4 gap-1 p-1 bg-[#eff3ff] rounded-2xl">
+        <div className="grid grid-cols-4 gap-1 p-1 bg-[#FFFEFF] border border-[#AFC5F6]/70 rounded-full">
           {(
             [
-              { id: 'bnpl', label: 'BNPL 0%' },
+              { id: 'bnpl', label: 'BNPL' },
               { id: 'credit', label: 'Crédito' },
               { id: 'cashback', label: 'Cashback' },
               { id: 'network', label: 'Red' }
@@ -412,15 +408,15 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
               key={t.id}
               type="button"
               onClick={() => setTab(t.id)}
-              className={`relative py-2 rounded-xl text-[11px] font-black cursor-pointer transition-colors ${
-                tab === t.id ? 'text-white' : 'text-[#4a5f7e]'
+              className={`relative py-2 rounded-full text-xs font-semibold cursor-pointer transition-colors ${
+                tab === t.id ? 'text-white' : 'text-[#4A5F7E]'
               }`}
             >
               {tab === t.id && (
                 <m.span
                   layoutId="phase4-tab-pill"
                   transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 500, damping: 34 }}
-                  className="absolute inset-0 rounded-xl bg-[#1a3bb0] shadow-xs"
+                  className="absolute inset-0 rounded-full bg-[#1A3BB0]"
                 />
               )}
               <span className="relative z-10">{t.label}</span>
@@ -444,30 +440,30 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
           {/* ── TAB 1: BNPL DIARIO 0% ─────────────────────────────────────── */}
           {tab === 'bnpl' && (
             <>
-              <section className="p-4 rounded-3xl bg-gradient-to-br from-[#00248b] to-[#1a3bb0] text-white space-y-3 shadow-lg">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-white/15 px-2.5 py-1 rounded-full">
-                    <Sparkles size={12} /> BNPL Diario 0%
+              <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AFC5F6]">
+                    <Sparkles size={13} /> BNPL 0%
                   </span>
-                  <span className="px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[11px] font-black">
-                    {bnpl.grace_days} {bnpl.grace_days === 1 ? 'día' : 'días'} a 0%
+                  <span className="px-3 py-1 rounded-full bg-white/14 text-xs font-semibold text-white">
+                    {bnpl.grace_days} {bnpl.grace_days === 1 ? 'día' : 'días'} sin interés
                   </span>
                 </div>
-                <div>
-                  <p className="text-[11px] text-blue-200">Disponible para mercadería hoy</p>
-                  <p className="text-3xl font-black tabular-nums">
+                <div className="relative z-10">
+                  <p className="text-xs text-[#E6EDFD]/85">Disponible hoy</p>
+                  <p className="font-display text-[36px] leading-none font-bold tracking-[-0.03em] tabular-nums mt-1">
                     <AnimatedAmount cents={bnpl.available_cents} />
                   </p>
-                  <p className="text-[11px] text-blue-100 mt-0.5">
-                    Línea total: {soles(bnpl.limit_cents)} · {bnpl.is_formal ? 'Comercio formal (tope alto)' : 'Informal · con RUC subes hasta S/ 5,000'}
+                  <p className="text-xs text-[#AFC5F6] mt-2 tabular-nums">
+                    Línea {soles(bnpl.limit_cents)}{!bnpl.is_formal ? ' · con RUC hasta S/ 5,000' : ''}
                   </p>
                 </div>
 
                 {/* Escala progresiva de días de gracia 1 -> 2 -> 3 -> 7 días */}
-                <div className="pt-2 border-t border-white/15 space-y-1.5">
-                  <div className="flex items-center justify-between text-[10px] text-blue-100">
-                    <span>Escala de días de gracia a 0%</span>
-                    <span className="font-black">{bnpl.on_time_count} pago(s) puntual(es)</span>
+                <div className="relative z-10 pt-3 border-t border-white/15 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-[#E6EDFD]/90">
+                    <span>Días a 0%</span>
+                    <span className="font-semibold tabular-nums">{bnpl.on_time_count} puntuales</span>
                   </div>
                   <div className="grid grid-cols-4 gap-1.5">
                     {GRACE_TIERS.map((gt) => {
@@ -475,27 +471,27 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                       return (
                         <div
                           key={gt.days}
-                          className={`p-1.5 rounded-xl text-center border ${
-                            unlocked ? 'bg-white text-[#00248b] border-white' : 'bg-white/10 text-blue-200 border-white/15'
+                          className={`p-2 rounded-[14px] text-center border ${
+                            unlocked ? 'bg-[#FFFEFF] text-[#1A3BB0] border-[#FFFEFF]' : 'bg-white/10 text-[#AFC5F6] border-white/15'
                           }`}
                         >
-                          <p className="text-[10px] font-black">{gt.title}</p>
-                          <p className="text-[9px] opacity-80">{gt.label}</p>
+                          <p className="font-display text-xs font-bold">{gt.title}</p>
+                          <p className="text-[10px] opacity-80">{gt.label}</p>
                         </div>
                       );
                     })}
                   </div>
                   {bnpl.next_grace_tier && (
-                    <p className="text-[10px] text-emerald-200 font-bold">
-                      Te falta{bnpl.next_grace_tier.remaining === 1 ? '' : 'n'} {bnpl.next_grace_tier.remaining} pago(s) puntual(es) para subir a {bnpl.next_grace_tier.next_grace_days} días a 0%.
+                    <p className="text-xs text-[#E6EDFD]">
+                      Falta{bnpl.next_grace_tier.remaining === 1 ? '' : 'n'} {bnpl.next_grace_tier.remaining} pago(s) para {bnpl.next_grace_tier.next_grace_days} días a 0%.
                     </p>
                   )}
                 </div>
               </section>
 
               {/* Nueva orden BNPL */}
-              <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-                <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Reponer mercadería a 0%</h2>
+              <section className="p-4 rounded-[24px] kuota-card space-y-3">
+                <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E]">Reponer mercadería a 0%</h2>
                 <div>
                   <label className="text-[11px] font-bold text-[#4a5f7e]">Proveedor de la Red Kuota</label>
                   <select
@@ -579,9 +575,9 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
                   type="button"
                   disabled={busy}
                   onClick={() => void handleCreateBnpl()}
-                  className="w-full py-3.5 rounded-2xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white font-black text-sm cursor-pointer"
+                  className="w-full h-14 rounded-full lg-btn-primary font-semibold text-sm cursor-pointer"
                 >
-                  Confirmar compra BNPL con PIN
+                  Confirmar compra con PIN
                 </button>
                 <p className="text-[10px] text-[#4a5f7e] text-center">
                   0% en tu periodo de gracia · 5% a 60 días si lo extiendes.
@@ -652,42 +648,42 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
           {/* ── TAB 2: CRÉDITO POR NIVELES ────────────────────────────────── */}
           {tab === 'credit' && (
             <>
-              <section className="p-4 rounded-3xl bg-gradient-to-br from-[#0b2545] to-[#1a3bb0] text-white space-y-3 shadow-lg">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-white/15 px-2.5 py-1 rounded-full">
-                    <Layers size={12} /> Nivel {currentCreditLevel} · {currentLevelName}
+              <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
+                <div className="relative z-10 flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AFC5F6]">
+                    <Layers size={13} /> Nivel {currentCreditLevel} · {currentLevelName}
                   </span>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/20 text-emerald-200 text-[11px] font-black">
-                    <TrendingUp size={12} /> Score {scoreValue} · {scoreLabel}
+                  <span className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-white/14 text-white text-xs font-semibold tabular-nums">
+                    <TrendingUp size={12} /> Score {scoreValue}
                   </span>
                 </div>
 
-                <div>
-                  <p className="text-[11px] text-blue-200">Línea disponible a financiar</p>
-                  <p className="text-3xl font-black tabular-nums">
+                <div className="relative z-10">
+                  <p className="text-xs text-[#E6EDFD]/85">Línea disponible</p>
+                  <p className="font-display text-[36px] leading-none font-bold tracking-[-0.03em] tabular-nums mt-1">
                     <AnimatedAmount cents={availableCreditCents} />
                   </p>
-                  <div className="mt-1.5 flex flex-wrap gap-1.5 text-[10px] font-bold text-blue-100">
-                    <span className="px-2 py-0.5 rounded-full bg-white/10">Tope {soles(totalLimitCents)}</span>
-                    <span className="px-2 py-0.5 rounded-full bg-white/10">Inicial {currentDownPct}%</span>
-                    <span className="px-2 py-0.5 rounded-full bg-white/10">Compra máx. {soles(maxPurchaseAllowedCents)}</span>
+                  <div className="mt-2.5 flex flex-wrap gap-1.5 text-xs text-[#E6EDFD]">
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/12 tabular-nums">Tope {soles(totalLimitCents)}</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/12 tabular-nums">Inicial {currentDownPct}%</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-white/12 tabular-nums">Máx. {soles(maxPurchaseAllowedCents)}</span>
                   </div>
                 </div>
 
                 {/* Progreso visual al siguiente nivel */}
                 {creditLine?.next_level && (
-                  <div className="pt-2.5 border-t border-white/15 space-y-1.5">
-                    <div className="flex items-center justify-between text-[10px]">
-                      <span className="text-blue-100 font-bold">
-                        Siguiente: Nivel {creditLine.next_level.level} · {creditLine.next_level.name} ({soles(creditLine.next_level.max_line_cents)})
+                  <div className="relative z-10 pt-3 border-t border-white/15 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#E6EDFD]">
+                        Nivel {creditLine.next_level.level} · {soles(creditLine.next_level.max_line_cents)}
                       </span>
-                      <span className="font-black text-emerald-200">
-                        {creditLine.next_level.progress.current}/{creditLine.next_level.progress.target} pagos puntuales
+                      <span className="font-semibold text-[#FFFEFF] tabular-nums">
+                        {creditLine.next_level.progress.current}/{creditLine.next_level.progress.target} pagos
                       </span>
                     </div>
-                    <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
+                    <div className="h-2 rounded-full bg-white/18 overflow-hidden">
                       <m.div
-                        className="h-full rounded-full bg-emerald-400 origin-left"
+                        className="h-full rounded-full bg-[#FFFEFF] origin-left"
                         initial={reduced ? false : { scaleX: 0 }}
                         animate={{
                           scaleX: Math.min(1, creditLine.next_level.progress.current / Math.max(1, creditLine.next_level.progress.target))
@@ -913,53 +909,53 @@ export const Phase4HubScreen: React.FC<Phase4HubScreenProps> = ({
           {/* ── TAB 3: CASHBACK 2.5% ──────────────────────────────────────── */}
           {tab === 'cashback' && (
             <>
-              <section className="p-4 rounded-3xl bg-gradient-to-br from-emerald-700 to-teal-600 text-white space-y-3 shadow-lg">
-                <div className="flex items-center justify-between">
-                  <span className="inline-flex items-center gap-1 text-[10px] font-black uppercase bg-white/15 px-2.5 py-1 rounded-full">
-                    <Coins size={12} /> Cashback 2.5%
+              <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
+                <div className="relative z-10 flex items-center justify-between">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AFC5F6]">
+                    <Coins size={13} /> Cashback 2.5%
                   </span>
-                  <span className="text-[11px] font-bold text-emerald-100">3.5% mercado vs 1% Kuota</span>
+                  <span className="text-xs font-semibold text-[#E6EDFD]">1% vs 3.5% POS</span>
                 </div>
-                <div>
-                  <p className="text-[11px] text-emerald-100">Saldo cashback disponible</p>
-                  <p className="text-3xl font-black tabular-nums">
+                <div className="relative z-10">
+                  <p className="text-xs text-[#E6EDFD]/85">Disponible</p>
+                  <p className="font-display text-[36px] leading-none font-bold tracking-[-0.03em] tabular-nums mt-1">
                     <AnimatedAmount cents={cashback.wallet.balance_cents} />
                   </p>
                 </div>
-                <div className="grid grid-cols-3 gap-2 pt-2 border-t border-white/15 text-[10px]">
+                <div className="relative z-10 grid grid-cols-3 gap-2 pt-3 border-t border-white/15 text-xs">
                   <div>
-                    <p className="text-emerald-100">Acumulado</p>
-                    <p className="font-black text-xs">{soles(cashback.wallet.total_earned_cents)}</p>
+                    <p className="text-[#AFC5F6]">Acumulado</p>
+                    <p className="font-display font-bold tabular-nums">{soles(cashback.wallet.total_earned_cents)}</p>
                   </div>
                   <div>
-                    <p className="text-emerald-100">Usado en Red</p>
-                    <p className="font-black text-xs">{soles(cashback.wallet.total_spent_network_cents)}</p>
+                    <p className="text-[#AFC5F6]">En Red</p>
+                    <p className="font-display font-bold tabular-nums">{soles(cashback.wallet.total_spent_network_cents)}</p>
                   </div>
                   <div>
-                    <p className="text-emerald-100">Retirado</p>
-                    <p className="font-black text-xs">{soles(cashback.wallet.total_withdrawn_cents)}</p>
+                    <p className="text-[#AFC5F6]">Retirado</p>
+                    <p className="font-display font-bold tabular-nums">{soles(cashback.wallet.total_withdrawn_cents)}</p>
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => { setUseCashback(true); setTab('bnpl'); }}
-                  className="w-full py-2.5 rounded-xl bg-white text-emerald-800 text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="relative z-10 w-full h-12 rounded-full bg-[#FFFEFF] text-[#1A3BB0] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
                 >
-                  <BadgePercent size={15} /> Usar en Red de Proveedores (+5% dto. extra)
+                  <BadgePercent size={15} /> Usar en Red (+5% extra)
                 </button>
               </section>
 
               {/* Explicación matemática exacta */}
-              <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
-                <h2 className="text-xs font-black text-[#0b2545]">¿Cómo ganas Cashback 2.5%?</h2>
-                <p className="text-[11px] text-[#4a5f7e] leading-relaxed">
-                  Un POS tradicional cobra 3.5% y Kuota Payments cobra 1%. Esa diferencia del <strong>2.5%</strong> regresa automáticamente a tu saldo cashback en cada venta validada:
+              <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
+                <h2 className="font-display text-sm font-semibold text-[#0B2545]">¿Cómo ganas 2.5%?</h2>
+                <p className="text-xs text-[#4A5F7E] leading-relaxed">
+                  Un POS tradicional cobra 3.5% y KuotaPay cobra 1%. Esa diferencia del <strong className="text-[#0B2545]">2.5%</strong> regresa a tu saldo en cada venta.
                 </p>
                 <div className="grid grid-cols-3 gap-2 text-center">
                   {cashback.rate_info.examples.map((ex) => (
-                    <div key={ex.sale_cents} className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8]">
-                      <p className="text-[10px] text-[#4a5f7e]">Vendes {soles(ex.sale_cents)}</p>
-                      <p className="text-xs font-black text-emerald-700 mt-0.5">+{soles(ex.cashback_cents)}</p>
+                    <div key={ex.sale_cents} className="p-2.5 rounded-[16px] bg-[#E6EDFD]/70 border border-[#AFC5F6]/50">
+                      <p className="text-[11px] text-[#4A5F7E]">Vendes {soles(ex.sale_cents)}</p>
+                      <p className="font-display text-xs font-bold text-[#1A3BB0] mt-0.5 tabular-nums">+{soles(ex.cashback_cents)}</p>
                     </div>
                   ))}
                 </div>

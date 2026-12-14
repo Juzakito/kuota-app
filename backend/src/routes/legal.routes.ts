@@ -29,37 +29,38 @@ const esc = (s: unknown) =>
     .replace(/'/g, '&#39;');
 
 const STYLE = `
-:root{--brand:#00248b;--brand2:#1a3bb0;--ink:#0b1d4d;--mut:#5a6b8c;--line:#e1e8f8}
+:root{--brand:#1A3BB0;--ink:#0B2545;--mut:#4A5F7E;--line:#AFC5F6;--bg:#E6EDFD;--surface:#FFFEFF}
 *{box-sizing:border-box}
-body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f4f7ff;line-height:1.6}
-header{background:linear-gradient(150deg,var(--brand),var(--brand2));color:#fff;padding:22px 20px 26px}
-header .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}
-header .brand img{width:32px;height:32px;border-radius:9px;display:block;border:1px solid rgba(255,255,255,.22)}
-header h1{font-size:22px;margin:14px 0 2px}
-header p{margin:0;opacity:.9;font-size:13px;color:#fff}
-main{max-width:760px;margin:-14px auto 40px;background:#fff;border-radius:20px 20px 16px 16px;padding:22px 20px 28px;box-shadow:0 10px 30px rgba(0,36,139,.08)}
-h2{font-size:16px;color:var(--brand);margin:22px 0 6px}
-p,li{font-size:14.5px;color:#24324f}
+body{margin:0;font-family:'Inter',system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;-webkit-font-smoothing:antialiased}
+header{background:var(--brand);color:#FFFEFF;padding:26px 20px 32px}
+header .brand{display:flex;align-items:center;gap:10px;font-family:'Plus Jakarta Sans',sans-serif;font-weight:700;font-size:19px;letter-spacing:-.02em}
+header .brand img{width:32px;height:32px;border-radius:999px;display:block;border:1px solid rgba(255,254,255,.24)}
+header h1{font-family:'Plus Jakarta Sans',sans-serif;font-size:24px;font-weight:700;letter-spacing:-.02em;margin:14px 0 4px}
+header p{margin:0;color:#E6EDFD;font-size:13.5px}
+main{max-width:760px;margin:-16px auto 40px;background:var(--surface);border:1px solid rgba(175,197,246,.65);border-radius:24px;padding:24px 22px 30px;box-shadow:0 4px 16px rgba(11,37,69,.06)}
+h2{font-family:'Plus Jakarta Sans',sans-serif;font-size:16px;font-weight:700;color:var(--ink);margin:22px 0 6px}
+p,li{font-size:14.5px;color:var(--mut)}
 ul{padding-left:20px}
-a{color:var(--brand2)}
-.note{background:#eef3ff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px;color:var(--mut)}
-label{display:block;font-size:13px;font-weight:700;margin:14px 0 5px}
-input,select,textarea{width:100%;font:inherit;font-size:15px;padding:12px 13px;border:1.5px solid var(--line);border-radius:12px;background:#fff;color:var(--ink)}
-input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand2);box-shadow:0 0 0 3px rgba(26,59,176,.12)}
+a{color:var(--brand);font-weight:500}
+.note{background:var(--bg);border:1px solid rgba(175,197,246,.7);border-radius:16px;padding:12px 14px;font-size:13px;color:var(--ink)}
+label{display:block;font-family:'Plus Jakarta Sans',sans-serif;font-size:13px;font-weight:600;color:var(--ink);margin:14px 0 5px}
+input,select,textarea{width:100%;font:inherit;font-size:15px;padding:12px 14px;border:1px solid var(--line);border-radius:16px;background:var(--surface);color:var(--ink)}
+input:focus,select:focus,textarea:focus{outline:none;border-color:var(--brand);box-shadow:0 0 0 3px rgba(26,59,176,.14)}
 textarea{min-height:110px;resize:vertical}
 .row{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 @media(max-width:520px){.row{grid-template-columns:1fr}}
-button{margin-top:20px;width:100%;border:0;border-radius:14px;padding:15px;font:inherit;font-weight:800;font-size:16px;color:#fff;background:linear-gradient(135deg,var(--brand),var(--brand2));cursor:pointer}
+button{margin-top:20px;width:100%;border:0;border-radius:999px;padding:15px;font-family:'Plus Jakarta Sans',sans-serif;font-weight:600;font-size:15.5px;color:#FFFEFF;background:var(--brand);cursor:pointer}
+button:hover{background:var(--ink)}
 button:disabled{opacity:.6;cursor:progress}
-.err{display:none;margin-top:14px;background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:12px;padding:10px 12px;font-size:13.5px}
+.err{display:none;margin-top:14px;background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:16px;padding:10px 12px;font-size:13.5px}
 .ok{text-align:center;padding:10px 0}
-.ok .code{display:inline-block;margin:10px 0;font-size:22px;font-weight:800;letter-spacing:1px;background:#e7f8f1;color:#0e9f6e;border-radius:12px;padding:8px 18px}
+.ok .code{display:inline-block;margin:10px 0;font-family:'Plus Jakarta Sans',sans-serif;font-size:22px;font-weight:700;letter-spacing:1px;background:var(--bg);color:var(--brand);border-radius:16px;padding:8px 18px}
 footer{text-align:center;font-size:12px;color:var(--mut);padding:0 20px 30px}
 `;
 
 function page(title: string, subtitle: string, body: string, extraScript = ''): string {
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="theme-color" content="#00248b"><link rel="icon" type="image/png" href="/brand/LogoKuota_.png"><link rel="icon" type="image/svg+xml" href="/kuota-icon.svg"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
+<meta name="theme-color" content="#E6EDFD"><link rel="icon" type="image/png" href="/brand/LogoKuota_.png"><link rel="icon" type="image/svg+xml" href="/kuota-icon.svg"><link rel="stylesheet" href="/fonts/kuota-fonts.css"><title>${esc(title)} · Kuota</title><style>${STYLE}</style></head><body>
 <header><div class="brand"><img src="/brand/LogoKuota_.png" alt="Kuota"><span>Kuota</span></div><h1>${esc(title)}</h1><p>${esc(subtitle)}</p></header>
 <main>${body}</main>
 <footer>© ${new Date().getFullYear()} Kuota · <a href="/legal/privacidad">Privacidad</a> · <a href="/legal/terminos">Términos</a> · <a href="/legal/eliminar-cuenta">Eliminar cuenta</a> · <a href="/reclamaciones">Libro de Reclamaciones</a></footer>
@@ -68,7 +69,7 @@ ${extraScript ? `<script>${extraScript}</script>` : ''}</body></html>`;
 
 function send(res: Response, html: string) {
   res.removeHeader('Content-Security-Policy');
-  res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
+  res.setHeader('Content-Security-Policy', "default-src 'self'; font-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'");
   res.setHeader('Cache-Control', 'public, max-age=300');
   res.type('html').send(html);
 }

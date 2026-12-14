@@ -52,71 +52,74 @@ function payHtml(sandbox: boolean, og?: PayOgMeta): string {
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow">
 <meta name="referrer" content="no-referrer">
-<meta name="theme-color" content="#00248b">${ogTags}
+<meta name="theme-color" content="#E6EDFD">${ogTags}
 <link rel="icon" type="image/png" href="/brand/LogoKuota_.png">
 <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg">
 <link rel="apple-touch-icon" href="/brand/LogoKuota_.png">
+<link rel="stylesheet" href="/fonts/kuota-fonts.css">
 <title>${escMeta(title)}</title>
 <style>
-:root{--brand:#00248b;--brand2:#1a3bb0;--ink:#0b1d4d;--mut:#5a6b8c;--line:#e1e8f8;--bg:#eef2ff;--ok:#0e9f6e;--err:#d92d20}
+:root{--brand:#1A3BB0;--brand2:#1A3BB0;--ink:#0B2545;--mut:#4A5F7E;--line:#AFC5F6;--bg:#E6EDFD;--surface:#FFFEFF;--soft:#D6E3FC;--ok:#1A3BB0;--err:#d92d20}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
 html,body{min-height:100%}
-body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:radial-gradient(120% 60% at 50% 0%,#dfe7ff 0%,var(--bg) 55%,#f8faff 100%);display:flex;justify-content:center;padding:max(18px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom))}
+body{font-family:'Inter',system-ui,-apple-system,sans-serif;color:var(--ink);background:var(--bg);display:flex;justify-content:center;padding:max(18px,env(safe-area-inset-top)) 16px max(24px,env(safe-area-inset-bottom));-webkit-font-smoothing:antialiased}
+h1,h2,.brand,.m-name,.amount,.pay,.method .t b{font-family:'Plus Jakarta Sans','Inter',system-ui,sans-serif}
 .wrap{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}
 .topbar{display:flex;align-items:center;justify-content:space-between;padding:4px 4px 0}
-.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:19px;color:var(--brand);letter-spacing:-.3px}
+.brand{display:flex;align-items:center;gap:9px;font-weight:700;font-size:19px;color:var(--ink);letter-spacing:-.02em}
 .brand img{height:28px;width:auto;display:block;object-fit:contain}
-.secure{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--ok);background:#e7f8f1;border:1px solid #c5eedd;border-radius:999px;padding:5px 10px}
-.secure svg{width:13px;height:13px}
-.card{background:#fff;border-radius:26px;box-shadow:0 18px 40px rgba(0,36,139,.12),0 2px 6px rgba(0,36,139,.06);overflow:hidden}
-.hero{background:linear-gradient(150deg,var(--brand) 0%,var(--brand2) 70%,#3d5bd6 100%);color:#fff;padding:22px 22px 26px;position:relative}
-.hero:after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,255,255,.08)}
+.secure{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:5px 11px}
+.secure svg{width:13px;height:13px;color:var(--brand)}
+.card{background:var(--surface);border:1px solid rgba(175,197,246,.65);border-radius:28px;box-shadow:0 8px 24px rgba(11,37,69,.08);overflow:hidden}
+.hero{background:var(--brand);color:#FFFEFF;padding:24px 22px 26px;position:relative}
+.hero:after{content:"";position:absolute;right:-40px;top:-40px;width:140px;height:140px;border-radius:50%;background:rgba(255,254,255,.07)}
 .merchant{display:flex;align-items:center;gap:12px;position:relative;z-index:1}
-.avatar{width:46px;height:46px;border-radius:14px;background:rgba(255,255,255,.18);border:1px solid rgba(255,255,255,.3);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:17px;overflow:hidden}.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+.avatar{width:46px;height:46px;border-radius:999px;background:rgba(255,254,255,.16);border:1px solid rgba(255,254,255,.28);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:16px;overflow:hidden}.avatar img{width:100%;height:100%;object-fit:cover;display:block}
 .m-name{font-size:16px;font-weight:700;line-height:1.2;display:flex;align-items:center;gap:6px}
-.m-sub{font-size:12px;opacity:.82;margin-top:2px}
-.vbadge{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:700;background:rgba(255,255,255,.18);border-radius:999px;padding:2px 8px}
+.m-sub{font-size:12px;color:#AFC5F6;margin-top:2px}
+.vbadge{display:inline-flex;align-items:center;gap:3px;font-size:10.5px;font-weight:600;background:rgba(255,254,255,.16);border-radius:999px;padding:2px 8px}
 .vbadge svg{width:11px;height:11px}
-.amount-label{font-size:12.5px;opacity:.85;margin-top:20px;position:relative;z-index:1}
-.amount{font-size:44px;font-weight:800;letter-spacing:-1.5px;line-height:1.1;margin-top:2px;position:relative;z-index:1}
-.amount small{font-size:22px;font-weight:700;opacity:.9;margin-right:4px;letter-spacing:0}
-.concept{display:inline-block;margin-top:12px;font-size:12.5px;background:rgba(255,255,255,.16);border-radius:10px;padding:6px 11px;position:relative;z-index:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.amount-label{font-size:12.5px;color:#AFC5F6;margin-top:20px;position:relative;z-index:1}
+.amount{font-size:44px;font-weight:700;letter-spacing:-.03em;line-height:1.08;margin-top:4px;position:relative;z-index:1;font-variant-numeric:tabular-nums}
+.amount small{font-size:22px;font-weight:600;opacity:.9;margin-right:4px;letter-spacing:0}
+.concept{display:inline-block;margin-top:12px;font-size:12.5px;background:rgba(255,254,255,.14);border-radius:999px;padding:6px 13px;position:relative;z-index:1;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .body{padding:20px 20px 22px}
-.sec-label{font-size:12px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px}
-.methods{display:grid;grid-template-columns:1fr;gap:9px}
-.method{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:#fff;border:1.5px solid var(--line);border-radius:16px;padding:13px 14px;cursor:pointer;font:inherit;color:var(--ink);transition:border-color .15s,box-shadow .15s,transform .05s}
+.sec-label{font-size:12.5px;font-weight:600;color:var(--mut);margin-bottom:10px}
+.methods{display:grid;grid-template-columns:1fr;gap:10px}
+.method{display:flex;align-items:center;gap:13px;width:100%;text-align:left;background:var(--surface);border:1.5px solid rgba(175,197,246,.75);border-radius:20px;padding:13px 14px;cursor:pointer;font:inherit;color:var(--ink);transition:border-color .15s,background .15s,transform .05s}
 .method:active{transform:scale(.99)}
-.method .ico{width:42px;height:42px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none}
-.method .ico svg{width:24px;height:24px}
+.method .ico{width:42px;height:42px;border-radius:999px;display:flex;align-items:center;justify-content:center;flex:none}
+.method .ico svg{width:22px;height:22px}
 .method .t{flex:1}
-.method .t b{display:block;font-size:15px;font-weight:700}
+.method .t b{display:block;font-size:15px;font-weight:600}
 .method .t span{font-size:12px;color:var(--mut)}
-.radio{width:22px;height:22px;border-radius:50%;border:2px solid #c5cfe8;flex:none;display:flex;align-items:center;justify-content:center;transition:.15s}
-.radio:after{content:"";width:10px;height:10px;border-radius:50%;background:#fff;transform:scale(0);transition:.15s}
-.method.sel{border-color:var(--brand2);box-shadow:0 0 0 3px rgba(26,59,176,.12);background:#f6f8ff}
-.method.sel .radio{border-color:var(--brand2);background:var(--brand2)}
+.radio{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);flex:none;display:flex;align-items:center;justify-content:center;transition:.15s}
+.radio:after{content:"";width:10px;height:10px;border-radius:50%;background:var(--surface);transform:scale(0);transition:.15s}
+.method.sel{border-color:var(--brand);background:#F4F7FE}
+.method.sel .radio{border-color:var(--brand);background:var(--brand)}
 .method.sel .radio:after{transform:scale(1)}
-.pay{width:100%;margin-top:18px;border:0;border-radius:16px;padding:17px;font:inherit;font-size:16.5px;font-weight:800;color:#fff;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:linear-gradient(135deg,var(--brand),var(--brand2));box-shadow:0 12px 24px rgba(0,36,139,.3);transition:transform .08s,box-shadow .15s,opacity .15s}
+.pay{width:100%;margin-top:18px;border:0;border-radius:999px;padding:16px;font-size:16px;font-weight:600;color:#FFFEFF;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:9px;background:var(--brand);box-shadow:0 8px 20px rgba(26,59,176,.22);transition:transform .08s,background .15s,opacity .15s}
+.pay:hover{background:var(--ink)}
 .pay:active{transform:scale(.985)}
 .pay:disabled{opacity:.7;cursor:progress;box-shadow:none}
 .pay svg{width:18px;height:18px}
-.spin{width:20px;height:20px;border:3px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite}
+.spin{width:20px;height:20px;border:3px solid rgba(255,254,255,.35);border-top-color:#FFFEFF;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .meta{display:flex;justify-content:space-between;gap:8px;margin-top:14px;font-size:11.5px;color:var(--mut)}
-.err{margin-top:12px;background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:12px;padding:10px 12px;font-size:13px;display:none}
-.foot{text-align:center;font-size:11.5px;color:#7a89aa;line-height:1.55;padding:0 10px}
-.foot b{color:var(--brand)}
+.err{margin-top:12px;background:#fef3f2;border:1px solid #fecdca;color:#b42318;border-radius:16px;padding:10px 12px;font-size:13px;display:none}
+.foot{text-align:center;font-size:11.5px;color:var(--mut);line-height:1.55;padding:0 10px}
+.foot b{color:var(--ink)}
 .center{padding:34px 24px 30px;text-align:center}
-.bigico{width:76px;height:76px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center}
-.bigico svg{width:38px;height:38px}
-.bigico.ok{background:#e7f8f1;color:var(--ok);animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
+.bigico{width:72px;height:72px;border-radius:50%;margin:0 auto 16px;display:flex;align-items:center;justify-content:center}
+.bigico svg{width:34px;height:34px}
+.bigico.ok{background:var(--bg);color:var(--brand);animation:pop .45s cubic-bezier(.2,1.4,.4,1)}
 .bigico.bad{background:#fef3f2;color:var(--err)}
-.bigico.wait{background:#fff6e5;color:#b54708}
+.bigico.wait{background:var(--soft);color:var(--ink)}
 @keyframes pop{0%{transform:scale(.4);opacity:0}100%{transform:scale(1);opacity:1}}
-.center h2{font-size:21px;font-weight:800;margin-bottom:6px}
+.center h2{font-size:21px;font-weight:700;margin-bottom:6px;letter-spacing:-.02em}
 .center p{font-size:14px;color:var(--mut);line-height:1.55}
-.receipt{margin-top:20px;border:1px dashed #c5cfe8;border-radius:16px;padding:6px 16px;text-align:left;background:#fafbff}
-.receipt div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid var(--line);font-size:13.5px}
+.receipt{margin-top:20px;border:1px solid var(--line);border-radius:20px;padding:6px 16px;text-align:left;background:#F4F7FE}
+.receipt div{display:flex;justify-content:space-between;gap:12px;padding:10px 0;border-bottom:1px solid rgba(175,197,246,.5);font-size:13.5px}
 .receipt div:last-child{border:0}
 .receipt span{color:var(--mut)}
 .receipt b{font-weight:700;text-align:right;word-break:break-word}
@@ -346,16 +349,15 @@ payPageRouter.get('/:code/og.svg', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   res.send(
     `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">` +
-      `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#00248b"/><stop offset="100%" stop-color="#1a3bb0"/></linearGradient></defs>` +
-      `<rect width="1200" height="630" fill="url(#g)"/>` +
-      `<circle cx="1040" cy="120" r="210" fill="rgba(255,255,255,0.08)"/>` +
-      `<rect x="72" y="72" width="240" height="48" rx="24" fill="rgba(16,185,129,0.28)"/>` +
-      `<text x="192" y="103" text-anchor="middle" fill="#a7f3d0" font-family="system-ui,Segoe UI,sans-serif" font-size="22" font-weight="800">COBRO VERIFICADO</text>` +
-      `<text x="72" y="245" fill="rgba(255,255,255,0.88)" font-family="system-ui,Segoe UI,sans-serif" font-size="38" font-weight="700">${escMeta(merchantName.slice(0, 36))}</text>` +
-      `<text x="72" y="365" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="96" font-weight="900">${escMeta(amountText)}</text>` +
-      `<text x="72" y="435" fill="rgba(255,255,255,0.88)" font-family="system-ui,Segoe UI,sans-serif" font-size="30" font-weight="600">${escMeta(concept.slice(0, 56))}</text>` +
-      `<rect x="72" y="490" width="400" height="64" rx="32" fill="#10b981"/>` +
-      `<text x="272" y="532" text-anchor="middle" fill="#fff" font-family="system-ui,Segoe UI,sans-serif" font-size="26" font-weight="800">Pagar con Yape · Plin · Tarjeta</text>` +
+      `<rect width="1200" height="630" fill="#1A3BB0"/>` +
+      `<circle cx="1040" cy="120" r="210" fill="rgba(255,254,255,0.08)"/>` +
+      `<rect x="72" y="72" width="248" height="48" rx="24" fill="rgba(255,254,255,0.16)"/>` +
+      `<text x="196" y="103" text-anchor="middle" fill="#FFFEFF" font-family="Plus Jakarta Sans,Inter,system-ui,sans-serif" font-size="21" font-weight="700">COBRO VERIFICADO</text>` +
+      `<text x="72" y="245" fill="#AFC5F6" font-family="Plus Jakarta Sans,Inter,system-ui,sans-serif" font-size="38" font-weight="600">${escMeta(merchantName.slice(0, 36))}</text>` +
+      `<text x="72" y="365" fill="#FFFEFF" font-family="Plus Jakarta Sans,Inter,system-ui,sans-serif" font-size="96" font-weight="700">${escMeta(amountText)}</text>` +
+      `<text x="72" y="435" fill="#E6EDFD" font-family="Inter,system-ui,sans-serif" font-size="30" font-weight="500">${escMeta(concept.slice(0, 56))}</text>` +
+      `<rect x="72" y="490" width="408" height="64" rx="32" fill="#FFFEFF"/>` +
+      `<text x="276" y="531" text-anchor="middle" fill="#1A3BB0" font-family="Plus Jakarta Sans,Inter,system-ui,sans-serif" font-size="25" font-weight="700">Pagar con Yape · Plin · Tarjeta</text>` +
       `</svg>`
   );
 });
@@ -378,7 +380,7 @@ payPageRouter.get('/:code', async (req, res) => {
   res.removeHeader('Content-Security-Policy');
   res.setHeader(
     'Content-Security-Policy',
-    "default-src 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
+    "default-src 'self'; font-src 'self'; script-src 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'"
   );
   res.removeHeader('Cache-Control');
   res.setHeader('Cache-Control', 'no-store');
