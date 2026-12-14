@@ -1,18 +1,29 @@
-// Escáner Kuota Lens IA · Reconocimiento Visual de Productos estilo Google Lens + Microsoft Visual Intelligence (Kuota v5.17).
-// Sigue el ritmo visual Liquid Glass de Kuota (#E6EDFD / #FFFEFF / #1A3BB0 + modo oscuro Midnight Navy):
-//  - Lector EAN-13/UPC en tiempo real mientras encuadras + captura de alta nitidez (1280 px) esperando frame real decodificado.
-//  - Constelación animada de partículas Lens + telemetría óptica de 3 etapas (Lente EAN · OCR Denso · Google Search Grounding).
-//  - Retícula espacial `box_2d` con física spring que se ajusta sobre el producto detectado + hotspots interactivos multi-producto.
-//  - Guía interactiva integrada («Guía Lens») con animaciones fluidas para escaneo perfecto de abarrotes, moda, tecnología y platos.
+// Escáner Kuota Lens Global Standard v2 · Reconocimiento Multimodal Retail + GS1 + Dual-Scale ViT (Kuota v5.19).
+// Sigue estrictamente DESIGN.md (#E6EDFD / #FFFEFF / #AFC5F6 / #1A3BB0 / #0B2545 / #4A5F7E):
+//  - Telemetría óptica en tiempo real (nitidez Laplaciana, exposición, reflejo especular y estabilidad de pulso).
+//  - Tap-to-Focus espacial + Zoom óptico/sensor 1x/2x + Lector GS1 Mod-10 multi-escala (prefijo 775 Perú + Digital Link).
+//  - Ráfaga anti-desenfoque (3 frames -> selección del fotograma más nítido) + Pirámide Dual-Scale (Escena 1280px + Macro 1:1 ROI).
+//  - Confirmación interactiva: Top-3 candidatos en 1 toque, multi-objeto `box_2d` y re-enfoque tocando cualquier punto de la foto.
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   v3Api,
   type AiDetectedLensObject,
+  type AiProductCandidate,
   type AiScannedProductDraft,
-  type LensBox2D
+  type LensBox2D,
+  type VisualProductArchetype
 } from '../api/v3';
+import {
+  captureDualScaleProductFrames,
+  cropDataUrlAroundPoint,
+  detectGs1BarcodeMultiScale,
+  evaluateProductOpticalFrame,
+  type FocusPointNormalized,
+  type OpticalHudStatus,
+  type ValidatedGs1Gtin
+} from '../lib/productOpticalEngine';
 import { useToast } from './toast-context';
 import { hapticLight, hapticMedium, hapticSuccess } from '../lib/haptics';
 import {
@@ -21,16 +32,20 @@ import {
   BookOpen,
   Camera,
   CheckCircle2,
+  Crosshair,
+  ExternalLink,
   Flashlight,
   Globe,
   ImagePlus,
   Layers,
   Loader2,
+  MessageSquarePlus,
   Minus,
   Plus,
   RefreshCw,
   RotateCcw,
   ScanLine,
+  ShieldCheck,
   Sparkles,
   Tag,
   X
@@ -58,6 +73,18 @@ const PRODUCT_CATEGORIES = [
   'General'
 ];
 
+const ARCHETYPE_LABELS: Record<VisualProductArchetype, string> = {
+  PACKAGED_CPG: 'Empaque CPG',
+  FASHION_APPAREL: 'Moda y textil',
+  FOOTWEAR: 'Calzado',
+  ELECTRONICS_TECH: 'Tecnología',
+  PREPARED_DISH: 'Gastronomía',
+  FRESH_PRODUCE: 'Fresco / Granel',
+  BEAUTY_PHARMA: 'Belleza y salud',
+  HOME_HARDWARE: 'Hogar y ferretería',
+  OTHER: 'Objeto comercial'
+};
+
 const LENS_SPARKLES = [
   { id: 1, x: '22%', y: '26%', delay: 0 },
   { id: 2, x: '74%', y: '22%', delay: 0.22 },
@@ -70,68 +97,43 @@ const LENS_SPARKLES = [
 const LENS_GUIDE_STEPS = [
   {
     id: 'packaging',
-    badge: 'Abarrotes y envases',
-    title: 'Enfoca la cara frontal con marca y peso',
-    detail: 'Nuestro motor OCR estilo Microsoft Read lee marca, variante y gramos/mililitros directamente de la etiqueta.',
-    tip: 'Evita reflejos directos de foco sobre bolsas brillantes.'
+    badge: 'Pirámide Dual-Scale HD',
+    title: 'Toca la etiqueta para anclar el recorte macro 1:1',
+    detail:
+      'Kuota Lens captura en ráfaga anti-blur la foto completa para tu tienda y un recorte macro a resolución nativa para leer gramos, sabores y modelos.',
+    tip: 'Usa el botón 2x cuando el texto de peso o modelo sea muy pequeño.'
   },
   {
     id: 'barcode',
-    badge: 'Código de barras EAN',
-    title: 'Bloqueo automático de código 775 / EAN-13',
-    detail: 'Si el envase muestra su código de barras, el visor lo detecta en vivo y cruza el SKU oficial al instante.',
-    tip: 'Aparecerá una píldora azul «EAN detectado» antes de disparar.'
+    badge: 'Estándar GS1 GTIN · 775 Perú',
+    title: 'Verificación matemática Mod-10 y Grafo GS1',
+    detail:
+      'El lector valida códigos EAN-13 / UPC-A reales (descartando RUCs o teléfonos) y consulta en paralelo 6 registros globales más el grafo Kuota.',
+    tip: 'Verás una píldora «GS1 Perú · 775...» apenas entre en foco.'
   },
   {
-    id: 'fashion_tech',
-    badge: 'Moda, calzado y tecnología',
-    title: 'Muestra el producto completo sobre fondo limpio',
-    detail: 'Google Lens Grounding identifica modelos, cortes textiles, colores y sugiere precios reales en Soles (S/).',
-    tip: 'Si tiene etiqueta colgante o caja con modelo, inclúyela en la toma.'
+    id: 'grounding',
+    badge: 'Multimodal Search Grounding',
+    title: 'Contraste visual directo contra catálogos de Perú',
+    detail:
+      'El motor compara la fotografía real contra tiendas peruanas para confirmar la presentación exacta, ofrecer Top-3 variantes y sugerir el precio en S/.',
+    tip: 'En la confirmación puedes cambiar entre variantes detectadas con 1 toque.'
   },
   {
-    id: 'multi',
-    badge: 'Multi-objeto inteligente',
-    title: 'Selecciona entre varios productos en una foto',
-    detail: 'Si hay 2 o más artículos en el mostrador, toca los puntos luminosos sobre la foto para alternar entre ellos.',
-    tip: 'Ideal para catalogar vitrinas o combos en segundos.'
+    id: 'refocus',
+    badge: 'Multi-objeto y Re-enfoque',
+    title: 'Toca cualquier objeto en la foto capturada',
+    detail:
+      'Si fotografiaste una vitrina o varios artículos juntos, toca sobre la miniatura el objeto exacto que deseas identificar y catalogar.',
+    tip: 'Ideal para registrar estantes o combos completos sin repetir la toma.'
   }
 ];
 
 const PIPELINE_STAGES = [
-  { id: 0, label: 'Lente óptico y detección espacial 2D' },
-  { id: 1, label: 'Lectura OCR densa de marca y etiqueta' },
-  { id: 2, label: 'Cruce comercial Google Lens y precio S/' }
+  { id: 0, label: 'Ráfaga anti-blur + Pirámide Dual-Scale 1:1' },
+  { id: 1, label: 'Validación GS1 GTIN + Lectura OCR de evidencia' },
+  { id: 2, label: 'Cruce visual Google Search Perú y precio S/' }
 ];
-
-async function compressImageToDataUrl(source: HTMLVideoElement | HTMLImageElement): Promise<string> {
-  const srcW = source instanceof HTMLVideoElement ? source.videoWidth : source.naturalWidth;
-  const srcH = source instanceof HTMLVideoElement ? source.videoHeight : source.naturalHeight;
-  if (!srcW || !srcH) {
-    throw new Error('La cámara aún está enfocando. Espera un instante e intenta de nuevo.');
-  }
-  const maxDim = 1280;
-  const scale = Math.min(1, maxDim / Math.max(srcW, srcH));
-  const targetW = Math.max(96, Math.round(srcW * scale));
-  const targetH = Math.max(96, Math.round(srcH * scale));
-
-  const canvas = document.createElement('canvas');
-  canvas.width = targetW;
-  canvas.height = targetH;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('No se pudo procesar la captura.');
-  ctx.fillStyle = '#FFFFFF';
-  ctx.fillRect(0, 0, targetW, targetH);
-  ctx.drawImage(source, 0, 0, targetW, targetH);
-
-  let quality = 0.86;
-  let dataUrl = canvas.toDataURL('image/jpeg', quality);
-  while (dataUrl.length > 780_000 && quality > 0.54) {
-    quality -= 0.08;
-    dataUrl = canvas.toDataURL('image/jpeg', quality);
-  }
-  return dataUrl;
-}
 
 function boxToCssPercent(box: LensBox2D | null | undefined): {
   top: string;
@@ -167,6 +169,8 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   const streamRef = useRef<MediaStream | null>(null);
   const galleryInputRef = useRef<HTMLInputElement>(null);
   const nativeCameraInputRef = useRef<HTMLInputElement>(null);
+  const prevGrayRef = useRef<Float32Array | null>(null);
+  const focusPointRef = useRef<FocusPointNormalized>({ x: 0.5, y: 0.5 });
 
   const [step, setStep] = useState<ScannerStep>('camera');
   const [showGuide, setShowGuide] = useState(initialShowGuide);
@@ -178,17 +182,34 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [torchSupported, setTorchSupported] = useState(false);
   const [torchOn, setTorchOn] = useState(false);
-  const [liveBarcode, setLiveBarcode] = useState<string | null>(null);
+
+  // Zoom 1x / 2x (nativo por hardware si el sensor lo soporta, o recorte de sensor nativo sin pérdida)
+  const [hwZoomSupported, setHwZoomSupported] = useState(false);
+  const [zoomLevel, setZoomLevel] = useState<1 | 2>(1);
+
+  // Punto de enfoque interactivo (Tap-to-Focus) + Telemetría óptica en vivo
+  const [focusPoint, setFocusPoint] = useState<FocusPointNormalized>({ x: 0.5, y: 0.5 });
+  const [focusPulseKey, setFocusPulseKey] = useState(0);
+  const [hudStatus, setHudStatus] = useState<OpticalHudStatus>('LOCKED');
+  const [hudHint, setHudHint] = useState('Centra la marca, etiqueta o producto completo');
+  const [liveGs1, setLiveGs1] = useState<ValidatedGs1Gtin | null>(null);
+
+  // Pista opcional rápida para artículos artesanales o sin etiqueta
+  const [showHintInput, setShowHintInput] = useState(false);
+  const [manualHint, setManualHint] = useState('');
 
   const [capturedDataUrl, setCapturedDataUrl] = useState<string | null>(null);
   const [draft, setDraft] = useState<AiScannedProductDraft | null>(null);
   const [selectedObjIdx, setSelectedObjIdx] = useState(0);
+  const [selectedCandIdx, setSelectedCandIdx] = useState(0);
   const [saving, setSaving] = useState(false);
   const [savedCount, setSavedCount] = useState(0);
   const [lastAddedName, setLastAddedName] = useState('');
 
   // Campos editables de confirmación
   const [name, setName] = useState('');
+  const [brand, setBrand] = useState<string | null>(null);
+  const [presentation, setPresentation] = useState<string | null>(null);
   const [pricePen, setPricePen] = useState('');
   const [category, setCategory] = useState('General');
   const [description, setDescription] = useState('');
@@ -197,6 +218,10 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   const [tags, setTags] = useState<string[]>([]);
   const [activeBox, setActiveBox] = useState<LensBox2D | null>(null);
   const [useExistingUpdate, setUseExistingUpdate] = useState(false);
+
+  useEffect(() => {
+    focusPointRef.current = focusPoint;
+  }, [focusPoint]);
 
   useEffect(() => {
     if (!open || !initialShowGuide) return;
@@ -208,8 +233,8 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   useEffect(() => {
     if (!open || step !== 'analyzing') return;
     const t0 = window.setTimeout(() => setPipelineStage(0), 0);
-    const t1 = window.setTimeout(() => setPipelineStage(1), 850);
-    const t2 = window.setTimeout(() => setPipelineStage(2), 1900);
+    const t1 = window.setTimeout(() => setPipelineStage(1), 780);
+    const t2 = window.setTimeout(() => setPipelineStage(2), 1750);
     return () => {
       window.clearTimeout(t0);
       window.clearTimeout(t1);
@@ -222,6 +247,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    prevGrayRef.current = null;
   }, []);
 
   useEffect(() => {
@@ -230,14 +256,18 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
       return;
     }
     let alive = true;
-    let barcodeTimer: number | undefined;
+    let opticalTimer: number | undefined;
 
     void (async () => {
       releaseStream();
-      setCameraReady(false);
-      setTorchSupported(false);
-      setTorchOn(false);
-      setCameraError(null);
+      if (alive) {
+        setCameraReady(false);
+        setTorchSupported(false);
+        setTorchOn(false);
+        setHwZoomSupported(false);
+        setZoomLevel(1);
+        setCameraError(null);
+      }
 
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
         if (alive) setCameraError('Usa «Tomar foto» o «Galería» abajo para capturar el producto.');
@@ -248,8 +278,8 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
           audio: false,
           video: {
             facingMode: { ideal: facingMode },
-            width: { ideal: 1600 },
-            height: { ideal: 1200 }
+            width: { ideal: 1920 },
+            height: { ideal: 1440 }
           }
         });
         if (!alive) {
@@ -282,43 +312,59 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
         const track = stream.getVideoTracks()[0];
         const caps = (track?.getCapabilities?.() ?? {}) as Record<string, any>;
         setTorchSupported(Boolean(caps.torch));
+        const canHwZoom = Boolean(caps.zoom && typeof caps.zoom.max === 'number' && caps.zoom.max >= 1.8);
+        setHwZoomSupported(canHwZoom);
+
         if (Array.isArray(caps.focusMode) && caps.focusMode.includes('continuous')) {
           track.applyConstraints({ advanced: [{ focusMode: 'continuous' } as any] }).catch(() => {});
         }
         setCameraReady(true);
 
-        // Escaneo continuo de códigos EAN-13 / UPC / QR estilo Google Lens en segundo plano
-        const DetectorCtor = (window as any).BarcodeDetector;
-        if (DetectorCtor && videoRef.current) {
+        // Bucle unificado de Telemetría Óptica (nitidez/exposición/reflejo/pulso) + Lector GS1 Multi-Escala
+        const sampleCanvas = document.createElement('canvas');
+        sampleCanvas.width = 160;
+        sampleCanvas.height = 120;
+        const sampleCtx = sampleCanvas.getContext('2d', { willReadFrequently: true });
+        let tick = 0;
+
+        const pollOpticalAndBarcode = async () => {
+          if (!alive || !streamRef.current || !videoRef.current) return;
+          const v = videoRef.current;
           try {
-            const detector = new DetectorCtor({
-              formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e', 'code_128', 'qr_code']
-            });
-            const pollBarcode = async () => {
-              if (!alive || !streamRef.current || !videoRef.current) return;
-              try {
-                if (videoRef.current.readyState >= 2) {
-                  const codes = await detector.detect(videoRef.current);
-                  const rawVal = codes?.[0]?.rawValue ? String(codes[0].rawValue).trim() : '';
-                  if (/^\d{8,14}$/.test(rawVal)) {
-                    setLiveBarcode((prev) => {
-                      if (prev !== rawVal) hapticLight();
-                      return rawVal;
-                    });
-                  }
+            if (v.readyState >= 2 && v.videoWidth > 0 && sampleCtx) {
+              sampleCtx.drawImage(v, 0, 0, sampleCanvas.width, sampleCanvas.height);
+              const rgba = sampleCtx.getImageData(0, 0, sampleCanvas.width, sampleCanvas.height).data;
+              const metrics = evaluateProductOpticalFrame(
+                rgba,
+                sampleCanvas.width,
+                sampleCanvas.height,
+                prevGrayRef.current,
+                focusPointRef.current
+              );
+              prevGrayRef.current = metrics.grayBuffer;
+              setHudStatus(metrics.status);
+              setHudHint(metrics.hint);
+
+              // Escanear código GS1 multi-escala en frames alternados
+              if (tick % 2 === 0) {
+                const gs1 = await detectGs1BarcodeMultiScale(v, focusPointRef.current);
+                if (gs1) {
+                  setLiveGs1((prev) => {
+                    if (prev?.gtin !== gs1.gtin) hapticLight();
+                    return gs1;
+                  });
                 }
-              } catch {
-                /* continuar */
               }
-              if (alive && streamRef.current) {
-                barcodeTimer = window.setTimeout(() => void pollBarcode(), 380);
-              }
-            };
-            barcodeTimer = window.setTimeout(() => void pollBarcode(), 450);
+              tick += 1;
+            }
           } catch {
-            /* BarcodeDetector no soportado en este WebView */
+            /* continuar muestreo */
           }
-        }
+          if (alive && streamRef.current) {
+            opticalTimer = window.setTimeout(() => void pollOpticalAndBarcode(), 350);
+          }
+        };
+        opticalTimer = window.setTimeout(() => void pollOpticalAndBarcode(), 380);
       } catch {
         if (alive) {
           setCameraError('Permite el acceso a la cámara o usa «Tomar foto» / «Galería» abajo.');
@@ -328,7 +374,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
 
     return () => {
       alive = false;
-      if (barcodeTimer) window.clearTimeout(barcodeTimer);
+      if (opticalTimer) window.clearTimeout(opticalTimer);
       releaseStream();
     };
   }, [open, step, facingMode, releaseStream]);
@@ -345,9 +391,63 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
     }
   };
 
+  const toggleZoom = async () => {
+    const nextZoom: 1 | 2 = zoomLevel === 1 ? 2 : 1;
+    hapticLight();
+    setZoomLevel(nextZoom);
+    if (hwZoomSupported) {
+      const track = streamRef.current?.getVideoTracks()?.[0];
+      const caps = (track?.getCapabilities?.() ?? {}) as Record<string, any>;
+      if (track && caps.zoom) {
+        const target = Math.min(Number(caps.zoom.max || 2), Math.max(Number(caps.zoom.min || 1), nextZoom));
+        track.applyConstraints({ advanced: [{ zoom: target } as any] }).catch(() => {});
+      }
+    }
+  };
+
+  const handleViewfinderTap = (ev: React.MouseEvent<HTMLDivElement>) => {
+    if (!cameraReady) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = Math.max(0.12, Math.min(0.88, (ev.clientX - rect.left) / rect.width));
+    const ny = Math.max(0.12, Math.min(0.88, (ev.clientY - rect.top) / rect.height));
+    hapticLight();
+    setFocusPoint({ x: nx, y: ny });
+    setFocusPulseKey((k) => k + 1);
+    prevGrayRef.current = null;
+
+    const track = streamRef.current?.getVideoTracks()?.[0];
+    if (track?.applyConstraints) {
+      track
+        .applyConstraints({
+          advanced: [{ pointsOfInterest: [{ x: nx, y: ny }] } as any]
+        })
+        .catch(() => {});
+    }
+  };
+
+  const applyCandidateChoice = (cand: AiProductCandidate, idx: number, parentDraft: AiScannedProductDraft) => {
+    setSelectedCandIdx(idx);
+    setName(cand.name);
+    setBrand(cand.brand ?? parentDraft.brand ?? null);
+    setPresentation(cand.presentation ?? parentDraft.attributes.presentation ?? null);
+    setPricePen((cand.suggested_price_cents / 100).toFixed(2));
+    setCategory(cand.category || parentDraft.category || 'General');
+    if (idx > 0 && !parentDraft.barcode) {
+      const catPre = (cand.category || 'PRD').slice(0, 3).toUpperCase();
+      const nmPre = cand.name.replace(/[^A-Za-z0-9]/g, '').slice(0, 3).toUpperCase() || 'ITM';
+      setSku(`${catPre}-${nmPre}-${Math.floor(100 + Math.random() * 899)}`);
+    } else {
+      setSku(parentDraft.sku || '');
+    }
+  };
+
   const applyDetectedObject = (obj: AiDetectedLensObject, parentDraft: AiScannedProductDraft, idx: number) => {
     setSelectedObjIdx(idx);
+    setSelectedCandIdx(0);
     setName(obj.name);
+    setBrand(obj.brand ?? parentDraft.brand ?? null);
+    setPresentation(obj.presentation ?? null);
     setPricePen((obj.suggested_price_cents / 100).toFixed(2));
     setCategory(obj.category || parentDraft.category || 'General');
     setDescription(obj.description || parentDraft.description || '');
@@ -366,7 +466,10 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   const applyScannedDraft = (d: AiScannedProductDraft) => {
     setDraft(d);
     setSelectedObjIdx(0);
+    setSelectedCandIdx(0);
     setName(d.name || '');
+    setBrand(d.brand ?? null);
+    setPresentation(d.attributes?.presentation ?? null);
     setPricePen(((d.suggested_price_cents || 1500) / 100).toFixed(2));
     setCategory(d.category || 'General');
     setDescription(d.description || '');
@@ -378,14 +481,23 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
     setStep('confirm');
   };
 
-  const analyzeImage = async (dataUrl: string, hint?: string) => {
-    setCapturedDataUrl(dataUrl);
+  const analyzeDualScalePayload = async (params: {
+    fullDataUrl: string;
+    roiCropDataUrl?: string | null;
+    focusBox2d?: LensBox2D | null;
+    hint?: string;
+    detectedBarcode?: string | null;
+  }) => {
+    setCapturedDataUrl(params.fullDataUrl);
     setStep('analyzing');
+    const combinedHint = [manualHint.trim(), params.hint?.trim()].filter(Boolean).join(' · ') || undefined;
     try {
       const res = await v3Api.scanProductWithAi({
-        image_base64: dataUrl,
-        hint,
-        detected_barcode: liveBarcode
+        image_base64: params.fullDataUrl,
+        roi_crop_base64: params.roiCropDataUrl ?? null,
+        focus_box_2d: params.focusBox2d ?? null,
+        hint: combinedHint,
+        detected_barcode: params.detectedBarcode ?? liveGs1?.gtin ?? null
       });
       hapticMedium();
       applyScannedDraft(res.scan);
@@ -399,8 +511,20 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
     if (!videoRef.current || !cameraReady) return;
     hapticLight();
     try {
-      const dataUrl = await compressImageToDataUrl(videoRef.current);
-      await analyzeImage(dataUrl);
+      const digitalZoomFactor = !hwZoomSupported && zoomLevel > 1 ? zoomLevel : 1;
+      const burst = await captureDualScaleProductFrames(videoRef.current, {
+        focusPoint,
+        digitalZoom: digitalZoomFactor,
+        burstCount: 3
+      });
+      if (burst.detectedBarcode) {
+        setLiveGs1(burst.detectedBarcode);
+      }
+      await analyzeDualScalePayload({
+        fullDataUrl: burst.fullDataUrl,
+        roiCropDataUrl: burst.roiCropDataUrl,
+        detectedBarcode: burst.detectedBarcode?.gtin ?? liveGs1?.gtin ?? null
+      });
     } catch (e: any) {
       toast.error(e?.message || 'No pudimos capturar la imagen.');
     }
@@ -410,20 +534,48 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
     const file = ev.target.files?.[0];
     ev.target.value = '';
     if (!file) return;
-    const isGenericCaptureName = /^(image|img|photo|captura|camera|dsc)[-_0-9]*\./i.test(file.name);
+    const isGenericCaptureName = /^(image|img|photo|captura|camera|dsc|whatsapp)[-_0-9\s]*\./i.test(file.name);
     const cleanHint = isGenericCaptureName ? undefined : file.name;
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        compressImageToDataUrl(img)
-          .then((dataUrl) => analyzeImage(dataUrl, cleanHint))
+        captureDualScaleProductFrames(img, { focusPoint: { x: 0.5, y: 0.5 }, digitalZoom: 1, burstCount: 1 })
+          .then((captured) => {
+            if (captured.detectedBarcode) setLiveGs1(captured.detectedBarcode);
+            return analyzeDualScalePayload({
+              fullDataUrl: captured.fullDataUrl,
+              roiCropDataUrl: captured.roiCropDataUrl,
+              hint: cleanHint,
+              detectedBarcode: captured.detectedBarcode?.gtin ?? null
+            });
+          })
           .catch(() => toast.error('No pudimos procesar la foto seleccionada.'));
       };
       img.onerror = () => toast.error('Formato de imagen no compatible.');
       img.src = String(reader.result || '');
     };
     reader.readAsDataURL(file);
+  };
+
+  const handleTapPhotoRefocus = async (ev: React.MouseEvent<HTMLDivElement>) => {
+    if (!capturedDataUrl) return;
+    const rect = ev.currentTarget.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const nx = Math.max(0.08, Math.min(0.92, (ev.clientX - rect.left) / rect.width));
+    const ny = Math.max(0.08, Math.min(0.92, (ev.clientY - rect.top) / rect.height));
+    hapticLight();
+    try {
+      const { croppedDataUrl, focusBox2d } = await cropDataUrlAroundPoint(capturedDataUrl, { x: nx, y: ny }, 0.48);
+      await analyzeDualScalePayload({
+        fullDataUrl: capturedDataUrl,
+        roiCropDataUrl: croppedDataUrl,
+        focusBox2d,
+        detectedBarcode: null
+      });
+    } catch {
+      toast.error('No pudimos re-enfocar ese punto de la imagen.');
+    }
   };
 
   const handleConfirmSave = async () => {
@@ -446,6 +598,9 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
         description: description.trim(),
         stock,
         sku: sku.trim() || null,
+        barcode: draft?.barcode || null,
+        brand,
+        presentation,
         tags,
         image_base64: capturedDataUrl,
         update_product_id: useExistingUpdate && draft?.duplicate_match ? draft.duplicate_match.product_id : null
@@ -466,9 +621,13 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
   const resetForNextScan = () => {
     setDraft(null);
     setCapturedDataUrl(null);
-    setLiveBarcode(null);
+    setLiveGs1(null);
     setActiveBox(null);
     setSelectedObjIdx(0);
+    setSelectedCandIdx(0);
+    setFocusPoint({ x: 0.5, y: 0.5 });
+    setManualHint('');
+    setShowHintInput(false);
     setStep('camera');
   };
 
@@ -478,25 +637,37 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
     setShowGuide(false);
     setDraft(null);
     setCapturedDataUrl(null);
-    setLiveBarcode(null);
+    setLiveGs1(null);
     setSavedCount(0);
+    setManualHint('');
+    setShowHintInput(false);
     onClose();
   };
 
   if (typeof document === 'undefined') return null;
 
   const detectedList = draft?.detected_objects ?? [];
+  const candidateList = draft?.candidates ?? [];
   const boxStyle = boxToCssPercent(activeBox);
+  const archetypeKey = draft?.evidence?.visual_archetype;
+  const archetypeLabel = archetypeKey ? ARCHETYPE_LABELS[archetypeKey] : null;
 
   const providerBadgeLabel = !draft
-    ? 'Kuota Lens IA'
-    : draft.provider === 'KUOTA_LENS_GROUNDED'
-      ? `Kuota Lens · Verificado Web (${Math.round(draft.confidence * 100)}%)`
-      : draft.provider === 'BARCODE_REGISTRY'
-        ? `Código EAN Verificado (${Math.round(draft.confidence * 100)}%)`
-        : draft.provider === 'GEMINI_VISION'
-          ? `Kuota Lens Vision · ${Math.round(draft.confidence * 100)}%`
-          : `Visión IA · ${Math.round(draft.confidence * 100)}%`;
+    ? 'Kuota Lens v2'
+    : draft.provider === 'KUOTA_GTIN_GRAPH'
+      ? `Grafo GS1 Kuota · ${Math.round(draft.confidence * 100)}%`
+      : draft.provider === 'KUOTA_LENS_GROUNDED'
+        ? `Verificado Web Perú · ${Math.round(draft.confidence * 100)}%`
+        : draft.provider === 'BARCODE_REGISTRY'
+          ? `Registro GS1 Oficial · ${Math.round(draft.confidence * 100)}%`
+          : `Kuota Lens Dual-HD · ${Math.round(draft.confidence * 100)}%`;
+
+  const hudDotColor =
+    hudStatus === 'LOCKED'
+      ? 'bg-emerald-400 shadow-[0_0_8px_#34D399]'
+      : hudStatus === 'TOO_DARK' || hudStatus === 'GLARE'
+        ? 'bg-amber-400'
+        : 'bg-[#AFC5F6]';
 
   return createPortal(
     <AnimatePresence>
@@ -528,7 +699,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
             className="hidden"
           />
 
-          {/* Cabecera Liquid Glass al mismo ritmo visual de toda la app Kuota */}
+          {/* Cabecera Liquid Glass DESIGN.md */}
           <div className="px-4 pt-[max(14px,env(safe-area-inset-top))] pb-3 bg-[#E6EDFD]/92 backdrop-blur-md border-b border-[#AFC5F6]/50 flex items-center justify-between gap-2 shrink-0">
             <div className="flex items-center gap-2.5 min-w-0">
               <m.span
@@ -539,15 +710,15 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                 <Sparkles size={17} />
               </m.span>
               <div className="min-w-0">
-                <h2 className="font-display text-sm font-bold text-[#0B2545] truncate">Escáner Kuota Lens IA</h2>
+                <h2 className="font-display text-sm font-bold text-[#0B2545] truncate">Kuota Lens IA</h2>
                 <p className="text-[11px] text-[#4A5F7E] truncate">
                   {step === 'camera'
-                    ? 'Lente óptico + OCR de empaque + EAN'
+                    ? 'Dual-Scale HD · GS1 Perú'
                     : step === 'analyzing'
-                      ? 'Analizando imagen y verificando producto…'
+                      ? 'Analizando recorte macro…'
                       : step === 'confirm'
-                        ? 'Confirma si el producto reconocido es correcto'
-                        : 'Guardado en tu catálogo y Tienda Agentic'}
+                        ? 'Confirma tu producto'
+                        : 'Guardado en tu catálogo'}
                 </p>
               </div>
             </div>
@@ -586,21 +757,32 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
             </div>
           </div>
 
-          {/* PASO 1 · Visor óptico en vivo estilo Google Lens */}
+          {/* PASO 1 · Visor óptico en vivo con HUD de nitidez, Tap-to-Focus y Zoom 1x/2x */}
           {step === 'camera' && (
-            <div className="flex-1 flex flex-col justify-between p-4 min-h-0 gap-3">
-              <div className="relative flex-1 min-h-[260px] rounded-[28px] overflow-hidden bg-[#0A1833] border-2 border-[#AFC5F6]/75 shadow-[0_12px_32px_rgba(11,37,69,0.14)] flex items-center justify-center">
+            <div className="flex-1 flex flex-col justify-between p-4 min-h-0 gap-2.5">
+              <div
+                onClick={handleViewfinderTap}
+                className="relative flex-1 min-h-[250px] rounded-[28px] overflow-hidden bg-[#0A1833] border-2 border-[#AFC5F6]/75 shadow-[0_12px_32px_rgba(11,37,69,0.14)] flex items-center justify-center cursor-crosshair select-none"
+              >
                 <video
                   ref={videoRef}
                   playsInline
                   muted
                   autoPlay
-                  className={`w-full h-full object-cover transition-opacity duration-300 ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
+                  style={
+                    !hwZoomSupported && zoomLevel > 1
+                      ? {
+                          transform: `scale(${zoomLevel})`,
+                          transformOrigin: `${(focusPoint.x * 100).toFixed(0)}% ${(focusPoint.y * 100).toFixed(0)}%`
+                        }
+                      : undefined
+                  }
+                  className={`w-full h-full object-cover transition-all duration-300 ${cameraReady ? 'opacity-100' : 'opacity-0'}`}
                 />
 
-                {/* Retícula respirante estilo Google Lens + puntos de enfoque */}
+                {/* Retícula respirante estilo Google Lens */}
                 <m.div
-                  animate={reduced ? undefined : { scale: [1, 1.018, 1] }}
+                  animate={reduced ? undefined : { scale: [1, 1.015, 1] }}
                   transition={{ repeat: Infinity, duration: 2.6, ease: 'easeInOut' }}
                   className="pointer-events-none absolute inset-6 rounded-[24px] border border-white/25"
                 >
@@ -610,23 +792,46 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   <span className="kuota-qr-corner br !border-white !w-7 !h-7" />
                 </m.div>
 
-                {/* Píldora animada cuando el lector EAN detecta un código de barras en vivo */}
+                {/* Anillo interactivo Tap-to-Focus donde el usuario ancla el recorte Macro 1:1 */}
+                {cameraReady && focusPulseKey > 0 && (
+                  <m.div
+                    key={focusPulseKey}
+                    initial={{ scale: 1.45, opacity: 0.95 }}
+                    animate={{ scale: 1, opacity: 0.88 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 24 }}
+                    style={{
+                      left: `${(focusPoint.x * 100).toFixed(1)}%`,
+                      top: `${(focusPoint.y * 100).toFixed(1)}%`
+                    }}
+                    className="pointer-events-none -translate-x-1/2 -translate-y-1/2 absolute w-14 h-14 rounded-2xl border-2 border-white shadow-[0_0_0_2px_rgba(26,59,176,0.65)] flex items-center justify-center"
+                  >
+                    <span className="w-2 h-2 rounded-full bg-white" />
+                  </m.div>
+                )}
+
+                {/* Píldora animada cuando el lector GS1 Mod-10 valida un código real en vivo */}
                 <AnimatePresence>
-                  {liveBarcode && (
+                  {liveGs1 && (
                     <m.div
                       initial={{ opacity: 0, y: -12, scale: 0.92 }}
                       animate={{ opacity: 1, y: 0, scale: 1 }}
                       exit={{ opacity: 0, y: -8 }}
-                      className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-[#1A3BB0]/92 backdrop-blur-md border border-white/30 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-md"
+                      onClick={(e) => e.stopPropagation()}
+                      className="absolute top-3 left-3 px-3 py-1.5 rounded-full bg-[#1A3BB0]/95 backdrop-blur-md border border-white/30 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 shadow-md"
                     >
                       <Barcode size={13} />
-                      <span>EAN detectado · {liveBarcode}</span>
+                      <span>
+                        {liveGs1.gs1Origin} · {liveGs1.gtin}
+                      </span>
                     </m.div>
                   )}
                 </AnimatePresence>
 
                 {!cameraReady && (
-                  <div className="absolute inset-0 p-6 flex flex-col items-center justify-center text-center space-y-3.5">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute inset-0 p-6 flex flex-col items-center justify-center text-center space-y-3.5"
+                  >
                     <m.div
                       animate={reduced ? undefined : { scale: [1, 1.08, 1] }}
                       transition={{ repeat: Infinity, duration: 2 }}
@@ -635,7 +840,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                       <Camera size={24} className="text-white" />
                     </m.div>
                     <p className="text-xs text-[#E6EDFD] max-w-[255px] leading-relaxed">
-                      {cameraError || 'Activando lente óptico de alta definición…'}
+                      {cameraError || 'Activando lente óptico Dual-Scale de alta definición…'}
                     </p>
                     <div className="flex items-center gap-2 flex-wrap justify-center">
                       <button
@@ -656,16 +861,35 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   </div>
                 )}
 
-                {/* Controles flotantes de linterna y cambio de lente */}
+                {/* Controles flotantes: Zoom 1x/2x, Linterna y Cambio de cámara */}
                 {cameraReady && (
-                  <div className="absolute top-3 right-3 flex items-center gap-2">
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute top-3 right-3 flex items-center gap-1.5"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void toggleZoom()}
+                      aria-label="Alternar zoom macro 2x"
+                      className={`h-9 px-2.5 rounded-full text-[11px] font-display font-bold flex items-center justify-center cursor-pointer transition ${
+                        zoomLevel === 2
+                          ? 'bg-[#FFFEFF] text-[#1A3BB0] shadow-xs'
+                          : 'bg-black/45 text-white border border-white/25'
+                      }`}
+                    >
+                      {zoomLevel}x
+                    </button>
                     {torchSupported && (
                       <button
                         type="button"
                         onClick={() => void toggleTorch()}
                         aria-label="Linterna"
                         className={`w-9 h-9 rounded-full flex items-center justify-center cursor-pointer transition ${
-                          torchOn ? 'bg-amber-400 text-[#0B2545]' : 'bg-black/45 text-white border border-white/25'
+                          torchOn
+                            ? 'bg-amber-400 text-[#0B2545]'
+                            : hudStatus === 'TOO_DARK'
+                              ? 'bg-amber-400/90 text-[#0B2545] animate-pulse'
+                              : 'bg-black/45 text-white border border-white/25'
                         }`}
                       >
                         <Flashlight size={16} />
@@ -682,15 +906,55 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   </div>
                 )}
 
-                {/* Pista inferior estilo Google Lens dentro del visor */}
-                <div className="pointer-events-none absolute bottom-3 inset-x-4 flex justify-center">
-                  <span className="px-3 py-1 rounded-full bg-black/50 backdrop-blur-md border border-white/15 text-[11px] font-medium text-white/95">
-                    Centra la marca, etiqueta o producto completo
+                {/* HUD inferior de telemetría óptica + botón rápido de pista */}
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="absolute bottom-3 inset-x-3 flex items-center justify-between gap-2"
+                >
+                  <span className="px-3 py-1.5 rounded-full bg-black/55 backdrop-blur-md border border-white/15 text-[11px] font-medium text-white/95 inline-flex items-center gap-1.5 min-w-0">
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${hudDotColor}`} />
+                    <span className="truncate">{cameraReady ? hudHint : 'Centra la marca o etiqueta'}</span>
                   </span>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowHintInput((v) => !v)}
+                    className={`h-7 px-2.5 rounded-full text-[10.5px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer transition ${
+                      showHintInput || manualHint.trim()
+                        ? 'bg-[#FFFEFF] text-[#1A3BB0]'
+                        : 'bg-black/50 text-white/90 border border-white/20'
+                    }`}
+                  >
+                    <MessageSquarePlus size={11} />
+                    <span>{manualHint.trim() ? 'Pista lista' : 'Pista'}</span>
+                  </button>
                 </div>
               </div>
 
-              {/* Barra inferior Liquid Glass de disparo + galería + guía */}
+              {/* Pista opcional para productos artesanales, platos o textiles sin marca impresa */}
+              {showHintInput && (
+                <div className="px-3 py-2 rounded-[18px] kuota-card flex items-center gap-2 shrink-0">
+                  <input
+                    type="text"
+                    value={manualHint}
+                    onChange={(e) => setManualHint(e.target.value)}
+                    placeholder="Opcional: ej. Polera franela oversize, Menú lomo saltado…"
+                    className="flex-1 bg-transparent text-xs font-medium text-[#0B2545] placeholder:text-[#4A5F7E]/75 outline-none"
+                  />
+                  {manualHint && (
+                    <button
+                      type="button"
+                      onClick={() => setManualHint('')}
+                      aria-label="Limpiar pista"
+                      className="text-[#4A5F7E] hover:text-[#0B2545] cursor-pointer"
+                    >
+                      <X size={14} />
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {/* Barra inferior Liquid Glass de disparo en ráfaga + galería + guía */}
               <div className="px-3 py-2.5 pb-[max(10px,env(safe-area-inset-bottom))] rounded-[24px] kuota-card flex items-center justify-between gap-3 shrink-0">
                 <button
                   type="button"
@@ -740,10 +1004,8 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   <img src={capturedDataUrl} alt="Producto capturado" className="w-full h-full object-cover" />
                 )}
 
-                {/* Barrido láser óptico */}
                 <div className="kuota-kyc-beam" />
 
-                {/* Constelación de partículas luminosas estilo Google Lens */}
                 {!reduced &&
                   LENS_SPARKLES.map((sp) => (
                     <m.span
@@ -764,7 +1026,6 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   ))}
               </m.div>
 
-              {/* Tarjeta Liquid Glass de telemetría en vivo */}
               <div className="w-full max-w-xs p-4 rounded-[24px] kuota-card space-y-2.5">
                 <p className="font-display text-sm font-bold text-[#0B2545] flex items-center gap-2">
                   <Loader2 size={16} className="animate-spin text-[#1A3BB0] shrink-0" />
@@ -803,67 +1064,75 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
             </div>
           )}
 
-          {/* PASO 3 · Confirmación visual con retícula espacial `box_2d` + edición rápida */}
+          {/* PASO 3 · Confirmación interactiva con Top-3 Candidatos, Evidencia GS1, Multi-Objeto y Re-Enfoque táctil */}
           {step === 'confirm' && draft && (
             <m.div
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
-              className="flex-1 overflow-y-auto px-4 py-3 pb-[max(20px,env(safe-area-inset-bottom))] space-y-3.5"
+              className="flex-1 overflow-y-auto px-4 py-3 pb-[max(20px,env(safe-area-inset-bottom))] space-y-3"
             >
-              {/* Visor interactivo con encuadre espacial Google Lens (`box_2d`) y hotspots multi-objeto */}
+              {/* Visor interactivo con encuadre espacial `box_2d` + Tap-to-Refocus */}
               <div className="p-3.5 rounded-[26px] kuota-card space-y-3">
-                <div className="flex items-start gap-3.5">
+                <div className="flex items-start gap-3">
                   {capturedDataUrl && (
-                    <div className="relative w-28 h-28 rounded-[20px] overflow-hidden bg-[#0A1833] border border-[#AFC5F6] shrink-0">
-                      <img src={capturedDataUrl} alt={name || 'Captura'} className="w-full h-full object-cover" />
+                    <div className="space-y-1 shrink-0">
+                      <div
+                        onClick={(e) => void handleTapPhotoRefocus(e)}
+                        title="Toca cualquier punto de la foto para re-enfocar ese objeto"
+                        className="relative w-28 h-28 rounded-[20px] overflow-hidden bg-[#0A1833] border border-[#AFC5F6] cursor-crosshair"
+                      >
+                        <img src={capturedDataUrl} alt={name || 'Captura'} className="w-full h-full object-cover" />
 
-                      {/* Retícula animada `box_2d` ajustada al objeto detectado */}
-                      {draft.recognized && (
-                        <m.div
-                          initial={
-                            reduced
-                              ? false
-                              : { top: '6%', left: '6%', width: '88%', height: '88%', opacity: 0.4 }
-                          }
-                          animate={{
-                            top: boxStyle.top,
-                            left: boxStyle.left,
-                            width: boxStyle.width,
-                            height: boxStyle.height,
-                            opacity: 1
-                          }}
-                          transition={{ type: 'spring', stiffness: 300, damping: 26 }}
-                          className="pointer-events-none absolute rounded-[10px] border-2 border-white shadow-[0_0_0_200px_rgba(11,37,69,0.28)]"
-                        />
-                      )}
+                        {draft.recognized && (
+                          <m.div
+                            initial={
+                              reduced
+                                ? false
+                                : { top: '6%', left: '6%', width: '88%', height: '88%', opacity: 0.4 }
+                            }
+                            animate={{
+                              top: boxStyle.top,
+                              left: boxStyle.left,
+                              width: boxStyle.width,
+                              height: boxStyle.height,
+                              opacity: 1
+                            }}
+                            transition={{ type: 'spring', stiffness: 300, damping: 26 }}
+                            className="pointer-events-none absolute rounded-[10px] border-2 border-white shadow-[0_0_0_200px_rgba(11,37,69,0.28)]"
+                          />
+                        )}
 
-                      {/* Hotspots interactivos si Lens detectó 2+ productos en la misma foto */}
-                      {detectedList.length > 1 &&
-                        detectedList.map((obj, idx) => {
-                          if (!obj.box_2d) return null;
-                          const cy = Math.min(90, Math.max(10, (obj.box_2d[0] + obj.box_2d[2]) / 20));
-                          const cx = Math.min(90, Math.max(10, (obj.box_2d[1] + obj.box_2d[3]) / 20));
-                          const isSel = idx === selectedObjIdx;
-                          return (
-                            <button
-                              key={obj.id}
-                              type="button"
-                              aria-label={`Seleccionar ${obj.name}`}
-                              onClick={() => {
-                                hapticLight();
-                                applyDetectedObject(obj, draft, idx);
-                              }}
-                              style={{ top: `${cy}%`, left: `${cx}%` }}
-                              className={`-translate-x-1/2 -translate-y-1/2 absolute w-5 h-5 rounded-full flex items-center justify-center cursor-pointer transition ${
-                                isSel
-                                  ? 'bg-[#1A3BB0] border-2 border-white scale-110 shadow-md'
-                                  : 'bg-white/90 border border-[#1A3BB0]'
-                              }`}
-                            >
-                              <span className={`w-1.5 h-1.5 rounded-full ${isSel ? 'bg-white' : 'bg-[#1A3BB0]'}`} />
-                            </button>
-                          );
-                        })}
+                        {detectedList.length > 1 &&
+                          detectedList.map((obj, idx) => {
+                            if (!obj.box_2d) return null;
+                            const cy = Math.min(90, Math.max(10, (obj.box_2d[0] + obj.box_2d[2]) / 20));
+                            const cx = Math.min(90, Math.max(10, (obj.box_2d[1] + obj.box_2d[3]) / 20));
+                            const isSel = idx === selectedObjIdx;
+                            return (
+                              <button
+                                key={obj.id}
+                                type="button"
+                                aria-label={`Seleccionar ${obj.name}`}
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  hapticLight();
+                                  applyDetectedObject(obj, draft, idx);
+                                }}
+                                style={{ top: `${cy}%`, left: `${cx}%` }}
+                                className={`-translate-x-1/2 -translate-y-1/2 absolute w-5 h-5 rounded-full flex items-center justify-center cursor-pointer transition ${
+                                  isSel
+                                    ? 'bg-[#1A3BB0] border-2 border-white scale-110 shadow-md'
+                                    : 'bg-white/90 border border-[#1A3BB0]'
+                                }`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full ${isSel ? 'bg-white' : 'bg-[#1A3BB0]'}`} />
+                              </button>
+                            );
+                          })}
+                      </div>
+                      <span className="text-[10px] text-[#4A5F7E] flex items-center justify-center gap-1">
+                        <Crosshair size={10} className="text-[#1A3BB0]" /> Toca para re-enfocar
+                      </span>
                     </div>
                   )}
 
@@ -873,6 +1142,17 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                         {draft.grounding_verified ? <Globe size={11} /> : <ScanLine size={11} />}
                         <span>{providerBadgeLabel}</span>
                       </span>
+                      {draft.evidence?.gs1_verified && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 text-[10px] font-bold">
+                          <ShieldCheck size={10} />
+                          <span>{draft.evidence.gs1_origin || 'GS1'}</span>
+                        </span>
+                      )}
+                      {archetypeLabel && (
+                        <span className="px-2 py-0.5 rounded-full bg-[#E6EDFD]/80 text-[#0B2545] text-[10px] font-semibold">
+                          {archetypeLabel}
+                        </span>
+                      )}
                     </div>
 
                     <p className="font-display text-sm font-bold text-[#0B2545] leading-snug">
@@ -889,14 +1169,59 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                         OCR: {draft.ocr_text}
                       </p>
                     )}
+
+                    {draft.grounding_sources && draft.grounding_sources.length > 0 && (
+                      <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                        {draft.grounding_sources.slice(0, 2).map((src) => (
+                          <a
+                            key={src.url}
+                            href={src.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-[10px] font-semibold text-[#1A3BB0] max-w-[165px] truncate"
+                          >
+                            <span className="truncate">{src.title}</span>
+                            <ExternalLink size={9} className="shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
 
-                {/* Selector rápido de objetos cuando hay 2+ productos en la toma */}
+                {/* Top-K Candidatos / Presentaciones alternativas en 1 toque */}
+                {candidateList.length > 1 && (
+                  <div className="pt-2 border-t border-[#AFC5F6]/40 space-y-1.5">
+                    <p className="text-[11px] font-semibold text-[#1A3BB0] flex items-center gap-1">
+                      <Sparkles size={12} /> Presentaciones detectadas · cambia en 1 toque:
+                    </p>
+                    <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+                      {candidateList.map((cand, idx) => (
+                        <button
+                          key={cand.id}
+                          type="button"
+                          onClick={() => {
+                            hapticLight();
+                            applyCandidateChoice(cand, idx, draft);
+                          }}
+                          className={`px-3 py-1.5 rounded-full text-[11px] font-semibold whitespace-nowrap cursor-pointer transition ${
+                            selectedCandIdx === idx
+                              ? 'bg-[#1A3BB0] text-white'
+                              : 'bg-[#E6EDFD] text-[#0B2545]'
+                          }`}
+                        >
+                          {cand.name} · S/ {(cand.suggested_price_cents / 100).toFixed(2)}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Selector rápido de objetos cuando hay 2+ productos distintos en la toma */}
                 {detectedList.length > 1 && (
                   <div className="pt-2 border-t border-[#AFC5F6]/40 space-y-1.5">
                     <p className="text-[11px] font-semibold text-[#1A3BB0] flex items-center gap-1">
-                      <Layers size={12} /> Detectamos {detectedList.length} productos en la imagen · elige cuál agregar:
+                      <Layers size={12} /> Detectamos {detectedList.length} objetos en la escena · elige cuál agregar:
                     </p>
                     <div className="flex gap-1.5 overflow-x-auto pb-0.5">
                       {detectedList.map((obj, idx) => (
@@ -921,7 +1246,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                 )}
               </div>
 
-              {/* Aviso inteligente si ya existe un producto similar */}
+              {/* Aviso inteligente si ya existe un producto de igual presentación/GTIN */}
               {draft.duplicate_match && (
                 <div className="p-3.5 rounded-[22px] kuota-card-soft space-y-2">
                   <div className="flex items-start gap-2">
@@ -963,7 +1288,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   <input
                     id="ai-prod-name"
                     type="text"
-                    placeholder="Ej. Leche Gloria Azul 390 g"
+                    placeholder="Ej. Leche Evaporada Gloria Azul 390 g"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     className="mt-1 w-full h-11 px-3.5 rounded-[14px] bg-[#E6EDFD]/60 border border-[#AFC5F6]/80 text-sm font-semibold text-[#0B2545] outline-none focus:border-[#1A3BB0]"
@@ -1030,7 +1355,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
                   </div>
                   <div>
                     <label htmlFor="ai-prod-sku" className="text-[11px] font-semibold text-[#4A5F7E]">
-                      Código EAN / SKU
+                      Código GS1 GTIN / SKU
                     </label>
                     <input
                       id="ai-prod-sku"
@@ -1148,7 +1473,7 @@ export const AiProductScannerModal: React.FC<AiProductScannerModalProps> = ({
             </m.div>
           )}
 
-          {/* Hoja flotante interactiva: Guía de Escaneo y Productos estilo Apple Liquid Glass */}
+          {/* Hoja flotante interactiva: Guía Kuota Lens */}
           <AnimatePresence>
             {showGuide && (
               <div className="fixed inset-0 z-[95] flex flex-col justify-end items-center p-3.5">

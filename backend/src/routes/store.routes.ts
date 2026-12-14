@@ -18,7 +18,7 @@ import { creditCashbackForPosSale } from '../services/cashback.service.js';
 import { cleanupOrphanProductMedia } from '../services/mediaStorage.service.js';
 import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
 import { saveValidatedProductMedia } from './agent/merchantTools.js';
-import { scanProductWithAi } from '../services/aiProductScanner.service.js';
+import { scanProductWithAi, upsertGlobalGtinKnowledge } from '../services/aiProductScanner.service.js';
 import { reindexMerchantCatalogEmbeddings, upsertProductEmbedding } from '../services/semanticSearch.service.js';
 import {
   buildPay360Instructions,
@@ -926,12 +926,14 @@ storeRouter.post('/me/products', async (req, res) => {
   res.status(201).json({ product: all.find((p) => p.product_id === productId) ?? null });
 });
 
-// Kuota v5.16 · Escáner de cámara con Visión IA Multimodal: reconoce producto desde foto y propone borrador para confirmación
+// Kuota v5.16–v5.19 · Escáner de cámara con Visión IA Multimodal Dual-Scale + GS1 GTIN Graph: reconoce producto desde foto y propone borrador
 storeRouter.post('/me/products/ai-scan', aiScannerLimiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const scanned = await scanProductWithAi({
     merchant,
     imageBase64: req.body?.image_base64,
+    roiCropBase64: req.body?.roi_crop_base64,
+    focusBox2d: req.body?.focus_box_2d,
     hint: req.body?.hint,
     detectedBarcode: req.body?.detected_barcode
   });
@@ -1104,6 +1106,18 @@ storeRouter.post('/me/products/ai-confirm', aiScannerLimiter, async (req, res) =
   });
 
   await upsertProductEmbedding(String(merchant.id), finalProductId).catch(() => {});
+  if (sku || b.barcode) {
+    await upsertGlobalGtinKnowledge({
+      barcodeOrSku: b.barcode || sku,
+      name,
+      brand: typeof b.brand === 'string' ? b.brand : null,
+      presentation: typeof b.presentation === 'string' ? b.presentation : null,
+      category,
+      description,
+      priceCents,
+      source: 'MERCHANT_CONFIRMED'
+    }).catch(() => false);
+  }
   emitMerchantSync(String(merchant.id), 'catalog', updatedExisting ? 'product.updated' : 'product.created', finalProductId, syncSource(req));
 
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });

@@ -35,9 +35,13 @@ const {
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
 const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
 const { processIncomingWhatsAppMessage } = await import('../src/services/agentInbound.service.js');
-const { extractFirstJsonObject, extractGeminiResponseText, sanitizeBox2D } = await import(
-  '../src/services/aiProductScanner.service.js'
-);
+const {
+  computeCatalogDuplicateScore,
+  extractFirstJsonObject,
+  extractGeminiResponseText,
+  sanitizeBox2D,
+  validateGs1Gtin
+} = await import('../src/services/aiProductScanner.service.js');
 const { detectAudioMimeType } = await import('../src/services/buyerAiAgent.service.js');
 
 let base = '';
@@ -4708,5 +4712,75 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(step3Status.body.result.structuredContent.is_paid, true);
     assert.equal(step3Status.body.result.structuredContent.order.status, 'PAID');
     assert.ok(step3Status.body.result.structuredContent.order.boleta_number);
+  });
+
+  test('v5.19 · Estándar Global Kuota Lens v2: Validación GS1 Mod-10 (anti-RUC), Grafo Compartido PostgreSQL GTIN, Dual-Scale ROI y Duplicados Sensibles a Presentación', async () => {
+    // 1. Validación matemática GS1 GTIN Mod-10: aprueba EAN-13 Perú (775) y rechaza RUCs (11 dígitos), celulares (9 dígitos) y check digit corrupto
+    const gs1Peru = validateGs1Gtin('7751271000017');
+    assert.ok(gs1Peru);
+    assert.equal(gs1Peru.gs1_origin, 'GS1 Perú');
+    assert.equal(gs1Peru.is_peru_775, true);
+    assert.equal(gs1Peru.gtin14, '07751271000017');
+    assert.equal(validateGs1Gtin('20100190797'), null); // RUC Gloria S.A. (11 dígitos) -> jamás se confunde con EAN
+    assert.equal(validateGs1Gtin('987654321'), null); // Celular (9 dígitos)
+    assert.equal(validateGs1Gtin('7751271000019'), null); // Check digit inválido
+
+    // 2. Similitud comercial sensible a presentaciones: no fusiona 500 ml con 1.5 L, pero sí equivale 1.5 L === 1500 ml
+    assert.ok(
+      computeCatalogDuplicateScore('Gaseosa Inca Kola Original 500 ml', 'Gaseosa Inca Kola Original 1.5 L') < 0.35,
+      'No debe marcar como duplicado presentaciones con distinto volumen'
+    );
+    assert.ok(
+      computeCatalogDuplicateScore('Gaseosa Inca Kola Original 1.5 L', 'Gaseosa Inca Kola Original 1500 ml') >= 0.72,
+      'Debe reconocer equivalencia métrica 1.5 L === 1500 ml'
+    );
+
+    // 3. Efecto de red del Grafo GS1 Kuota (`global_product_gtins`) + Pirámide Dual-Scale (`roi_crop_base64` + `focus_box_2d`)
+    const samplePngB64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+
+    // Comercio A confirma un producto con código GS1 Perú verificado (7751271000017) a S/ 4.50
+    const confirmGs1 = await call(
+      'POST',
+      '/store/me/products/ai-confirm',
+      {
+        name: 'Leche Evaporada Gloria Azul 390 g',
+        brand: 'Gloria',
+        presentation: '390 g',
+        price_cents: 450,
+        category: 'Bodega y alimentos',
+        description: 'Leche evaporada entera tarro azul 390 g.',
+        stock: 24,
+        sku: '7751271000017',
+        barcode: '7751271000017',
+        tags: ['gloria', 'leche', '390g'],
+        image_base64: samplePngB64
+      },
+      merchantA.headers
+    );
+    assert.equal(confirmGs1.status, 201);
+
+    // Un nuevo escaneo Dual-Scale con ese GTIN (sin pista manual) resuelve instantáneamente desde KUOTA_GTIN_GRAPH con precio real S/ 4.50
+    const graphScan = await call(
+      'POST',
+      '/store/me/products/ai-scan',
+      {
+        image_base64: samplePngB64,
+        roi_crop_base64: samplePngB64,
+        focus_box_2d: [220, 240, 780, 760],
+        detected_barcode: '7751271000017'
+      },
+      merchantA.headers
+    );
+    assert.equal(graphScan.status, 200);
+    assert.equal(graphScan.body.scan?.provider, 'KUOTA_GTIN_GRAPH');
+    assert.equal(graphScan.body.scan?.name, 'Leche Evaporada Gloria Azul 390 g');
+    assert.equal(graphScan.body.scan?.suggested_price_cents, 450);
+    assert.equal(graphScan.body.scan?.confidence, 0.99);
+    assert.equal(graphScan.body.scan?.evidence?.gs1_verified, true);
+    assert.equal(graphScan.body.scan?.evidence?.gs1_origin, 'GS1 Perú');
+    assert.equal(graphScan.body.scan?.evidence?.dual_scale_used, true);
+    assert.ok(Array.isArray(graphScan.body.scan?.candidates) && graphScan.body.scan.candidates.length >= 1);
+    assert.equal(graphScan.body.scan?.duplicate_match?.name, 'Leche Evaporada Gloria Azul 390 g');
   });
 });

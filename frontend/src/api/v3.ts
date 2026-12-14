@@ -273,6 +273,17 @@ export interface BuyerNetworkStoreDetail {
 
 export type LensBox2D = [number, number, number, number];
 
+export type VisualProductArchetype =
+  | 'PACKAGED_CPG'
+  | 'FASHION_APPAREL'
+  | 'FOOTWEAR'
+  | 'ELECTRONICS_TECH'
+  | 'PREPARED_DISH'
+  | 'FRESH_PRODUCE'
+  | 'BEAUTY_PHARMA'
+  | 'HOME_HARDWARE'
+  | 'OTHER';
+
 export interface AiDetectedLensObject {
   id: string;
   name: string;
@@ -287,9 +298,40 @@ export interface AiDetectedLensObject {
   box_2d: LensBox2D | null;
 }
 
+export interface AiProductCandidate {
+  id: string;
+  name: string;
+  brand: string | null;
+  category: string;
+  presentation: string | null;
+  suggested_price_cents: number;
+  confidence: number;
+  reason: string;
+}
+
+export interface AiVisualEvidence {
+  visual_archetype: VisualProductArchetype;
+  ocr_lines: string[];
+  brand_detected: string | null;
+  product_line: string | null;
+  variant_or_flavor: string | null;
+  net_content_or_size: string | null;
+  packaging_form: string | null;
+  gs1_verified: boolean;
+  gs1_origin: string | null;
+  digital_link_uri: string | null;
+  dual_scale_used: boolean;
+}
+
 export interface AiScannedProductDraft {
   recognized: boolean;
-  provider: 'KUOTA_LENS_GROUNDED' | 'GEMINI_VISION' | 'OPENAI_VISION' | 'BARCODE_REGISTRY' | 'LOCAL_SMART';
+  provider:
+    | 'KUOTA_LENS_GROUNDED'
+    | 'KUOTA_GTIN_GRAPH'
+    | 'GEMINI_VISION'
+    | 'OPENAI_VISION'
+    | 'BARCODE_REGISTRY'
+    | 'LOCAL_SMART';
   confidence: number;
   name: string;
   brand: string | null;
@@ -302,6 +344,8 @@ export interface AiScannedProductDraft {
   ocr_text?: string | null;
   box_2d?: LensBox2D | null;
   detected_objects?: AiDetectedLensObject[];
+  candidates?: AiProductCandidate[];
+  evidence?: AiVisualEvidence;
   grounding_verified?: boolean;
   grounding_sources?: Array<{ title: string; url: string }>;
   tags: string[];
@@ -604,11 +648,17 @@ export const v3Api = {
   publishMyStore: () => apiRequest<{ status: string; store: MerchantStore; storefront_url: string }>('/store/me/publish', { method: 'POST', body: '{}' }),
   pauseMyStore: () => apiRequest<{ status: string; paused: boolean }>('/store/me/pause', { method: 'POST', body: '{}' }),
   getStoreProducts: () => apiRequest<{ items: StoreProductItem[] }>('/store/me/products'),
-  scanProductWithAi: (data: { image_base64: string; hint?: string; detected_barcode?: string | null }) =>
+  scanProductWithAi: (data: {
+    image_base64: string;
+    roi_crop_base64?: string | null;
+    focus_box_2d?: LensBox2D | null;
+    hint?: string;
+    detected_barcode?: string | null;
+  }) =>
     apiRequest<{ scan: AiScannedProductDraft; catalog_count: number }>('/store/me/products/ai-scan', {
       method: 'POST',
       body: JSON.stringify(data),
-      timeoutMs: 28000
+      timeoutMs: 30000
     }),
   confirmAiScannedProduct: (data: {
     name: string;
@@ -617,6 +667,9 @@ export const v3Api = {
     description: string;
     stock: number | null;
     sku?: string | null;
+    barcode?: string | null;
+    brand?: string | null;
+    presentation?: string | null;
     tags?: string[];
     image_base64?: string | null;
     update_product_id?: string | null;
