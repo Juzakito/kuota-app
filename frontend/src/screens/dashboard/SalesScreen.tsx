@@ -72,7 +72,7 @@ const saleChannelLabel = (source: string) => {
     case 'PLIN':
       return 'Plin';
     case 'PAYMENT_LINK':
-      return 'Kuota POS';
+      return 'KuotaPay';
     case 'AGENT_POS':
       return 'Agente · 360 Pay';
     case 'AGENT_QR':

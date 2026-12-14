@@ -1,16 +1,12 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import { m, useReducedMotion } from 'framer-motion';
 import { API_ORIGIN, api } from '../../api/client';
 import { FEE_PCT } from '../../config/fee';
 import { hapticLight, hapticMedium } from '../../lib/haptics';
 import {
   ArrowRight,
-  CheckCircle2,
   Compass,
-  KeyRound,
-  ShieldCheck,
   ShoppingBag,
-  Sparkles,
   Store
 } from 'lucide-react';
 
@@ -28,13 +24,8 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   onSessionResolved,
   onOpenIntro
 }) => {
-  const [stats, setStats] = useState({ active_businesses: 18500 });
   const [creatingRole, setCreatingRole] = useState<'MERCHANT' | 'BUYER' | null>(null);
   const reduced = useReducedMotion();
-
-  useEffect(() => {
-    api.getStats().then(setStats).catch(() => {});
-  }, []);
 
   const handleChoose = async (role: 'MERCHANT' | 'BUYER') => {
     if (creatingRole) return;
@@ -57,134 +48,116 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
   };
 
   return (
-    <div className="flex-1 min-h-0 flex flex-col justify-between p-4 sm:p-5 overflow-y-auto">
-      <div className="space-y-4 pt-1">
-        {/* Encabezado Apple HIG con logo + pill cristal */}
+    <div className="flex-1 min-h-0 flex flex-col justify-between px-5 py-4 overflow-y-auto">
+      <div className="space-y-5 pt-1">
+        {/* Encabezado limpio DESIGN.md §6.2 */}
         <div className="flex items-center justify-between gap-2">
           <img
             src="/brand/Kuotalogotiposvg.svg"
             alt="Kuota"
-            className="h-8 object-contain drop-shadow-xs"
+            className="h-8 object-contain"
           />
-          <div className="flex items-center gap-1.5">
-            {onOpenIntro && (
-              <button
-                type="button"
-                onClick={() => {
-                  hapticLight();
-                  onOpenIntro();
-                }}
-                className="inline-flex items-center gap-1 text-[10.5px] font-extrabold px-2.5 py-1 rounded-full lg-pill text-[#1a3bb0] cursor-pointer"
-              >
-                <Compass size={12} /> Ver guía
-              </button>
-            )}
-            <span className="inline-flex items-center gap-1 text-[10px] font-extrabold px-2.5 py-1 rounded-full lg-pill text-[#0b2545]">
-              <Sparkles size={11} className="text-[#1a3bb0]" /> +{stats.active_businesses.toLocaleString()}
-            </span>
-          </div>
+          {onOpenIntro && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                onOpenIntro();
+              }}
+              aria-label="Ver guía rápida"
+              className="h-10 px-3.5 rounded-full lg-pill text-[#0B2545] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Compass size={15} className="text-[#1A3BB0]" />
+              <span>Guía</span>
+            </button>
+          )}
         </div>
 
-        {/* Hero Liquid Sapphire */}
+        {/* Hero oficial DESIGN.md §2.6 + §6.14 con Rocki */}
         <m.div
           initial={reduced ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
-          className="lg-hero-sapphire rounded-[30px] p-5 text-white space-y-3.5"
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="relative overflow-hidden kuota-splash-gradient rounded-[28px] p-6 text-[#FFFEFF] shadow-[0_8px_24px_rgba(11,37,69,0.16)]"
         >
-          <div className="relative z-10 flex items-center gap-3.5">
-            <div className="w-16 h-16 rounded-[22px] bg-white/16 backdrop-blur-xl border border-white/28 flex flex-col items-center justify-center shrink-0 shadow-[inset_0_1px_0_rgba(255,255,255,0.45)]">
-              <CheckCircle2 size={28} className="text-emerald-300" />
-              <span className="text-[8.5px] font-black tracking-wider mt-0.5 text-blue-100">360 PAY</span>
-            </div>
+          {/* Píldoras decorativas sutiles DESIGN.md §5 */}
+          <span aria-hidden="true" className="pointer-events-none absolute -top-5 right-8 w-8 h-28 rounded-full bg-[#AFC5F6]/15" />
+          <span aria-hidden="true" className="pointer-events-none absolute top-6 -right-2 w-8 h-24 rounded-full bg-[#FFFEFF]/10" />
+
+          <div className="relative z-10 flex items-center gap-4">
+            <img
+              src="/brand/rocki-wave.png"
+              alt="Rocki, mascota de Kuota"
+              className="w-20 h-20 object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(11,37,69,0.28)]"
+            />
             <div className="min-w-0 flex-1 space-y-1.5">
-              <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-[10px] font-black text-emerald-100">
-                <ShieldCheck size={11} /> Kuota Agentic Commerce
-              </div>
-              <h1 className="text-[clamp(17px,4.8vw,21px)] font-black tracking-tight leading-[1.16] text-white">
-                Tu negocio y tus compras IA en un solo lugar.
+              <p className="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[#AFC5F6]">
+                Kuota Perú
+              </p>
+              <h1 className="font-display text-[22px] font-bold leading-[1.2] tracking-[-0.015em] text-[#FFFEFF]">
+                Tu negocio y tus compras en un solo lugar.
               </h1>
             </div>
-          </div>
-
-          <div className="relative z-10 grid grid-cols-3 gap-2 pt-1">
-            {[
-              { k: 'Yape / Plin', v: '0 % comisión' },
-              { k: 'Tarjeta POS', v: `${FEE_PCT}% + IGV` },
-              { k: 'Compras IA', v: 'Topes seguros' }
-            ].map((item) => (
-              <div
-                key={item.k}
-                className="rounded-2xl bg-white/12 backdrop-blur-md border border-white/18 px-2.5 py-2 text-center"
-              >
-                <p className="text-[9.5px] text-blue-100/85 font-semibold truncate">{item.k}</p>
-                <p className="text-[11px] font-black text-white mt-0.5 truncate">{item.v}</p>
-              </div>
-            ))}
           </div>
         </m.div>
       </div>
 
-      {/* Dos caminos claros (Soy comercio / Quiero comprar) + Iniciar sesión */}
-      <div className="space-y-3 pt-5 pb-1">
-        <p className="text-[11px] font-black uppercase tracking-wider text-[#4a5f7e] px-1">
+      {/* Dos caminos limpios (Soy comercio / Quiero comprar) + Iniciar sesión */}
+      <div className="space-y-3 pt-5 pb-2">
+        <p className="font-display text-sm font-semibold text-[#0B2545] px-1">
           Elige cómo empezar
         </p>
 
-        {/* Opción 1: Soy comercio */}
+        {/* Opción 1: Soy comercio — Acción principal Persian Blue */}
         <m.button
           type="button"
           whileTap={reduced ? undefined : { scale: 0.98 }}
           disabled={!!creatingRole}
           onClick={() => void handleChoose('MERCHANT')}
-          className="w-full text-left p-4 lg-btn-primary text-white rounded-[26px] cursor-pointer disabled:opacity-70"
+          className="w-full text-left p-4 lg-btn-primary text-[#FFFEFF] rounded-[24px] cursor-pointer disabled:opacity-70"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-[18px] bg-white/16 border border-white/24 flex items-center justify-center shrink-0">
-              <Store size={22} />
+            <div className="w-11 h-11 rounded-full bg-[#FFFEFF]/15 flex items-center justify-center shrink-0">
+              <Store size={20} strokeWidth={2} />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-black text-[15px] tracking-tight">Soy comercio</span>
-                <span className="text-[10px] font-bold bg-white/20 border border-white/20 px-2.5 py-0.5 rounded-full shrink-0">
-                  DNI o RUC · Gratis
-                </span>
-              </div>
-              <p className="text-[11.5px] text-blue-100/95 mt-0.5 leading-snug">
-                Validador Yape/Plin con sonido, WhatsApp IA, Kuota POS ({FEE_PCT}%) y Studio PC
+              <span className="block font-display font-semibold text-[16px] leading-snug">Soy comercio</span>
+              <p className="text-[13px] text-[#AFC5F6] mt-0.5 leading-snug">
+                Yape/Plin, KuotaPay ({FEE_PCT}%) y agente IA
               </p>
             </div>
-            <ArrowRight size={17} className="text-blue-200 shrink-0" />
+            <span className="w-9 h-9 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center shrink-0">
+              <ArrowRight size={17} />
+            </span>
           </div>
         </m.button>
 
-        {/* Opción 2: Quiero comprar */}
+        {/* Opción 2: Quiero comprar — Tarjeta estándar White */}
         <m.button
           type="button"
           whileTap={reduced ? undefined : { scale: 0.98 }}
           onClick={() => handleChoose('BUYER')}
-          className="w-full text-left p-4 lg-surface rounded-[26px] cursor-pointer"
+          className="w-full text-left p-4 kuota-card cursor-pointer"
         >
           <div className="flex items-center gap-3.5">
-            <div className="w-12 h-12 rounded-[18px] bg-emerald-500/12 border border-emerald-500/20 text-emerald-700 flex items-center justify-center shrink-0">
-              <ShoppingBag size={22} />
+            <div className="w-11 h-11 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center shrink-0">
+              <ShoppingBag size={20} strokeWidth={2} />
             </div>
             <div className="flex-1 min-w-0">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-black text-[15px] tracking-tight text-[#0b2545]">Quiero comprar</span>
-                <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-2.5 py-0.5 rounded-full shrink-0">
-                  360 Pay · Activo
-                </span>
-              </div>
-              <p className="text-[11.5px] text-[#4a5f7e] mt-0.5 leading-snug">
-                Define tus topes, explora la red de comercios y compra con tu agente IA sin recargar saldo
+              <span className="block font-display font-semibold text-[16px] leading-snug text-[#0B2545]">
+                Quiero comprar
+              </span>
+              <p className="text-[13px] text-[#4A5F7E] mt-0.5 leading-snug">
+                Compra con tu agente IA y límites seguros
               </p>
             </div>
-            <ArrowRight size={17} className="text-[#1a3bb0] shrink-0" />
+            <span className="w-9 h-9 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center shrink-0">
+              <ArrowRight size={17} />
+            </span>
           </div>
         </m.button>
 
-        {/* Ya tengo cuenta */}
+        {/* Ya tengo cuenta — Botón secundario Periwinkle */}
         <m.button
           type="button"
           whileTap={reduced ? undefined : { scale: 0.98 }}
@@ -192,28 +165,27 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
             hapticLight();
             onLogin();
           }}
-          className="w-full py-3.5 rounded-full lg-pill text-[#1a3bb0] font-black text-xs flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full h-13 rounded-full bg-[#AFC5F6]/55 hover:bg-[#AFC5F6]/75 text-[#0B2545] font-display font-semibold text-[15px] flex items-center justify-center gap-2 cursor-pointer"
         >
-          <KeyRound size={15} />
           <span>Ya tengo cuenta · Iniciar sesión</span>
         </m.button>
 
-        <p className="text-[11px] leading-relaxed text-center text-[#4a5f7e] px-2 pb-1">
+        <p className="text-xs leading-relaxed text-center text-[#4A5F7E] px-2 pt-1">
           Al continuar, aceptas nuestros{' '}
           <a
             href={`${API_ORIGIN}/legal/terminos`}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline font-semibold text-[#1a3bb0]"
+            className="underline font-medium text-[#1A3BB0]"
           >
             Términos
           </a>{' '}
-          y la{' '}
+          y{' '}
           <a
             href={`${API_ORIGIN}/legal/privacidad`}
             target="_blank"
             rel="noopener noreferrer"
-            className="underline font-semibold text-[#1a3bb0]"
+            className="underline font-medium text-[#1A3BB0]"
           >
             Privacidad
           </a>

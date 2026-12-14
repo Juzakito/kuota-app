@@ -124,23 +124,23 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
         )}
 
         {showBack && (
-          <div className="px-3.5 py-2.5 flex items-center justify-between lg-header z-30">
+          <div className="px-4 py-3 flex items-center justify-between lg-header z-30">
             <button
               type="button"
               onClick={onBack}
-              className="px-2.5 py-1.5 -ml-1 text-[#1a3bb0] lg-pill rounded-full transition flex items-center gap-1 text-xs font-bold cursor-pointer"
+              aria-label="Volver"
+              className="w-10 h-10 text-[#0B2545] lg-pill rounded-full transition flex items-center justify-center cursor-pointer"
             >
-              <ArrowLeft size={15} aria-hidden="true" />
-              <span>Atrás</span>
+              <ArrowLeft size={18} strokeWidth={2} aria-hidden="true" />
             </button>
             {activeScreenTitle ? (
-              <span className="font-black text-xs tracking-tight text-[#0b2545] truncate max-w-[210px]">
+              <span className="font-display font-semibold text-[17px] tracking-tight text-[#0B2545] truncate max-w-[220px]">
                 {activeScreenTitle}
               </span>
             ) : (
               <div />
             )}
-            <div className="w-12" />
+            <div className="w-10" />
           </div>
         )}
 
@@ -152,90 +152,82 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
           {children}
         </div>
 
-        {/* Barra inferior flotante Apple iOS 26 Liquid Glass · Comercio */}
+        {/* Barra inferior flotante DESIGN.md §6.6 · Comercio */}
         {dockVisible && navMode === 'commerce' && (
           <div
-            className="pointer-events-none absolute inset-x-0 z-40 px-3 flex justify-center"
-            style={{ bottom: `calc(${bare ? '10px' : '14px'} + ${SAFE_BOTTOM})` }}
+            className="pointer-events-none absolute inset-x-0 z-40 px-4 flex justify-center"
+            style={{ bottom: `calc(${bare ? '12px' : '14px'} + ${SAFE_BOTTOM})` }}
           >
             <nav
               aria-label="Navegación principal del comercio"
-              className="pointer-events-auto w-full max-w-[420px] lg-dock rounded-[30px] px-1.5 py-1.5 grid grid-cols-5 items-center"
+              className="pointer-events-auto w-full max-w-[420px] lg-dock rounded-full px-1.5 py-1.5 grid grid-cols-5 items-center"
             >
               {/* 1. Inicio */}
               <m.button
                 type="button"
-                whileTap={reduced ? undefined : { scale: 0.9 }}
+                whileTap={reduced ? undefined : { scale: 0.92 }}
                 onClick={() => handleNavTap('inicio')}
                 aria-current={activeTab === 'inicio' ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[22px] transition-colors cursor-pointer min-w-0 ${
-                  activeTab === 'inicio' ? 'text-[#1a3bb0] font-extrabold' : 'text-[#4a5f7e] font-semibold'
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-colors cursor-pointer min-w-0 ${
+                  activeTab === 'inicio' ? 'text-[#0B2545] font-semibold' : 'text-[#4A5F7E] font-medium'
                 }`}
               >
                 {activeTab === 'inicio' && (
                   <m.span
                     layoutId="kuota-nav-pill"
                     transition={reduced ? { duration: 0 } : navSpring}
-                    className="absolute inset-0.5 rounded-[22px] lg-dock-pill pointer-events-none"
+                    className="absolute inset-0.5 rounded-full lg-dock-pill pointer-events-none"
                   />
                 )}
                 <span className="relative z-10 flex flex-col items-center gap-0.5">
-                  <Home size={20} strokeWidth={activeTab === 'inicio' ? 2.5 : 2} aria-hidden="true" />
-                  <span className="text-[10px] tracking-tight truncate">Inicio</span>
+                  <Home size={20} strokeWidth={activeTab === 'inicio' ? 2.2 : 1.85} aria-hidden="true" />
+                  <span className="text-[10.5px] leading-none truncate">Inicio</span>
                 </span>
               </m.button>
 
               {/* 2. Ventas */}
               <m.button
                 type="button"
-                whileTap={reduced ? undefined : { scale: 0.9 }}
+                whileTap={reduced ? undefined : { scale: 0.92 }}
                 onClick={() => handleNavTap('ventas')}
                 aria-current={activeTab === 'ventas' ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[22px] transition-colors cursor-pointer min-w-0 ${
-                  activeTab === 'ventas' ? 'text-[#1a3bb0] font-extrabold' : 'text-[#4a5f7e] font-semibold'
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-colors cursor-pointer min-w-0 ${
+                  activeTab === 'ventas' ? 'text-[#0B2545] font-semibold' : 'text-[#4A5F7E] font-medium'
                 }`}
               >
                 {activeTab === 'ventas' && (
                   <m.span
                     layoutId="kuota-nav-pill"
                     transition={reduced ? { duration: 0 } : navSpring}
-                    className="absolute inset-0.5 rounded-[22px] lg-dock-pill pointer-events-none"
+                    className="absolute inset-0.5 rounded-full lg-dock-pill pointer-events-none"
                   />
                 )}
                 <span className="relative z-10 flex flex-col items-center gap-0.5">
-                  <Receipt size={20} strokeWidth={activeTab === 'ventas' ? 2.5 : 2} aria-hidden="true" />
-                  <span className="text-[10px] tracking-tight truncate">Ventas</span>
+                  <Receipt size={20} strokeWidth={activeTab === 'ventas' ? 2.2 : 1.85} aria-hidden="true" />
+                  <span className="text-[10.5px] leading-none truncate">Ventas</span>
                 </span>
               </m.button>
 
-              {/* 3. Botón Central Liquid Sapphire Orb: Cobrar */}
+              {/* 3. Botón Central Persian Blue: KuotaPay / Cobrar */}
               <m.button
                 type="button"
-                whileTap={reduced ? undefined : { scale: 0.9 }}
+                whileTap={reduced ? undefined : { scale: 0.92 }}
                 onClick={() => handleNavTap('cobros', true)}
-                className="relative -top-2.5 flex flex-col items-center justify-center group cursor-pointer min-w-0"
-                title={isFormal ? 'Cobrar con tarjeta' : 'Requiere RUC para cobrar con tarjeta'}
+                className="relative -top-2 flex flex-col items-center justify-center group cursor-pointer min-w-0"
+                title={isFormal ? 'Cobrar con KuotaPay' : 'Activa KuotaPay con tu RUC'}
               >
                 <div className="relative w-12 h-12 lg-orb-sapphire text-white rounded-full flex items-center justify-center">
-                  {!reduced && isFormal && (
-                    <m.span
-                      aria-hidden="true"
-                      animate={{ scale: [1, 1.22, 1], opacity: [0.32, 0, 0.32] }}
-                      transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-                      className="absolute inset-0 rounded-full ring-2 ring-[#3b82f6]/55 pointer-events-none"
-                    />
-                  )}
-                  <CreditCard size={21} strokeWidth={2.3} aria-hidden="true" />
+                  <CreditCard size={20} strokeWidth={2} aria-hidden="true" />
                   {!isFormal && (
                     <span
                       aria-label="Requiere RUC"
-                      className="absolute -top-0.5 -right-0.5 w-5 h-5 rounded-full bg-amber-400 text-[#0b2545] flex items-center justify-center ring-2 ring-white shadow-xs"
+                      className="absolute -top-0.5 -right-0.5 w-4.5 h-4.5 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center ring-2 ring-[#FFFEFF]"
                     >
-                      <Lock size={10} strokeWidth={2.8} />
+                      <Lock size={9} strokeWidth={2.5} />
                     </span>
                   )}
                 </div>
-                <span className="text-[9.5px] font-black text-[#1a3bb0] mt-0.5 tracking-tight truncate">
+                <span className="text-[10.5px] font-semibold text-[#1A3BB0] mt-0.5 leading-none truncate">
                   Cobrar
                 </span>
               </m.button>
@@ -243,67 +235,67 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
               {/* 4. Agente */}
               <m.button
                 type="button"
-                whileTap={reduced ? undefined : { scale: 0.9 }}
+                whileTap={reduced ? undefined : { scale: 0.92 }}
                 onClick={() => handleNavTap('agente')}
                 aria-current={activeTab === 'agente' ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[22px] transition-colors cursor-pointer min-w-0 ${
-                  activeTab === 'agente' ? 'text-[#1a3bb0] font-extrabold' : 'text-[#4a5f7e] font-semibold'
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-colors cursor-pointer min-w-0 ${
+                  activeTab === 'agente' ? 'text-[#0B2545] font-semibold' : 'text-[#4A5F7E] font-medium'
                 }`}
               >
                 {activeTab === 'agente' && (
                   <m.span
                     layoutId="kuota-nav-pill"
                     transition={reduced ? { duration: 0 } : navSpring}
-                    className="absolute inset-0.5 rounded-[22px] lg-dock-pill pointer-events-none"
+                    className="absolute inset-0.5 rounded-full lg-dock-pill pointer-events-none"
                   />
                 )}
                 <span className="relative z-10 flex flex-col items-center gap-0.5">
-                  <Bot size={20} strokeWidth={activeTab === 'agente' ? 2.5 : 2} aria-hidden="true" />
-                  <span className="text-[10px] tracking-tight truncate">Agente</span>
+                  <Bot size={20} strokeWidth={activeTab === 'agente' ? 2.2 : 1.85} aria-hidden="true" />
+                  <span className="text-[10.5px] leading-none truncate">Agente</span>
                 </span>
               </m.button>
 
               {/* 5. Cuenta */}
               <m.button
                 type="button"
-                whileTap={reduced ? undefined : { scale: 0.9 }}
+                whileTap={reduced ? undefined : { scale: 0.92 }}
                 onClick={() => handleNavTap('perfil')}
                 aria-current={activeTab === 'perfil' || currentScreenKey === 'profile' ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[22px] transition-colors cursor-pointer min-w-0 ${
+                className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-colors cursor-pointer min-w-0 ${
                   activeTab === 'perfil' || currentScreenKey === 'profile'
-                    ? 'text-[#1a3bb0] font-extrabold'
-                    : 'text-[#4a5f7e] font-semibold'
+                    ? 'text-[#0B2545] font-semibold'
+                    : 'text-[#4A5F7E] font-medium'
                 }`}
               >
                 {(activeTab === 'perfil' || currentScreenKey === 'profile') && (
                   <m.span
                     layoutId="kuota-nav-pill"
                     transition={reduced ? { duration: 0 } : navSpring}
-                    className="absolute inset-0.5 rounded-[22px] lg-dock-pill pointer-events-none"
+                    className="absolute inset-0.5 rounded-full lg-dock-pill pointer-events-none"
                   />
                 )}
                 <span className="relative z-10 flex flex-col items-center gap-0.5">
                   <User
                     size={20}
-                    strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.5 : 2}
+                    strokeWidth={activeTab === 'perfil' || currentScreenKey === 'profile' ? 2.2 : 1.85}
                     aria-hidden="true"
                   />
-                  <span className="text-[10px] tracking-tight truncate">Cuenta</span>
+                  <span className="text-[10.5px] leading-none truncate">Cuenta</span>
                 </span>
               </m.button>
             </nav>
           </div>
         )}
 
-        {/* Barra inferior flotante Apple iOS 26 Liquid Glass · Quiero comprar */}
+        {/* Barra inferior flotante DESIGN.md §6.6 · Quiero comprar */}
         {dockVisible && navMode === 'buyer' && (
           <div
-            className="pointer-events-none absolute inset-x-0 z-40 px-3 flex justify-center"
-            style={{ bottom: `calc(${bare ? '10px' : '14px'} + ${SAFE_BOTTOM})` }}
+            className="pointer-events-none absolute inset-x-0 z-40 px-4 flex justify-center"
+            style={{ bottom: `calc(${bare ? '12px' : '14px'} + ${SAFE_BOTTOM})` }}
           >
             <nav
               aria-label="Navegación del comprador"
-              className="pointer-events-auto w-full max-w-[420px] lg-dock rounded-[30px] px-2 py-1.5 grid grid-cols-4 items-center"
+              className="pointer-events-auto w-full max-w-[420px] lg-dock rounded-full px-2 py-1.5 grid grid-cols-4 items-center"
             >
               {[
                 { id: 'buyer_home', Icon: Home, label: 'Inicio' },
@@ -314,23 +306,23 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
                 <m.button
                   key={id}
                   type="button"
-                  whileTap={reduced ? undefined : { scale: 0.9 }}
+                  whileTap={reduced ? undefined : { scale: 0.92 }}
                   onClick={() => handleNavTap(id)}
                   aria-current={activeTab === id ? 'page' : undefined}
-                  className={`relative flex flex-col items-center justify-center gap-0.5 py-1.5 rounded-[22px] transition-colors cursor-pointer min-w-0 ${
-                    activeTab === id ? 'text-[#1a3bb0] font-extrabold' : 'text-[#4a5f7e] font-semibold'
+                  className={`relative flex flex-col items-center justify-center gap-0.5 py-2 rounded-full transition-colors cursor-pointer min-w-0 ${
+                    activeTab === id ? 'text-[#0B2545] font-semibold' : 'text-[#4A5F7E] font-medium'
                   }`}
                 >
                   {activeTab === id && (
                     <m.span
                       layoutId="kuota-buyer-pill"
                       transition={reduced ? { duration: 0 } : navSpring}
-                      className="absolute inset-0.5 rounded-[22px] lg-dock-pill pointer-events-none"
+                      className="absolute inset-0.5 rounded-full lg-dock-pill pointer-events-none"
                     />
                   )}
                   <span className="relative z-10 flex flex-col items-center gap-0.5">
-                    <Icon size={20} strokeWidth={activeTab === id ? 2.5 : 2} aria-hidden="true" />
-                    <span className="text-[10px] tracking-tight truncate">{label}</span>
+                    <Icon size={20} strokeWidth={activeTab === id ? 2.2 : 1.85} aria-hidden="true" />
+                    <span className="text-[10.5px] leading-none truncate">{label}</span>
                   </span>
                 </m.button>
               ))}

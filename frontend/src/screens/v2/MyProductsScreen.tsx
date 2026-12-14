@@ -43,10 +43,10 @@ const iconFor = (code: V2ProductItem['code']) => {
 
 const chipStyle = (status: V2ProductItem['status']) => {
   switch (status) {
-    case 'ACTIVE': return 'bg-emerald-100 text-emerald-800';
-    case 'AVAILABLE': return 'bg-blue-100 text-[#00248b]';
-    case 'REQUIRES_RUC': return 'bg-amber-100 text-amber-900';
-    case 'UPCOMING': return 'bg-slate-100 text-slate-600';
+    case 'ACTIVE': return 'bg-[#1A3BB0] text-[#FFFEFF]';
+    case 'AVAILABLE': return 'bg-[#AFC5F6]/55 text-[#0B2545]';
+    case 'REQUIRES_RUC': return 'bg-[#E6EDFD] text-[#0B2545] border border-[#AFC5F6]';
+    case 'UPCOMING': return 'bg-[#E6EDFD] text-[#4A5F7E]';
   }
 };
 

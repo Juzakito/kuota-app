@@ -100,9 +100,8 @@ function ScreenFallback() {
 const ONBOARDED_KEY = 'kuota.onboarded';
 
 const HELP_TABS = new Map<string, string>([
-  ['inicio', 'Inicio'],
   ['ventas', 'Mis ventas'],
-  ['cobros', 'Cobrar con Kuota POS'],
+  ['cobros', 'Cobrar con KuotaPay'],
   ['agente', 'Agente WhatsApp'],
   ['buyer_home', 'Compras IA'],
   ['buyer_network', 'Red de Comercios']

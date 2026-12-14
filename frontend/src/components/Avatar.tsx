@@ -17,8 +17,8 @@ export const Avatar: React.FC<{ url?: string | null; name?: string | null; size?
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   return (
     <span
-      className={`relative inline-flex items-center justify-center shrink-0 overflow-hidden bg-[#e7eefe] text-[#00248b] font-black ${rounded} ${className}`}
-      style={{ width: size, height: size, fontSize: Math.round(size * 0.36) }}
+      className={`relative inline-flex items-center justify-center shrink-0 overflow-hidden bg-[#AFC5F6] text-[#0B2545] font-semibold tracking-tight ${rounded} ${className}`}
+      style={{ width: size, height: size, fontSize: Math.round(size * 0.36), fontFamily: 'var(--font-display)' }}
     >
       {src && failedSrc !== src ? (
         <img src={src} alt={name ? `Foto de ${name}` : 'Foto de perfil'} className="w-full h-full object-cover" onError={() => setFailedSrc(src)} />

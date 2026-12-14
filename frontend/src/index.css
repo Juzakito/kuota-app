@@ -30,31 +30,145 @@
 }
 
 /* ============================================================================
-   KUOTA v5.10 · APPLE LIQUID GLASS & HUMAN INTERFACE DESIGN SYSTEM
-   Estética iOS 26 Liquid Glass adaptada a la identidad azul zafiro de Kuota.
-   Soporte nativo Claro Perlado + Oscuro OLED Cristal + GPU WebView Android.
+   KUOTA DESIGN SYSTEM (100% alineado a DESIGN.md de Kuota Landing)
+   Paleta oficial de 5 colores:
+     White #FFFEFF · Lavender #E6EDFD · Periwinkle #AFC5F6
+     Persian Blue #1A3BB0 · Prussian Blue #0B2545 (+ Text Secondary #4A5F7E)
+   Tipografía oficial:
+     Plus Jakarta Sans (títulos, métricas, botones, labels)
+     Inter (cuerpo, descripciones, captions, datos tabulares)
    ============================================================================ */
 :root {
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans', Inter, system-ui, sans-serif;
-  background-color: #0b1326;
+  --kuota-white: #fffeff;
+  --kuota-lavender: #e6edfd;
+  --kuota-periwinkle: #afc5f6;
+  --kuota-persian: #1a3bb0;
+  --kuota-prussian: #0b2545;
+  --kuota-muted: #4a5f7e;
+
+  --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+
+  font-family: var(--font-body);
+  background-color: #0b2545;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 
-  --lg-canvas: #eef3fc;
-  --lg-glass-bg: rgba(255, 255, 255, 0.72);
-  --lg-glass-strong: rgba(255, 255, 255, 0.86);
-  --lg-glass-subtle: rgba(255, 255, 255, 0.52);
-  --lg-glass-border: rgba(255, 255, 255, 0.82);
-  --lg-glass-rim: rgba(26, 59, 176, 0.11);
-  --lg-specular: inset 0 1px 0 rgba(255, 255, 255, 0.94), inset 0 -1px 0 rgba(11, 37, 69, 0.04);
-  --lg-shadow: 0 10px 30px -8px rgba(11, 37, 69, 0.10), 0 2px 6px rgba(11, 37, 69, 0.04);
-  --lg-shadow-float: 0 18px 42px -10px rgba(11, 37, 69, 0.22), 0 4px 12px rgba(11, 37, 69, 0.08);
-  --lg-dock-bg: rgba(255, 255, 255, 0.74);
-  --lg-header-bg: rgba(238, 243, 252, 0.72);
-  --lg-segmented-bg: rgba(15, 35, 80, 0.065);
-  --lg-ink: #0b1f44;
-  --lg-muted: #526585;
+  --lg-canvas: #e6edfd;
+  --lg-glass-bg: #fffeff;
+  --lg-glass-strong: #fffeff;
+  --lg-glass-subtle: rgba(255, 254, 255, 0.85);
+  --lg-glass-border: rgba(175, 197, 246, 0.58);
+  --lg-glass-rim: rgba(175, 197, 246, 0.55);
+  --lg-specular: none;
+  --lg-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
+  --lg-shadow-float: 0 8px 24px rgba(11, 37, 69, 0.12);
+  --lg-dock-bg: rgba(255, 254, 255, 0.96);
+  --lg-header-bg: rgba(230, 237, 253, 0.92);
+  --lg-segmented-bg: rgba(175, 197, 246, 0.32);
+  --lg-ink: #0b2545;
+  --lg-muted: #4a5f7e;
+}
+
+/* Escala tipográfica oficial DESIGN.md §3 */
+.font-display {
+  font-family: var(--font-display);
+}
+.font-body {
+  font-family: var(--font-body);
+}
+.t-display {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(32px, 8.5vw, 40px);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+}
+.t-metric {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(34px, 9.2vw, 46px);
+  line-height: 1.08;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.t-headline-lg {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 32px;
+  letter-spacing: -0.015em;
+}
+.t-headline-md {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 21px;
+  line-height: 27px;
+  letter-spacing: -0.01em;
+}
+.t-title {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 17px;
+  line-height: 24px;
+  letter-spacing: -0.01em;
+}
+.t-button {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 16px;
+  line-height: 20px;
+}
+.t-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 13px;
+  line-height: 16px;
+  letter-spacing: 0.01em;
+}
+.t-body-md {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 14px;
+  line-height: 20px;
+}
+.t-caption {
+  font-family: var(--font-body);
+  font-weight: 400;
+  font-size: 12px;
+  line-height: 16px;
+}
+.t-data {
+  font-family: var(--font-body);
+  font-weight: 500;
+  font-size: 14px;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Armonización tipográfica global (evita el sobre-negrita sintético 900 y aplica Plus Jakarta Sans a títulos/botones) */
+.kuota-lg-scope h1,
+.kuota-lg-scope h2,
+.kuota-lg-scope h3,
+.kuota-lg-scope h4,
+.kuota-lg-scope button {
+  font-family: var(--font-display);
+}
+.kuota-lg-scope p,
+.kuota-lg-scope input,
+.kuota-lg-scope textarea,
+.kuota-lg-scope select {
+  font-family: var(--font-body);
+}
+.kuota-lg-scope .font-black {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.012em;
+}
+.kuota-lg-scope .font-extrabold {
+  font-family: var(--font-display);
+  font-weight: 600;
 }
 
 * {
@@ -112,111 +226,118 @@ body {
 }
 
 /* ============================================================================
-   LIQUID GLASS AMBIENT CANVAS (Luz ambiental perlada detrás del cristal)
+   KUOTA CANVAS & SUPERFICIES LIMPIAS (DESIGN.md §§1-6 · Cero ruido visual)
    ============================================================================ */
 .kuota-liquid-canvas {
   position: relative;
-  background-color: var(--lg-canvas);
-  background-image:
-    radial-gradient(88% 48% at 12% 0%, rgba(147, 197, 253, 0.42) 0%, rgba(147, 197, 253, 0) 64%),
-    radial-gradient(74% 46% at 94% 12%, rgba(129, 140, 248, 0.24) 0%, rgba(129, 140, 248, 0) 62%),
-    radial-gradient(70% 42% at 50% 100%, rgba(110, 231, 183, 0.16) 0%, rgba(110, 231, 183, 0) 66%),
-    linear-gradient(180deg, #f3f7ff 0%, #ebf1fc 52%, #e6eefb 100%);
+  background-color: var(--kuota-lavender);
+  background-image: none;
 }
 
-/* ============================================================================
-   PRIMITIVAS APPLE LIQUID GLASS REUTILIZABLES
-   ============================================================================ */
+.kuota-splash-gradient {
+  background: linear-gradient(180deg, #1a3bb0 0%, #0b2545 100%);
+}
+
+.kuota-card {
+  background-color: var(--kuota-white);
+  border: 1px solid rgba(175, 197, 246, 0.45);
+  border-radius: 24px;
+  box-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
+}
+
+.kuota-card-soft {
+  background-color: #d6e3fc;
+  border: 1px solid rgba(175, 197, 246, 0.85);
+  border-radius: 24px;
+  box-shadow: none;
+}
+
 .lg-surface {
   background: var(--lg-glass-bg);
-  -webkit-backdrop-filter: blur(22px) saturate(185%);
-  backdrop-filter: blur(22px) saturate(185%);
   border: 1px solid var(--lg-glass-border);
-  box-shadow: var(--lg-specular), var(--lg-shadow);
+  box-shadow: var(--lg-shadow);
 }
 
 .lg-surface-strong {
   background: var(--lg-glass-strong);
-  -webkit-backdrop-filter: blur(32px) saturate(200%);
-  backdrop-filter: blur(32px) saturate(200%);
   border: 1px solid var(--lg-glass-border);
-  box-shadow: var(--lg-specular), var(--lg-shadow-float);
+  box-shadow: var(--lg-shadow-float);
 }
 
 .lg-pill {
-  background: var(--lg-glass-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(180%);
-  backdrop-filter: blur(18px) saturate(180%);
-  border: 1px solid var(--lg-glass-border);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.92), 0 4px 14px rgba(11, 37, 69, 0.08);
+  background: var(--kuota-white);
+  border: 1px solid rgba(175, 197, 246, 0.55);
+  box-shadow: 0 2px 8px rgba(11, 37, 69, 0.05);
 }
 
 .lg-header {
   background: var(--lg-header-bg);
-  -webkit-backdrop-filter: blur(24px) saturate(195%);
-  backdrop-filter: blur(24px) saturate(195%);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.72);
-  box-shadow: inset 0 -1px 0 rgba(26, 59, 176, 0.06);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid rgba(175, 197, 246, 0.45);
 }
 
-/* iOS 26 Floating Liquid Glass Capsule Dock */
+/* Barra inferior flotante DESIGN.md §6.6 (White pill + activo Periwinkle #AFC5F6) */
 .lg-dock {
   background: var(--lg-dock-bg);
-  -webkit-backdrop-filter: blur(30px) saturate(215%);
-  backdrop-filter: blur(30px) saturate(215%);
-  border: 1px solid rgba(255, 255, 255, 0.86);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.96),
-    inset 0 -1px 0 rgba(11, 37, 69, 0.06),
-    0 14px 36px -6px rgba(11, 37, 69, 0.19),
-    0 2px 10px rgba(11, 37, 69, 0.07);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(175, 197, 246, 0.5);
+  box-shadow: 0 8px 24px rgba(11, 37, 69, 0.12);
 }
 
 .lg-dock-pill {
-  background: linear-gradient(180deg, rgba(26, 59, 176, 0.15) 0%, rgba(26, 59, 176, 0.08) 100%);
-  border: 1px solid rgba(26, 59, 176, 0.14);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.85), 0 2px 8px rgba(26, 59, 176, 0.10);
+  background: var(--kuota-periwinkle);
+  border: none;
+  box-shadow: none;
 }
 
-/* Sculpted Sapphire Liquid Glass Hero Card */
+/* Tarjeta Hero oficial DESIGN.md §6.3 (Persian Blue #1A3BB0 limpio + píldoras decorativas) */
 .lg-hero-sapphire {
   position: relative;
   overflow: hidden;
-  background: linear-gradient(142deg, #001f7a 0%, #1437b2 50%, #2a59ee 100%);
-  border: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.42),
-    inset 0 -1px 0 rgba(0, 12, 54, 0.35),
-    0 18px 40px -10px rgba(0, 36, 139, 0.40),
-    0 4px 12px rgba(0, 36, 139, 0.16);
+  background-color: #1a3bb0;
+  border: none;
+  box-shadow: 0 8px 24px rgba(11, 37, 69, 0.14);
 }
 .lg-hero-sapphire::before {
   content: '';
   position: absolute;
-  inset: 0;
+  top: -18px;
+  right: 22px;
+  width: 34px;
+  height: 112px;
+  border-radius: 9999px;
+  background: rgba(175, 197, 246, 0.16);
   pointer-events: none;
-  background:
-    radial-gradient(62% 58% at 14% 4%, rgba(255, 255, 255, 0.26) 0%, rgba(255, 255, 255, 0) 64%),
-    radial-gradient(48% 55% at 92% 96%, rgba(52, 211, 153, 0.24) 0%, rgba(52, 211, 153, 0) 65%);
+}
+.lg-hero-sapphire::after {
+  content: '';
+  position: absolute;
+  top: 18px;
+  right: -8px;
+  width: 34px;
+  height: 92px;
+  border-radius: 9999px;
+  background: rgba(255, 254, 255, 0.12);
+  pointer-events: none;
 }
 
-/* Sculpted Liquid Sapphire Action Orb (Botón central Cobrar / Hero icon) */
+/* Botón central Cobrar / Acción circular Persian Blue */
 .lg-orb-sapphire {
-  background: linear-gradient(155deg, #2b5cf0 0%, #1437b0 55%, #001d73 100%);
-  border: 1.5px solid rgba(255, 255, 255, 0.48);
-  box-shadow:
-    inset 0 2px 2px rgba(255, 255, 255, 0.48),
-    inset 0 -2px 4px rgba(0, 15, 68, 0.36),
-    0 10px 24px -4px rgba(0, 36, 139, 0.45);
+  background-color: #1a3bb0;
+  border: 3px solid #fffeff;
+  box-shadow: 0 6px 18px rgba(26, 59, 176, 0.28);
 }
 
-/* Botón primario Apple Liquid Glass */
+/* Botón primario DESIGN.md §6.1 (Persian Blue sólido, radio full, sin bisel artificial) */
 .lg-btn-primary {
-  background: linear-gradient(180deg, #2149d1 0%, #0b2da1 55%, #002180 100%);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.36),
-    0 10px 24px -6px rgba(0, 36, 139, 0.38);
+  background-color: #1a3bb0;
+  border: none;
+  box-shadow: 0 4px 14px rgba(26, 59, 176, 0.22);
+}
+.lg-btn-primary:active {
+  background-color: #143095;
 }
 
 /* Dynamic Island Frosted Dark Notification Pill */
@@ -251,49 +372,45 @@ body {
 }
 
 /* ============================================================================
-   ARMONIZACIÓN LIQUID GLASS GLOBAL (Aplica automáticamente a las 50+ pantallas)
+   ARMONIZACIÓN DESIGN.md GLOBAL (Aplica automáticamente a todas las pantallas)
    ============================================================================ */
 .kuota-lg-scope .bg-\[\#f9f9ff\] {
   background-color: transparent;
 }
 .kuota-lg-scope .bg-\[\#f9f9ff\]\/95 {
   background-color: var(--lg-header-bg);
-  -webkit-backdrop-filter: blur(22px) saturate(190%);
-  backdrop-filter: blur(22px) saturate(190%);
+  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 }
 .kuota-lg-scope .bg-white.rounded-2xl:not(input):not(select):not(textarea),
 .kuota-lg-scope .bg-white.rounded-3xl:not(input):not(select):not(textarea) {
-  background-color: var(--lg-glass-bg);
-  -webkit-backdrop-filter: blur(18px) saturate(175%);
-  backdrop-filter: blur(18px) saturate(175%);
-  box-shadow: var(--lg-specular), var(--lg-shadow);
+  background-color: var(--kuota-white);
+  box-shadow: var(--lg-shadow);
 }
 .kuota-lg-scope input.bg-white,
 .kuota-lg-scope select.bg-white,
 .kuota-lg-scope textarea.bg-white {
-  background-color: rgba(255, 255, 255, 0.84);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.94), 0 4px 12px rgba(11, 37, 69, 0.05);
+  background-color: var(--kuota-white);
+  border-color: var(--kuota-periwinkle);
+  box-shadow: none;
 }
 
-/* Espacio inferior garantizado en toda pantalla con Dock Liquid Glass flotante:
-   el contenido pasa suavemente detrás del cristal al scrollear y el último botón siempre queda 100 % visible. */
+/* Espacio inferior garantizado en toda pantalla con navegación inferior flotante */
 .kuota-has-dock > div > *,
 .kuota-has-dock .overflow-y-auto:not([role='dialog']) {
-  padding-bottom: calc(108px + env(safe-area-inset-bottom, 0px)) !important;
+  padding-bottom: calc(104px + env(safe-area-inset-bottom, 0px)) !important;
 }
 .kuota-lg-scope .bg-white.rounded-t-3xl,
 .kuota-lg-scope .bg-white.rounded-t-\[28px\],
 .kuota-lg-scope .bg-\[\#FFFEFF\].rounded-t-\[28px\] {
-  background-color: var(--lg-glass-strong);
-  -webkit-backdrop-filter: blur(32px) saturate(200%);
-  backdrop-filter: blur(32px) saturate(200%);
-  border-top: 1px solid var(--lg-glass-border);
-  box-shadow: inset 0 1.5px 0 rgba(255, 255, 255, 0.95), 0 -12px 38px rgba(11, 37, 69, 0.18);
+  background-color: var(--kuota-white);
+  border-top: 1px solid rgba(175, 197, 246, 0.55);
+  box-shadow: 0 -8px 24px rgba(11, 37, 69, 0.12);
 }
 .kuota-lg-scope .border-\[\#e1e8f8\],
 .kuota-lg-scope .border-\[\#dbe3f6\],
 .kuota-lg-scope .border-\[\#e7eefe\] {
-  border-color: rgba(255, 255, 255, 0.78);
+  border-color: rgba(175, 197, 246, 0.55);
 }
 .kuota-lg-scope input:not([type='checkbox']):not([type='radio']):not([type='file']),
 .kuota-lg-scope select,
@@ -618,8 +735,11 @@ button[aria-busy='true'] {
    ESCALADO RESPONSIVO UNIVERSAL (320px Galaxy A / 390px / 430px / Tablets)
    ============================================================================ */
 .kuota-hero-amount {
-  font-size: clamp(1.65rem, 8.2vw, 2.2rem);
-  line-height: 1.05;
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: clamp(2rem, 9.2vw, 2.75rem);
+  line-height: 1.06;
+  letter-spacing: -0.025em;
 }
 
 .kuota-lg-scope [role='dialog'] {
