@@ -1,13 +1,13 @@
 {
-  "generado": "2026-12-14 15:08 UTC",
+  "generado": "2026-12-14 17:21 UTC",
   "version_app": "v5.9.0",
   "fecha_version": "2026-12-12",
-  "endpoints_en_codigo": 327,
+  "endpoints_en_codigo": 330,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 6,
     "agentProtocol.routes.ts": 20,
     "agenticLandingPage.routes.ts": 3,
-    "buyer.routes.ts": 40,
+    "buyer.routes.ts": 41,
     "cashierPage.routes.ts": 4,
     "credit.routes.ts": 9,
     "dailyCloseAndPush.routes.ts": 10,
@@ -27,7 +27,7 @@
     "public.routes.ts": 5,
     "reconciliation.routes.ts": 7,
     "seo.routes.ts": 8,
-    "store.routes.ts": 37,
+    "store.routes.ts": 39,
     "storePage.routes.ts": 5,
     "studioPage.routes.ts": 2,
     "webhook.routes.ts": 6
