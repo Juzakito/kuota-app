@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-14 02:22 UTC  
+> **Generado:** 2026-12-14 04:16 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,7 +10,7 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **331** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 317 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **327** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 313 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **60** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
@@ -35,14 +35,13 @@
 | `merchantErp.routes.ts` | 9 |
 | `fiadoExpenses.routes.ts` | 8 |
 | `seo.routes.ts` | 8 |
-| `agentOpenWa.routes.ts` | 7 |
 | `reconciliation.routes.ts` | 7 |
+| `agentMetaSignup.routes.ts` | 6 |
 | `webhook.routes.ts` | 6 |
 | `dev.routes.ts` | 5 |
 | `public.routes.ts` | 5 |
 | `storePage.routes.ts` | 5 |
 | `cashierPage.routes.ts` | 4 |
-| `agentMetaSignup.routes.ts` | 3 |
 | `agenticLandingPage.routes.ts` | 3 |
 | `payPage.routes.ts` | 2 |
 | `studioPage.routes.ts` | 2 |
@@ -72,25 +71,16 @@
 
 Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario de lo que existe, no un análisis de seguridad: el detalle de autenticación y roles de los críticos está en el informe 02.
 
-### `agentMetaSignup.routes.ts` (3)
+### `agentMetaSignup.routes.ts` (6)
 
 | Método | Ruta |
 | :--- | :--- |
+| `POST` | `/whatsapp/quick-connect` |
+| `GET` | `/whatsapp/status` |
+| `POST` | `/whatsapp/disconnect` |
 | `GET` | `/meta/embedded-signup/config` |
 | `GET` | `/meta/embedded-signup/callback` |
 | `POST` | `/meta/embedded-signup/exchange` |
-
-### `agentOpenWa.routes.ts` (7)
-
-| Método | Ruta |
-| :--- | :--- |
-| `POST` | `/openwa/connect` |
-| `GET` | `/openwa/status` |
-| `POST` | `/openwa/pairing-code` |
-| `POST` | `/openwa/disconnect` |
-| `GET` | `/openwa/health` |
-| `POST` | `/openwa/recover` |
-| `POST` | `/whatsapp/test` |
 
 ### `agentProtocol.routes.ts` (20)
 
