@@ -2,8 +2,8 @@
 
 **Kuota** es la plataforma operativa y de cobros para comercios y mypes en Perú. Combina una **app móvil Android ligera** (terminal de ventas y cobros + validador automático de Yape/Plin en segundo plano), **Kuota Studio** en PC (gestión avanzada de tienda, catálogo, boletas, agentes WhatsApp y analítica) y **Agentic Commerce** (protocolos **UCP**, **MCP** y **AP2** para que clientes y agentes IA compren en cada tienda con Yape/Plin o tarjeta **360 Pay**).
 
-> **Versión actual:** **Kuota v5.8.0** (`versionCode 35`) · Backend en producción sobre **Vercel Fluid Compute** (`https://kuota-studio.vercel.app`) + PostgreSQL Dual-Pool.
-> **Entorno de pagos:** los cobros con tarjeta 360 Pay operan en sandbox (`KUOTA_SANDBOX=1`) hasta concluir la activación productiva de cuentas recaudadoras (ver [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md#antes-de-mover-dinero-real)).
+> **Versión actual:** **Kuota v5.15.0** · Backend en producción sobre **Vercel Fluid Compute** (`https://kuota-studio.vercel.app`) + PostgreSQL Dual-Pool (Supabase).
+> **Entorno de pagos y crédito:** los cobros con tarjeta 360 Pay operan en sandbox (`KUOTA_SANDBOX=1`) y **no mueven dinero real** hasta constituir la S.A.C. y activar el contrato productivo 360 Pay. El módulo **`aKuotas!`** permanece en **pre-lanzamiento / Fase 2** (no presta dinero real hasta Registro UIF Res. SBS 650-2024, SPLAFT y Hoja Resumen TCEA). Ver [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md#antes-de-mover-dinero-real) y [docs/CUMPLIMIENTO-REGULATORIO.md](docs/CUMPLIMIENTO-REGULATORIO.md).
 
 - **APK Android firmado (`v5.8.0`):** [GitHub Releases](https://github.com/Kuota-inc/kuota-app/releases) · [releases/README.md](releases/README.md)
 - **Kuota Studio (PC):** `https://kuota-studio.vercel.app/studio` (incluye modo simplificado para nuevos comercios)
@@ -107,8 +107,9 @@ Para publicar en producción, configura `VITE_API_BASE=https://kuota-studio.verc
 - [docs/ARQUITECTURA.md](docs/ARQUITECTURA.md) — Arquitectura general del monorepo y riel de pagos
 - [docs/ARQUITECTURA_AGENTIC_COMMERCE.md](docs/ARQUITECTURA_AGENTIC_COMMERCE.md) — Protocolos UCP, MCP y AP2 + sandbox
 - [docs/DESPLIEGUE.md](docs/DESPLIEGUE.md) — Despliegue en Vercel, Postgres y firma del APK
+- [docs/CUMPLIMIENTO-REGULATORIO.md](docs/CUMPLIMIENTO-REGULATORIO.md) — Marco regulatorio Perú v5.9.0 (BCRP 0026-2026, SBS, UIF, Ley 29733)
 - [docs/README.md](docs/README.md) · [SECURITY.md](SECURITY.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [CHANGELOG.md](CHANGELOG.md)
 
 ## Licencia
 
-Todos los derechos reservados (ver [LICENSE](LICENSE)). `scrapers/scrap-sunat` es un submódulo de terceros bajo licencia MIT.
+Todos los derechos reservados (ver [LICENSE](LICENSE)). El código y la marca corresponden al proyecto **Kuota** (sociedad S.A.C. en proceso de constitución en Perú; cesión formal de IP en curso). `scrapers/scrap-sunat` es un submódulo de terceros bajo licencia MIT.

@@ -756,6 +756,6 @@ describe('Remediación P1: PIN reforzado, congelación de cuenta, idempotencia c
     // /.well-known/security.txt disponible.
     const secTxt = await fetch(`${base.replace('/api/v1', '')}/.well-known/security.txt`);
     assert.equal(secTxt.status, 200);
-    assert.ok((await secTxt.text()).includes('Contact: mailto:seguridad@kuota.pe'));
+    assert.ok((await secTxt.text()).includes('Contact: mailto:seguridad@kuota.pro'));
   });
 });

@@ -219,7 +219,7 @@ describe('Kuota v4.1 — E2E Web Smoke (Tienda /t, Checkout /pay, Caja SSE /caja
 
     const secTxt = await fetch(`${origin}/.well-known/security.txt`);
     assert.equal(secTxt.status, 200);
-    assert.ok((await secTxt.text()).includes('mailto:seguridad@kuota.pe'));
+    assert.ok((await secTxt.text()).includes('mailto:seguridad@kuota.pro'));
 
     const ucp = await fetch(`${origin}/.well-known/ucp`);
     assert.equal(ucp.status, 200);

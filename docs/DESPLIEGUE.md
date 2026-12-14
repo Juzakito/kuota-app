@@ -1,9 +1,12 @@
 # Despliegue
 
-## Backend en Railway
+## Arquitectura de Producción Vigente (Vercel Fluid Compute + Supabase)
 
-Producción corre en Railway, servicio `kuota-app`, con la imagen de `backend/Dockerfile` (`backend/railway.json`).
-Salud: `GET /api/v1/health`.
+La API y el portal **Kuota Studio** operan actualmente en **Vercel Fluid Compute** (`https://kuota-studio.vercel.app`, salud en `GET /api/v1/health`) respaldados por **PostgreSQL en Supabase** (Dual-Pool: `coreDb` + `paymentsDb`). El sitio comercial opera en **`https://kuota.pro`** (`Kuota-inc/Kuotaprolanding`).
+
+### Referencia legada: Backend en Railway
+
+Se mantiene `backend/Dockerfile` (`backend/railway.json`) como respaldo/alternativa portable en el servicio legado `kuota-app` de Railway.
 
 ```bash
 # desde la carpeta del repositorio, con la CLI de Railway iniciada (railway login / railway link)
@@ -15,7 +18,7 @@ curl https://<dominio>/api/v1/health
   `schema_migrations` y corre una sola vez.
 - **Antes de desplegar:** `npm run check` y `bash security-tests/run-local.sh`. **Después:**
   `PENTEST_BASE=https://<dominio> node security-tests/pentest.mjs --safe` (solo pruebas no destructivas).
-- **Reversar:** en Railway, redesplegar la versión anterior; si hubo una migración, revisar si es reversible antes de
+- **Reversar:** en Vercel o Railway, redesplegar la versión anterior; si hubo una migración, revisar si es reversible antes de
   volver (hasta ahora las migraciones solo agregan tablas y columnas o limpian datos de ejemplo; no borran columnas en uso).
 - Alternativa en Google Cloud (Cloud Run + Cloud SQL, con el job de migraciones): [BACKEND-GCP.md](BACKEND-GCP.md) y el
   trabajo `deploy-staging` del CI, apagado hasta configurar sus variables del repositorio.
@@ -35,9 +38,9 @@ La lista completa y comentada está en [`backend/.env.example`](../backend/.env.
 | `KUOTA_ADMIN_TOKEN` | Rutas `/api/v1/internal/*`. |
 
 Otras que conviene fijar: `KUOTA_PAY_BASE_URL` (dominio público de la página de pago), `KUOTA_CORS_ORIGINS`,
-`KUOTA_TRUST_PROXY=1` (detrás de proxy; en Railway se activa solo), `KUOTA_REQUIRE_MERCHANT_TOKEN` (por defecto
+`KUOTA_TRUST_PROXY=1` (detrás de proxy; en Vercel y Railway se activa solo), `KUOTA_REQUIRE_MERCHANT_TOKEN` (por defecto
 obligatorio en producción), los datos de la empresa (`KUOTA_COMPANY_*`, `KUOTA_CONTACT_EMAIL`) y el correo
-(`KUOTA_SMTP_URL` o `RESEND_API_KEY`). **Los secretos los carga una persona en Railway; nunca van al repositorio.**
+(`KUOTA_SMTP_URL` o `RESEND_API_KEY`). **Los secretos los carga una persona en Vercel (o Railway en el respaldo); nunca van al repositorio.**
 
 La app (APK) usa `VITE_API_BASE`, `VITE_SUPPORT_WHATSAPP` y `VITE_FEE_PCT` al compilarse (ver
 [`frontend/.env.example`](../frontend/.env.example)).
@@ -67,10 +70,12 @@ revisados, o los celulares dejarán de conectarse. Si se cambia de hosting o de 
 
 Hoy todo funciona en **modo simulado** (`KUOTA_SANDBOX=1`, hallazgo `SBX-01` aceptado). Pendiente antes de operar con dinero:
 
-- [ ] Conectar 360pay de producción (API key, hook `PAYMENT_PAID`, `KUOTA_WEBHOOK_SECRET`) y **apagar `KUOTA_SANDBOX`**; verificar con la batería que el simulador responde 404.
-- [ ] Definir cómo el banco confirma el pago de una **cuota** de crédito (hoy `POST /credit/installments/:id/pay` y `/purchases/:id/settle` se bloquean fuera del modo simulado).
-- [ ] Cargar los datos legales reales (`KUOTA_COMPANY_NAME`, `KUOTA_COMPANY_RUC`, `KUOTA_COMPANY_ADDRESS`, `KUOTA_CONTACT_EMAIL`) para las páginas de privacidad, términos y Libro de Reclamaciones.
+- [ ] Constituir la sociedad (`KUOTA S.A.C.`), obtener RUC y firmar Pacto de Socios + Cesión de IP (`JUZ-127`).
+- [ ] Firmar contrato productivo con **360 Pay** y definir con abogado el rol de **Aceptador de Pagos** bajo la **Circular BCRP 0026-2026** (vig. 1 ene 2027, `JUZ-128`).
+- [ ] Conectar **360 Pay** y **Didit KYC** de producción (API key, hook `PAYMENT_PAID`, `KUOTA_WEBHOOK_SECRET`, retirar aprobación demo) y **apagar `KUOTA_SANDBOX`** (`JUZ-47`); verificar con la batería que el simulador responde 404.
+- [ ] Si se activa **`aKuotas!`**, completar Registro previo ante UIF-Perú (Res. SBS 650-2024), Oficial de Cumplimiento, SPLAFT, Hoja Resumen TCEA y confirmación bancaria de cuotas (`JUZ-129`, `JUZ-108`).
+- [ ] Cargar los datos legales reales (`KUOTA_COMPANY_NAME`, `KUOTA_COMPANY_RUC`, `KUOTA_COMPANY_ADDRESS`, `KUOTA_CONTACT_EMAIL`) en Vercel y `kuota.pro` (`JUZ-130`).
 - [ ] Configurar el correo de avisos (SMTP o Resend) y el WhatsApp oficial de soporte (`VITE_SUPPORT_WHATSAPP`).
 - [ ] Revisar el [informe de cumplimiento](CUMPLIMIENTO-REGULATORIO.md) y los textos legales con un abogado.
-- [ ] Dominio propio, copias de seguridad automáticas de Postgres y alertas de errores.
-- [ ] Revisar con un abogado la licencia del repositorio (hoy: todos los derechos reservados, ver `LICENSE`) y qué documentos pueden seguir siendo públicos.
+- [ ] Verificar dominio propio (`kuota.pro`), copias de seguridad automáticas de Postgres, alertas de errores y plan de incidentes ANPD en 48 h.
+- [ ] Revisar con un abogado la licencia del repositorio (`LICENSE`) y qué documentos pueden seguir siendo públicos.

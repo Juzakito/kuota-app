@@ -83,13 +83,16 @@ function contactLine(): string {
 // ----------------------------------------------------------------------------- Privacidad
 legalRouter.get('/legal/privacidad', (_req: Request, res: Response) => {
   const c = company();
-  const who = `${esc(c.name)}${c.ruc ? ` (RUC ${esc(c.ruc)})` : ''}${c.address ? `, con domicilio en ${esc(c.address)}` : ''}`;
+  const statusNote = c.ruc
+    ? ''
+    : ' (sociedad S.A.C. en proceso de constitución y trámite de RUC en Perú; los datos registrales y fiscales definitivos se publicarán aquí al concluir su inscripción)';
+  const who = `${esc(c.name)}${c.ruc ? ` (RUC ${esc(c.ruc)})` : ''}${c.address ? `, con domicilio en ${esc(c.address)}` : ''}${statusNote}`;
   send(
     res,
     page(
       'Política de Privacidad',
-      'Tratamiento de datos personales · Ley 29733 y su Reglamento (DS 016-2024-JUS) · Versión 2026.1',
-      `<p>${who}, es el <b>titular del banco de datos personales</b> y responsable del tratamiento de los datos que recoge a través de la app y el sitio de Kuota.</p>
+      'Tratamiento de datos personales · Ley 29733 y su Reglamento (DS 016-2024-JUS) · Versión 2026.2',
+      `<p>${who}, es responsable del tratamiento de los datos personales que recoge a través de la app móvil Kuota, Kuota Studio y <b>kuota.pro</b>. <b>Aviso de fase piloto:</b> los cobros con tarjeta operan actualmente en modo pruebas/sandbox (<code>KUOTA_SANDBOX=1</code>) sin movimiento de dinero real.</p>
 <h2>1. Datos que tratamos</h2>
 <ul>
 <li><b>Identificación:</b> nombres, DNI, RUC, fecha y datos de verificación de identidad.</li>
@@ -111,19 +114,19 @@ legalRouter.get('/legal/privacidad', (_req: Request, res: Response) => {
 <h2>3. Base legal y consentimiento</h2>
 <p>Tratamos tus datos con tu <b>consentimiento libre, previo, expreso, informado e inequívoco</b> al registrarte, y sin necesidad de este cuando es indispensable para ejecutar la relación contractual o cumplir una obligación legal.</p>
 <h2>4. Destinatarios y encargados</h2>
-<p>Para prestar el servicio compartimos datos con proveedores que actúan como <b>encargados de tratamiento</b>: pasarelas y procesadores de pago, verificación de identidad, alojamiento en la nube y mensajería. Solo reciben lo necesario y están obligados a protegerlo. Podemos entregar información a autoridades competentes cuando la ley lo exija.</p>
+<p>Para prestar el servicio compartimos únicamente los datos necesarios con proveedores que actúan como <b>encargados de tratamiento</b>: <b>Vercel Inc.</b> (infraestructura web/API), <b>Supabase Inc.</b> (base de datos PostgreSQL), <b>360 Pay</b> (infraestructura de cobros y liquidación) y <b>Didit</b> (verificación de identidad KYC). Todos están sujetos a confidencialidad y medidas de seguridad equivalentes. Podemos entregar información a autoridades competentes cuando la ley lo exija.</p>
 <h2>5. Transferencias internacionales</h2>
-<p>Algunos proveedores pueden almacenar o tratar datos fuera del Perú. En ese caso exigimos garantías de protección adecuadas conforme a la normativa peruana.</p>
+<p>Proveedores tecnológicos como Vercel Inc., Supabase Inc. y Didit alojan o tratan datos fuera del Perú (EE. UU. / UE) bajo garantías contractuales y medidas de seguridad conformes a la Ley 29733 y el DS 016-2024-JUS.</p>
 <h2>6. Plazo de conservación</h2>
-<p>Conservamos tus datos mientras mantengas una relación con Kuota y, después, por los plazos exigidos por la normativa financiera, tributaria y de prevención de lavado de activos. Luego se eliminan o anonimizan.</p>
-<h2>7. Seguridad</h2>
-<p>Aplicamos medidas técnicas y organizativas: PIN almacenado con hash robusto, sesiones cortas ligadas al dispositivo, cifrado en tránsito, control de acceso por privilegio mínimo y bitácora inmutable de operaciones. En caso de incidente que afecte tus datos, notificaremos a la Autoridad Nacional de Protección de Datos Personales y a las personas afectadas en el plazo legal.</p>
-<h2>8. Tus derechos (ARCO y portabilidad)</h2>
-<p>Puedes ejercer en cualquier momento tus derechos de <b>acceso, rectificación, cancelación, oposición</b> y <b>portabilidad</b>, y revocar tu consentimiento. Escríbenos por ${contactLine()}; responderemos dentro del plazo legal. Si consideras que no se atendió tu solicitud, puedes acudir a la Autoridad Nacional de Protección de Datos Personales (Ministerio de Justicia y Derechos Humanos).</p>
+<p>Conservamos tus datos mientras mantengas una relación con Kuota y, después, por los plazos exigidos por la normativa financiera, tributaria y de medios de pago (hasta 5 años para registros de operaciones). Luego se eliminan o anonimizan.</p>
+<h2>7. Seguridad e incidentes (48 horas)</h2>
+<p>Aplicamos medidas técnicas y organizativas: PIN almacenado con hash robusto (scrypt + pepper), sesiones cortas ligadas al dispositivo, cifrado en tránsito (TLS), control de acceso por privilegio mínimo y bitácora inmutable de operaciones. Ante un incidente que afecte tus datos personales, notificaremos a la Autoridad Nacional de Protección de Datos Personales (ANPD) y al Centro Nacional de Seguridad Digital en un plazo máximo de <b>48 horas</b> conforme al DS 016-2024-JUS.</p>
+<h2>8. Tus derechos (ARCO, portabilidad y eliminación de cuenta)</h2>
+<p>Puedes ejercer en cualquier momento tus derechos de <b>acceso, rectificación, cancelación, oposición</b> y <b>portabilidad</b>, revocar tu consentimiento o solicitar la eliminación de tu cuenta en <a href="/legal/eliminar-cuenta">/legal/eliminar-cuenta</a> o por ${contactLine()}; responderemos dentro del plazo legal. Si consideras que no se atendió tu solicitud, puedes acudir a la Autoridad Nacional de Protección de Datos Personales (Ministerio de Justicia y Derechos Humanos).</p>
 <h2>9. Decisiones automatizadas</h2>
-<p>El score y el límite de tu línea de crédito se calculan con apoyo de procesos automatizados. Puedes solicitar la revisión de una decisión que te afecte.</p>
+<p>El score comercial y cualquier evaluación crediticia futura se apoyan en procesos automatizados. Puedes solicitar revisión humana de una decisión que te afecte.</p>
 <h2>10. Cambios</h2>
-<p>Si actualizamos esta política te lo comunicaremos en la app. Versión vigente: <b>2026.1</b>.</p>`
+<p>Si actualizamos esta política te lo comunicaremos en la app y en <b>kuota.pro/privacidad</b>. Versión vigente: <b>2026.2</b>.</p>`
     )
   );
 });
@@ -131,39 +134,38 @@ legalRouter.get('/legal/privacidad', (_req: Request, res: Response) => {
 // ------------------------------------------------------------------------------ Términos
 legalRouter.get('/legal/terminos', (_req: Request, res: Response) => {
   const c = company();
+  const entityNote = c.ruc ? ` (RUC ${esc(c.ruc)})` : ' (sociedad S.A.C. en proceso de constitución en Perú)';
   send(
     res,
     page(
       'Términos y Condiciones',
-      'Servicio Kuota · Versión 2026.1',
-      `<p>Estos términos regulan el uso de la app y los servicios de ${esc(c.name)}${c.ruc ? ` (RUC ${esc(c.ruc)})` : ''}. Al registrarte aceptas estas condiciones y la <a href="/legal/privacidad">Política de Privacidad</a>.</p>
+      'Servicio Kuota · Versión 2026.2',
+      `<p>Estos términos regulan el uso de la app, Kuota Studio y los servicios de ${esc(c.name)}${entityNote}. <b>Aviso de fase piloto:</b> los cobros con tarjeta vía 360 Pay operan actualmente en modo pruebas/sandbox (<code>KUOTA_SANDBOX=1</code>) sin movimiento de dinero real hasta completar el alta societaria y contractual. Al registrarte aceptas estas condiciones y la <a href="/legal/privacidad">Política de Privacidad</a>.</p>
 <h2>1. El servicio</h2>
-<p>Kuota ofrece a comercios y proveedores: (a) herramientas para registrar ventas y emitir <b>links y QR de cobro</b>, y (b) una <b>línea de crédito</b> para comprar mercadería a proveedores afiliados y pagar en cuotas.</p>
+<p>Kuota ofrece a comercios y proveedores herramientas tecnológicas para registrar ventas, validar notificaciones de abonos Yape/Plin en Android, emitir boletas y generar <b>links y QR de cobro</b> sobre riel 360 Pay (sin captación de depósitos del público ni custodia de saldos). El módulo de financiamiento comercial <b>aKuotas!</b> se encuentra en <b>Fase 2 (pre-lanzamiento)</b> y no otorga créditos reales hasta completar la constitución societaria, el Registro previo UIF-Perú (Res. SBS 650-2024), SPLAFT y Hoja Resumen TCEA.</p>
 <h2>2. Tu cuenta y tu PIN</h2>
 <ul>
 <li>Debes ser mayor de edad y brindar información veraz. Podemos pedirte verificar tu identidad.</li>
 <li>Tu <b>PIN de 6 dígitos es personal e intransferible</b>. Kuota nunca te lo pedirá por llamada, WhatsApp ni mensaje.</li>
 <li>Eres responsable de las operaciones autorizadas con tu PIN. Si sospechas un uso no autorizado, cambia tu PIN, desvincula el dispositivo y escríbenos de inmediato.</li>
 </ul>
-<h2>3. Cobros</h2>
-<p>Los links de cobro tienen monto, titular y vencimiento fijos. La tarifa del servicio se te informa antes de cada cobro. Kuota puede retener o rechazar operaciones que considere riesgosas para prevenir fraude, y aplicar límites por nivel de verificación.</p>
-<h2>4. Crédito</h2>
+<h2>3. Tarifas, cobros y liquidación</h2>
+<p>Planes vigentes: <b>Freemium S/ 0</b> (hasta 3 ventas/día), <b>Basic S/ 80 + IGV/mes</b> (hasta S/ 5,000/tx, hasta 2 usuarios) y <b>Pro S/ 120 + IGV/mes</b> (sin tope, Multi-POS, hasta 5 usuarios). Comisión por cobro con tarjeta: <b>1 % + IGV (mínimo S/ 4.50 + IGV)</b>; pagos Yape/Plin: 0 % comisión Kuota. Cualquier cambio de tarifas será notificado con al menos <b>30 días calendario</b> de anticipación. Los links de cobro tienen monto, titular y vencimiento fijos, con liquidación estimada de hasta 48 horas hábiles al CCI del comercio.</p>
+<h2>4. Crédito aKuotas! (Fase 2 · Pre-lanzamiento)</h2>
 <ul>
-<li>Antes de confirmar una compra se muestran el <b>monto financiado, el interés total, el total a pagar, el cronograma y la TEA/TCEA</b>.</li>
-<li>La línea y su nivel dependen de tu verificación y de tu comportamiento de pago, y pueden cambiar.</li>
-<li>Solo puedes tener una compra a crédito activa a la vez. Puedes pagar anticipadamente.</li>
-<li>El incumplimiento de pago puede generar intereses moratorios, reporte a centrales de riesgo y la suspensión de tu línea, conforme a la ley.</li>
+<li>Actualmente <b>no operativo con dinero real</b>. Toda operación futura requerirá aceptación expresa de la <b>Hoja Resumen con monto financiado, interés total, total a pagar, cronograma y TEA/TCEA</b>, sujeta a cumplimiento previo del Registro UIF-Perú (Res. SBS 650-2024) y normativa aplicable.</li>
+<li>Solo podrá mantenerse una compra a crédito activa a la vez, con opción de pago anticipado.</li>
 </ul>
 <h2>5. Uso permitido</h2>
 <p>No puedes usar Kuota para actividades ilícitas, lavado de activos, fraude, suplantación de identidad ni para vulnerar la seguridad del servicio. Podemos suspender o cerrar cuentas que incumplan estos términos.</p>
 <h2>6. Prevención de lavado de activos</h2>
-<p>Estamos obligados a conocer a nuestros clientes y monitorear operaciones; podemos solicitar información adicional y reportar operaciones sospechosas a las autoridades.</p>
+<p>Aplicamos controles de conocimiento del cliente (KYC) y monitoreo antifraude; podemos solicitar información adicional y reportar operaciones sospechosas a las autoridades competentes conforme a ley.</p>
 <h2>7. Responsabilidad</h2>
 <p>Hacemos esfuerzos razonables para mantener el servicio disponible. Kuota no responde por interrupciones de terceros (redes, bancos, billeteras, pasarelas) ni por operaciones autorizadas por ti con tu PIN.</p>
 <h2>8. Reclamos</h2>
-<p>Puedes presentar un reclamo o queja en el <a href="/reclamaciones">Libro de Reclamaciones virtual</a>. Responderemos en un plazo máximo de <b>15 días hábiles</b>.</p>
+<p>Puedes presentar un reclamo o queja en el <a href="/reclamaciones">Libro de Reclamaciones virtual</a>. Responderemos en un plazo máximo de <b>15 días hábiles improrrogables</b> (Ley N.° 31435).</p>
 <h2>9. Ley aplicable</h2>
-<p>Estos términos se rigen por las leyes del Perú. Versión vigente: <b>2026.1</b>.</p>`
+<p>Estos términos se rigen por las leyes del Perú. Versión vigente: <b>2026.2</b>.</p>`
     )
   );
 });
