@@ -9,6 +9,7 @@ import {
   Home,
   Radio,
   Receipt,
+  ScanLine,
   ShieldCheck,
   Sparkles,
   Store,
@@ -60,6 +61,7 @@ function renderStepIcon(iconKey: TourStepDef['iconKey']) {
     case 'shield': return <ShieldCheck size={22} />;
     case 'network': return <Store size={22} />;
     case 'pay360': return <Wallet size={22} />;
+    case 'lens': return <ScanLine size={22} />;
   }
 }
 
@@ -192,11 +194,14 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
                 className="space-y-3.5"
               >
                 <div className="flex items-center gap-3">
-                  <div
+                  <m.div
+                    initial={reduced ? false : { scale: 0.8, rotate: -6 }}
+                    animate={{ scale: 1, rotate: 0 }}
+                    transition={{ type: 'spring', stiffness: 360, damping: 22 }}
                     className={`w-12 h-12 rounded-full flex items-center justify-center shrink-0 ${ACCENT_STYLES[current.accent].iconBox}`}
                   >
                     {renderStepIcon(current.iconKey)}
-                  </div>
+                  </m.div>
                   <div className="min-w-0">
                     <h2
                       id="kuota-tour-title"
@@ -215,14 +220,17 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
                 </p>
 
                 <ul className="space-y-1.5">
-                  {current.highlights.slice(0, 2).map((item) => (
-                    <li
+                  {current.highlights.slice(0, 3).map((item, hIdx) => (
+                    <m.li
                       key={item}
+                      initial={reduced ? false : { opacity: 0, y: 8 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ duration: 0.2, delay: hIdx * 0.055 }}
                       className="flex items-start gap-2 rounded-[16px] bg-[#E6EDFD]/70 px-3 py-2 text-xs font-medium text-[#0B2545] leading-snug"
                     >
                       <CheckCircle2 size={15} className="text-[#1A3BB0] shrink-0 mt-0.5" />
                       <span>{item}</span>
-                    </li>
+                    </m.li>
                   ))}
                 </ul>
               </m.div>

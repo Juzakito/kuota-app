@@ -6,7 +6,8 @@
 //   B5 Mis pedidos & B6 Detalle (código de entrega, boleta, valorar 1-5★ y pedir devolución)
 //   B7 Mi presupuesto (mensual + máximo por compra · cambiar pide PIN)
 //   B9 Pago automático (Modo B · Fase 3c al sumar segundo proveedor)
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { m, AnimatePresence, useReducedMotion } from 'framer-motion';
 import { v2Api } from '../../api/v2';
 import {
   v3Api,
@@ -23,8 +24,10 @@ import {
   Copy,
   Cpu,
   CreditCard,
+  FileAudio,
   FileText,
   KeyRound,
+  Loader2,
   Lock,
   MessageCircle,
   Mic,
@@ -35,6 +38,8 @@ import {
   Send,
   ShieldCheck,
   Sliders,
+  Sparkles,
+  Square,
   Star,
   Store,
   Trash2,
@@ -89,14 +94,34 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   const [selectedOrder, setSelectedOrder] = useState<StoreOrder | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // B2 Chat / Voz
+  // B2 Chat Conversacional IA + Grabadora Real de Notas de Voz + Subida de Audios
+  const reduced = useReducedMotion();
   const [inputText, setInputText] = useState(() => agentShortcut?.prompt ?? '');
   const [district, setDistrict] = useState('');
   const [deliveryAddr, setDeliveryAddr] = useState('');
   const [targetStore, setTargetStore] = useState<{ slug: string; name: string } | null>(() =>
     agentShortcut ? { slug: agentShortcut.storeSlug, name: agentShortcut.storeName } : null
   );
-  const [listening, setListening] = useState(false);
+  const [suggestedReplies, setSuggestedReplies] = useState<string[]>([
+    '¿Qué tiendas hay disponibles?',
+    'Recomiéndame algo hoy',
+    '¿Cuánto cupo me queda?'
+  ]);
+  const [isRecordingVoice, setIsRecordingVoice] = useState(false);
+  const [recordingSec, setRecordingSec] = useState(0);
+  const [voiceUploading, setVoiceUploading] = useState(false);
+  const [waveBars, setWaveBars] = useState<number[]>([22, 36, 54, 30, 68, 42, 26, 58, 44, 32, 62, 28]);
+
+  const chatEndRef = useRef<HTMLDivElement | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const recordStartTsRef = useRef<number>(0);
+  const recordDiscardRef = useRef<boolean>(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const rafWaveRef = useRef<number | null>(null);
+  const timerIntervalRef = useRef<number | null>(null);
 
   // B6 Valoración y Devolución
   const [rateStars, setRateStars] = useState(5);
@@ -183,11 +208,52 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
     return () => clearTimeout(t);
   }, [loadAll]);
 
-  // Limpiar atajo una vez montado con el comercio objetivo
+  // Aplicar y limpiar atajo desde la Red de Comercios
   useEffect(() => {
     if (!agentShortcut) return;
-    onConsumeAgentShortcut?.();
+    const t = window.setTimeout(() => {
+      setTargetStore({ slug: agentShortcut.storeSlug, name: agentShortcut.storeName });
+      if (agentShortcut.prompt) setInputText(agentShortcut.prompt);
+      setView('B2');
+      onConsumeAgentShortcut?.();
+    }, 0);
+    return () => window.clearTimeout(t);
   }, [agentShortcut, onConsumeAgentShortcut]);
+
+  // Auto-scroll suave al último mensaje en el hilo del Agente IA
+  useEffect(() => {
+    if (view !== 'B2') return;
+    const t = window.setTimeout(() => {
+      chatEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [view, messages.length, busy, voiceUploading]);
+
+  const teardownRecordingHardware = useCallback(() => {
+    if (rafWaveRef.current !== null) {
+      window.cancelAnimationFrame(rafWaveRef.current);
+      rafWaveRef.current = null;
+    }
+    if (timerIntervalRef.current !== null) {
+      window.clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (mediaStreamRef.current) {
+      mediaStreamRef.current.getTracks().forEach((tr) => tr.stop());
+      mediaStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      teardownRecordingHardware();
+    };
+  }, [teardownRecordingHardware]);
 
   // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay
   useEffect(() => {
@@ -206,17 +272,18 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       return;
     }
     const body = (textOverride ?? inputText).trim();
-    if (body.length < 2 || busy) return;
+    if (body.length < 2 || busy || voiceUploading) return;
     setBusy(true);
+    setView('B2');
     try {
       const res = await v3Api.sendBuyerAgentMessage(body, channel, district.trim() || undefined, targetStore?.slug);
       setInputText('');
+      if (Array.isArray(res.suggested_replies) && res.suggested_replies.length > 0) {
+        setSuggestedReplies(res.suggested_replies);
+      }
       await loadAll();
-      setView('B2');
       if (res.proposals.length > 0) {
-        toast.success(`Tu agente encontró ${res.proposals.length} ${res.proposals.length === 1 ? 'opción' : 'opciones'} dentro de tu presupuesto.`);
-      } else {
-        toast.info('Tu agente respondió en el chat.');
+        toast.success(`Rocki encontró ${res.proposals.length} ${res.proposals.length === 1 ? 'opción' : 'opciones'} dentro de tu tope.`);
       }
     } catch (e: any) {
       if (e?.code === 'BUYER_LIMITS_REQUIRED') {
@@ -228,27 +295,181 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
     }
   };
 
-  const startVoiceInput = () => {
-    const SR = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SR) {
-      toast.info('Dictado por voz no disponible en este equipo; escribe tu pedido en el chat.');
+  const uploadVoiceBlob = useCallback(
+    async (blob: Blob, durationMs?: number) => {
+      if (budget && budget.limits_configured === false) {
+        toast.info('Define primero tus límites de gasto con tu PIN para usar notas de voz.');
+        setView('B7');
+        return;
+      }
+      if (blob.size < 40) {
+        toast.error('La nota de voz está vacía o fue demasiado corta.');
+        return;
+      }
+      if (blob.size > 1_900_000) {
+        toast.error('El archivo de audio supera 1.9 MB. Envía una nota de voz más breve.');
+        return;
+      }
+      setVoiceUploading(true);
+      setView('B2');
+      try {
+        const dataUrl = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('No se pudo leer el archivo de audio.'));
+          reader.readAsDataURL(blob);
+        });
+        const res = await v3Api.sendBuyerAgentVoice({
+          audio_base64: dataUrl,
+          mime_type: blob.type || undefined,
+          duration_ms: durationMs,
+          district: district.trim() || undefined,
+          store_slug: targetStore?.slug
+        });
+        if (Array.isArray(res.suggested_replies) && res.suggested_replies.length > 0) {
+          setSuggestedReplies(res.suggested_replies);
+        }
+        await loadAll();
+        if (res.proposals.length > 0) {
+          toast.success(`Voz entendida: ${res.proposals.length} ${res.proposals.length === 1 ? 'propuesta lista' : 'propuestas listas'}.`);
+        } else {
+          toast.success('Nota de voz procesada por tu Agente IA.');
+        }
+      } catch (e: any) {
+        if (e?.code === 'BUYER_LIMITS_REQUIRED') {
+          setView('B7');
+        }
+        toast.error(e?.message || 'No pudimos procesar el audio de voz.');
+      } finally {
+        setVoiceUploading(false);
+      }
+    },
+    [budget, district, targetStore, loadAll, toast]
+  );
+
+  const handleAudioFilePicked = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    void uploadVoiceBlob(file);
+  };
+
+  const startVoiceRecording = async () => {
+    if (budget && budget.limits_configured === false) {
+      toast.info('Define primero tus límites de gasto con tu PIN para activar tu agente.');
+      setView('B7');
       return;
     }
-    const rec = new SR();
-    rec.lang = 'es-PE';
-    rec.interimResults = false;
-    setListening(true);
-    rec.onresult = (e: any) => {
-      const transcript = e?.results?.[0]?.[0]?.transcript || '';
-      setListening(false);
-      if (transcript) {
-        setInputText(transcript);
-        void sendMessage(transcript, 'VOICE');
+    if (busy || voiceUploading || isRecordingVoice) return;
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === 'undefined') {
+      // Fallback directo al selector de archivos/grabadora nativa del teléfono
+      audioFileInputRef.current?.click();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: true,
+          noiseSuppression: true,
+          autoGainControl: true
+        }
+      });
+      mediaStreamRef.current = stream;
+      const preferredMimes = [
+        'audio/webm;codecs=opus',
+        'audio/webm',
+        'audio/mp4',
+        'audio/ogg;codecs=opus',
+        'audio/ogg'
+      ];
+      const supportedMime = preferredMimes.find((mt) => {
+        try {
+          return MediaRecorder.isTypeSupported(mt);
+        } catch {
+          return false;
+        }
+      });
+      const recorder = supportedMime ? new MediaRecorder(stream, { mimeType: supportedMime }) : new MediaRecorder(stream);
+      mediaRecorderRef.current = recorder;
+      audioChunksRef.current = [];
+      recordDiscardRef.current = false;
+      recordStartTsRef.current = Date.now();
+      setRecordingSec(0);
+      setIsRecordingVoice(true);
+
+      // Onda de voz en vivo con Web Audio AnalyserNode
+      try {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          const ctx = new AudioCtx();
+          audioCtxRef.current = ctx;
+          const source = ctx.createMediaStreamSource(stream);
+          const analyser = ctx.createAnalyser();
+          analyser.fftSize = 64;
+          source.connect(analyser);
+          const dataArr = new Uint8Array(analyser.frequencyBinCount);
+          const tickWave = () => {
+            if (!audioCtxRef.current) return;
+            analyser.getByteFrequencyData(dataArr);
+            const bars: number[] = [];
+            for (let i = 0; i < 12; i++) {
+              const val = dataArr[i + 1] ?? 0;
+              bars.push(Math.max(16, Math.min(96, Math.round((val / 255) * 92) + 14)));
+            }
+            setWaveBars(bars);
+            rafWaveRef.current = window.requestAnimationFrame(tickWave);
+          };
+          rafWaveRef.current = window.requestAnimationFrame(tickWave);
+        }
+      } catch {
+        /* visualización estática de respaldo */
       }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    rec.start();
+
+      timerIntervalRef.current = window.setInterval(() => {
+        const elapsed = Math.floor((Date.now() - recordStartTsRef.current) / 1000);
+        setRecordingSec(elapsed);
+        if (elapsed >= 60 && mediaRecorderRef.current?.state === 'recording') {
+          mediaRecorderRef.current.stop();
+        }
+      }, 300);
+
+      recorder.ondataavailable = (ev) => {
+        if (ev.data && ev.data.size > 0) {
+          audioChunksRef.current.push(ev.data);
+        }
+      };
+
+      recorder.onstop = () => {
+        const discarded = recordDiscardRef.current;
+        const durationMs = Date.now() - recordStartTsRef.current;
+        const mime = recorder.mimeType || supportedMime || 'audio/webm';
+        const chunks = [...audioChunksRef.current];
+        audioChunksRef.current = [];
+        setIsRecordingVoice(false);
+        teardownRecordingHardware();
+        if (!discarded && chunks.length > 0) {
+          const blob = new Blob(chunks, { type: mime });
+          void uploadVoiceBlob(blob, durationMs);
+        }
+      };
+
+      recorder.start(200);
+    } catch {
+      teardownRecordingHardware();
+      setIsRecordingVoice(false);
+      toast.info('Permite el micrófono o selecciona un archivo de audio para enviarlo a tu agente.');
+      audioFileInputRef.current?.click();
+    }
+  };
+
+  const finishVoiceRecording = (discard: boolean) => {
+    recordDiscardRef.current = discard;
+    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+      mediaRecorderRef.current.stop();
+    } else {
+      setIsRecordingVoice(false);
+      teardownRecordingHardware();
+    }
   };
 
   const chooseProposal = async (prop: BuyerAgentProposal) => {
@@ -666,9 +887,17 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         </>
       )}
 
-      {/* ── B2 · Chat con mi agente + B3 · Propuestas (1 a 3 opciones) ────────── */}
+      {/* ── B2 · Chat Conversacional IA + Notas de Voz / Subida de Audios + B3 · Propuestas ── */}
       {view === 'B2' && (
         <div className="space-y-3">
+          <input
+            ref={audioFileInputRef}
+            type="file"
+            accept="audio/*,.ogg,.opus,.mp3,.m4a,.wav,.webm,.aac"
+            onChange={handleAudioFilePicked}
+            className="hidden"
+          />
+
           {limitsLocked && (
             <div className="p-4 rounded-[24px] kuota-card-soft space-y-2.5">
               <p className="font-display text-sm font-semibold text-[#0B2545] flex items-center gap-1.5">
@@ -687,139 +916,287 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </div>
           )}
 
-          <div className="flex items-center justify-between kuota-card p-3.5 rounded-[20px]">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/brand/rocki-agente.png"
-                alt="Agente"
-                className="w-9 h-9 rounded-full object-contain bg-[#E6EDFD] p-0.5 shrink-0"
-              />
-              <div>
-                <p className="font-display text-sm font-semibold text-[#0B2545]">Agente de compras</p>
-                <p className="text-xs text-[#4A5F7E] tabular-nums">Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra</p>
+          {/* Cabecera Rocki AI Agent */}
+          <div className="flex items-center justify-between kuota-card p-3.5 rounded-[22px]">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="relative shrink-0">
+                <img
+                  src="/brand/rocki-agente.png"
+                  alt="Rocki Agente IA"
+                  className="w-10 h-10 rounded-full object-contain bg-[#E6EDFD] p-0.5"
+                />
+                <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-[#FFFEFF]" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5">
+                  <p className="font-display text-sm font-bold text-[#0B2545] truncate">Rocki · Agente IA</p>
+                  <span className="px-2 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10px] font-bold shrink-0">
+                    Voz IA
+                  </span>
+                </div>
+                <p className="text-[11px] text-[#4A5F7E] tabular-nums truncate">
+                  Tope {soles(budget?.per_order_max_cents ?? 15000)}/compra · 360 Pay
+                </p>
               </div>
             </div>
             <a
               href={whatsappLink(`Hola Agente Kuota, quiero continuar mi búsqueda de compras desde WhatsApp (${buyerName}).`)}
               target="_blank"
               rel="noopener noreferrer"
-              className="px-3 py-1.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-xs font-semibold flex items-center gap-1"
+              className="px-3 py-1.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-xs font-semibold flex items-center gap-1 shrink-0"
             >
               <MessageCircle size={12} /> WhatsApp
             </a>
           </div>
 
           {targetStore && (
-            <div className="px-3 py-2 rounded-2xl bg-[#eff3ff] border border-[#b6ccfd] flex items-center justify-between gap-2 text-xs">
-              <span className="font-bold text-[#00248b] truncate flex items-center gap-1.5">
-                <Store size={13} /> Buscando en: <strong>{targetStore.name}</strong>
+            <div className="px-3.5 py-2 rounded-[18px] kuota-card-soft flex items-center justify-between gap-2 text-xs">
+              <span className="font-semibold text-[#1A3BB0] truncate flex items-center gap-1.5">
+                <Store size={13} /> Filtrando en: <strong>{targetStore.name}</strong>
               </span>
               <button
                 type="button"
                 onClick={() => setTargetStore(null)}
                 aria-label="Buscar en toda la red"
-                className="p-1 rounded-full hover:bg-white/60 text-[#00248b] cursor-pointer"
+                className="w-6 h-6 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center cursor-pointer"
               >
                 <X size={13} />
               </button>
             </div>
           )}
 
-          {/* Hilo de mensajes */}
-          <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+          {/* Hilo conversacional Liquid Glass con auto-scroll y burbujas animadas */}
+          <div className="p-3 rounded-[24px] kuota-card space-y-2.5 min-h-[250px] max-h-[45dvh] overflow-y-auto">
             {messages.length === 0 ? (
-              <div className="p-4 rounded-2xl bg-white border border-[#e1e8f8] text-xs text-[#4a5f7e]">
-                Escribe o dicta lo que buscas (ej. «necesito una casaca denim» o «2 polos algodón»). Buscaré en las tiendas Kuota abiertas a agentes dentro de tu presupuesto.
+              <div className="p-3.5 rounded-[18px] bg-[#E6EDFD]/70 space-y-2">
+                <p className="font-display text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
+                  <Sparkles size={14} className="text-[#1A3BB0]" /> ¡Hola, {buyerName.split(' ')[0]}! ¿Qué buscamos hoy?
+                </p>
+                <p className="text-xs text-[#4A5F7E] leading-relaxed">
+                  Escríbeme, graba una nota de voz con el micrófono o sube un archivo de audio. Comparo comercios reales de la Red Kuota Commerce dentro de tus límites.
+                </p>
               </div>
             ) : (
-              messages.slice(-12).map((m) => (
-                <div
-                  key={m.id}
-                  className={`p-3 rounded-2xl text-xs max-w-[88%] ${
-                    m.sender === 'BUYER'
-                      ? 'ml-auto bg-[#00248b] text-white rounded-br-sm'
-                      : 'bg-white border border-[#e1e8f8] text-[#0b2545] rounded-bl-sm'
-                  }`}
-                >
-                  <p className="leading-relaxed">{m.body}</p>
-                </div>
-              ))
+              messages.slice(-18).map((msg) => {
+                const isBuyer = msg.sender === 'BUYER';
+                const isVoice = msg.channel === 'VOICE';
+                return (
+                  <m.div
+                    key={msg.id}
+                    initial={reduced ? false : { opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ duration: 0.16 }}
+                    className={`p-3 rounded-[20px] text-xs max-w-[88%] space-y-1 ${
+                      isBuyer
+                        ? 'ml-auto bg-[#1A3BB0] text-white rounded-br-[6px]'
+                        : 'bg-[#E6EDFD] text-[#0B2545] border border-[#AFC5F6]/45 rounded-bl-[6px]'
+                    }`}
+                  >
+                    {isVoice && (
+                      <span
+                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                          isBuyer ? 'bg-white/18 text-white' : 'bg-[#FFFEFF] text-[#1A3BB0]'
+                        }`}
+                      >
+                        <Mic size={10} /> {isBuyer ? 'Nota de voz transcrita' : 'Respuesta a tu audio'}
+                      </span>
+                    )}
+                    <p className="leading-relaxed whitespace-pre-line">{msg.body}</p>
+                  </m.div>
+                );
+              })
             )}
+
+            {/* Indicador animado mientras transcribe voz o razona el LLM */}
+            {(busy || voiceUploading) && (
+              <m.div
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                className="p-3 rounded-[20px] rounded-bl-[6px] bg-[#E6EDFD]/85 text-[#0B2545] max-w-[82%] inline-flex items-center gap-2 text-xs font-medium"
+              >
+                <Loader2 size={14} className="animate-spin text-[#1A3BB0] shrink-0" />
+                <span>
+                  {voiceUploading
+                    ? 'Escuchando y transcribiendo tu audio con IA…'
+                    : 'Rocki está consultando tiendas y precios…'}
+                </span>
+              </m.div>
+            )}
+            <div ref={chatEndRef} />
           </div>
 
-          {/* B3 · Propuestas activas (1 a 3 opciones explicadas) */}
+          {/* Chips de respuestas rápidas sugeridas por el Agente IA */}
+          {!isRecordingVoice && suggestedReplies.length > 0 && (
+            <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+              {suggestedReplies.map((chip) => (
+                <button
+                  key={chip}
+                  type="button"
+                  disabled={busy || voiceUploading}
+                  onClick={() => void sendMessage(chip)}
+                  className="px-3 py-1.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/80 text-[#1A3BB0] text-[11px] font-semibold whitespace-nowrap cursor-pointer active:scale-95 transition disabled:opacity-50"
+                >
+                  {chip}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* B3 · Propuestas activas verificadas con 360 Pay (1 a 3 opciones explicadas) */}
           {openProposals.length > 0 && (
             <section className="space-y-2.5">
-              <p className="text-[11px] font-black uppercase text-[#1a3bb0]">Opciones propuestas ({openProposals.length})</p>
+              <p className="font-display text-xs font-bold text-[#1A3BB0] px-1">
+                Propuestas verificadas ({openProposals.length})
+              </p>
               <input
                 value={deliveryAddr}
                 onChange={(e) => setDeliveryAddr(e.target.value)}
                 placeholder="Tu dirección de entrega (opcional para delivery)"
-                className="w-full px-3 py-2 rounded-xl bg-white border border-[#d3dcf2] text-xs"
+                className="w-full h-10 px-3.5 rounded-[16px] kuota-card text-xs text-[#0B2545] outline-none"
               />
               {openProposals.slice(0, 3).map((p, idx) => (
-                <div key={p.id} className="p-4 rounded-3xl bg-white border-2 border-[#dbe3f6] space-y-2">
+                <m.div
+                  key={p.id}
+                  initial={reduced ? false : { opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  transition={{ duration: 0.2, delay: idx * 0.05 }}
+                  className="p-4 rounded-[24px] kuota-card space-y-2.5"
+                >
                   <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <span className="px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[10px] font-black">Opción {idx + 1} · {p.store_name}</span>
-                      <p className="text-xs font-black text-[#0b2545] mt-1">
-                        {p.items.map((it) => `${it.qty}x ${it.name}`).join(', ')}
+                    <div className="min-w-0">
+                      <span className="inline-block px-2.5 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10.5px] font-bold">
+                        Opción {idx + 1} · {p.store_name}
+                      </span>
+                      <p className="font-display text-xs font-bold text-[#0B2545] mt-1">
+                        {p.items.map((it) => `${it.qty}x ${it.name}`).join(' + ')}
                       </p>
                     </div>
-                    <p className="text-base font-black text-[#00248b] shrink-0">{soles(p.total_cents)}</p>
+                    <p className="font-display text-base font-bold text-[#1A3BB0] shrink-0 tabular-nums">
+                      {soles(p.total_cents)}
+                    </p>
                   </div>
-                  <p className="text-[11px] text-[#4a5f7e]">
+                  <p className="text-[11px] text-[#4A5F7E] tabular-nums">
                     Subtotal {soles(p.subtotal_cents)} + Envío {p.shipping_cents ? soles(p.shipping_cents) : 'Gratis'} · {p.eta_text}
                   </p>
-                  <p className="text-[11px] text-emerald-800 bg-emerald-50 rounded-xl p-2">
-                    <strong>Por qué elegí esta opción:</strong> {p.reasoning}
+                  <p className="text-[11px] text-[#0B2545] bg-[#E6EDFD]/75 rounded-[14px] p-2.5 leading-snug">
+                    <strong className="text-[#1A3BB0]">Por qué te conviene:</strong> {p.reasoning}
                   </p>
                   <button
                     type="button"
-                    disabled={busy}
+                    disabled={busy || voiceUploading}
                     onClick={() => void chooseProposal(p)}
-                    className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-50"
+                    className="w-full h-11 rounded-full lg-btn-primary text-white font-display text-xs font-bold cursor-pointer disabled:opacity-50"
                   >
                     Elegir y generar código 360 Pay
                   </button>
-                </div>
+                </m.div>
               ))}
             </section>
           )}
 
-          {/* Barra de entrada texto + voz */}
-          <div className="p-3 rounded-2xl bg-white border border-[#e1e8f8] space-y-2">
+          {/* Barra inferior Liquid Glass: texto + nota de voz en vivo con onda + subir archivo de audio */}
+          <div className="p-3 rounded-[24px] kuota-card space-y-2">
             <input
               value={district}
               onChange={(e) => setDistrict(e.target.value)}
-              placeholder="Tu distrito (opcional, ej. Miraflores, Surco)"
-              className="w-full px-3 py-1.5 rounded-xl bg-[#f7f9ff] border border-[#e1e8f8] text-[11px]"
+              placeholder="Distrito de entrega (opcional, ej. Miraflores, Surco)"
+              className="w-full h-9 px-3 rounded-[14px] bg-[#E6EDFD]/55 border border-[#AFC5F6]/60 text-[11px] text-[#0B2545] outline-none"
             />
-            <div className="flex gap-2">
-              <button
-                type="button"
-                onClick={startVoiceInput}
-                aria-label="Dictar por voz"
-                className={`px-3 py-2.5 rounded-xl border cursor-pointer ${listening ? 'bg-red-500 text-white border-red-500' : 'bg-[#eff3ff] text-[#00248b] border-[#d3dcf2]'}`}
-              >
-                <Mic size={16} />
-              </button>
-              <input
-                value={inputText}
-                onChange={(e) => setInputText(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
-                placeholder="Ej. Necesito una casaca denim…"
-                className="flex-1 px-3 py-2.5 rounded-xl bg-[#f7f9ff] border border-[#d3dcf2] text-xs"
-              />
-              <button
-                type="button"
-                disabled={busy || inputText.trim().length < 2}
-                onClick={() => void sendMessage()}
-                className="px-4 py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Send size={14} />
-              </button>
-            </div>
+
+            <AnimatePresence mode="wait">
+              {isRecordingVoice ? (
+                <m.div
+                  key="recording-bar"
+                  initial={{ opacity: 0, scale: 0.97 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.97 }}
+                  className="p-2.5 rounded-[18px] bg-[#E6EDFD] border border-[#1A3BB0]/40 flex items-center justify-between gap-2.5"
+                >
+                  <button
+                    type="button"
+                    onClick={() => finishVoiceRecording(true)}
+                    aria-label="Cancelar grabación de voz"
+                    className="w-9 h-9 rounded-full bg-[#FFFEFF] text-rose-600 flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <Trash2 size={15} />
+                  </button>
+
+                  <div className="flex items-center gap-2 flex-1 min-w-0 justify-center">
+                    <span className="w-2 h-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
+                    <span className="font-mono text-xs font-bold text-[#0B2545] tabular-nums shrink-0">
+                      0:{String(recordingSec).padStart(2, '0')}
+                    </span>
+                    <div className="flex items-center gap-[3px] h-6">
+                      {waveBars.map((h, i) => (
+                        <span
+                          key={i}
+                          style={{ height: `${Math.max(4, Math.round((h / 100) * 22))}px` }}
+                          className="w-1 rounded-full bg-[#1A3BB0] transition-all duration-100"
+                        />
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => finishVoiceRecording(false)}
+                    aria-label="Enviar nota de voz"
+                    className="h-9 px-3.5 rounded-full lg-btn-primary text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer shrink-0"
+                  >
+                    <Square size={11} />
+                    <span>Enviar</span>
+                  </button>
+                </m.div>
+              ) : (
+                <m.div
+                  key="text-bar"
+                  initial={{ opacity: 0 }}
+                  animate={{ opacity: 1 }}
+                  exit={{ opacity: 0 }}
+                  className="flex items-center gap-1.5"
+                >
+                  <button
+                    type="button"
+                    disabled={busy || voiceUploading}
+                    onClick={() => void startVoiceRecording()}
+                    aria-label="Grabar nota de voz"
+                    title="Grabar nota de voz"
+                    className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0 disabled:opacity-50"
+                  >
+                    <Mic size={17} />
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={busy || voiceUploading}
+                    onClick={() => audioFileInputRef.current?.click()}
+                    aria-label="Subir archivo de audio"
+                    title="Subir archivo de audio"
+                    className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0 disabled:opacity-50"
+                  >
+                    <FileAudio size={16} />
+                  </button>
+
+                  <input
+                    value={inputText}
+                    onChange={(e) => setInputText(e.target.value)}
+                    onKeyDown={(e) => e.key === 'Enter' && void sendMessage()}
+                    placeholder="Escribe o envía un audio a tu agente…"
+                    className="flex-1 min-w-0 h-10 px-3.5 rounded-full bg-[#E6EDFD]/60 border border-[#AFC5F6]/75 text-xs text-[#0B2545] outline-none focus:border-[#1A3BB0]"
+                  />
+
+                  <button
+                    type="button"
+                    disabled={busy || voiceUploading || inputText.trim().length < 2}
+                    onClick={() => void sendMessage()}
+                    aria-label="Enviar mensaje al agente"
+                    className="w-10 h-10 rounded-full lg-btn-primary text-white flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0 disabled:opacity-45"
+                  >
+                    <Send size={15} />
+                  </button>
+                </m.div>
+              )}
+            </AnimatePresence>
           </div>
         </div>
       )}

@@ -16,7 +16,7 @@ export interface TourStepDef {
   /** Etiqueta del botón del dock inferior al que apunta este paso (si aplica). */
   dockHint?: string;
   accent: 'sapphire' | 'emerald' | 'indigo' | 'violet';
-  iconKey: 'home' | 'validator' | 'sales' | 'pos' | 'agent' | 'shield' | 'network' | 'pay360';
+  iconKey: 'home' | 'validator' | 'sales' | 'pos' | 'agent' | 'shield' | 'network' | 'pay360' | 'lens';
 }
 
 const INTRO_KEY = 'kuota.onboarding.intro_seen.v1';
@@ -141,6 +141,22 @@ export const COMMERCE_TOUR_STEPS: TourStepDef[] = [
     iconKey: 'pos'
   },
   {
+    id: 'commerce_lens_catalog',
+    badge: 'Kuota Lens IA · Google Lens + OCR',
+    title: 'Escanea productos con cámara y arma tu catálogo',
+    description:
+      'En Mis productos › Tienda Agentic Commerce apunta la cámara a cualquier artículo: nuestro lente óptico lee etiquetas, códigos EAN y sugiere nombre y precio en S/ listos para confirmar.',
+    highlights: [
+      'Reconocimiento óptico de marcas, gramos/ml y códigos de barras 775/EAN',
+      'Retícula inteligente multi-producto con confirmación en 1 toque',
+      'Sincroniza foto e índice semántico en tu tienda, POS y WhatsApp'
+    ],
+    previewTab: 'inicio',
+    dockHint: 'Inicio',
+    accent: 'sapphire',
+    iconKey: 'lens'
+  },
+  {
     id: 'commerce_agent',
     badge: 'Atención IA 24/7',
     title: 'Tu Agente WhatsApp vende mientras atiendes',
@@ -177,14 +193,14 @@ export const BUYER_TOUR_STEPS: TourStepDef[] = [
   },
   {
     id: 'buyer_agent',
-    badge: 'Compras conversacionales',
-    title: 'Pide lo que necesitas a tu Agente IA',
+    badge: 'Agente IA + Notas de voz',
+    title: 'Habla, sube audios o chatea con tu Agente IA',
     description:
-      'Escríbele o díctale qué buscas. Tu agente consulta comercios verificados, compara precios y tiempos de entrega, y te muestra hasta 3 opciones claras.',
+      'Graba una nota de voz en vivo, sube un audio o escribe lo que necesitas. Tu agente IA conversa contigo, compara comercios verificados y arma propuestas dentro de tus límites.',
     highlights: [
-      'Búsqueda semántica inteligente en toda la red Kuota',
-      'También puedes conectar Claude o ChatGPT con tu token MCP',
-      'Recuerda tus gustos (editables o borrables según Ley 29733)'
+      'Grabadora con onda de voz en vivo y subida de archivos de audio',
+      'Agente conversacional con memoria y búsqueda semántica híbrida',
+      'También puedes conectar Claude o ChatGPT con tu token MCP'
     ],
     previewTab: 'buyer_home',
     dockHint: 'Inicio',

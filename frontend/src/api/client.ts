@@ -166,7 +166,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 43;
+export const CURRENT_APP_VERSION_CODE = 44;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -191,7 +191,14 @@ export interface AppUpdateNotice {
   download_url: string;
 }
 
-export async function apiRequest<T = any>(endpoint: string, options: RequestInit = {}, _retried = false): Promise<T> {
+export interface ApiRequestOptions extends RequestInit {
+  /** Timeout personalizado en ms para operaciones multimodales (Visión Lens / Voz IA). */
+  timeoutMs?: number;
+}
+
+export async function apiRequest<T = any>(endpoint: string, options: ApiRequestOptions = {}, _retried = false): Promise<T> {
+  const effectiveTimeoutMs =
+    typeof options.timeoutMs === 'number' && options.timeoutMs >= 3000 ? options.timeoutMs : TIMEOUT_MS;
   const url = `${API_BASE}${endpoint}`;
   const merchantId = getMerchantId();
   const providerId = getProviderId();
@@ -208,14 +215,14 @@ export async function apiRequest<T = any>(endpoint: string, options: RequestInit
     ...((options.headers as Record<string, string>) || {})
   };
   const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), TIMEOUT_MS);
+  const timer = window.setTimeout(() => controller.abort(), effectiveTimeoutMs);
   let fallbackTimer: number | undefined;
 
   try {
     const timeout = new Promise<never>((_, reject) => {
       fallbackTimer = window.setTimeout(
         () => reject(Object.assign(new Error('timeout'), { name: 'AbortError' })),
-        TIMEOUT_MS + 500
+        effectiveTimeoutMs + 500
       );
     });
     const res = await Promise.race([fetch(url, { ...options, headers, signal: options.signal ?? controller.signal }), timeout]);

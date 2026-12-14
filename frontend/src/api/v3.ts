@@ -1,8 +1,8 @@
 // Cliente API tipado para Kuota App v3 (Fase 3: Tienda Agentic + Saldo/Agente Comprador · Fase 4: Cashback 2.5%, BNPL 0%, Red Proveedores y Crédito).
-import { apiRequest } from './client';
+import { apiRequest, type ApiRequestOptions } from './client';
 import { getBuyerId, getBuyerToken } from './v2';
 
-function buyerRequest<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+function buyerRequest<T = any>(endpoint: string, options: ApiRequestOptions = {}): Promise<T> {
   const bid = getBuyerId();
   const btok = getBuyerToken();
   return apiRequest<T>(endpoint, {
@@ -271,9 +271,25 @@ export interface BuyerNetworkStoreDetail {
   }>;
 }
 
+export type LensBox2D = [number, number, number, number];
+
+export interface AiDetectedLensObject {
+  id: string;
+  name: string;
+  brand: string | null;
+  category: string;
+  description: string;
+  suggested_price_cents: number;
+  unit: string;
+  presentation: string | null;
+  color: string | null;
+  confidence: number;
+  box_2d: LensBox2D | null;
+}
+
 export interface AiScannedProductDraft {
   recognized: boolean;
-  provider: 'GEMINI_VISION' | 'OPENAI_VISION' | 'LOCAL_SMART';
+  provider: 'KUOTA_LENS_GROUNDED' | 'GEMINI_VISION' | 'OPENAI_VISION' | 'BARCODE_REGISTRY' | 'LOCAL_SMART';
   confidence: number;
   name: string;
   brand: string | null;
@@ -283,6 +299,11 @@ export interface AiScannedProductDraft {
   unit: string;
   sku: string;
   barcode: string | null;
+  ocr_text?: string | null;
+  box_2d?: LensBox2D | null;
+  detected_objects?: AiDetectedLensObject[];
+  grounding_verified?: boolean;
+  grounding_sources?: Array<{ title: string; url: string }>;
   tags: string[];
   attributes: {
     color: string | null;
@@ -583,10 +604,11 @@ export const v3Api = {
   publishMyStore: () => apiRequest<{ status: string; store: MerchantStore; storefront_url: string }>('/store/me/publish', { method: 'POST', body: '{}' }),
   pauseMyStore: () => apiRequest<{ status: string; paused: boolean }>('/store/me/pause', { method: 'POST', body: '{}' }),
   getStoreProducts: () => apiRequest<{ items: StoreProductItem[] }>('/store/me/products'),
-  scanProductWithAi: (data: { image_base64: string; hint?: string }) =>
+  scanProductWithAi: (data: { image_base64: string; hint?: string; detected_barcode?: string | null }) =>
     apiRequest<{ scan: AiScannedProductDraft; catalog_count: number }>('/store/me/products/ai-scan', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify(data),
+      timeoutMs: 28000
     }),
   confirmAiScannedProduct: (data: {
     name: string;
@@ -681,10 +703,42 @@ export const v3Api = {
   }) => buyerRequest<BuyerBudgetSummary>('/buyer/budget', { method: 'PUT', body: JSON.stringify(data) }),
   getBuyerAgentMessages: () => buyerRequest<{ messages: BuyerAgentChatMessage[]; proposals: BuyerAgentProposal[] }>('/buyer/agent/messages'),
   sendBuyerAgentMessage: (body: string, channel: 'APP' | 'VOICE' | 'WHATSAPP' = 'APP', district?: string, store_slug?: string) =>
-    buyerRequest<{ group_id: string; reply: string; proposals: BuyerAgentProposal[]; budget_remaining_cents: number; per_order_max_cents: number }>(
+    buyerRequest<{
+      group_id: string;
+      reply: string;
+      proposals: BuyerAgentProposal[];
+      suggested_replies?: string[];
+      intent?: string;
+      ai_provider?: string;
+      budget_remaining_cents: number;
+      per_order_max_cents: number;
+    }>(
       '/buyer/agent/messages',
-      { method: 'POST', body: JSON.stringify({ body, channel, district, store_slug }) }
+      { method: 'POST', body: JSON.stringify({ body, channel, district, store_slug }), timeoutMs: 26000 }
     ),
+  sendBuyerAgentVoice: (data: {
+    audio_base64: string;
+    mime_type?: string;
+    duration_ms?: number;
+    district?: string;
+    store_slug?: string;
+  }) =>
+    buyerRequest<{
+      group_id: string;
+      transcript: string;
+      transcription_provider: string;
+      reply: string;
+      proposals: BuyerAgentProposal[];
+      suggested_replies?: string[];
+      intent?: string;
+      ai_provider?: string;
+      budget_remaining_cents: number;
+      per_order_max_cents: number;
+    }>('/buyer/agent/voice', {
+      method: 'POST',
+      body: JSON.stringify(data),
+      timeoutMs: 30000
+    }),
   chooseBuyerProposal: (proposalId: string, data?: { delivery_address?: string; delivery_district?: string }) =>
     buyerRequest<{ order: StoreOrder; payment: any; mode: string; sandbox: boolean }>(`/buyer/proposals/${encodeURIComponent(proposalId)}/choose`, {
       method: 'POST',

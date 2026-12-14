@@ -932,7 +932,8 @@ storeRouter.post('/me/products/ai-scan', aiScannerLimiter, async (req, res) => {
   const scanned = await scanProductWithAi({
     merchant,
     imageBase64: req.body?.image_base64,
-    hint: req.body?.hint
+    hint: req.body?.hint,
+    detectedBarcode: req.body?.detected_barcode
   });
   if (!scanned.ok) {
     return fail(res, scanned.status, scanned.code, scanned.message);

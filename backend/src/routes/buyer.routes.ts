@@ -32,6 +32,7 @@ import {
   type LearnedPrefItem
 } from '../services/buyerGuardrails.service.js';
 import { hybridSemanticCatalogSearch } from '../services/semanticSearch.service.js';
+import { runBuyerShoppingAgent, transcribeBuyerVoiceAudio } from '../services/buyerAiAgent.service.js';
 import { credentialFor, isMerchantAccountClosed, merchantTokenRequired, verifyIdentityToken } from '../security/auth.js';
 import { studioCookieValue } from '../security/studioCookies.js';
 
@@ -1285,210 +1286,76 @@ buyerRouter.get('/agent/messages', async (req, res) => {
   });
 });
 
-// B2 + B3 · Enviar pedido al agente (texto o voz) -> búsqueda semántica híbrida en tiendas Kuota LIVE + 1 a 3 opciones explicadas
+// B2 + B3 · Enviar pedido o mensaje conversacional al Agente IA de compras (texto o voz) -> razonamiento LLM multi-turno + propuestas verificadas 360 Pay
 buyerRouter.post('/agent/messages', walletLimiter, async (req, res) => {
   const buyer = await requireBuyer(req, res);
   if (!buyer) return;
 
   const gate = await requireBuyerLimitsConfigured(buyer.id);
   if (!gate.ok) return fail(res, gate.status, gate.code, gate.message);
-  const budget = gate.state;
 
-  const text = typeof req.body?.body === 'string' ? req.body.body.trim().slice(0, 400) : typeof req.body?.prompt === 'string' ? req.body.prompt.trim().slice(0, 400) : '';
-  const channel: 'APP' | 'VOICE' | 'WHATSAPP' = ['APP', 'VOICE', 'WHATSAPP'].includes(req.body?.channel) ? req.body.channel : 'APP';
+  const text =
+    typeof req.body?.body === 'string'
+      ? req.body.body.trim().slice(0, 400)
+      : typeof req.body?.prompt === 'string'
+        ? req.body.prompt.trim().slice(0, 400)
+        : '';
+  const channel: 'APP' | 'VOICE' | 'WHATSAPP' = ['APP', 'VOICE', 'WHATSAPP'].includes(req.body?.channel)
+    ? req.body.channel
+    : 'APP';
   const district = typeof req.body?.district === 'string' ? req.body.district.trim().slice(0, 80) : '';
-  const preferredStoreSlug = typeof req.body?.store_slug === 'string' ? req.body.store_slug.trim().toLowerCase() : '';
+  const preferredStoreSlug =
+    typeof req.body?.store_slug === 'string' ? req.body.store_slug.trim().toLowerCase() : '';
   if (text.length < 2) return fail(res, 422, 'MESSAGE_REQUIRED', 'Cuéntame qué necesitas comprar.');
 
-  const ts = nowIso();
-  const groupId = randomId('pg', 8);
-
-  await db
-    .prepare('INSERT INTO buyer_agent_messages (id, buyer_id, sender, channel, body, proposal_group_id, created_at) VALUES (?, ?, \'BUYER\', ?, ?, ?, ?)')
-    .run(randomId('bm', 8), buyer.id, channel, text, groupId, ts);
-
-  // Cargar preferencias declaradas + aprendidas (favoritos y vetados)
-  let prefs: Record<string, any> = {};
-  try { prefs = JSON.parse(buyer.preferences_json || '{}'); } catch { prefs = {}; }
-  const vetoedMerchants = new Set(budget.learned_preferences.filter((lp) => lp.kind === 'VETOED_STORE' && lp.merchant_id).map((lp) => String(lp.merchant_id)));
-  const favoriteMerchants = new Set(budget.learned_preferences.filter((lp) => lp.kind === 'FAVORITE_STORE' && lp.merchant_id).map((lp) => String(lp.merchant_id)));
-
-  // Buscar en todas las tiendas LIVE abiertas al Agente Kuota (ALL o KUOTA_ONLY)
-  const stores = (await db
-    .prepare(
-      `SELECT ms.merchant_id, ms.slug, ms.title, mp.zone, mp.district, mp.ruc_verified
-       FROM merchant_stores ms
-       JOIN merchant_profiles mp ON mp.id = ms.merchant_id
-       WHERE (ms.status = 'LIVE' OR (ms.active = TRUE AND ms.status <> 'PAUSED'))
-         AND COALESCE(ms.agents_mode, CASE WHEN ms.accept_ai_agents THEN 'ALL' ELSE 'NONE' END) IN ('ALL', 'KUOTA_ONLY')`
-    )
-    .all()) as Array<Record<string, any>>;
-
-  // Detectar cantidad solicitada (ej. "2 polos", "3 casacas")
-  const qtyMatch = text.match(/\b([1-9])\s+(?:sacos?|unidades?|pares?|[a-zñáéíóú]{3,})/i);
-  const requestedQty = qtyMatch ? Math.min(10, Math.max(1, Number(qtyMatch[1]))) : 1;
-
-  const eligibleStores = stores.filter((st) => {
-    if (vetoedMerchants.has(String(st.merchant_id))) return false;
-    if (preferredStoreSlug && String(st.slug).toLowerCase() !== preferredStoreSlug) return false;
-    return true;
+  const result = await runBuyerShoppingAgent({
+    buyer,
+    budget: gate.state,
+    text,
+    channel,
+    district,
+    preferredStoreSlug
   });
-  const storeById = new Map(eligibleStores.map((st) => [String(st.merchant_id), st]));
 
-  type Candidate = {
-    merchant_id: string;
-    store_slug: string;
-    store_name: string;
-    product_id: string;
-    product_name: string;
-    price_cents: number;
-    qty: number;
-    subtotal_cents: number;
-    shipping_cents: number;
-    total_cents: number;
-    delivery_type: DeliveryType;
-    eta_text: string;
-    score: number;
-    reasons: string[];
-  };
+  res.status(201).json(result);
+});
 
-  const candidates: Candidate[] = [];
-  const overBudgetCandidates: Candidate[] = [];
-  const maxAllowed = budget.effective_max_next_order_cents;
+// Kuota v5.17 · Nota de voz en vivo o subida de archivo de audio para el Agente IA de compras (transcripción multimodal + ejecución conversacional)
+buyerRouter.post('/agent/voice', walletLimiter, async (req, res) => {
+  const buyer = await requireBuyer(req, res);
+  if (!buyer) return;
 
-  // Búsqueda semántica vectorial híbrida (mismo motor que MCP search_catalog)
-  const sem = eligibleStores.length
-    ? await hybridSemanticCatalogSearch({
-        merchantIds: eligibleStores.map((st) => String(st.merchant_id)),
-        query: text,
-        inStockOnly: true,
-        forAgent: true,
-        limit: 40
-      })
-    : { mode: 'hybrid_vector', query_concepts: [], items: [] };
+  const gate = await requireBuyerLimitsConfigured(buyer.id);
+  if (!gate.ok) return fail(res, gate.status, gate.code, gate.message);
 
-  const deliveryCache = new Map<string, { shippingCents: number; deliveryType: DeliveryType; etaText: string }>();
-  const getDeliveryFor = async (merchantId: string) => {
-    const hit = deliveryCache.get(merchantId);
-    if (hit) return hit;
-    const methods = (await ensureDefaultDeliveryMethods(merchantId)).filter((m) => m.active);
-    const preferredDelivery = methods.find((m) => m.type === 'LOCAL') || methods.find((m) => m.type === 'PICKUP') || methods[0];
-    const info = {
-      shippingCents: Number(preferredDelivery?.fee_cents || 0),
-      deliveryType: (preferredDelivery?.type || 'PICKUP') as DeliveryType,
-      etaText: preferredDelivery?.eta_text || 'Hoy (2 a 4 h)'
-    };
-    deliveryCache.set(merchantId, info);
-    return info;
-  };
-
-  for (const p of sem.items) {
-    if (p.available_stock !== null && p.available_stock < requestedQty) continue;
-    const st = storeById.get(String(p.merchant_id));
-    if (!st) continue;
-    const { shippingCents, deliveryType, etaText } = await getDeliveryFor(String(p.merchant_id));
-    const subtotalCents = p.price_cents * requestedQty;
-    const totalCents = subtotalCents + shippingCents;
-    let score = Number(p.semantic_score || 0) * 100;
-    const reasons: string[] = [];
-    if (sem.query_concepts.length > 0) {
-      reasons.push(`Coincidencia semántica (${sem.query_concepts.slice(0, 3).join(', ')})`);
-    }
-    if (favoriteMerchants.has(String(st.merchant_id))) {
-      score += 18;
-      reasons.push('Comercio bien valorado en tus compras anteriores');
-    }
-    if (district && `${st.zone || ''} ${st.district || ''}`.toLowerCase().includes(district.toLowerCase())) {
-      score += 12;
-      reasons.push(`Entrega rápida en ${district}`);
-    }
-    const hay = `${p.name} ${p.description} ${p.category} ${st.title}`.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-    if (prefs.brands_or_tastes && hay.includes(String(prefs.brands_or_tastes).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().slice(0, 12))) {
-      score += 8;
-      reasons.push('Alineado con tus gustos declarados');
-    }
-    if (st.ruc_verified) {
-      score += 6;
-      reasons.push('360 Pay · boleta automática');
-    }
-    reasons.push(`Stock verificado · ${etaText}`);
-
-    const cand: Candidate = {
-      merchant_id: String(st.merchant_id),
-      store_slug: String(st.slug),
-      store_name: String(st.title),
-      product_id: p.product_id,
-      product_name: p.name,
-      price_cents: p.price_cents,
-      qty: requestedQty,
-      subtotal_cents: subtotalCents,
-      shipping_cents: shippingCents,
-      total_cents: totalCents,
-      delivery_type: deliveryType,
-      eta_text: etaText,
-      score: score - totalCents / 50000,
-      reasons
-    };
-
-    if (totalCents <= maxAllowed) candidates.push(cand);
-    else overBudgetCandidates.push(cand);
+  const transcribed = await transcribeBuyerVoiceAudio({
+    audioBase64: req.body?.audio_base64,
+    declaredMime: req.body?.mime_type,
+    testTranscriptHint: req.body?.transcript_hint
+  });
+  if (!transcribed.ok) {
+    return fail(res, transcribed.status, transcribed.code, transcribed.message);
   }
 
-  candidates.sort((a, b) => b.score - a.score);
-  const top3 = candidates.slice(0, 3);
-  const expiresAt = addMinutes(new Date(), 30).toISOString();
-  const savedProposals: Array<Record<string, any>> = [];
+  const district = typeof req.body?.district === 'string' ? req.body.district.trim().slice(0, 80) : '';
+  const preferredStoreSlug =
+    typeof req.body?.store_slug === 'string' ? req.body.store_slug.trim().toLowerCase() : '';
 
-  for (const c of top3) {
-    const pid = randomId('prop', 8);
-    const items = [{ product_id: c.product_id, name: c.product_name, price_cents: c.price_cents, qty: c.qty }];
-    const reasoning = c.reasons.join(' · ');
-    await db
-      .prepare(
-        `INSERT INTO buyer_agent_proposals (
-           id, group_id, buyer_id, merchant_id, store_slug, store_name, items_json,
-           subtotal_cents, shipping_cents, total_cents, delivery_type, eta_text,
-           reasoning, status, expires_at, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PROPOSED', ?, ?)`
-      )
-      .run(pid, groupId, buyer.id, c.merchant_id, c.store_slug, c.store_name, JSON.stringify(items), c.subtotal_cents, c.shipping_cents, c.total_cents, c.delivery_type, c.eta_text, reasoning, expiresAt, ts);
-    savedProposals.push({
-      id: pid,
-      group_id: groupId,
-      store_slug: c.store_slug,
-      store_name: c.store_name,
-      items,
-      subtotal_cents: c.subtotal_cents,
-      shipping_cents: c.shipping_cents,
-      total_cents: c.total_cents,
-      delivery_type: c.delivery_type,
-      eta_text: c.eta_text,
-      reasoning,
-      status: 'PROPOSED',
-      expires_at: expiresAt
-    });
-  }
-
-  let agentReply: string;
-  if (savedProposals.length > 0) {
-    agentReply = `Encontré ${savedProposals.length} ${savedProposals.length === 1 ? 'opción' : 'opciones'} dentro de tu presupuesto disponible (${formatSoles(maxAllowed)}). Revisa el detalle y elige la que prefieras para generar tu código de pago 360 Pay (Modo A):`;
-  } else if (overBudgetCandidates.length > 0) {
-    const cheapest = overBudgetCandidates.sort((a, b) => a.total_cents - b.total_cents)[0];
-    agentReply = `Encontré «${cheapest.product_name}» en ${cheapest.store_name} a ${formatSoles(cheapest.total_cents)} (con envío), pero supera tu tope disponible de ${formatSoles(maxAllowed)}. No puedo exceder tu presupuesto: puedes ajustarlo con tu PIN en «Mi presupuesto» o pedir una alternativa más económica.`;
-  } else {
-    agentReply = 'No encontré productos disponibles que coincidan exactamente en las tiendas Kuota abiertas ahora. Nunca compro «lo más parecido» sin tu aprobación: dime si quieres buscar otra categoría o marca.';
-  }
-
-  await db
-    .prepare('INSERT INTO buyer_agent_messages (id, buyer_id, sender, channel, body, proposal_group_id, created_at) VALUES (?, ?, \'AGENT\', ?, ?, ?, ?)')
-    .run(randomId('bm', 8), buyer.id, channel, agentReply, groupId, nowIso());
+  const agentResult = await runBuyerShoppingAgent({
+    buyer,
+    budget: gate.state,
+    text: transcribed.transcript,
+    channel: 'VOICE',
+    district,
+    preferredStoreSlug
+  });
 
   res.status(201).json({
-    group_id: groupId,
-    reply: agentReply,
-    proposals: savedProposals,
-    budget_remaining_cents: budget.remaining_month_cents,
-    per_order_max_cents: budget.per_order_max_cents
+    ...agentResult,
+    transcript: transcribed.transcript,
+    transcription_provider: transcribed.provider,
+    audio_mime_type: transcribed.mime_type,
+    audio_bytes: transcribed.bytes
   });
 });
 

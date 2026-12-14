@@ -1,5 +1,6 @@
 // M1 · Mis productos · M2 · Ficha de producto · M3 · Planes y activación (Kuota App v2).
 import React, { useEffect, useRef, useState } from 'react';
+import { m, useReducedMotion } from 'framer-motion';
 import { v2Api, type V2ProductItem } from '../../api/v2';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
@@ -9,6 +10,7 @@ import { AiProductScannerModal } from '../../components/AiProductScannerModal';
 import {
   ArrowLeft,
   Bell,
+  BookOpen,
   Bot,
   Camera,
   CheckCircle2,
@@ -71,7 +73,9 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<'CARD' | 'YAPE_PLIN'>('CARD');
   const [busy, setBusy] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannerGuideInit, setScannerGuideInit] = useState(false);
   const [scannedCount, setScannedCount] = useState<number | null>(null);
+  const reduced = useReducedMotion();
   const detailModalRef = useRef<HTMLDivElement>(null);
   const plansModalRef = useRef<HTMLDivElement>(null);
   useDialog(detailModalRef, () => setSelected(null), { enabled: !!selected && !activating });
@@ -156,12 +160,16 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
   const available = restProducts.filter((p) => p.status === 'AVAILABLE' || p.status === 'REQUIRES_RUC');
   const upcoming = restProducts.filter((p) => p.status === 'UPCOMING');
 
-  const renderCard = (p: V2ProductItem) => (
-    <button
+  const renderCard = (p: V2ProductItem, idx = 0) => (
+    <m.button
       key={p.code}
       type="button"
+      initial={reduced ? false : { opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2, delay: Math.min(0.24, idx * 0.045), ease: [0.22, 1, 0.36, 1] }}
+      whileTap={reduced ? undefined : { scale: 0.985 }}
       onClick={() => setSelected(p)}
-      className="w-full p-4 rounded-[24px] kuota-card flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
+      className="w-full p-4 rounded-[24px] kuota-card flex items-center justify-between gap-3 text-left cursor-pointer transition"
     >
       <div className="flex items-center gap-3 min-w-0">
         <div className={`w-11 h-11 rounded-full flex items-center justify-center shrink-0 ${
@@ -181,16 +189,29 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
         </div>
       </div>
       <ChevronRight size={17} className="text-[#4A5F7E] shrink-0" />
-    </button>
+    </m.button>
   );
 
   return (
     <div className="flex-1 flex flex-col bg-[#E6EDFD] pb-8">
-      <div className="sticky top-0 z-20 bg-[#E6EDFD]/95 backdrop-blur-md px-4 py-3.5 flex items-center gap-3">
-        <button type="button" aria-label="Volver" onClick={onBack} className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] cursor-pointer active:scale-95 transition">
-          <ArrowLeft size={18} />
+      <div className="sticky top-0 z-20 bg-[#E6EDFD]/95 backdrop-blur-md px-4 py-3.5 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <button type="button" aria-label="Volver" onClick={onBack} className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 flex items-center justify-center text-[#0B2545] cursor-pointer active:scale-95 transition shrink-0">
+            <ArrowLeft size={18} />
+          </button>
+          <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em] truncate">Mis productos</h1>
+        </div>
+        <button
+          type="button"
+          onClick={() => {
+            setScannerGuideInit(true);
+            setScannerOpen(true);
+          }}
+          className="h-9 px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/80 text-[#1A3BB0] font-display text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer active:scale-95 transition shrink-0"
+        >
+          <BookOpen size={13} />
+          <span>Guía Lens</span>
         </button>
-        <h1 className="font-display text-xl font-bold text-[#0B2545] tracking-[-0.02em]">Mis productos</h1>
       </div>
 
       {loading || (loadError && products.length === 0) ? (
@@ -218,7 +239,12 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 )}
               </div>
 
-              <div className="rounded-[26px] lg-hero-sapphire p-4.5 text-[#FFFEFF] space-y-3.5">
+              <m.div
+                initial={reduced ? false : { opacity: 0, y: 12, scale: 0.985 }}
+                animate={{ opacity: 1, y: 0, scale: 1 }}
+                transition={{ type: 'spring', stiffness: 320, damping: 28 }}
+                className="rounded-[26px] lg-hero-sapphire p-4.5 text-[#FFFEFF] space-y-3.5"
+              >
                 <div className="relative z-10 flex items-start justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-11 h-11 rounded-full bg-white/16 border border-white/25 flex items-center justify-center shrink-0 text-white">
@@ -241,7 +267,10 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 <div className="relative z-10 grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => setScannerOpen(true)}
+                    onClick={() => {
+                      setScannerGuideInit(false);
+                      setScannerOpen(true);
+                    }}
                     className="h-11 px-3 rounded-full bg-[#FFFEFF] text-[#1A3BB0] font-display text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition shadow-xs"
                   >
                     <Camera size={15} />
@@ -256,7 +285,7 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                     <ChevronRight size={14} />
                   </button>
                 </div>
-              </div>
+              </m.div>
             </section>
           )}
 
@@ -564,8 +593,12 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
       )}
       <AiProductScannerModal
         open={scannerOpen}
-        onClose={() => setScannerOpen(false)}
+        onClose={() => {
+          setScannerOpen(false);
+          setScannerGuideInit(false);
+        }}
         onProductAdded={(total) => setScannedCount(total)}
+        initialShowGuide={scannerGuideInit}
       />
     </div>
   );

@@ -82,7 +82,7 @@ export async function createApp() {
     req.rawBody = Buffer.from(buf);
   };
   const strictJson = express.json({ limit: '128kb', verify: verifyRawBody });
-  const mediaJson = express.json({ limit: '1500kb', verify: verifyRawBody });
+  const mediaJson = express.json({ limit: '2500kb', verify: verifyRawBody });
   const kycJson = express.json({ limit: '3500kb', verify: verifyRawBody });
   app.use((req, res, next) => {
     if (req.path === '/api/v1/onboarding/dni/scan' || req.path.endsWith('/documents')) {
@@ -91,6 +91,7 @@ export async function createApp() {
     if (
       req.path.endsWith('/avatar') ||
       req.path.startsWith('/api/v1/store/me') ||
+      req.path.startsWith('/api/v1/buyer/agent') ||
       req.path.startsWith('/api/v1/merchants/me/reconciliation') ||
       req.path.startsWith('/api/v1/agent/webhook') ||
       req.path === '/mcp/store' ||

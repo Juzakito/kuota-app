@@ -35,6 +35,10 @@ const {
 const { computeCashbackCents } = await import('../src/services/cashback.service.js');
 const { classifyPaymentNotification } = await import('../src/security/paymentNotificationClassifier.js');
 const { processIncomingWhatsAppMessage } = await import('../src/services/agentInbound.service.js');
+const { extractFirstJsonObject, extractGeminiResponseText, sanitizeBox2D } = await import(
+  '../src/services/aiProductScanner.service.js'
+);
+const { detectAudioMimeType } = await import('../src/services/buyerAiAgent.service.js');
 
 let base = '';
 let origin = '';
@@ -4360,5 +4364,109 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(storeDet.status, 200);
     assert.equal(storeDet.body.store.slug, storeSlug);
     assert.ok((storeDet.body.products as any[]).some((p) => p.name === 'Polera Algodón Pima Azul IA'));
+  });
+
+  test('v5.17 · Kuota Lens AI (thought-safe Gemini JSON + box_2d + EAN) + Agente Conversacional Comprador + Subida de Audio de Voz Multimodal (>128KB)', async () => {
+    // 1. Parser anti-thought de Gemini 2.5 Flash y sanitización espacial box_2d
+    const simulatedGemini25Payload = {
+      candidates: [
+        {
+          content: {
+            parts: [
+              { thought: true, text: 'Let me examine the bottle label carefully: it says Inca Kola Sin Azucar 500 ml...' },
+              {
+                text: '```json\n{"recognized":true,"name":"Gaseosa Inca Kola Sin Azúcar 500 ml","brand":"Inca Kola","box_2d":[110,220,890,780]}\n```'
+              }
+            ]
+          }
+        }
+      ]
+    };
+    const extracted = extractFirstJsonObject(extractGeminiResponseText(simulatedGemini25Payload));
+    assert.equal(extracted?.name, 'Gaseosa Inca Kola Sin Azúcar 500 ml');
+    assert.deepEqual(sanitizeBox2D(extracted?.box_2d), [110, 220, 890, 780]);
+
+    // 2. Escáner Lens con código EAN detectado en vivo + coordenadas box_2d y detected_objects
+    const samplePngB64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const lensScan = await call(
+      'POST',
+      '/store/me/products/ai-scan',
+      {
+        image_base64: samplePngB64,
+        hint: 'Leche Evaporada Gloria Azul 390g',
+        detected_barcode: '7751271000017'
+      },
+      merchantA.headers
+    );
+    assert.equal(lensScan.status, 200);
+    assert.equal(lensScan.body.scan?.barcode, '7751271000017');
+    assert.ok(Array.isArray(lensScan.body.scan?.box_2d) && lensScan.body.scan.box_2d.length === 4);
+    assert.ok(Array.isArray(lensScan.body.scan?.detected_objects) && lensScan.body.scan.detected_objects.length >= 1);
+
+    // 3. Agente Conversacional del Comprador: saludos, consulta de tiendas, presupuesto y pedido real
+    const greetChat = await call(
+      'POST',
+      '/buyer/agent/messages',
+      { body: 'Hola, ¿qué tiendas hay disponibles?' },
+      buyerHeaders
+    );
+    assert.equal(greetChat.status, 201);
+    assert.equal(greetChat.body.intent, 'STORE_DISCOVERY');
+    assert.ok(Array.isArray(greetChat.body.suggested_replies) && greetChat.body.suggested_replies.length >= 2);
+    assert.ok(!String(greetChat.body.reply).includes('No encontré productos disponibles que coincidan exactamente'));
+
+    const budgetChat = await call(
+      'POST',
+      '/buyer/agent/messages',
+      { body: '¿Cuánto cupo me queda este mes?' },
+      buyerHeaders
+    );
+    assert.equal(budgetChat.status, 201);
+    assert.equal(budgetChat.body.intent, 'BUDGET_INFO');
+
+    // 4. Subida de Audio de Voz Multimodal (>128KB para verificar bypass de strictJson en /api/v1/buyer/agent/voice)
+    const badAudio = await call(
+      'POST',
+      '/buyer/agent/voice',
+      { audio_base64: Buffer.alloc(128, 0x21).toString('base64') },
+      buyerHeaders
+    );
+    assert.equal(badAudio.status, 422);
+    assert.equal(badAudio.body.error?.code, 'AUDIO_FORMAT_UNSUPPORTED');
+
+    // Construir contenedor RIFF/WAVE PCM válido de ~150 KB
+    const pcmBytes = Buffer.alloc(148_000, 0x00);
+    const wavHeader = Buffer.alloc(44);
+    wavHeader.write('RIFF', 0);
+    wavHeader.writeUInt32LE(36 + pcmBytes.length, 4);
+    wavHeader.write('WAVE', 8);
+    wavHeader.write('fmt ', 12);
+    wavHeader.writeUInt32LE(16, 16);
+    wavHeader.writeUInt16LE(1, 20); // PCM
+    wavHeader.writeUInt16LE(1, 22); // Mono
+    wavHeader.writeUInt32LE(16000, 24); // 16 kHz
+    wavHeader.writeUInt32LE(32000, 28);
+    wavHeader.writeUInt16LE(2, 32);
+    wavHeader.writeUInt16LE(16, 34);
+    wavHeader.write('data', 36);
+    wavHeader.writeUInt32LE(pcmBytes.length, 40);
+    const wavBuf = Buffer.concat([wavHeader, pcmBytes]);
+    assert.equal(detectAudioMimeType(wavBuf), 'audio/wav');
+
+    const voiceRes = await call(
+      'POST',
+      '/buyer/agent/voice',
+      {
+        audio_base64: `data:audio/wav;base64,${wavBuf.toString('base64')}`,
+        mime_type: 'audio/wav',
+        transcript_hint: 'Necesito una polera algodón pima azul'
+      },
+      buyerHeaders
+    );
+    assert.equal(voiceRes.status, 201);
+    assert.equal(voiceRes.body.audio_mime_type, 'audio/wav');
+    assert.ok(String(voiceRes.body.transcript).toLowerCase().includes('polera'));
+    assert.ok(Array.isArray(voiceRes.body.proposals) && voiceRes.body.proposals.length >= 1);
   });
 });
