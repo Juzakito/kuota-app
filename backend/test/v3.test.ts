@@ -703,6 +703,7 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok(okLogin.body.access_token);
     assert.ok(okLogin.body.identity_token);
     assert.ok(okLogin.body.refresh_token);
+    merchantA.headers['X-Merchant-Token'] = okLogin.body.identity_token;
 
     // Verificar que el token emitido por biometría accede a rutas protegidas del comercio
     const bioHome = await call('GET', '/merchants/me/v2/home', undefined, {
@@ -4275,5 +4276,89 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.ok([200, 201].includes(buyerLoginSamePin.status));
     assert.equal(buyerLoginSamePin.body.buyer_id, act1.body.buyer_id);
     assert.ok(buyerLoginSamePin.body.buyer_token);
+  });
+
+  test('v5.16 · Tienda Agentic #1 en Mis Productos, Escáner Cámara IA (ai-scan + ai-confirm + foto alojada), Cobrar sin PIN (sessions/from-device) y Catálogo In-App Comercios Comprador', async () => {
+    // 1. Tienda Agentic Commerce aparece #1 de primero en Mis productos
+    const prodsRes = await call('GET', '/merchants/me/v2/products', undefined, merchantA.headers);
+    assert.equal(prodsRes.status, 200);
+    assert.equal(prodsRes.body.products[0]?.code, 'AGENTIC_STORE');
+
+    // 2. Apertura silenciosa de sesión de cobros desde dispositivo autenticado (sin pedir PIN)
+    const noAuthFromDev = await call('POST', '/auth/sessions/from-device', {});
+    assert.equal(noAuthFromDev.status, 401);
+
+    const silentPos = await call('POST', '/auth/sessions/from-device', {}, merchantA.headers);
+    assert.equal(silentPos.status, 200);
+    assert.ok(silentPos.body.access_token);
+    assert.equal(silentPos.body.token_type, 'Bearer');
+
+    // Con ese access_token silencioso se puede consultar cobros POS sin pedir PIN
+    const posOv = await call('GET', '/payment-links/overview', undefined, {
+      ...merchantA.headers,
+      Authorization: `Bearer ${silentPos.body.access_token}`
+    });
+    assert.equal(posOv.status, 200);
+
+    // 3. Escáner de cámara con Visión IA Multimodal (PNG válido real >= 32 bytes)
+    const samplePngB64 =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const scan1 = await call(
+      'POST',
+      '/store/me/products/ai-scan',
+      { image_base64: samplePngB64, hint: 'Polera Algodón Pima Azul.png' },
+      merchantA.headers
+    );
+    assert.equal(scan1.status, 200);
+    assert.ok(scan1.body.scan?.name);
+    assert.ok(scan1.body.scan?.suggested_price_cents > 0);
+    assert.equal(scan1.body.scan?.image_meta?.mime_type, 'image/png');
+
+    // Confirmar producto reconocido -> aloja foto real + agrega a Mi catálogo + store_products
+    const conf1 = await call(
+      'POST',
+      '/store/me/products/ai-confirm',
+      {
+        name: 'Polera Algodón Pima Azul IA',
+        price_cents: 8900,
+        category: 'Ropa y moda',
+        description: 'Polera oversize reconocida con cámara IA lista para 360 Pay.',
+        stock: 15,
+        sku: scan1.body.scan.sku,
+        tags: ['polera', 'pima', 'azul'],
+        image_base64: samplePngB64
+      },
+      merchantA.headers
+    );
+    assert.equal(conf1.status, 201);
+    assert.equal(conf1.body.updated_existing, false);
+    assert.ok(String(conf1.body.media_url).includes('/api/v1/public/product-media/'));
+    assert.equal(conf1.body.product?.name, 'Polera Algodón Pima Azul IA');
+    assert.equal(conf1.body.product?.price_cents, 8900);
+
+    // Re-escaneo del mismo producto detecta coincidencia duplicada en el catálogo
+    const scanDup = await call(
+      'POST',
+      '/store/me/products/ai-scan',
+      { image_base64: samplePngB64, hint: 'Polera Algodón Pima Azul IA' },
+      merchantA.headers
+    );
+    assert.equal(scanDup.status, 200);
+    if (!process.env.GEMINI_API_KEY && !process.env.OPENAI_API_KEY) {
+      assert.equal(scanDup.body.scan?.duplicate_match?.name, 'Polera Algodón Pima Azul IA');
+    }
+
+    // 4. Red de Comercios del Comprador: búsqueda por producto escaneado + detalle completo in-app sin objetos rotos
+    const netSearch = await call('GET', '/buyer/network/stores?q=Polera%20Pima', undefined, buyerHeaders);
+    assert.equal(netSearch.status, 200);
+    const foundStore = (netSearch.body.stores as any[]).find((s) => s.slug === storeSlug);
+    assert.ok(foundStore, 'La búsqueda en Comercios debe encontrar la tienda por el producto escaneado con IA');
+    assert.equal(foundStore.featured_products[0]?.name, 'Polera Algodón Pima Azul IA');
+    assert.ok(foundStore.featured_products[0]?.photo_url);
+
+    const storeDet = await call('GET', `/buyer/network/stores/${encodeURIComponent(storeSlug)}`, undefined, buyerHeaders);
+    assert.equal(storeDet.status, 200);
+    assert.equal(storeDet.body.store.slug, storeSlug);
+    assert.ok((storeDet.body.products as any[]).some((p) => p.name === 'Polera Algodón Pima Azul IA'));
   });
 });

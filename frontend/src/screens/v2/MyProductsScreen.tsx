@@ -5,10 +5,12 @@ import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { AnimatedAmount } from '../../components/AnimatedAmount';
 import { useDialog } from '../../hooks/useDialog';
+import { AiProductScannerModal } from '../../components/AiProductScannerModal';
 import {
   ArrowLeft,
   Bell,
   Bot,
+  Camera,
   CheckCircle2,
   ChevronRight,
   CreditCard,
@@ -68,6 +70,8 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
   const [paymentMethod, setPaymentMethod] = useState<'CARD' | 'YAPE_PLIN'>('CARD');
   const [busy, setBusy] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [scannedCount, setScannedCount] = useState<number | null>(null);
   const detailModalRef = useRef<HTMLDivElement>(null);
   const plansModalRef = useRef<HTMLDivElement>(null);
   useDialog(detailModalRef, () => setSelected(null), { enabled: !!selected && !activating });
@@ -146,9 +150,11 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
     }
   };
 
-  const inUse = products.filter((p) => p.status === 'ACTIVE');
-  const available = products.filter((p) => p.status === 'AVAILABLE' || p.status === 'REQUIRES_RUC');
-  const upcoming = products.filter((p) => p.status === 'UPCOMING');
+  const agenticStore = products.find((p) => p.code === 'AGENTIC_STORE') ?? null;
+  const restProducts = products.filter((p) => p.code !== 'AGENTIC_STORE');
+  const inUse = restProducts.filter((p) => p.status === 'ACTIVE');
+  const available = restProducts.filter((p) => p.status === 'AVAILABLE' || p.status === 'REQUIRES_RUC');
+  const upcoming = restProducts.filter((p) => p.status === 'UPCOMING');
 
   const renderCard = (p: V2ProductItem) => (
     <button
@@ -198,6 +204,62 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
         />
       ) : (
         <div className="p-4 space-y-5">
+          {/* #1 PRIMERO SIEMPRE · Tienda Agentic Commerce con Escáner de Cámara IA */}
+          {agenticStore && (
+            <section className="space-y-2.5">
+              <div className="flex items-center justify-between px-1">
+                <h2 className="font-display text-[13px] font-semibold text-[#1A3BB0] flex items-center gap-1.5">
+                  <Sparkles size={14} /> Destacado · Agentic Commerce
+                </h2>
+                {scannedCount !== null && (
+                  <span className="text-[11px] font-semibold text-[#4A5F7E] tabular-nums">
+                    {scannedCount} en catálogo
+                  </span>
+                )}
+              </div>
+
+              <div className="rounded-[26px] lg-hero-sapphire p-4.5 text-[#FFFEFF] space-y-3.5">
+                <div className="relative z-10 flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-11 h-11 rounded-full bg-white/16 border border-white/25 flex items-center justify-center shrink-0 text-white">
+                      <Store size={20} />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-display text-base font-bold text-white">{agenticStore.name}</h3>
+                        <span className="px-2.5 py-0.5 rounded-full bg-white/18 text-[10px] font-semibold text-white">
+                          {isFormal ? (agenticStore.status === 'ACTIVE' ? 'Activa' : 'Lista para activar') : 'Catálogo IA activo'}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[#E6EDFD]/90 mt-0.5 leading-snug">
+                        Toma foto a tus productos: la IA los reconoce y los suma a tu catálogo para vender a personas y agentes IA.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="relative z-10 grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setScannerOpen(true)}
+                    className="h-11 px-3 rounded-full bg-[#FFFEFF] text-[#1A3BB0] font-display text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition shadow-xs"
+                  >
+                    <Camera size={15} />
+                    <span>Escanear con IA</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelected(agenticStore)}
+                    className="h-11 px-3 rounded-full bg-white/15 border border-white/25 text-white font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+                  >
+                    <span>Ver mi tienda</span>
+                    <ChevronRight size={14} />
+                  </button>
+                </div>
+              </div>
+            </section>
+          )}
+
           {inUse.length > 0 && (
             <section className="space-y-2.5">
               <h2 className="font-display text-[13px] font-semibold text-[#4A5F7E] px-1">En uso</h2>
@@ -260,6 +322,20 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
                 <div><span className="text-[#4A5F7E]">Tarifa:</span> <strong className="text-[#1A3BB0]">{selected.pricing_summary}</strong></div>
               )}
             </div>
+
+            {selected.code === 'AGENTIC_STORE' && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSelected(null);
+                  setScannerOpen(true);
+                }}
+                className="w-full h-13 rounded-full bg-[#0B2545] text-[#FFFEFF] font-display font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Camera size={17} />
+                <span>Escanear producto con cámara IA</span>
+              </button>
+            )}
 
             {selected.action === 'CONFIGURE' && (
               <div className="space-y-2">
@@ -486,6 +562,11 @@ export const MyProductsScreen: React.FC<MyProductsScreenProps> = ({
           </div>
         </div>
       )}
+      <AiProductScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onProductAdded={(total) => setScannedCount(total)}
+      />
     </div>
   );
 };

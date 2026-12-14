@@ -35,7 +35,7 @@ import { alertMerchant, alertProvider } from '../../security/events.js';
 import { clientIp, fail, headerString } from '../../security/http.js';
 import { clearStudioAuthCookies, setStudioAuthCookies, studioCookieValue } from '../../security/studioCookies.js';
 import { addHours, addMinutes, nowIso } from '../../security/time.js';
-import { authLimiter } from './limiters.js';
+import { authLimiter, deviceHydrateLimiter } from './limiters.js';
 
 export const sessionRouter = Router();
 
@@ -339,6 +339,28 @@ sessionRouter.post('/sessions/studio-logout', async (req, res) => {
   }
   clearStudioAuthCookies(res);
   res.status(204).end();
+});
+
+// Kuota v5.16 · Apertura silenciosa de sesión de cobros desde el dispositivo autenticado (sin volver a pedir PIN al tocar Cobrar).
+sessionRouter.post('/sessions/from-device', deviceHydrateLimiter, async (req, res) => {
+  const mid = headerString(req, 'x-merchant-id') || studioCookieValue(req, 'merchantId');
+  const did = headerString(req, 'x-device-id') || studioCookieValue(req, 'deviceId');
+  if (!mid || !did || !isValidDeviceId(did) || !(await verifyIdentityToken(req, mid))) {
+    return fail(res, 401, 'DEVICE_AUTH_REQUIRED', 'Inicia sesión nuevamente en este dispositivo.');
+  }
+  if (await isMerchantAccountClosed(mid)) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+  const existing = await getDevice(mid, did);
+  if (!existing || existing.revoked_at) {
+    return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
+  }
+  const session = await issueSession(mid, did);
+  res.json({
+    access_token: session.accessToken,
+    token_type: 'Bearer',
+    expires_at: session.expiresAt
+  });
 });
 
 // Refresh del identity token y access token sin PIN: valida el refresh token (body o cookie HttpOnly de Studio), rota y emite nuevos.

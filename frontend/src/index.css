@@ -385,13 +385,14 @@ body {
   box-shadow: none;
 }
 
-/* Espacio inferior garantizado en toda pantalla con navegación inferior flotante (excluye toasts, banners y modales) */
-.kuota-has-dock > div > *:not([data-toast-viewport]):not([data-floating-banner]):not([role='dialog']),
-.kuota-has-dock .overflow-y-auto:not([role='dialog']) {
-  padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+/* Espacio inferior garantizado SOLO en la pantalla activa con barra inferior flotante (jamás en toasts, banners, avisos ni modales) */
+.kuota-has-dock > [data-screen-host='1'] > * {
+  padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)) !important;
 }
 [data-toast-viewport],
-[data-toast-viewport] > * {
+[data-toast-viewport] > *,
+[data-floating-banner],
+[data-floating-banner] > * {
   padding-bottom: 0 !important;
 }
 .kuota-lg-scope .bg-white.rounded-t-3xl,
@@ -816,8 +817,7 @@ button[aria-busy='true'] {
 
 /* Pantallas bajas o con teclado virtual abierto (<= 680px alto) */
 @media (max-height: 680px) {
-  .kuota-has-dock > div > *,
-  .kuota-has-dock .overflow-y-auto:not([role='dialog']) {
+  .kuota-has-dock > [data-screen-host='1'] > * {
     padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)) !important;
   }
 }

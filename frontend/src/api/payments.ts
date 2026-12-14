@@ -79,6 +79,40 @@ export function promptPin(opts: PinPromptOptions): Promise<void> {
 // Solo en memoria: al cerrar la app se pide el PIN otra vez (sesiones cortas).
 let session: { token: string; expiresAt: number } | null = null;
 let opening: Promise<void> | null = null;
+let hydrating: Promise<boolean> | null = null;
+
+/** Hidrata en memoria la sesión de cobros al iniciar sesión (evita volver a pedir el PIN al tocar Cobrar). */
+export function hydratePosSession(token?: string | null, expiresAtIso?: string | null) {
+  if (!token) return;
+  const exp = expiresAtIso ? Date.parse(expiresAtIso) : Date.now() + 15 * 60_000;
+  if (Number.isFinite(exp) && exp > Date.now()) {
+    session = { token, expiresAt: exp };
+  }
+}
+
+/** Abre o renueva silenciosamente la sesión de cobros usando la credencial cifrada del dispositivo (sin pedir PIN). */
+async function tryHydrateSessionFromDevice(): Promise<boolean> {
+  if (!getMerchantId()) return false;
+  if (hydrating) return hydrating;
+  hydrating = (async () => {
+    try {
+      const r = await apiRequest<{ access_token: string; expires_at: string }>('/auth/sessions/from-device', {
+        method: 'POST',
+        body: '{}'
+      });
+      if (r?.access_token) {
+        hydratePosSession(r.access_token, r.expires_at);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    } finally {
+      hydrating = null;
+    }
+  })();
+  return hydrating;
+}
 
 const authHeaders = (): Record<string, string> => ({
   Authorization: `Bearer ${session?.token ?? ''}`,
@@ -168,8 +202,11 @@ const SESSION_CODES = new Set(['SESSION_REQUIRED', 'SESSION_EXPIRED', 'SESSION_R
 /** Sin sesión vigente en una consulta de fondo (silent): falla sin pedir el PIN. */
 async function secureRequest<T>(endpoint: string, options: RequestInit & { silent?: boolean } = {}, attempt = 0): Promise<T> {
   if (!session || session.expiresAt - Date.now() < 15_000) {
-    if (options.silent) throw new ApiError(401, 'SESSION_REQUIRED', 'Sesión vencida.');
-    await openSession();
+    const hydrated = await tryHydrateSessionFromDevice();
+    if (!hydrated) {
+      if (options.silent) throw new ApiError(401, 'SESSION_REQUIRED', 'Sesión vencida.');
+      await openSession();
+    }
   }
   const { silent: _silent, ...init } = options;
   try {
@@ -312,8 +349,11 @@ export const newIdempotencyKey = () => randomHex(16);
 
 // ------------------------------------------------------------- API
 export const paymentsApi = {
-  /** Solicita el PIN para abrir sesión de cobros POS antes de entrar al flujo (V2-006). */
-  ensurePosSession: () => openSession('Ingresa tu PIN para abrir Kuota POS y cobrar con tarjeta.'),
+  /** Hidrata silenciosamente la sesión de cobros POS con la credencial del dispositivo (sin pedir PIN al pulsar Cobrar). */
+  ensurePosSession: async () => {
+    if (session && session.expiresAt - Date.now() >= 15_000) return;
+    await tryHydrateSessionFromDevice();
+  },
   createLink: async (data: { amount_cents: number; concept?: string; product_id?: string; quantity?: number }, idempotencyKey: string) => {
     const piHeaders = await buildPlayIntegrityHeaders('CREATE_LINK');
     return secureRequest<PaymentLink>('/payment-links', {

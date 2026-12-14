@@ -210,7 +210,26 @@ export interface BuyerBudgetSummary {
   monthly_orders: Array<{ id: string; store_slug: string; store_name: string; total_cents: number; status: string; created_at: string }>;
 }
 
+export interface BuyerNetworkDeliveryMethod {
+  type: 'PICKUP' | 'LOCAL' | 'PROVINCE' | string;
+  label: string;
+  fee_cents: number;
+  eta_text: string;
+}
+
+export interface BuyerNetworkFeaturedProduct {
+  product_id: string;
+  id?: string;
+  name: string;
+  price_cents: number;
+  category: string;
+  photo_url: string | null;
+  description?: string;
+  available_stock?: number | null;
+}
+
 export interface BuyerNetworkStore {
+  merchant_id?: string;
   slug: string;
   title: string;
   tagline: string | null;
@@ -226,10 +245,64 @@ export interface BuyerNetworkStore {
   agent_max_order_cents: number;
   product_count: number;
   min_price_cents: number | null;
-  delivery_types: string[];
-  featured_products: Array<{ id: string; name: string; price_cents: number; category: string; photo_url: string | null }>;
+  delivery_types: Array<string | BuyerNetworkDeliveryMethod>;
+  featured_products: BuyerNetworkFeaturedProduct[];
   storefront_url: string;
   ucp_url: string;
+}
+
+export interface BuyerNetworkStoreDetail {
+  store: BuyerNetworkStore & {
+    return_policy_text?: string | null;
+    return_window_days?: number;
+  };
+  categories: string[];
+  products: Array<{
+    product_id: string;
+    name: string;
+    price_cents: number;
+    compare_at_price_cents?: number | null;
+    description: string;
+    category: string;
+    photo_url: string | null;
+    photos: string[];
+    available_stock: number | null;
+    tags: string[];
+  }>;
+}
+
+export interface AiScannedProductDraft {
+  recognized: boolean;
+  provider: 'GEMINI_VISION' | 'OPENAI_VISION' | 'LOCAL_SMART';
+  confidence: number;
+  name: string;
+  brand: string | null;
+  category: string;
+  description: string;
+  suggested_price_cents: number;
+  unit: string;
+  sku: string;
+  barcode: string | null;
+  tags: string[];
+  attributes: {
+    color: string | null;
+    presentation: string | null;
+    material: string | null;
+  };
+  visual_summary: string;
+  image_meta: {
+    mime_type: string;
+    bytes: number;
+    width: number | null;
+    height: number | null;
+    sha256: string;
+  };
+  duplicate_match: {
+    product_id: string;
+    name: string;
+    price_cents: number;
+    stock: number | null;
+  } | null;
 }
 
 export interface BuyerNetworkStoresResponse {
@@ -510,6 +583,29 @@ export const v3Api = {
   publishMyStore: () => apiRequest<{ status: string; store: MerchantStore; storefront_url: string }>('/store/me/publish', { method: 'POST', body: '{}' }),
   pauseMyStore: () => apiRequest<{ status: string; paused: boolean }>('/store/me/pause', { method: 'POST', body: '{}' }),
   getStoreProducts: () => apiRequest<{ items: StoreProductItem[] }>('/store/me/products'),
+  scanProductWithAi: (data: { image_base64: string; hint?: string }) =>
+    apiRequest<{ scan: AiScannedProductDraft; catalog_count: number }>('/store/me/products/ai-scan', {
+      method: 'POST',
+      body: JSON.stringify(data)
+    }),
+  confirmAiScannedProduct: (data: {
+    name: string;
+    price_cents: number;
+    category: string;
+    description: string;
+    stock: number | null;
+    sku?: string | null;
+    tags?: string[];
+    image_base64?: string | null;
+    update_product_id?: string | null;
+  }) =>
+    apiRequest<{ product: StoreProductItem | null; media_url: string | null; catalog_count: number; updated_existing: boolean }>(
+      '/store/me/products/ai-confirm',
+      {
+        method: 'POST',
+        body: JSON.stringify(data)
+      }
+    ),
   updateStoreProduct: (
     productId: string,
     data: { description?: string; photos?: string[]; category?: string; variants?: Array<{ name: string; options: string[] }>; stock?: number | null; visible?: boolean; agent_excluded?: boolean }
@@ -573,6 +669,8 @@ export const v3Api = {
     const qs = sp.toString();
     return buyerRequest<BuyerNetworkStoresResponse>(`/buyer/network/stores${qs ? `?${qs}` : ''}`);
   },
+  getBuyerNetworkStoreDetail: (slug: string) =>
+    buyerRequest<BuyerNetworkStoreDetail>(`/buyer/network/stores/${encodeURIComponent(slug)}`),
   getBuyerBudget: () => buyerRequest<BuyerBudgetSummary>('/buyer/budget'),
   updateBuyerBudget: (data: {
     monthly_cents?: number;

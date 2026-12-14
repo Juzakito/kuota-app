@@ -99,14 +99,14 @@ export const AppUpdateOverlay: React.FC = () => {
   if (!softNotice) return null;
 
   return (
-    <div className="mx-3 mt-2 px-3.5 py-2 rounded-2xl bg-[#eff3ff] border border-[#c5d4fa] flex items-center justify-between gap-2 text-[11px]">
-      <span className="font-bold text-[#00248b] truncate">{softNotice.message}</span>
+    <div data-floating-banner="1" className="mx-3 mt-2 px-3 py-1.5 rounded-full kuota-card-soft flex items-center justify-between gap-2 text-[11px] shrink-0">
+      <span className="font-display font-semibold text-[#0B2545] truncate">{softNotice.message}</span>
       <div className="flex items-center gap-1.5 shrink-0">
         <a
           href={softNotice.download_url}
           target="_blank"
           rel="noopener noreferrer"
-          className="px-2.5 py-1 rounded-full bg-[#00248b] text-white font-black text-[10px]"
+          className="px-2.5 py-1 rounded-full bg-[#1A3BB0] text-white font-display font-semibold text-[10px]"
         >
           Actualizar
         </a>
@@ -114,7 +114,7 @@ export const AppUpdateOverlay: React.FC = () => {
           type="button"
           aria-label="Ocultar aviso"
           onClick={() => setSoftNotice(null)}
-          className="text-[#4a5f7e] p-0.5 cursor-pointer"
+          className="text-[#4A5F7E] p-0.5 cursor-pointer"
         >
           <X size={13} />
         </button>

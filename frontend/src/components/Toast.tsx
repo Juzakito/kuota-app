@@ -74,7 +74,7 @@ export const ToastViewport: React.FC = () => {
   return (
     <div
       data-toast-viewport="1"
-      className="pointer-events-none fixed top-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] inset-x-0 z-[80] flex flex-col items-center gap-2 px-4"
+      className="pointer-events-none fixed top-[max(10px,calc(env(safe-area-inset-top,0px)+6px))] inset-x-0 z-[80] flex flex-col items-center gap-1.5 px-3"
     >
       <AnimatePresence initial={false}>
         {ctx.items.map((t) => {
@@ -85,21 +85,21 @@ export const ToastViewport: React.FC = () => {
               type="button"
               role={t.kind === 'error' ? 'alert' : 'status'}
               aria-live={t.kind === 'error' ? 'assertive' : 'polite'}
-              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -16, scale: 0.97 }}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.96 }}
               animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -12, scale: 0.97 }}
-              transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.96 }}
+              transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
               onClick={() => ctx.dismiss(t.id)}
               title="Cerrar aviso"
-              className="pointer-events-auto w-full max-w-[380px] bg-[#0B2545] text-[#FFFEFF] px-3.5 py-3 rounded-[22px] border border-[#AFC5F6]/25 shadow-[0_10px_28px_rgba(4,12,32,0.34)] flex items-center gap-3 text-left cursor-pointer"
+              className="pointer-events-auto w-auto max-w-[min(90vw,332px)] bg-[#0B2545] text-[#FFFEFF] pl-2 pr-3 py-1.5 rounded-full border border-[#AFC5F6]/25 shadow-[0_8px_22px_rgba(4,12,32,0.30)] flex items-center gap-2 text-left cursor-pointer"
             >
-              <span className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
-                <Icon size={16} />
+              <span className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 ${iconBg}`}>
+                <Icon size={13} />
               </span>
-              <span className="min-w-0 flex-1 text-[13px] font-medium leading-snug text-[#FFFEFF] line-clamp-2">
+              <span className="min-w-0 flex-1 text-xs font-medium leading-tight text-[#FFFEFF] line-clamp-2">
                 {t.message}
               </span>
-              <X size={15} className="text-[#AFC5F6]/80 shrink-0" />
+              <X size={13} className="text-[#AFC5F6]/80 shrink-0" />
             </m.button>
           );
         })}

@@ -4,7 +4,7 @@ import { v3Api } from '../../api/v3';
 import React, { useEffect, useState } from 'react';
 import { m, AnimatePresence } from 'framer-motion';
 import { apiRequest, setMerchantId, setMerchantToken, setRefreshToken, setProviderId, setProviderToken } from '../../api/client';
-import { deviceId } from '../../api/payments';
+import { deviceId, hydratePosSession } from '../../api/payments';
 import { biometricSigningAvailable, getBiometricLinkedMerchantId, loginWithBiometric } from '../../services/biometricPin';
 import { buildPlayIntegrityHeaders } from '../../services/playIntegrity';
 import { Capacitor } from '@capacitor/core';
@@ -184,6 +184,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
       if (res.merchant_id) setMerchantId(res.merchant_id);
       if (res.identity_token) setMerchantToken(res.identity_token);
       if ((res as any).refresh_token) setRefreshToken((res as any).refresh_token);
+      hydratePosSession(res.access_token, res.expires_at);
       let resolvedAccounts: V2AccountKind[] = res.accounts ?? ['COMMERCE'];
       if (res.buyer?.buyer_id && res.buyer?.buyer_token) {
         setBuyerSession(res.buyer.buyer_id, res.buyer.buyer_token);
@@ -286,6 +287,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
       if (res.merchant_id) setMerchantId(res.merchant_id);
       if (res.identity_token) setMerchantToken(res.identity_token);
       if ((res as any).refresh_token) setRefreshToken((res as any).refresh_token);
+      hydratePosSession(res.access_token, res.expires_at);
       onSuccess();
     } catch (err: any) {
       const msg: string = err?.message ?? '';

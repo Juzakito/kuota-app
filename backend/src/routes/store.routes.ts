@@ -18,6 +18,7 @@ import { creditCashbackForPosSale } from '../services/cashback.service.js';
 import { cleanupOrphanProductMedia } from '../services/mediaStorage.service.js';
 import { emitMerchantSync, type MerchantSyncSource } from '../services/paymentEventsBus.js';
 import { saveValidatedProductMedia } from './agent/merchantTools.js';
+import { scanProductWithAi } from '../services/aiProductScanner.service.js';
 import { reindexMerchantCatalogEmbeddings, upsertProductEmbedding } from '../services/semanticSearch.service.js';
 import {
   buildPay360Instructions,
@@ -33,6 +34,7 @@ import {
 export const storeRouter = Router();
 
 const publicOrderLimiter = rateLimit({ name: 'store-public-orders', windowMs: 60_000, max: 60 });
+const aiScannerLimiter = rateLimit({ name: 'store-ai-product-scanner', windowMs: 60_000, max: 30 });
 
 export function slugifyStoreName(input: string, fallbackSuffix = 'tienda'): string {
   const cleaned = input
@@ -922,6 +924,194 @@ storeRouter.post('/me/products', async (req, res) => {
   emitMerchantSync(String(merchant.id), 'catalog', 'product.created', productId, syncSource(req));
   const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
   res.status(201).json({ product: all.find((p) => p.product_id === productId) ?? null });
+});
+
+// Kuota v5.16 · Escáner de cámara con Visión IA Multimodal: reconoce producto desde foto y propone borrador para confirmación
+storeRouter.post('/me/products/ai-scan', aiScannerLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const scanned = await scanProductWithAi({
+    merchant,
+    imageBase64: req.body?.image_base64,
+    hint: req.body?.hint
+  });
+  if (!scanned.ok) {
+    return fail(res, scanned.status, scanned.code, scanned.message);
+  }
+  res.json({
+    scan: scanned.draft,
+    catalog_count: scanned.catalog_count
+  });
+});
+
+// Kuota v5.16 · Confirmación del producto reconocido por IA -> aloja foto real + inserta/actualiza Mi catálogo + Tienda Agentic + vector semántico
+storeRouter.post('/me/products/ai-confirm', aiScannerLimiter, async (req, res) => {
+  const merchant = (await getMerchantProfile(req)) as Record<string, any>;
+  const b = (req.body ?? {}) as Record<string, any>;
+  const name = typeof b.name === 'string' && b.name.trim().length >= 2 ? b.name.trim().slice(0, 120) : '';
+  const priceCents = Math.round(Number(b.price_cents));
+  if (!name) return fail(res, 422, 'NAME_REQUIRED', 'Confirma el nombre del producto (mínimo 2 caracteres).');
+  if (!Number.isFinite(priceCents) || priceCents <= 0 || priceCents > 50_000_000) {
+    return fail(res, 422, 'PRICE_INVALID', 'Confirma un precio válido en soles (mayor a S/ 0.00).');
+  }
+
+  const origin = requestOrigin(req);
+  let hostedPhotoUrl: string | null = null;
+  if (typeof b.image_base64 === 'string' && b.image_base64.trim()) {
+    const savedMedia = await saveValidatedProductMedia(String(merchant.id), b.image_base64, origin);
+    if (!savedMedia.ok) {
+      return fail(res, savedMedia.status, savedMedia.code, savedMedia.message);
+    }
+    hostedPhotoUrl = savedMedia.media_url;
+  }
+
+  const ts = nowIso();
+  const description = typeof b.description === 'string' ? b.description.trim().slice(0, 1200) : '';
+  const category = typeof b.category === 'string' && b.category.trim() ? b.category.trim().slice(0, 50) : 'General';
+  const tags = Array.isArray(b.tags)
+    ? b.tags.map((t: unknown) => String(t || '').trim().slice(0, 32)).filter(Boolean).slice(0, 12)
+    : [];
+  const stock =
+    b.stock === null || b.stock === '' || b.stock === undefined
+      ? 10
+      : Math.max(0, Math.min(99999, Math.floor(Number(b.stock))));
+  const sku = typeof b.sku === 'string' && b.sku.trim() ? b.sku.trim().slice(0, 60) : null;
+  const requestedUpdateId = typeof b.update_product_id === 'string' && b.update_product_id.trim() ? b.update_product_id.trim() : null;
+
+  let finalProductId = 'prd_' + uuidv4().substring(0, 10);
+  let updatedExisting = false;
+
+  await db.tx(async () => {
+    // Asegurar fila base de merchant_stores (en DRAFT si aún no está formalizado, o conservando estado actual)
+    const existingStore = (await db
+      .prepare('SELECT slug FROM merchant_stores WHERE merchant_id = ?')
+      .get(merchant.id)) as { slug: string } | undefined;
+    if (!existingStore) {
+      const baseSlug = slugifyStoreName(String(merchant.business_name || 'tienda'), String(merchant.id));
+      const conflict = await db.prepare('SELECT 1 FROM merchant_stores WHERE slug = ?').get(baseSlug);
+      const slug = conflict ? `${baseSlug}-${String(merchant.id).slice(-4).toLowerCase()}` : baseSlug;
+      const isFormal = merchant.ruc_verified === true;
+      await db
+        .prepare(
+          `INSERT INTO merchant_stores (
+             merchant_id, slug, title, tagline, whatsapp_phone, active, status,
+             accept_ai_agents, agents_mode, agent_max_order_cents, theme_color, created_at, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, TRUE, 'ALL', 200000, '#1A3BB0', ?, ?)`
+        )
+        .run(
+          merchant.id,
+          slug,
+          String(merchant.business_name || 'Mi Tienda Kuota'),
+          'Catálogo oficial con pagos verificados',
+          merchant.phone ?? null,
+          isFormal,
+          isFormal ? 'LIVE' : 'DRAFT',
+          ts,
+          ts
+        );
+    }
+
+    if (requestedUpdateId) {
+      const found = (await db
+        .prepare('SELECT id FROM products WHERE id = ? AND merchant_id = ? AND deleted_at IS NULL')
+        .get(requestedUpdateId, merchant.id)) as { id: string } | undefined;
+      if (found) {
+        finalProductId = found.id;
+        updatedExisting = true;
+      }
+    }
+
+    if (updatedExisting) {
+      const prevSp = (await db
+        .prepare('SELECT photos_json FROM store_products WHERE product_id = ? AND merchant_id = ?')
+        .get(finalProductId, merchant.id)) as { photos_json?: string } | undefined;
+      let prevPhotos: string[] = [];
+      try {
+        prevPhotos = JSON.parse(prevSp?.photos_json || '[]');
+      } catch {
+        prevPhotos = [];
+      }
+      const nextPhotos = hostedPhotoUrl
+        ? [hostedPhotoUrl, ...prevPhotos.filter((u) => u !== hostedPhotoUrl)].slice(0, 8)
+        : prevPhotos;
+
+      await db
+        .prepare('UPDATE products SET name = ?, price_cents = ?, stock = ?, barcode = COALESCE(?, barcode), updated_at = ? WHERE id = ? AND merchant_id = ?')
+        .run(name, priceCents, stock, sku ? sku.slice(0, 48) : null, ts, finalProductId, merchant.id);
+
+      await db
+        .prepare(
+          `INSERT INTO store_products (
+             id, merchant_id, product_id, description, photos_json, category, tags_json, stock, visible, status, sku, updated_at
+           ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, TRUE, 'PUBLISHED', ?, ?)
+           ON CONFLICT (product_id) DO UPDATE SET
+             description = excluded.description,
+             photos_json = excluded.photos_json,
+             category = excluded.category,
+             tags_json = excluded.tags_json,
+             stock = excluded.stock,
+             visible = TRUE,
+             status = 'PUBLISHED',
+             sku = COALESCE(excluded.sku, store_products.sku),
+             updated_at = excluded.updated_at`
+        )
+        .run(
+          randomId('sp', 8),
+          merchant.id,
+          finalProductId,
+          description,
+          JSON.stringify(nextPhotos),
+          category,
+          JSON.stringify(tags),
+          stock,
+          sku,
+          ts
+        );
+    } else {
+      const countRow = (await db
+        .prepare('SELECT COUNT(*)::int AS cnt FROM products WHERE merchant_id = ? AND deleted_at IS NULL')
+        .get(merchant.id)) as { cnt?: number } | undefined;
+      const isFrequent = Number(countRow?.cnt || 0) < 8 ? 1 : 0;
+      const photos = hostedPhotoUrl ? [hostedPhotoUrl] : [];
+
+      await db
+        .prepare(
+          'INSERT INTO products (id, merchant_id, name, price_cents, is_frequent, barcode, stock, sort_order, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, 0, ?, ?)'
+        )
+        .run(finalProductId, merchant.id, name, priceCents, isFrequent, sku ? sku.slice(0, 48) : null, stock, ts, ts);
+
+      await db
+        .prepare(
+          `INSERT INTO store_products (
+             id, merchant_id, product_id, description, rich_description_html, photos_json, category,
+             collections_json, tags_json, variants_json, stock, visible, status, hidden_from_storefront,
+             compare_at_price_cents, weight_grams, weight_unit, sku, track_inventory, agent_excluded, updated_at
+           ) VALUES (?, ?, ?, ?, '', ?, ?, '[]', ?, '[]', ?, TRUE, 'PUBLISHED', FALSE, NULL, 0, 'g', ?, TRUE, FALSE, ?)`
+        )
+        .run(
+          randomId('sp', 8),
+          merchant.id,
+          finalProductId,
+          description,
+          JSON.stringify(photos),
+          category,
+          JSON.stringify(tags),
+          stock,
+          sku,
+          ts
+        );
+    }
+  });
+
+  await upsertProductEmbedding(String(merchant.id), finalProductId).catch(() => {});
+  emitMerchantSync(String(merchant.id), 'catalog', updatedExisting ? 'product.updated' : 'product.created', finalProductId, syncSource(req));
+
+  const all = await getEnrichedStoreCatalog(String(merchant.id), { onlyVisible: false, forAgent: false });
+  res.status(201).json({
+    product: all.find((p) => p.product_id === finalProductId) ?? null,
+    media_url: hostedPhotoUrl,
+    catalog_count: all.length,
+    updated_existing: updatedExisting
+  });
 });
 
 storeRouter.put('/me/products/:productId', async (req, res) => {

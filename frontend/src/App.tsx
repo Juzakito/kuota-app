@@ -62,7 +62,7 @@ import { clearAllSwr } from './lib/swrCache';
 import { apiRequest, getMerchantId, KUOTA_STUDIO_URL, setMerchantId, setProviderId } from './api/client';
 import { getBuyerId, setBuyerSession, v2Api } from './api/v2';
 import { v3Api } from './api/v3';
-import { deviceId, forgetSession, isCancelled, logout as logoutPayments, paymentsApi, unlockWithPin } from './api/payments';
+import { deviceId, forgetSession, isCancelled, logout as logoutPayments, unlockWithPin } from './api/payments';
 import { useDeviceMode } from './hooks/useDeviceMode';
 import { useDialog } from './hooks/useDialog';
 import { identifyUser, initAnalytics, resetUser, track, trackScreen } from './lib/analytics';
@@ -315,19 +315,16 @@ function AppShell() {
         /* el servidor validará al abrir sesión */
       }
 
-      // A7 · Antes de cada cobro POS se pide el PIN (o huella) + verificar Play Integrity en Android (APK-067)
+      // V5.16 · Ingreso directo a Cobrar sin pedir PIN (el comercio ya inició sesión en su dispositivo; solo verifica integridad Android)
       try {
-        if (targetView === 'K2') forgetSession();
-        await paymentsApi.ensurePosSession();
         const integrity = await verifyDeviceBeforeCharge();
         if (!integrity.allowed) {
           toastRef.current.error(integrity.warning || 'Este dispositivo no cumple los controles de seguridad para cobrar.');
           return;
         }
         if (integrity.warning) toastRef.current.info(integrity.warning);
-      } catch (e) {
-        if (!isCancelled(e)) toastRef.current.error((e as Error)?.message || 'Necesitas tu PIN para cobrar con Kuota POS.');
-        return;
+      } catch {
+        /* continúa al flujo de cobros */
       }
 
       setPosInitialView(targetView);
@@ -571,6 +568,12 @@ function AppShell() {
         goTo('dashboard');
         setActiveTab('inicio');
         window.setTimeout(() => window.dispatchEvent(new CustomEvent('kuota:open-daily-close')), 120);
+      } else if (tab === 'battery_protect') {
+        setProfileFocus('validator');
+        setAppMode('commerce');
+        goTo('dashboard');
+        setActiveTab('perfil');
+        void KuotaNotifications.requestIgnoreBatteryOptimizations().catch(() => {});
       } else if (tab === 'inicio') {
         setAppMode('commerce');
         goTo('dashboard');
@@ -1066,28 +1069,28 @@ function AppShell() {
             setActiveTab(tab);
           }}
         >
-          {/* APK-078 · Aviso global sin conexión */}
+          {/* APK-078 · Aviso global compacto sin conexión */}
           {isOffline && (
-            <div role="status" className="bg-amber-600 text-white text-[11px] font-bold px-3 py-1.5 text-center z-40">
-              Sin conexión a internet · Tus pagos validados se guardan localmente y se sincronizan al volver.
+            <div data-floating-banner="1" role="status" className="mx-3 mt-1.5 px-3 py-1 rounded-full bg-amber-600 text-white text-[11px] font-semibold text-center z-40 shrink-0 truncate">
+              Sin conexión · Tus pagos se sincronizan al volver la red
             </div>
           )}
 
           {/* v3.9 · Manejo global de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión */}
           <AppUpdateOverlay />
 
-          {/* V6 · Banner in-app clickable de pago validado → abre directo detalle */}
+          {/* V6 · Píldora compacta de pago validado → abre directo detalle */}
           <AnimatePresence>
             {validatedBanner && (
               <m.div
                 data-floating-banner="1"
-                initial={{ opacity: 0, y: -20, scale: 0.97 }}
+                initial={{ opacity: 0, y: -14, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -16, scale: 0.97 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute top-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] left-3 right-3 max-w-[400px] mx-auto z-50"
+                exit={{ opacity: 0, y: -12, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute top-[max(10px,calc(env(safe-area-inset-top,0px)+6px))] inset-x-3 flex justify-center z-50 pointer-events-none"
               >
-                <div className="rounded-[20px] bg-[#0B2545] text-[#FFFEFF] px-3.5 py-2.5 border border-emerald-400/45 shadow-[0_12px_28px_rgba(6,13,28,0.34)] flex items-center justify-between gap-2.5">
+                <div className="pointer-events-auto w-auto max-w-[min(90vw,336px)] rounded-full bg-[#0B2545] text-[#FFFEFF] pl-2 pr-2.5 py-1.5 border border-emerald-400/45 shadow-[0_8px_22px_rgba(6,13,28,0.32)] flex items-center gap-2">
                   <button
                     type="button"
                     onClick={() => {
@@ -1099,22 +1102,22 @@ function AppShell() {
                       goTo('dashboard');
                       setActiveTab('ventas');
                     }}
-                    className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
+                    className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
                   >
-                    <span className="w-8 h-8 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-emerald-300 flex items-center justify-center shrink-0">
-                      <CheckCircle2 size={17} />
+                    <span className="w-6 h-6 rounded-full bg-emerald-400/20 border border-emerald-300/35 text-emerald-300 flex items-center justify-center shrink-0">
+                      <CheckCircle2 size={14} />
                     </span>
                     <div className="min-w-0">
-                      <p className="font-display text-xs font-semibold truncate">
+                      <p className="font-display text-xs font-semibold truncate leading-tight">
                         {validatedBanner.source === 'YAPE'
                           ? 'Te yapearon'
                           : validatedBanner.source === 'PLIN'
                             ? 'Te plinearon'
-                            : 'Abono bancario'}{' '}
+                            : 'Abono'}{' '}
                         S/ {(validatedBanner.amountCents / 100).toFixed(2)}
                       </p>
-                      <p className="text-[11px] text-emerald-200/95 truncate">
-                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Toca para ver
+                      <p className="text-[10.5px] text-emerald-200/95 truncate leading-tight">
+                        {validatedBanner.payerName ? `${validatedBanner.payerName} · ` : ''}Ver detalle
                       </p>
                     </div>
                   </button>
@@ -1122,28 +1125,28 @@ function AppShell() {
                     type="button"
                     aria-label="Cerrar alerta"
                     onClick={() => setValidatedBanner(null)}
-                    className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
+                    className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={14} />
+                    <X size={13} />
                   </button>
                 </div>
               </m.div>
             )}
           </AnimatePresence>
 
-          {/* Alerta emergente superior clickable para pedidos, agente WhatsApp y KuotaPay */}
+          {/* Píldora emergente superior compacta para pedidos, agente WhatsApp y KuotaPay */}
           <AnimatePresence>
             {emergingBanner && !validatedBanner && (
               <m.div
                 data-floating-banner="1"
-                initial={{ opacity: 0, y: -20, scale: 0.97 }}
+                initial={{ opacity: 0, y: -14, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: -16, scale: 0.97 }}
-                transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute top-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] left-3 right-3 max-w-[400px] mx-auto z-[62]"
+                exit={{ opacity: 0, y: -12, scale: 0.96 }}
+                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                className="absolute top-[max(10px,calc(env(safe-area-inset-top,0px)+6px))] inset-x-3 flex justify-center z-[62] pointer-events-none"
               >
                 <div
-                  className={`rounded-[20px] bg-[#0B2545] px-3.5 py-2.5 flex items-center justify-between gap-2.5 text-[#FFFEFF] border shadow-[0_12px_28px_rgba(6,13,28,0.34)] ${
+                  className={`pointer-events-auto w-auto max-w-[min(90vw,336px)] rounded-full bg-[#0B2545] pl-2 pr-2.5 py-1.5 flex items-center gap-2 text-[#FFFEFF] border shadow-[0_8px_22px_rgba(6,13,28,0.32)] ${
                     emergingBanner.kind === 'payment'
                       ? 'border-emerald-300/45'
                       : emergingBanner.kind === 'warning'
@@ -1158,23 +1161,23 @@ function AppShell() {
                       setEmergingBanner(null);
                       handleOpenNotifTarget(target);
                     }}
-                    className="flex items-center gap-2.5 text-left min-w-0 flex-1 cursor-pointer"
+                    className="flex items-center gap-2 text-left min-w-0 flex-1 cursor-pointer"
                   >
-                    <span className="w-8 h-8 rounded-full bg-white/12 flex items-center justify-center shrink-0">
-                      <Bell size={15} />
+                    <span className="w-6 h-6 rounded-full bg-white/12 flex items-center justify-center shrink-0">
+                      <Bell size={13} />
                     </span>
                     <div className="min-w-0">
-                      <p className="font-display text-xs font-semibold truncate">{emergingBanner.title}</p>
-                      <p className="text-[11px] text-white/85 line-clamp-2 leading-snug">{emergingBanner.body}</p>
+                      <p className="font-display text-xs font-semibold truncate leading-tight">{emergingBanner.title}</p>
+                      <p className="text-[10.5px] text-white/85 truncate leading-tight">{emergingBanner.body}</p>
                     </div>
                   </button>
                   <button
                     type="button"
                     aria-label="Cerrar notificación"
                     onClick={() => setEmergingBanner(null)}
-                    className="w-7 h-7 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
+                    className="w-6 h-6 rounded-full hover:bg-white/15 flex items-center justify-center cursor-pointer shrink-0"
                   >
-                    <X size={14} />
+                    <X size={13} />
                   </button>
                 </div>
               </m.div>
@@ -1183,8 +1186,9 @@ function AppShell() {
 
           {!locked && (
             <m.div
-              key={`${currentScreen}-${activeTab}`}
-              initial={{ opacity: 0.85 }}
+              data-screen-host="1"
+              key={currentScreen === 'buyer' ? 'buyer' : `${currentScreen}-${activeTab}`}
+              initial={{ opacity: 0.88 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.11, ease: 'easeOut' }}
               className="flex-1 flex flex-col h-full min-h-0"

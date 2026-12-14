@@ -9,15 +9,18 @@ import { v3Api, type MyStoreResponse } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
 import { LoadState } from '../../components/LoadState';
 import { QrCode } from '../../components/QrCode';
+import { AiProductScannerModal } from '../../components/AiProductScannerModal';
 import { useMerchantSync, useMerchantSyncStatus } from '../../lib/merchantSync';
 import {
   ArrowLeft,
+  Camera,
   CheckCircle2,
   Copy,
   ExternalLink,
   Lock,
   Monitor,
-  Share2
+  Share2,
+  Sparkles
 } from 'lucide-react';
 
 interface AgenticStoreScreenProps {
@@ -40,6 +43,7 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
   const [data, setData] = useState<MyStoreResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const syncStatus = useMerchantSyncStatus();
 
   const load = useCallback(() => {
@@ -110,15 +114,39 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
       ) : !data ? (
         <LoadState error={true} onRetry={() => { setLoading(true); load(); }} />
       ) : !data.is_formal ? (
-        <div className="p-4">
+        <div className="p-4 space-y-4">
+          <div className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
+            <div className="relative z-10 flex items-center justify-between">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#AFC5F6]">
+                <Sparkles size={15} /> Escáner IA activo
+              </span>
+              <span className="text-xs font-semibold bg-white/15 px-3 py-1 rounded-full tabular-nums">
+                {data.catalog_count} productos
+              </span>
+            </div>
+            <div className="relative z-10 space-y-1">
+              <h2 className="font-display text-lg font-bold">Arma tu catálogo con cámara IA</h2>
+              <p className="text-xs text-[#E6EDFD]/90 leading-relaxed">
+                Toma foto a cada producto para que la IA lo reconozca y lo guarde automáticamente.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="relative z-10 w-full h-12 rounded-full bg-[#FFFEFF] text-[#1A3BB0] font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <Camera size={16} /> Escanear producto con IA
+            </button>
+          </div>
+
           <div className="p-5 rounded-[28px] kuota-card-soft space-y-4">
             <div className="w-12 h-12 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center">
               <Lock size={20} />
             </div>
             <div className="space-y-1.5">
-              <h2 className="font-display text-lg font-bold text-[#0B2545]">Requiere RUC verificado</h2>
+              <h2 className="font-display text-lg font-bold text-[#0B2545]">Publica tu tienda web con RUC</h2>
               <p className="text-sm text-[#4A5F7E] leading-relaxed">
-                Registra tu RUC para publicar tu tienda en Kuota Studio, cobrar con 360 Pay y emitir boletas.
+                Registra tu RUC para publicar tu tienda en la Red Kuota Commerce, cobrar con 360 Pay y emitir boletas.
               </p>
             </div>
             <button
@@ -132,6 +160,25 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
         </div>
       ) : (
         <div className="p-4 space-y-4">
+          {/* Escáner rápido de productos con IA directo desde el celular */}
+          <section className="p-4 rounded-[24px] kuota-card flex items-center justify-between gap-3">
+            <div className="min-w-0">
+              <p className="font-display text-sm font-bold text-[#0B2545] flex items-center gap-1.5">
+                <Sparkles size={15} className="text-[#1A3BB0] shrink-0" /> Escáner IA de productos
+              </p>
+              <p className="text-xs text-[#4A5F7E] mt-0.5">
+                Toma una foto y agrégalo a tu catálogo en segundos.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScannerOpen(true)}
+              className="h-10 px-3.5 rounded-full lg-btn-primary text-white font-display text-xs font-semibold inline-flex items-center gap-1.5 shrink-0 cursor-pointer"
+            >
+              <Camera size={14} /> Escanear
+            </button>
+          </section>
+
           {/* Hero principal Kuota Studio (escritorio web) */}
           <section className="rounded-[28px] lg-hero-sapphire p-5 text-white space-y-4">
             <div className="relative z-10 flex items-center justify-between gap-2">
@@ -227,6 +274,11 @@ export const AgenticStoreScreen: React.FC<AgenticStoreScreenProps> = ({
           )}
         </div>
       )}
+      <AiProductScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onProductAdded={() => load()}
+      />
     </div>
   );
 };

@@ -734,6 +734,24 @@ merchantV2Router.get('/v2/products', async (req, res) => {
 
   const products = [
     {
+      code: 'AGENTIC_STORE',
+      name: 'Tienda Agentic Commerce',
+      tagline: 'Escanea productos con cámara IA, sincroniza tu catálogo y vende a personas y agentes (UCP + MCP) con 360 Pay.',
+      phase: 1,
+      status: !isFormal ? 'REQUIRES_RUC' : storeActive ? 'ACTIVE' : 'AVAILABLE',
+      chip: !isFormal ? 'Catálogo IA libre · Web con RUC' : storeActive ? 'Activa' : 'Disponible',
+      action: !isFormal ? 'FORMALIZE' : storeActive ? 'CONFIGURE' : 'ACTIVATE',
+      audience: 'Catálogo con cámara IA para todos · Publicación web y 360 Pay con RUC',
+      pricing_summary: 'Escáner IA incluido · Plan Tienda + Agente con 1 % + IGV por cobro 360 Pay',
+      requirements: 'Cámara del celular para escanear productos · RUC para cobros 360 Pay',
+      bullets: [
+        'Toma foto a cualquier producto: la IA lo reconoce, sugiere precio/categoría y lo agrega a tu catálogo tras tu confirmación.',
+        'Protocolos abiertos UCP y MCP: vende en la Red de Comercios Kuota, WhatsApp, ChatGPT y Claude.',
+        'Cobro directo con 360 Pay en 48 h hábiles (cero custodia de Kuota) y boleta electrónica automática.'
+      ],
+      interest_saved: interestSet.has('AGENTIC_STORE')
+    },
+    {
       code: 'VALIDATOR',
       name: 'Validador Yape y Plin',
       tagline: 'Registra cada Yape o Plin recibido y lo valida con sonido.',
@@ -802,24 +820,6 @@ merchantV2Router.get('/v2/products', async (req, res) => {
       active_plan: agentSub?.plan_code ?? (agentActive ? 'AGENT_QR' : null),
       plans: Object.values(AGENT_PLANS),
       interest_saved: false
-    },
-    {
-      code: 'AGENTIC_STORE',
-      name: 'Tienda Agentic Commerce',
-      tagline: 'Tienda web en un clic (UCP + MCP) con 360 Pay; vende a personas y agentes de IA.',
-      phase: 3,
-      status: !isFormal ? 'REQUIRES_RUC' : storeActive ? 'ACTIVE' : 'AVAILABLE',
-      chip: !isFormal ? 'Requiere RUC' : storeActive ? 'Activa' : 'Disponible',
-      action: !isFormal ? 'FORMALIZE' : storeActive ? 'CONFIGURE' : 'ACTIVATE',
-      audience: 'Solo comercios formales (RUC)',
-      pricing_summary: 'Plan Agente + Tienda · S/ 337/mes (+1,500 conv.) · 1 % mín. S/ 5 + IGV por cobro',
-      requirements: 'Comercio formal (RUC), cuenta 360 Pay y al menos 1 producto en Mi catálogo',
-      bullets: [
-        'Publica tu tienda /t/tu-negocio en menos de 10 minutos desde Mi catálogo (V5).',
-        'Protocolos abiertos UCP y MCP: vende al Agente Kuota, ChatGPT, Gemini y web.',
-        'Cobro directo con 360 Pay en 48 h hábiles (cero custodia de Kuota) y boleta automática.'
-      ],
-      interest_saved: interestSet.has('AGENTIC_STORE')
     },
     {
       code: 'BNPL_DAILY',

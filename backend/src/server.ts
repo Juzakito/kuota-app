@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import { createApp } from './app.js';
+import { KUOTA_API_VERSION } from './version.js';
 import { closeDatabases } from './db/database.js';
 import { verifyAuditChain } from './security/audit.js';
 import { pruneSecurityTables } from './security/guards.js';
@@ -19,7 +20,7 @@ const server = app.listen(PORT, () => {
       level: 'info',
       event: 'server_started',
       port: PORT,
-      version: '4.7.0',
+      version: KUOTA_API_VERSION,
       msg: `Kuota Backend API running on http://localhost:${PORT}/api/v1`
     })
   );

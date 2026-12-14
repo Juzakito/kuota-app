@@ -100,8 +100,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [offlineQueued, setOfflineQueued] = useState<number>(pendingOfflineCount());
   const [dailyCloseOpen, setDailyCloseOpen] = useState(false);
   const [counterOpen, setCounterOpen] = useState(false);
-  const [batteryRisk, setBatteryRisk] = useState<{ ignoring: boolean; manufacturer: string } | null>(null);
-  const [batteryDismissed, setBatteryDismissed] = useState(false);
   const [syncingOffline, setSyncingOffline] = useState(false);
   const toast = useToast();
   const [expandAllTools, setExpandAllTools] = useState<boolean>(() => {
@@ -183,12 +181,38 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   useEffect(() => {
     loadData();
-    void refreshListener().then(setValStatus);
-    if (Capacitor.isNativePlatform()) {
-      void KuotaNotifications.getBatteryOptimizationStatus()
-        .then(setBatteryRisk)
-        .catch(() => {});
-    }
+    void refreshListener().then((st) => {
+      setValStatus(st);
+      if (Capacitor.isNativePlatform() && st === 'ACTIVE') {
+        void KuotaNotifications.getBatteryOptimizationStatus()
+          .then((res) => {
+            if (!res || res.ignoring) return;
+            const KEY = 'kuota.battery_tray_notif_ts';
+            let lastTs = 0;
+            try {
+              lastTs = Number(localStorage.getItem(KEY) || 0);
+            } catch {
+              /* sin almacenamiento */
+            }
+            // Emitir en la bandeja del sistema Android (fuera de la app) máximo 1 vez cada 24 h
+            if (Date.now() - lastTs < 24 * 60 * 60 * 1000) return;
+            try {
+              localStorage.setItem(KEY, String(Date.now()));
+            } catch {
+              /* sin almacenamiento */
+            }
+            void KuotaNotifications.showHeadsUpNotification({
+              title: 'Protege el detector en segundo plano',
+              body: `Evita que ${res.manufacturer || 'tu equipo'} pause los cobros Yape y Plin al apagar la pantalla. Toca para protegerlo.`,
+              channel: 'general',
+              sound: 'alert',
+              playSound: false,
+              openTab: 'battery_protect'
+            }).catch(() => {});
+          })
+          .catch(() => {});
+      }
+    });
     const openCounterEv = () => setCounterOpen(true);
     const openDailyCloseEv = () => setDailyCloseOpen(true);
     window.addEventListener('kuota:open-counter', openCounterEv);
@@ -316,89 +340,50 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </div>
       </div>
 
-      {/* 3. Alerta roja fija si el Validador Yape/Plin está apagado */}
+      {/* 3. Aviso compacto si el Validador Yape/Plin está apagado */}
       {validatorAlert && (
-        <div role="alert" className="p-3.5 rounded-2xl bg-red-600 text-white shadow-md space-y-2">
-          <div className="flex items-start gap-2.5">
-            <AlertTriangle size={18} className="shrink-0 mt-0.5" />
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-black">Validador Yape y Plin desactivado</p>
-              <p className="text-[11px] text-red-100 leading-snug mt-0.5">
-                Sin el permiso de notificaciones no podemos validar tus depósitos automáticamente.
-              </p>
+        <div role="alert" className="px-3.5 py-2.5 rounded-[18px] bg-red-600 text-white shadow-xs flex items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
+            <AlertTriangle size={16} className="shrink-0" />
+            <div className="min-w-0">
+              <p className="font-display text-xs font-semibold truncate">Validador Yape/Plin apagado</p>
+              <p className="text-[10.5px] text-red-100 truncate">Actívalo para registrar pagos en vivo</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => void enableListener().then(() => setValStatus(listenerStatus()))}
-              className="px-3.5 py-1.5 rounded-xl bg-white text-red-700 font-black text-xs cursor-pointer"
+              className="px-3 py-1.5 rounded-full bg-white text-red-700 font-display font-semibold text-[11px] cursor-pointer"
             >
-              Activar ahora
+              Activar
             </button>
             <button
               type="button"
               onClick={() => void openBatteryGuideSettings()}
-              className="px-3 py-1.5 rounded-xl bg-red-700/80 text-white font-bold text-[11px] cursor-pointer"
+              aria-label="Ajuste de batería"
+              className="px-2.5 py-1.5 rounded-full bg-red-700/80 text-white font-semibold text-[10.5px] cursor-pointer"
             >
-              Ajuste de batería
+              Batería
             </button>
           </div>
         </div>
       )}
 
       {offlineQueued > 0 && (
-        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-black text-amber-950">
-              {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} en cola offline
-            </p>
-            <p className="text-[10px] text-amber-800 leading-snug">
-              Esperando conexión para sincronizar con tu historial.
-            </p>
-          </div>
+        <div className="px-3.5 py-2.5 rounded-[18px] bg-amber-50 border border-amber-200 flex items-center justify-between gap-2.5">
+          <p className="text-xs font-semibold text-amber-950 truncate">
+            {offlineQueued} pago{offlineQueued === 1 ? '' : 's'} pendiente{offlineQueued === 1 ? '' : 's'} de sincronizar
+          </p>
           <button
             type="button"
             disabled={syncingOffline}
             onClick={() => void handleSyncOfflineNow()}
-            className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10.5px] font-black inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
+            className="px-3 py-1 rounded-full bg-amber-600 text-white text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw size={12} className={syncingOffline ? 'animate-spin' : ''} />
-            {syncingOffline ? 'Sincronizando…' : 'Sincronizar ahora'}
+            <RefreshCw size={11} className={syncingOffline ? 'animate-spin' : ''} />
+            {syncingOffline ? 'Sincronizando…' : 'Sincronizar'}
           </button>
-        </div>
-      )}
-
-      {Capacitor.isNativePlatform() && valStatus === 'ACTIVE' && batteryRisk && !batteryRisk.ignoring && !batteryDismissed && (
-        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 flex items-center justify-between gap-2.5">
-          <div className="min-w-0">
-            <p className="text-[11px] font-black text-amber-950">Protege el detector en segundo plano</p>
-            <p className="text-[10px] text-amber-800 leading-snug">
-              Evita que {batteryRisk.manufacturer || 'tu equipo'} pause los Yapes al apagar la pantalla.
-            </p>
-          </div>
-          <div className="flex items-center gap-1.5 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                hapticLight();
-                void KuotaNotifications.requestIgnoreBatteryOptimizations()
-                  .then(() => KuotaNotifications.getBatteryOptimizationStatus().then(setBatteryRisk))
-                  .catch(() => {});
-              }}
-              className="px-3 py-1.5 rounded-xl bg-amber-600 text-white text-[10.5px] font-black cursor-pointer"
-            >
-              Proteger
-            </button>
-            <button
-              type="button"
-              onClick={() => setBatteryDismissed(true)}
-              aria-label="Ocultar aviso de batería"
-              className="px-2 py-1.5 rounded-xl bg-white/80 text-amber-900 text-[10px] font-bold cursor-pointer"
-            >
-              Luego
-            </button>
-          </div>
         </div>
       )}
 
