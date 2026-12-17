@@ -1,16 +1,42 @@
 {
-  "updated_at": "2026-12-17 00:33 UTC",
+  "updated_at": "2026-12-17 00:39 UTC",
   "branch": "main",
-  "latest_sha": "5afe62e76c24c1c1b77952a00b175011dfce6085",
-  "latest_short_sha": "5afe62e",
+  "latest_sha": "0e6bab6dabfcc8626d90535685c3a6e0735fe712",
+  "latest_short_sha": "0e6bab6",
   "events": [
+    {
+      "sha": "0e6bab6dabfcc8626d90535685c3a6e0735fe712",
+      "short_sha": "0e6bab6",
+      "author": "Kuota",
+      "subject": "fix(webapp): disable express.static trailing-slash redirect on /app for kuota.pro compatibility",
+      "timestamp": 1797467903,
+      "rel_time": "Hace un momento",
+      "date": "Wed Dec 16 19:38:23 2026 -0500",
+      "is_agent": false,
+      "tag": "Fix",
+      "badge_class": "fix",
+      "url": "https://github.com/Kuota-inc/kuota-app/commit/0e6bab6dabfcc8626d90535685c3a6e0735fe712"
+    },
+    {
+      "sha": "c6bb2396a17e4848dc490e3477d5a7bd85a6402c",
+      "short_sha": "c6bb239",
+      "author": "kuota-portal-agent[bot]",
+      "subject": "chore(agent): sync portal with commit 5afe62e [skip ci]",
+      "timestamp": 1797467608,
+      "rel_time": "Hace 6 min",
+      "date": "Thu Dec 17 00:33:28 2026 +0000",
+      "is_agent": true,
+      "tag": "Agente Kuota",
+      "badge_class": "agent",
+      "url": "https://github.com/Kuota-inc/kuota-app/commit/c6bb2396a17e4848dc490e3477d5a7bd85a6402c"
+    },
     {
       "sha": "5afe62e76c24c1c1b77952a00b175011dfce6085",
       "short_sha": "5afe62e",
       "author": "Kuota",
       "subject": "feat(v5.21.0): fix Claude/ChatGPT MCP Payment Button, Buyer OAuth 2.1 (/mcp/buyer & /mcp/c/:token), live /app web shell, and DESIGN.md polish",
       "timestamp": 1797467506,
-      "rel_time": "Hace un momento",
+      "rel_time": "Hace 8 min",
       "date": "Wed Dec 16 19:31:46 2026 -0500",
       "is_agent": false,
       "tag": "Fix",
@@ -237,32 +263,6 @@
       "tag": "Agente Kuota",
       "badge_class": "agent",
       "url": "https://github.com/Kuota-inc/kuota-app/commit/c87e62006ada576590ea984440ab682736e7d2db"
-    },
-    {
-      "sha": "b222901f10b148eff2f6f0d61fc722dbadc99ed2",
-      "short_sha": "b222901",
-      "author": "Kuota",
-      "subject": "feat(v5.13.0): align Android app 100% with Kuota Landing DESIGN.md, declutter Home & add Rocki mascot tiles",
-      "timestamp": 1797212280,
-      "rel_time": "Hace 2 d",
-      "date": "Sun Dec 13 20:38:00 2026 -0500",
-      "is_agent": false,
-      "tag": "Feature",
-      "badge_class": "feat",
-      "url": "https://github.com/Kuota-inc/kuota-app/commit/b222901f10b148eff2f6f0d61fc722dbadc99ed2"
-    },
-    {
-      "sha": "0cda07e7f5299b2fcaa8b1fb181c433bad3f786e",
-      "short_sha": "0cda07e",
-      "author": "kuota-portal-agent[bot]",
-      "subject": "chore(agent): sync portal with commit 1f18f53 [skip ci]",
-      "timestamp": 1797206129,
-      "rel_time": "Hace 3 d",
-      "date": "Sun Dec 13 23:55:29 2026 +0000",
-      "is_agent": true,
-      "tag": "Agente Kuota",
-      "badge_class": "agent",
-      "url": "https://github.com/Kuota-inc/kuota-app/commit/0cda07e7f5299b2fcaa8b1fb181c433bad3f786e"
     }
   ]
 }
