@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-14 21:37 UTC  
+> **Generado:** 2026-12-17 00:33 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -10,10 +10,10 @@
 
 | Concepto | En el código hoy | Documentado en los informes | Lectura |
 | :--- | :--- | :--- | :--- |
-| Endpoints HTTP declarados en `backend/src/routes` | **339** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 325 rutas sin documentar. |
+| Endpoints HTTP declarados en `backend/src/routes` | **345** | 14 (críticos, inventario 02) | El inventario cubre solo los críticos; hay 331 rutas sin documentar. |
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
-| Migraciones SQL | **62** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
+| Migraciones SQL | **63** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
 | Archivos de prueba backend / frontend | **17** / **3** | n/d | |
 
 ### Endpoints por archivo de rutas
@@ -26,15 +26,15 @@
 | `merchant.routes.ts` | 25 |
 | `provider.routes.ts` | 25 |
 | `agentProtocol.routes.ts` | 20 |
+| `mcpOAuth.routes.ts` | 17 |
 | `paymentLink.routes.ts` | 17 |
 | `onboarding.routes.ts` | 16 |
-| `mcpOAuth.routes.ts` | 14 |
 | `legal.routes.ts` | 13 |
 | `dailyCloseAndPush.routes.ts` | 10 |
 | `credit.routes.ts` | 9 |
 | `merchantErp.routes.ts` | 9 |
+| `seo.routes.ts` | 9 |
 | `fiadoExpenses.routes.ts` | 8 |
-| `seo.routes.ts` | 8 |
 | `reconciliation.routes.ts` | 7 |
 | `agentMetaSignup.routes.ts` | 6 |
 | `public.routes.ts` | 6 |
@@ -45,6 +45,7 @@
 | `payPage.routes.ts` | 4 |
 | `agenticLandingPage.routes.ts` | 3 |
 | `studioPage.routes.ts` | 2 |
+| `webAppPage.routes.ts` | 2 |
 | `opsPage.routes.ts` | 1 |
 | `providerPayments.routes.ts` | 1 |
 
@@ -280,16 +281,19 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/legal/eliminar-cuenta` |
 | `POST` | `/api/v1/legal/eliminar-cuenta` |
 
-### `mcpOAuth.routes.ts` (14)
+### `mcpOAuth.routes.ts` (17)
 
 | Método | Ruta |
 | :--- | :--- |
 | `GET` | `/oauth-protected-resource` |
+| `GET` | `/oauth-protected-resource/mcp/buyer` |
 | `GET` | `/oauth-protected-resource/mcp/store` |
 | `GET` | `/oauth-protected-resource/mcp/merchant` |
 | `GET` | `/oauth-protected-resource/mcp` |
 | `GET` | `/oauth-protected-resource/api/v1/mcp` |
 | `GET` | `/oauth-authorization-server` |
+| `GET` | `/oauth-authorization-server/mcp` |
+| `GET` | `/oauth-authorization-server/mcp/buyer` |
 | `GET` | `/oauth-authorization-server/mcp/store` |
 | `GET` | `/oauth-authorization-server/mcp/merchant` |
 | `GET` | `/openid-configuration` |
@@ -460,7 +464,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `POST` | `/vouchers/:id/approve` |
 | `POST` | `/vouchers/:id/reject` |
 
-### `seo.routes.ts` (8)
+### `seo.routes.ts` (9)
 
 | Método | Ruta |
 | :--- | :--- |
@@ -468,6 +472,7 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | `GET` | `/fonts/:file` |
 | `GET` | `/brand/:file` |
 | `GET` | `/kuota-icon.svg` |
+| `GET` | `/favicon.svg` |
 | `GET` | `/apple-touch-icon.png` |
 | `GET` | `/favicon.ico` |
 | `GET` | `/robots.txt` |
@@ -533,6 +538,13 @@ Generado por el agente a partir de `backend/src/routes/*.ts`. Es un inventario d
 | :--- | :--- |
 | `GET` | `/assets/:file` |
 | `GET` | `/` |
+
+### `webAppPage.routes.ts` (2)
+
+| Método | Ruta |
+| :--- | :--- |
+| `GET` | `/` |
+| `GET` | `/{*splat}` |
 
 ### `webhook.routes.ts` (6)
 

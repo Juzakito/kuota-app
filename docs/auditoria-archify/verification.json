@@ -1,8 +1,8 @@
 {
-  "generado": "2026-12-14 21:37 UTC",
+  "generado": "2026-12-17 00:33 UTC",
   "version_app": "v5.9.0",
   "fecha_version": "2026-12-12",
-  "endpoints_en_codigo": 339,
+  "endpoints_en_codigo": 345,
   "endpoints_por_archivo": {
     "agentMetaSignup.routes.ts": 6,
     "agentProtocol.routes.ts": 20,
@@ -15,7 +15,7 @@
     "fiadoExpenses.routes.ts": 8,
     "internal.routes.ts": 33,
     "legal.routes.ts": 13,
-    "mcpOAuth.routes.ts": 14,
+    "mcpOAuth.routes.ts": 17,
     "merchant.routes.ts": 25,
     "merchantErp.routes.ts": 9,
     "onboarding.routes.ts": 16,
@@ -26,10 +26,11 @@
     "providerPayments.routes.ts": 1,
     "public.routes.ts": 6,
     "reconciliation.routes.ts": 7,
-    "seo.routes.ts": 8,
+    "seo.routes.ts": 9,
     "store.routes.ts": 39,
     "storePage.routes.ts": 5,
     "studioPage.routes.ts": 2,
+    "webAppPage.routes.ts": 2,
     "webhook.routes.ts": 6
   },
   "documentado": {
@@ -37,7 +38,7 @@
     "endpoints": 14,
     "hallazgos": 6
   },
-  "migraciones": 62,
+  "migraciones": 63,
   "pruebas_backend": 17,
   "pruebas_frontend": 3,
   "hallazgos": [
