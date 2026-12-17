@@ -1771,13 +1771,15 @@ buyerRouter.get('/mcp-connectors', async (req, res) => {
 
   const origin = requestOrigin(req);
   const mcpUrl = `${origin}/api/v1/mcp`;
+  const mcpBuyerOauthUrl = `${origin}/mcp/buyer`;
   res.json({
     mcp_server_url: mcpUrl,
+    mcp_buyer_oauth_url: mcpBuyerOauthUrl,
     ucp_manifest_url: `${origin}/.well-known/ucp`,
     setup_guides: {
-      claude: `Personalizar → Conectores → Añadir conector personalizado → URL: ${mcpUrl} con cabecera Authorization: Bearer <tu_token_kbm>`,
-      chatgpt: `Configuración → Aplicaciones y conectores (MCP) → Nuevo servidor remoto HTTP → URL: ${mcpUrl}`,
-      grok: `Herramientas MCP remotas → URL: ${mcpUrl} con cabecera X-Kuota-Agent-Key: <tu_token_kbm>`
+      claude: `Personalizar → Conectores → Añadir conector personalizado → pega ${mcpBuyerOauthUrl} (inicia sesión con tu PIN) o tu enlace directo /mcp/c/<token>`,
+      chatgpt: `Configuración → Aplicaciones y conectores (MCP) → Nuevo servidor remoto HTTP → URL: ${mcpBuyerOauthUrl}`,
+      grok: `Herramientas MCP remotas → pega tu enlace directo ${origin}/mcp/c/<tu_token_kbm>`
     },
     connectors: rows.map((r) => ({
       id: r.id,
@@ -1830,12 +1832,15 @@ buyerRouter.post('/mcp-connectors', walletLimiter, async (req, res) => {
   });
 
   const origin = requestOrigin(req);
+  const directConnectorUrl = `${origin}/mcp/c/${rawToken}`;
   res.status(201).json({
     connector: { id, client_name: clientName, token_prefix: prefix, scopes, status: 'ACTIVE', created_at: ts },
     token: rawToken,
     mcp_server_url: `${origin}/api/v1/mcp`,
+    mcp_buyer_oauth_url: `${origin}/mcp/buyer`,
+    mcp_direct_url: directConnectorUrl,
     header: 'Authorization: Bearer ' + rawToken,
-    note: 'Guarda este token ahora: por seguridad no volverá a mostrarse.'
+    note: 'Pega mcp_direct_url directamente en Claude.ai o ChatGPT (sin cabeceras), o usa mcp_buyer_oauth_url con login OAuth 2.1.'
   });
 });
 
@@ -1847,6 +1852,9 @@ buyerRouter.delete('/mcp-connectors/:id', async (req, res) => {
     .prepare("UPDATE buyer_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE id = ? AND buyer_id = ? AND status = 'ACTIVE'")
     .run(ts, req.params.id, buyer.id);
   if (upd.changes === 0) return fail(res, 404, 'CONNECTOR_NOT_FOUND', 'Conector MCP no encontrado o ya revocado.');
+  await db
+    .prepare('UPDATE mcp_oauth_refresh_tokens SET revoked_at = ? WHERE buyer_connector_id = ? AND revoked_at IS NULL')
+    .run(ts, req.params.id);
   await audit({
     actorType: 'PAYER',
     actorId: buyer.id,

@@ -22,6 +22,7 @@ const ALLOWED_FONTS = new Set([
   'inter-latin-700-normal.woff2'
 ]);
 const ALLOWED_BRAND_FILES: Record<string, string> = {
+  'favicon.ico': 'image/x-icon',
   'Group Logokuotasvg.svg': 'image/svg+xml; charset=utf-8',
   'isotipo.svg': 'image/svg+xml; charset=utf-8',
   'Kuotalogotiposvg.svg': 'image/svg+xml; charset=utf-8',
@@ -30,7 +31,22 @@ const ALLOWED_BRAND_FILES: Record<string, string> = {
   'Kuotafly1_1.png': 'image/png',
   'KuotaFLy2.png': 'image/png',
   'Kuotafly3.png': 'image/png',
-  'Kuotafly4.png': 'image/png'
+  'Kuotafly4.png': 'image/png',
+  'plin-icon.png': 'image/png',
+  'plin-qr.png': 'image/png',
+  'rocki-agente.png': 'image/png',
+  'rocki-celebrate.png': 'image/png',
+  'rocki-fly.png': 'image/png',
+  'rocki-kuotapay.png': 'image/png',
+  'rocki-point.png': 'image/png',
+  'rocki-productos.png': 'image/png',
+  'rocki-ventas.png': 'image/png',
+  'rocki-wave.png': 'image/png',
+  'yape-full.png': 'image/png',
+  'yape-icon.svg': 'image/svg+xml; charset=utf-8',
+  'yape-logo.png': 'image/png',
+  'yape-logo.svg': 'image/svg+xml; charset=utf-8',
+  'yape-official.png': 'image/png'
 };
 
 const KUOTA_FONTS_CSS = [
@@ -83,6 +99,14 @@ const KUOTA_ICON_FALLBACK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="
 </svg>`;
 
 seoRouter.get('/kuota-icon.svg', (_req, res) => {
+  const officialIso = path.join(BRAND_DIR, 'isotipo.svg');
+  res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+  res.setHeader('Cache-Control', 'public, max-age=86400');
+  if (fs.existsSync(officialIso)) return res.sendFile(officialIso, { dotfiles: 'allow' });
+  res.send(KUOTA_ICON_FALLBACK_SVG);
+});
+
+seoRouter.get('/favicon.svg', (_req, res) => {
   const officialIso = path.join(BRAND_DIR, 'isotipo.svg');
   res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
   res.setHeader('Cache-Control', 'public, max-age=86400');

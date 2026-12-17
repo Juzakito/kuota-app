@@ -34,6 +34,7 @@ export interface ResolvedAgent {
   merchantName?: string | null;
   rucVerified?: boolean;
   connectorId?: string | null;
+  guestSeed?: string | null;
 }
 
 export interface AgentOpResult {

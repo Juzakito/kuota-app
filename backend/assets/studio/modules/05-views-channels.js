@@ -349,7 +349,8 @@
       (latest
         ? '<div class="info-banner info-banner-green"><strong>Llave creada (guárdala ahora, no volverá a mostrarse):</strong>' +
           '<div class="row-nowrap btn-full"><input class="input mono-sm" readonly aria-label="Llave MCP generada" value="' + esc(latest.token) + '" />' +
-          '<button type="button" class="btn btn-outline btn-sm" data-copy="' + esc(latest.token) + '">Copiar</button></div></div>'
+          '<button type="button" class="btn btn-outline btn-sm" data-copy="' + esc(latest.token) + '">Copiar llave</button>' +
+          '<button type="button" class="btn btn-primary btn-sm" data-copy="' + esc(window.location.origin + '/mcp/c/' + latest.token) + '">URL 1 clic</button></div></div>'
         : '') +
       '</div>' +
       '<div class="card card-pad card-danger">' +

@@ -2,9 +2,23 @@ import { Capacitor } from '@capacitor/core';
 import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
 
-// URL del backend: VITE_API_BASE o Vercel Fluid Compute en producción (con dominio personalizado app.kuota.pro).
-// Para desarrollo local: VITE_API_BASE=http://<ip-pc>:3001/api/v1 en .env.local
-export const API_BASE = ((import.meta.env.VITE_API_BASE as string | undefined) || 'https://kuota-studio.vercel.app/api/v1').replace(/\/+$/, '');
+// URL del backend: VITE_API_BASE, mismo origen cuando la Web App corre en /app (kuota.pro/app o kuota-studio.vercel.app/app),
+// o Vercel Fluid Compute en producción para el APK nativo Capacitor.
+function resolveDefaultApiBase(): string {
+  const envBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();
+  if (envBase) return envBase.replace(/\/+$/, '');
+  if (
+    typeof window !== 'undefined' &&
+    !Capacitor.isNativePlatform() &&
+    /^https?:$/i.test(window.location.protocol) &&
+    window.location.pathname.startsWith('/app')
+  ) {
+    return `${window.location.origin}/api/v1`;
+  }
+  return 'https://kuota-studio.vercel.app/api/v1';
+}
+
+export const API_BASE = resolveDefaultApiBase();
 /** Origen del backend (sin /api/v1): sirve las páginas legales y el Libro de Reclamaciones. */
 export const API_ORIGIN = (() => {
   try {
@@ -166,7 +180,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 47;
+export const CURRENT_APP_VERSION_CODE = 48;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 

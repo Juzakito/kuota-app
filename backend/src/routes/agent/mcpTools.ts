@@ -147,17 +147,17 @@ export const MCP_TOOLS = [
     inputSchema: { type: 'object', properties: { checkout_id: { type: 'string' }, reason: { type: 'string' } }, required: ['checkout_id'] }
   },
   {
-    name: 'store.describe',
+    name: 'store_describe',
     description: 'Devuelve ficha pública, métodos de entrega, políticas y capacidades de una tienda Kuota por slug.',
     inputSchema: { type: 'object', properties: { slug: { type: 'string' } }, required: ['slug'] }
   },
   {
-    name: 'catalog.search',
+    name: 'catalog_search',
     description: 'Busca productos con precio en soles (con IGV), stock disponible, variantes y fotos en una tienda o en toda la red Kuota.',
     inputSchema: { type: 'object', properties: { slug: { type: 'string' }, texto: { type: 'string' }, categoria: { type: 'string' }, zona: { type: 'string' } } }
   },
   {
-    name: 'cart.quote',
+    name: 'cart_quote',
     description: 'Arma carrito, valida stock y cotiza envío y total final en soles con vencimiento de 30 minutos.',
     inputSchema: {
       type: 'object',
@@ -171,7 +171,7 @@ export const MCP_TOOLS = [
     }
   },
   {
-    name: 'order.create',
+    name: 'order_create',
     description: 'Crea un pedido en estado Por pagar validando límites del comprador e idempotencia, reserva stock y genera la orden de pago 360 Pay (Modo A: el usuario paga en su banco/Yape).',
     inputSchema: {
       type: 'object',
@@ -191,18 +191,18 @@ export const MCP_TOOLS = [
     _meta: CHECKOUT_UI_META
   },
   {
-    name: 'order.payment',
+    name: 'order_payment',
     description: 'Obtiene el código de pago, QR, link y vencimiento de 360 Pay para mostrar al usuario.',
     inputSchema: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] },
     _meta: CHECKOUT_UI_META
   },
   {
-    name: 'order.status',
+    name: 'order_status',
     description: 'Consulta estado del pedido, boleta electrónica y código de entrega.',
     inputSchema: { type: 'object', properties: { order_id: { type: 'string' } }, required: ['order_id'] }
   },
   {
-    name: 'order.cancel',
+    name: 'order_cancel',
     description: 'Cancela un pedido antes del pago, libera stock reservado y anula el cupón 360 Pay.',
     inputSchema: { type: 'object', properties: { order_id: { type: 'string' }, reason: { type: 'string' } }, required: ['order_id'] }
   },
@@ -393,6 +393,17 @@ export const MCP_TOOLS = [
   }
 ];
 
+export const BUYER_FOCUSED_TOOL_NAMES = new Set([
+  'kuota_search_products',
+  'kuota_confirm_order',
+  'kuota_order_status',
+  'search_merchants',
+  'order_cancel'
+]);
+
+/** Toolset simplificado (5 tools sin puntos · regex ^[a-zA-Z0-9_-]{1,64}$) para compradores en Claude.ai, ChatGPT y Grok. */
+export const MCP_BUYER_TOOLS = MCP_TOOLS.filter((t) => BUYER_FOCUSED_TOOL_NAMES.has(t.name));
+
 export const UCP_OPERATIONS = MCP_TOOLS.map((t) => t.name);
 
 export const MUTATING_MCP_TOOLS = new Set([
@@ -400,6 +411,9 @@ export const MUTATING_MCP_TOOLS = new Set([
   'create_checkout',
   'complete_checkout',
   'order.create',
+  'order_create',
+  'order.cancel',
+  'order_cancel',
   'merchant_upsert_store',
   'merchant_create_product',
   'merchant_update_product',

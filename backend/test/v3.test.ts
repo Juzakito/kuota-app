@@ -4794,4 +4794,212 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
     assert.equal(cascade[0], 'gemini-3.5-flash-lite');
     assert.ok(cascade.includes('gemini-3.1-flash-lite'));
   });
+
+  test('v5.21 · MCP Claude.ai / ChatGPT Zero-Header & OAuth 2.1 Comprador (/mcp/buyer + /mcp/c/:token + /mcp guest) + Web App /app 24/7', async () => {
+    // 1. Todas las 28 herramientas en tools/list cumplen el regex estricto de Anthropic/OpenAI ^[a-zA-Z0-9_-]{1,64}$ (cero puntos '.')
+    const fullList = await call('POST', '/mcp', { jsonrpc: '2.0', id: 5210, method: 'tools/list' });
+    assert.equal(fullList.status, 200);
+    assert.equal(fullList.body.result.tools.length, 28);
+    for (const t of fullList.body.result.tools as Array<{ name: string }>) {
+      assert.match(t.name, /^[a-zA-Z0-9_-]{1,64}$/, `Tool MCP inválida para Claude/OpenAI: ${t.name}`);
+    }
+
+    // 2. Flujo Invitado cero custodia en /mcp (cuando se pega https://kuota.pro/mcp en Claude.ai sin cabeceras ni OAuth):
+    //    kuota_search_products -> kuota_confirm_order -> Botón de Pago 360 Pay + deduplicación idempotente + kuota_order_status
+    const guestSearch = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 5211, method: 'tools/call', params: { name: 'kuota_search_products', arguments: { query: '' } } },
+      { 'Mcp-Session-Id': 'mcp_guest_claude_session_v521' }
+    );
+    assert.equal(guestSearch.status, 200);
+    assert.equal(guestSearch.body.result.isError, false);
+    const opt = guestSearch.body.result.structuredContent.options.find((o: Json) => Number(o.price_cents) <= 40_000) || guestSearch.body.result.structuredContent.options[0];
+    assert.ok(opt?.store_slug && opt?.product_id);
+
+    const guestConfirm1 = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 5212,
+        method: 'tools/call',
+        params: {
+          name: 'kuota_confirm_order',
+          arguments: { store_slug: opt.store_slug, product_id: opt.product_id, qty: 1, delivery_type: 'PICKUP' }
+        }
+      },
+      { 'Mcp-Session-Id': 'mcp_guest_claude_session_v521' }
+    );
+    assert.equal(guestConfirm1.status, 200);
+    assert.equal(guestConfirm1.body.result.isError, false);
+    const gSc1 = guestConfirm1.body.result.structuredContent;
+    assert.equal(gSc1.flow, 'KUOTA_UNIFIED_STEP_2_PAYMENT_READY');
+    assert.ok(String(gSc1.checkout_url).includes(`/pay/order/${gSc1.order.id}`));
+    assert.ok(String(gSc1.payment_button?.url).includes(`/pay/order/${gSc1.order.id}`));
+
+    // Reintento inmediato de la IA en la misma sesión devuelve la misma orden (idempotent_replayed: true)
+    const guestConfirm2 = await call(
+      'POST',
+      '/mcp',
+      {
+        jsonrpc: '2.0',
+        id: 5213,
+        method: 'tools/call',
+        params: {
+          name: 'kuota_confirm_order',
+          arguments: { store_slug: opt.store_slug, product_id: opt.product_id, qty: 1, delivery_type: 'PICKUP' }
+        }
+      },
+      { 'Mcp-Session-Id': 'mcp_guest_claude_session_v521' }
+    );
+    assert.equal(guestConfirm2.body.result.structuredContent.idempotent_replayed, true);
+    assert.equal(guestConfirm2.body.result.structuredContent.order.id, gSc1.order.id);
+
+    const guestStatus = await call(
+      'POST',
+      '/mcp',
+      { jsonrpc: '2.0', id: 5214, method: 'tools/call', params: { name: 'kuota_order_status', arguments: { order_id: gSc1.order.id } } },
+      { 'Mcp-Session-Id': 'mcp_guest_claude_session_v521' }
+    );
+    assert.equal(guestStatus.status, 200);
+    assert.equal(guestStatus.body.result.isError, false);
+    assert.equal(guestStatus.body.result.structuredContent.order.id, gSc1.order.id);
+
+    // 3. OAuth 2.1 Comprador en /mcp/buyer + RFC 9728 con dominio reescrito __kuota_host=kuota.pro
+    const unauthBuyer = await fetch(`${origin}/mcp/buyer?__kuota_host=kuota.pro`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize' })
+    });
+    assert.equal(unauthBuyer.status, 401);
+    const wwwAuth = unauthBuyer.headers.get('www-authenticate') || '';
+    assert.ok(wwwAuth.includes('https://kuota.pro/.well-known/oauth-protected-resource/mcp/buyer'));
+
+    const prmBuyer = await fetch(`${origin}/.well-known/oauth-protected-resource/mcp/buyer?__kuota_host=kuota.pro`);
+    assert.equal(prmBuyer.status, 200);
+    const prmBuyerJson = (await prmBuyer.json()) as Json;
+    assert.equal(prmBuyerJson.resource, 'https://kuota.pro/mcp/buyer');
+    assert.deepEqual(prmBuyerJson.authorization_servers, ['https://kuota.pro']);
+
+    const dcrBuyer = await fetch(`${origin}/oauth/register`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        client_name: 'Claude.ai Buyer v5.21',
+        redirect_uris: ['https://claude.ai/api/mcp/auth_callback'],
+        token_endpoint_auth_method: 'none'
+      })
+    });
+    assert.equal(dcrBuyer.status, 201);
+    const { client_id: bClientId } = (await dcrBuyer.json()) as Json;
+    const bRedirect = 'https://claude.ai/api/mcp/auth_callback';
+    const bVerifier = crypto.randomBytes(32).toString('base64url');
+    const bChallenge = crypto.createHash('sha256').update(bVerifier, 'utf8').digest('base64url');
+
+    const bAuthGet = await fetch(
+      `${origin}/oauth/authorize?response_type=code&client_id=${encodeURIComponent(bClientId)}&redirect_uri=${encodeURIComponent(bRedirect)}&state=st_buyer_v521&code_challenge=${encodeURIComponent(bChallenge)}&code_challenge_method=S256&resource=${encodeURIComponent(`${origin}/mcp/buyer`)}`
+    );
+    assert.equal(bAuthGet.status, 200);
+    const bHtml = await bAuthGet.text();
+    assert.ok(bHtml.includes('#E6EDFD'));
+    const bCsrf = bHtml.match(/name="csrf_token"\s+value="([^"]+)"/)?.[1] || '';
+    assert.ok(bCsrf);
+
+    // Autenticar con cuenta de comercio existente -> auto-activa perfil comprador + límites con PIN y emite código OAuth
+    const bAuthPost = await fetch(`${origin}/oauth/authorize`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        csrf_token: bCsrf,
+        phone: '987111222',
+        pin: PIN,
+        per_order_soles: '300',
+        monthly_soles: '1200',
+        decision: 'allow'
+      }),
+      redirect: 'manual'
+    });
+    assert.equal(bAuthPost.status, 302);
+    const bCode = new URL(bAuthPost.headers.get('location') || '').searchParams.get('code') || '';
+    assert.ok(bCode.startsWith('kmac_'));
+
+    const bTokRes = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        grant_type: 'authorization_code',
+        client_id: bClientId,
+        code: bCode,
+        redirect_uri: bRedirect,
+        code_verifier: bVerifier
+      })
+    });
+    assert.equal(bTokRes.status, 200);
+    const bTokJson = (await bTokRes.json()) as Json;
+    const bAccess = String(bTokJson.access_token || '');
+    const bRefresh = String(bTokJson.refresh_token || '');
+    assert.ok(bAccess.startsWith('kbm_'));
+    assert.ok(bRefresh.startsWith('kbr_'));
+
+    // /mcp/buyer expone exactamente las 5 tools simples de compra
+    const buyerToolsRes = await fetch(`${origin}/mcp/buyer`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bAccess}` },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    });
+    assert.equal(buyerToolsRes.status, 200);
+    const buyerToolsJson = (await buyerToolsRes.json()) as Json;
+    assert.equal(buyerToolsJson.result.tools.length, 5);
+
+    // 4. Enlace directo de 1 clic sin cabeceras (/mcp/c/:token)
+    const zeroHdrRes = await fetch(`${origin}/mcp/c/${bAccess}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        jsonrpc: '2.0',
+        id: 2,
+        method: 'tools/call',
+        params: {
+          name: 'kuota_confirm_order',
+          arguments: { store_slug: opt.store_slug, product_id: opt.product_id, qty: 1, delivery_type: 'PICKUP' }
+        }
+      })
+    });
+    assert.equal(zeroHdrRes.status, 200);
+    const zeroHdrJson = (await zeroHdrRes.json()) as Json;
+    assert.equal(zeroHdrJson.result.isError, false);
+    assert.ok(String(zeroHdrJson.result.structuredContent.checkout_url).includes('/pay/order/'));
+
+    // Rotación de refresh_token comprador (kbr_) + revocación
+    const bRotRes = await fetch(`${origin}/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ grant_type: 'refresh_token', client_id: bClientId, refresh_token: bRefresh })
+    });
+    assert.equal(bRotRes.status, 200);
+    const bRotJson = (await bRotRes.json()) as Json;
+    assert.ok(String(bRotJson.access_token).startsWith('kbm_') && bRotJson.access_token !== bAccess);
+
+    const oldConnectorDenied = await fetch(`${origin}/mcp/c/${bAccess}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'ping' })
+    });
+    assert.equal(oldConnectorDenied.status, 401);
+
+    // 5. SEP-1865 MCP App responde a ping / ui/resource-teardown y Web App /app sirve HTML 200
+    const appResource = await call('POST', '/mcp', {
+      jsonrpc: '2.0',
+      id: 5219,
+      method: 'resources/read',
+      params: { uri: 'ui://kuota/checkout-card.html' }
+    });
+    assert.ok(String(appResource.body.result.contents[0].text).includes('ui/resource-teardown'));
+
+    const webAppRes = await fetch(`${origin}/app`);
+    assert.ok(webAppRes.status === 200 || webAppRes.status === 503);
+    const webAppCsp = webAppRes.headers.get('content-security-policy') || '';
+    assert.ok(webAppCsp.includes("script-src 'self'"));
+  });
 });

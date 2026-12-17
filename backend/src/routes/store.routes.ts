@@ -143,7 +143,21 @@ function safeSocialUrl(raw: unknown): string | null {
   return /^https?:\/\//i.test(trimmed) ? trimmed : null;
 }
 
+const ALLOWED_FORWARDED_KUOTA_HOSTS = new Set([
+  'kuota.pro',
+  'www.kuota.pro',
+  'app.kuota.pro',
+  'kuota-studio.vercel.app'
+]);
+
 export function requestOrigin(req: Request): string {
+  const hintedHost = String((req.query as Record<string, unknown> | undefined)?.__kuota_host || req.headers['x-kuota-forwarded-host'] || '')
+    .split(',')[0]
+    .trim()
+    .toLowerCase();
+  if (hintedHost && ALLOWED_FORWARDED_KUOTA_HOSTS.has(hintedHost)) {
+    return `https://${hintedHost}`;
+  }
   const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
   const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-studio.vercel.app').split(',')[0].trim();
   return `${proto}://${host}`;

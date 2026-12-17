@@ -151,6 +151,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
   // B9 BYO-Agent MCP (Claude / ChatGPT / Grok) + Mandatos Delegados AP2
   const [mcpUrl, setMcpUrl] = useState('');
+  const [mcpBuyerOauthUrl, setMcpBuyerOauthUrl] = useState('https://kuota.pro/mcp/buyer');
   const [mcpConnectors, setMcpConnectors] = useState<
     Array<{
       id: string;
@@ -162,9 +163,14 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       created_at: string;
     }>
   >([]);
-  const [newClientName, setNewClientName] = useState('Claude Desktop');
+  const [newClientName, setNewClientName] = useState('Claude.ai');
   const [mcpPin, setMcpPin] = useState('');
-  const [revealedToken, setRevealedToken] = useState<{ token: string; mcp_server_url: string; header: string } | null>(null);
+  const [revealedToken, setRevealedToken] = useState<{
+    token: string;
+    mcp_server_url: string;
+    mcp_direct_url: string;
+    header: string;
+  } | null>(null);
   const [mandates, setMandates] = useState<
     Array<{
       id: string;
@@ -205,6 +211,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       setSelectedOrder((prev) => (prev ? list.find((o) => o.id === prev.id) || null : null));
       if (mcpRes) {
         setMcpUrl(mcpRes.mcp_server_url || '');
+        if (mcpRes.mcp_buyer_oauth_url) setMcpBuyerOauthUrl(mcpRes.mcp_buyer_oauth_url);
         setMcpConnectors(mcpRes.connectors || []);
       }
       if (manRes) {
@@ -612,9 +619,15 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
         client_name: newClientName.trim() || 'Claude / ChatGPT MCP',
         pin: mcpPin
       });
-      setRevealedToken({ token: res.token, mcp_server_url: res.mcp_server_url, header: res.header });
+      const originBase = (res.mcp_buyer_oauth_url || res.mcp_server_url || 'https://kuota.pro/api/v1/mcp').replace(/\/(api\/v1\/mcp|mcp\/buyer)\/?$/, '');
+      setRevealedToken({
+        token: res.token,
+        mcp_server_url: res.mcp_server_url,
+        mcp_direct_url: res.mcp_direct_url || `${originBase}/mcp/c/${res.token}`,
+        header: res.header
+      });
       setMcpPin('');
-      toast.success('Conector MCP creado. Copia tu token ahora (solo se muestra una vez).');
+      toast.success('Conector MCP listo. Copia tu enlace directo de 1 clic.');
       await loadAll();
     } catch (e: any) {
       toast.error(e?.message || 'No pudimos crear el conector MCP.');
@@ -1497,9 +1510,9 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </section>
           ) : orders.length === 0 ? (
             <div className="p-6 bg-white rounded-3xl border border-[#e1e8f8] text-center space-y-2">
-              <Package size={24} className="mx-auto text-[#94a3b8]" />
-              <p className="text-xs font-bold text-[#0b2545]">Todavía no tienes pedidos</p>
-              <button type="button" onClick={() => setView('B2')} className="px-4 py-2 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+              <Package size={24} className="mx-auto text-[#4A5F7E]" />
+              <p className="font-display text-xs font-semibold text-[#0B2545]">Todavía no tienes pedidos</p>
+              <button type="button" onClick={() => setView('B2')} className="px-4 py-2 rounded-full bg-[#1A3BB0] text-[#FFFEFF] font-display text-xs font-semibold cursor-pointer">
                 Pedir algo a mi agente
               </button>
             </div>
@@ -1509,37 +1522,39 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 key={ord.id}
                 type="button"
                 onClick={() => setSelectedOrder(ord)}
-                className="w-full p-3.5 rounded-3xl bg-white border border-[#e1e8f8] flex items-center justify-between text-left cursor-pointer"
+                className="w-full p-3.5 rounded-[24px] kuota-card flex items-center justify-between text-left cursor-pointer"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-black text-[#0b2545] truncate">{ord.store_name || ord.store_slug}</p>
-                  <p className="text-[10px] text-[#4a5f7e] truncate">{ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}</p>
-                  <p className="text-[10px] font-bold text-[#1a3bb0] mt-0.5">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
+                  <p className="font-display text-xs font-bold text-[#0B2545] truncate">{ord.store_name || ord.store_slug}</p>
+                  <p className="text-[11px] text-[#4A5F7E] truncate">{ord.items.map((i) => `${i.qty}x ${i.name}`).join(', ')}</p>
+                  <p className="text-[11px] font-semibold text-[#1A3BB0] mt-0.5">{ORDER_STATUS_LABEL[ord.status] || ord.status}</p>
                 </div>
-                <span className="text-sm font-black text-[#00248b] shrink-0">{soles(ord.total_cents)}</span>
+                <span className="font-display text-sm font-bold text-[#0B2545] tabular-nums shrink-0">{soles(ord.total_cents)}</span>
               </button>
             ))
           )}
         </div>
       )}
 
-      {/* ── B7 · Mi presupuesto y límites obligatorios (cambiar exige PIN) ──── */}
+      {/* ── B7 · Mi presupuesto y límites obligatorios (cambiar exige PIN · DESIGN.md) ──── */}
       {view === 'B7' && (
-        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-          <div className="flex items-center gap-2">
-            <Wallet size={18} className="text-[#1a3bb0]" />
+        <section className="p-4 rounded-[24px] kuota-card space-y-3.5">
+          <div className="flex items-center gap-2.5">
+            <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
+              <Wallet size={18} />
+            </div>
             <div>
-              <h2 className="text-sm font-black text-[#0b2545]">Límites de gasto y protección IA</h2>
-              <p className="text-[11px] text-[#4a5f7e]">Barrera de seguridad e idempotencia para tu agente y MCP (360 Pay)</p>
+              <h2 className="font-display text-sm font-bold text-[#0B2545]">Límites de gasto y protección IA</h2>
+              <p className="text-xs text-[#4A5F7E]">Barrera obligatoria para Rocki, Claude y ChatGPT (360 Pay)</p>
             </div>
           </div>
           {limitsLocked && (
             <div className="space-y-2.5">
-              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-300 text-[11px] text-amber-950 font-semibold">
-                Paso obligatorio: guarda tus límites y preferencias básicas con tu PIN para desbloquear tu agente de compras y conectores MCP.
+              <div className="p-3 rounded-[18px] bg-[#E6EDFD] border border-[#AFC5F6] text-xs text-[#0B2545] font-medium leading-snug">
+                <strong className="text-[#1A3BB0]">Paso requerido:</strong> guarda tus límites y preferencias con tu PIN para activar compras con Rocki y conectores MCP.
               </div>
               <div className="space-y-1.5">
-                <p className="text-[11px] font-bold text-[#0b2545]">Preferencias básicas (¿qué sueles comprar?)</p>
+                <p className="font-display text-xs font-semibold text-[#0B2545]">¿Qué sueles comprar?</p>
                 <div className="flex flex-wrap gap-1.5">
                   {['Ropa y moda', 'Bodega y alimentos', 'Restaurantes y cafés', 'Calzado', 'Tecnología', 'Hogar y decoración'].map((cat) => {
                     const active = quickCategories.includes(cat);
@@ -1550,8 +1565,8 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                         onClick={() =>
                           setQuickCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]))
                         }
-                        className={`px-2.5 py-1 rounded-full text-[10.5px] font-bold border cursor-pointer transition ${
-                          active ? 'bg-[#1a3bb0] text-white border-[#1a3bb0]' : 'bg-[#f7f9ff] text-[#4a5f7e] border-[#dbe3f6]'
+                        className={`px-3 py-1.5 rounded-full text-xs font-semibold border cursor-pointer transition ${
+                          active ? 'bg-[#1A3BB0] text-[#FFFEFF] border-[#1A3BB0]' : 'bg-[#FFFEFF] text-[#4A5F7E] border-[#AFC5F6]/80'
                         }`}
                       >
                         {cat}
@@ -1564,27 +1579,41 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           )}
           <div className="grid grid-cols-2 gap-2.5">
             <div>
-              <label className="text-[11px] font-bold text-[#4a5f7e]">Presupuesto mensual (S/)</label>
-              <input type="number" min={10} value={monthlyPen} onChange={(e) => setMonthlyPen(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
+              <label className="font-display text-xs font-semibold text-[#0B2545]">Presupuesto mensual (S/)</label>
+              <input
+                type="number"
+                min={10}
+                value={monthlyPen}
+                onChange={(e) => setMonthlyPen(e.target.value)}
+                className="mt-1 w-full h-11 px-3 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] tabular-nums outline-none focus:border-[#1A3BB0]"
+              />
             </div>
             <div>
-              <label className="text-[11px] font-bold text-[#4a5f7e]">Máximo por compra (S/)</label>
-              <input type="number" min={10} value={maxOrderPen} onChange={(e) => setMaxOrderPen(e.target.value)} className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold" />
+              <label className="font-display text-xs font-semibold text-[#0B2545]">Máximo por compra (S/)</label>
+              <input
+                type="number"
+                min={10}
+                value={maxOrderPen}
+                onChange={(e) => setMaxOrderPen(e.target.value)}
+                className="mt-1 w-full h-11 px-3 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] tabular-nums outline-none focus:border-[#1A3BB0]"
+              />
             </div>
           </div>
           <div>
-            <label className="text-[11px] font-bold text-[#4a5f7e]">Tope diario (S/, opcional)</label>
+            <label className="font-display text-xs font-semibold text-[#0B2545]">Tope diario (S/, opcional)</label>
             <input
               type="number"
               min={10}
               value={dailyPen}
               onChange={(e) => setDailyPen(e.target.value)}
-              placeholder="Déjalo vacío si no deseas límite diario"
-              className="mt-1 w-full px-3 py-2.5 rounded-xl border border-[#d3dcf2] text-xs font-bold"
+              placeholder="Vacío = sin tope diario"
+              className="mt-1 w-full h-11 px-3 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] tabular-nums outline-none focus:border-[#1A3BB0]"
             />
           </div>
           <div>
-            <label className="text-[11px] font-bold text-[#4a5f7e] flex items-center gap-1"><KeyRound size={12} /> Confirma con tu PIN de 6 dígitos</label>
+            <label className="font-display text-xs font-semibold text-[#0B2545] flex items-center gap-1">
+              <KeyRound size={12} className="text-[#1A3BB0]" /> Confirma con tu PIN de 6 dígitos
+            </label>
             <input
               type="password"
               inputMode="numeric"
@@ -1592,151 +1621,156 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               value={budgetPin}
               onChange={(e) => setBudgetPin(e.target.value.replace(/\D/g, ''))}
               placeholder="••••••"
-              className="mt-1 w-full px-3 py-2.5 rounded-xl bg-[#eff3ff] border border-[#b6ccfd] text-center font-mono tracking-[0.4em] font-black text-sm"
+              className="mt-1 w-full h-11 px-3 rounded-[16px] bg-[#E6EDFD]/65 border border-[#AFC5F6] text-center font-mono tracking-[0.38em] font-bold text-sm text-[#0B2545] outline-none focus:border-[#1A3BB0]"
             />
-            <p className="text-[10px] text-[#4a5f7e] mt-1">
-              Ningún agente IA puede subir este límite ni emitir órdenes 360 Pay duplicadas o por encima de tu tope. Máximo {budget?.max_pending_orders ?? 3} órdenes pendientes simultáneas.
+            <p className="text-[11px] text-[#4A5F7E] mt-1.5 leading-snug">
+              Ningún agente IA puede superar estos topes ni emitir órdenes 360 Pay duplicadas (máx. {budget?.max_pending_orders ?? 3} pendientes simultáneas).
             </p>
           </div>
-          <button type="button" disabled={busy || budgetPin.length !== 6} onClick={() => void saveBudgetB7()} className="w-full py-3 rounded-2xl bg-[#00248b] text-white text-xs font-black cursor-pointer disabled:opacity-50">
+          <button
+            type="button"
+            disabled={busy || budgetPin.length !== 6}
+            onClick={() => void saveBudgetB7()}
+            className="w-full h-12 rounded-full lg-btn-primary text-[#FFFEFF] font-display text-sm font-semibold cursor-pointer disabled:opacity-50"
+          >
             {busy ? 'Guardando…' : limitsLocked ? 'Guardar límites y activar compras' : 'Guardar límites de gasto'}
           </button>
         </section>
       )}
 
-      {/* ── B9 · BYO-Agent MCP (Claude / ChatGPT / Grok) + Mandatos AP2 360 Pay ── */}
+      {/* ── B9 · Conectar Claude.ai / ChatGPT / Grok (MCP OAuth 2.1 + Enlace 1 clic + AP2) ── */}
       {view === 'B9' && (
-        <div className="space-y-4">
+        <div className="space-y-3.5">
           {limitsLocked && (
-            <section className="p-4 rounded-3xl bg-amber-50 border-2 border-amber-400 space-y-2">
-              <p className="text-xs font-black text-amber-950 flex items-center gap-1.5">
-                <Lock size={14} /> Límites requeridos antes de conectar tu IA (MCP)
+            <section className="p-4 rounded-[24px] kuota-card-soft space-y-2.5">
+              <p className="font-display text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
+                <Lock size={14} className="text-[#1A3BB0]" /> Fija tus límites antes de conectar tu IA
               </p>
-              <p className="text-[11px] text-amber-900">
-                Configura tu máximo por compra y presupuesto mensual para poder emitir llaves MCP y mandatos 360 Pay.
+              <p className="text-xs text-[#4A5F7E] leading-snug">
+                También puedes conectar directo con OAuth 2.1 y confirmar tus límites al iniciar sesión con tu PIN.
               </p>
               <button
                 type="button"
                 onClick={() => setView('B7')}
-                className="w-full py-2 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer"
+                className="w-full h-11 rounded-full lg-btn-primary text-[#FFFEFF] font-display text-xs font-semibold cursor-pointer"
               >
                 Configurar límites ahora
               </button>
             </section>
           )}
-          {/* Panel 1: Conectar mi propia IA (BYO-Agent MCP) */}
-          <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+
+          {/* Panel 1: Conexión directa 1 clic OAuth 2.1 para Claude.ai y ChatGPT (sin cabeceras) */}
+          <section className="p-4 rounded-[24px] kuota-card space-y-3">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-2xl bg-[#eff3ff] text-[#00248b] flex items-center justify-center shrink-0">
-                  <Cpu size={19} />
+                <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
+                  <Cpu size={18} />
                 </div>
                 <div>
-                  <span className="px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#00248b] text-[10px] font-black uppercase tracking-wider">
-                    BYO-Agent · MCP v5.0
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] font-display text-[10px] font-bold">
+                    Claude.ai · ChatGPT · OAuth 2.1
                   </span>
-                  <h2 className="text-sm font-black text-[#0b2545] mt-0.5">Conecta tu propia IA</h2>
+                  <h2 className="font-display text-sm font-bold text-[#0B2545] mt-0.5">Comprar desde tu propia IA</h2>
                 </div>
               </div>
               <button
                 type="button"
                 onClick={() => void loadAll()}
-                className="p-2 rounded-xl bg-[#f7f9ff] border border-[#dbe3f6] text-[#1a3bb0] cursor-pointer"
+                className="w-9 h-9 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center cursor-pointer"
                 aria-label="Actualizar conectores"
               >
                 <RefreshCw size={14} />
               </button>
             </div>
 
-            <p className="text-xs text-[#4a5f7e] leading-relaxed">
-              Genera una llave personal <span className="font-mono font-bold text-[#00248b]">kbm_</span> para conectar{' '}
-              <strong>Claude</strong>, <strong>ChatGPT</strong> o <strong>Grok</strong> al servidor MCP oficial de Kuota y comprar con tus preferencias y límites.
+            <p className="text-xs text-[#4A5F7E] leading-relaxed">
+              Pega esta URL en <strong>Claude.ai</strong> (<em>Personalizar → Conectores → Añadir conector personalizado</em>) o <strong>ChatGPT</strong>. Inicia sesión con tu celular y PIN, pide un producto, confirma y tu IA mostrará el <strong>Botón de Pago 360 Pay</strong>.
             </p>
 
-            {mcpUrl && (
-              <div className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#dbe3f6] flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-[10px] font-bold uppercase text-[#4a5f7e]">Servidor MCP oficial</p>
-                  <p className="font-mono text-[11px] font-bold text-[#00248b] truncate">{mcpUrl}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(mcpUrl).catch(() => {});
-                    toast.success('URL MCP copiada');
-                  }}
-                  className="px-2.5 py-1.5 rounded-xl bg-white border border-[#dbe3f6] text-[#00248b] text-[11px] font-black flex items-center gap-1 shrink-0 cursor-pointer"
-                >
-                  <Copy size={12} /> Copiar
-                </button>
+            <div className="p-3 rounded-[18px] bg-[#E6EDFD]/75 border border-[#AFC5F6] flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-display text-[10.5px] font-bold text-[#1A3BB0]">URL MCP Comprador (Login con PIN)</p>
+                <p className="font-mono text-xs font-bold text-[#0B2545] truncate">{mcpBuyerOauthUrl}</p>
               </div>
-            )}
+              <button
+                type="button"
+                onClick={() => {
+                  navigator.clipboard?.writeText(mcpBuyerOauthUrl).catch(() => {});
+                  toast.success('URL para Claude.ai / ChatGPT copiada');
+                }}
+                className="px-3.5 py-2 rounded-full bg-[#1A3BB0] text-[#FFFEFF] font-display text-xs font-semibold flex items-center gap-1 shrink-0 cursor-pointer"
+              >
+                <Copy size={12} /> Copiar
+              </button>
+            </div>
 
-            {revealedToken && (
-              <div className="p-3 rounded-[20px] bg-emerald-50 border border-emerald-200 space-y-2">
-                <p className="text-[11px] font-bold text-emerald-900 flex items-center gap-1.5">
-                  <CheckCircle2 size={14} /> Llave emitida (cópiala ahora, solo se muestra una vez)
-                </p>
-                <p className="font-mono text-[11px] break-all bg-white p-2.5 rounded-[14px] border border-emerald-200 text-[#0B2545] font-bold">
-                  {revealedToken.token}
-                </p>
-                <div className="grid grid-cols-2 gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      navigator.clipboard?.writeText(revealedToken.token).catch(() => {});
-                      toast.success('Token MCP copiado');
-                    }}
-                    className="py-2 px-2.5 rounded-full bg-[#1A3BB0] text-white text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                  >
-                    <Copy size={12} /> Copiar token
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const jsonCfg = JSON.stringify(
-                        {
-                          mcpServers: {
-                            'kuota-commerce': {
-                              url: revealedToken.mcp_server_url,
-                              headers: {
-                                Authorization: `Bearer ${revealedToken.token}`
+            {/* Opción 2: Enlace personal con llave integrada (sin OAuth ni cabeceras) */}
+            <div className="pt-2 border-t border-[#E6EDFD] space-y-2.5">
+              <p className="font-display text-xs font-bold text-[#0B2545]">
+                O genera un enlace directo con tu llave integrada
+              </p>
+
+              {revealedToken && (
+                <div className="p-3.5 rounded-[20px] bg-[#E6EDFD] border border-[#AFC5F6] space-y-2.5">
+                  <p className="font-display text-xs font-bold text-[#0B2545] flex items-center gap-1.5">
+                    <CheckCircle2 size={15} className="text-[#1A3BB0]" /> Enlace MCP de 1 clic listo (guárdalo ahora)
+                  </p>
+                  <p className="font-mono text-[11px] break-all bg-[#FFFEFF] p-2.5 rounded-[14px] border border-[#AFC5F6] text-[#0B2545] font-semibold">
+                    {revealedToken.mcp_direct_url}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(revealedToken.mcp_direct_url).catch(() => {});
+                        toast.success('Enlace MCP directo copiado');
+                      }}
+                      className="py-2.5 px-3 rounded-full bg-[#1A3BB0] text-[#FFFEFF] font-display text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={12} /> Copiar URL 1 clic
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const jsonCfg = JSON.stringify(
+                          {
+                            mcpServers: {
+                              'kuota-buyer': {
+                                url: revealedToken.mcp_direct_url
                               }
                             }
-                          }
-                        },
-                        null,
-                        2
-                      );
-                      navigator.clipboard?.writeText(jsonCfg).catch(() => {});
-                      toast.success('Config JSON para Claude / Cursor copiada');
-                    }}
-                    className="py-2 px-2.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] text-[11px] font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                          },
+                          null,
+                          2
+                        );
+                        navigator.clipboard?.writeText(jsonCfg).catch(() => {});
+                        toast.success('Config JSON para Claude Desktop / Cursor copiada');
+                      }}
+                      className="py-2.5 px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] font-display text-xs font-semibold flex items-center justify-center gap-1 cursor-pointer"
+                    >
+                      <Copy size={12} /> JSON Cursor/CLI
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setRevealedToken(null)}
+                    className="w-full py-1 rounded-full text-[#4A5F7E] text-xs font-semibold cursor-pointer"
                   >
-                    <Copy size={12} /> JSON Claude/Cursor
+                    Ocultar enlace
                   </button>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setRevealedToken(null)}
-                  className="w-full py-1.5 rounded-full text-emerald-900 text-[11px] font-semibold cursor-pointer"
-                >
-                  Ocultar llave
-                </button>
-              </div>
-            )}
+              )}
 
-            <div className="space-y-2 pt-1">
               <div className="flex gap-1.5 flex-wrap">
-                {['Claude Desktop', 'ChatGPT', 'Grok'].map((preset) => (
+                {['Claude.ai', 'ChatGPT', 'Cursor', 'Grok'].map((preset) => (
                   <button
                     key={preset}
                     type="button"
                     onClick={() => setNewClientName(preset)}
-                    className={`px-2.5 py-1 rounded-full text-[10px] font-black border cursor-pointer ${
+                    className={`px-3 py-1 rounded-full text-xs font-semibold border cursor-pointer ${
                       newClientName === preset
-                        ? 'bg-[#00248b] text-white border-[#00248b]'
-                        : 'bg-[#f7f9ff] text-[#4a5f7e] border-[#dbe3f6]'
+                        ? 'bg-[#1A3BB0] text-[#FFFEFF] border-[#1A3BB0]'
+                        : 'bg-[#FFFEFF] text-[#4A5F7E] border-[#AFC5F6]/80'
                     }`}
                   >
                     {preset}
@@ -1745,17 +1779,17 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               </div>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <label className="text-[10px] font-bold text-[#4a5f7e]">Nombre del agente</label>
+                  <label className="font-display text-[11px] font-semibold text-[#0B2545]">Agente IA</label>
                   <input
                     value={newClientName}
                     onChange={(e) => setNewClientName(e.target.value)}
-                    placeholder="Ej. Claude Desktop"
-                    className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
+                    placeholder="Ej. Claude.ai"
+                    className="mt-1 w-full h-10 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] outline-none focus:border-[#1A3BB0]"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-[#4a5f7e] flex items-center gap-1">
-                    <KeyRound size={11} /> PIN (6 dígitos)
+                  <label className="font-display text-[11px] font-semibold text-[#0B2545] flex items-center gap-1">
+                    <KeyRound size={11} className="text-[#1A3BB0]" /> PIN (6 dígitos)
                   </label>
                   <input
                     type="password"
@@ -1764,7 +1798,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                     value={mcpPin}
                     onChange={(e) => setMcpPin(e.target.value.replace(/\D/g, ''))}
                     placeholder="••••••"
-                    className="mt-1 w-full px-3 py-2 rounded-xl bg-[#eff3ff] border border-[#b6ccfd] text-center font-mono tracking-[0.3em] font-black text-xs"
+                    className="mt-1 w-full h-10 px-3 rounded-[14px] bg-[#E6EDFD]/65 border border-[#AFC5F6] text-center font-mono tracking-[0.3em] font-bold text-xs text-[#0B2545] outline-none focus:border-[#1A3BB0]"
                   />
                 </div>
               </div>
@@ -1772,22 +1806,27 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 type="button"
                 disabled={busy || limitsLocked || mcpPin.length !== 6}
                 onClick={() => void createMcpConnector()}
-                className="w-full py-2.5 rounded-2xl bg-[#00248b] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full h-11 rounded-full lg-btn-primary text-[#FFFEFF] font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                <Plus size={14} /> Generar conector MCP
+                <Plus size={14} /> Generar enlace MCP directo
               </button>
+              {mcpUrl && (
+                <p className="text-[11px] text-[#4A5F7E]">
+                  Endpoint base API: <span className="font-mono text-[#0B2545]">{mcpUrl}</span>
+                </p>
+              )}
             </div>
 
             {mcpConnectors.length > 0 && (
-              <div className="space-y-1.5 pt-2 border-t border-[#e1e8f8]">
-                <p className="text-[10px] font-black uppercase text-[#4a5f7e]">Mis conectores ({mcpConnectors.length})</p>
+              <div className="space-y-2 pt-2 border-t border-[#E6EDFD]">
+                <p className="font-display text-xs font-semibold text-[#4A5F7E]">Sesiones conectadas ({mcpConnectors.length})</p>
                 {mcpConnectors.map((c) => (
-                  <div key={c.id} className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between gap-2">
+                  <div key={c.id} className="p-3 rounded-[18px] bg-[#E6EDFD]/55 border border-[#AFC5F6]/70 flex items-center justify-between gap-2">
                     <div className="min-w-0">
-                      <p className="text-xs font-black text-[#0b2545] truncate">{c.client_name}</p>
-                      <p className="font-mono text-[10px] text-[#4a5f7e]">
+                      <p className="font-display text-xs font-bold text-[#0B2545] truncate">{c.client_name}</p>
+                      <p className="font-mono text-[10.5px] text-[#4A5F7E]">
                         {c.token_prefix} ·{' '}
-                        <span className={c.status === 'ACTIVE' ? 'text-emerald-700 font-bold' : 'text-red-600 font-bold'}>
+                        <span className={c.status === 'ACTIVE' ? 'text-[#1A3BB0] font-bold' : 'text-red-600 font-bold'}>
                           {c.status === 'ACTIVE' ? 'ACTIVO' : 'REVOCADO'}
                         </span>
                       </p>
@@ -1797,7 +1836,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                         type="button"
                         disabled={busy}
                         onClick={() => void revokeMcpConnector(c.id)}
-                        className="px-2.5 py-1.5 rounded-xl bg-white border border-red-200 text-red-600 text-[10px] font-black flex items-center gap-1 cursor-pointer shrink-0"
+                        className="px-3 py-1.5 rounded-full bg-[#FFFEFF] border border-red-200 text-red-600 text-[11px] font-semibold flex items-center gap-1 cursor-pointer shrink-0"
                       >
                         <Trash2 size={11} /> Revocar
                       </button>
@@ -1809,56 +1848,56 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           </section>
 
           {/* Panel 2: Mandatos Delegados AP2 firmados criptográficamente */}
-          <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+          <section className="p-4 rounded-[24px] kuota-card space-y-3">
             <div className="flex items-center gap-2.5">
-              <div className="w-10 h-10 rounded-2xl bg-[#eff3ff] text-[#1a3bb0] flex items-center justify-center shrink-0">
-                <CreditCard size={19} />
+              <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
+                <CreditCard size={18} />
               </div>
               <div>
-                <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-900 text-[10px] font-black uppercase tracking-wider">
+                <span className="px-2.5 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] font-display text-[10px] font-bold">
                   Protocolo AP2 · Firma HMAC
                 </span>
-                <h2 className="text-sm font-black text-[#0b2545] mt-0.5">Mandatos de pago delegados</h2>
+                <h2 className="font-display text-sm font-bold text-[#0B2545] mt-0.5">Mandatos de pago 360 Pay</h2>
               </div>
             </div>
 
-            <p className="text-xs text-[#4a5f7e] leading-relaxed">
-              Autoriza a tu agente (Claude, ChatGPT o Grok) a generar órdenes de pago <strong>360 Pay</strong> dentro de un tope estricto por pedido y por mes. Sin recargar saldo: pagas cada orden directo en tu banco o Yape, y revocas en 1 toque.
+            <p className="text-xs text-[#4A5F7E] leading-relaxed">
+              Define sub-límites firmados para compras recurrentes con tu agente. Sin custodia: cada compra se paga directo en Yape, Plin o tu banco vía <strong>360 Pay</strong>.
             </p>
 
             <div className="space-y-2">
               <div>
-                <label className="text-[10px] font-bold text-[#4a5f7e]">Etiqueta del mandato</label>
+                <label className="font-display text-[11px] font-semibold text-[#0B2545]">Etiqueta del mandato</label>
                 <input
                   value={mandateLabel}
                   onChange={(e) => setMandateLabel(e.target.value)}
                   placeholder="Ej. Almuerzos y bodega"
-                  className="mt-1 w-full px-3 py-2 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
+                  className="mt-1 w-full h-10 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] outline-none focus:border-[#1A3BB0]"
                 />
               </div>
               <div className="grid grid-cols-3 gap-2">
                 <div>
-                  <label className="text-[10px] font-bold text-[#4a5f7e]">Tope/compra (S/)</label>
+                  <label className="font-display text-[11px] font-semibold text-[#0B2545]">Tope/orden (S/)</label>
                   <input
                     type="number"
                     min={5}
                     value={mandateMaxPen}
                     onChange={(e) => setMandateMaxPen(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
+                    className="mt-1 w-full h-10 px-2.5 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] tabular-nums outline-none focus:border-[#1A3BB0]"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-[#4a5f7e]">Tope/mes (S/)</label>
+                  <label className="font-display text-[11px] font-semibold text-[#0B2545]">Tope/mes (S/)</label>
                   <input
                     type="number"
                     min={10}
                     value={mandateMonthPen}
                     onChange={(e) => setMandateMonthPen(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-2 rounded-xl border border-[#d3dcf2] text-xs font-bold text-[#0b2545]"
+                    className="mt-1 w-full h-10 px-2.5 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] tabular-nums outline-none focus:border-[#1A3BB0]"
                   />
                 </div>
                 <div>
-                  <label className="text-[10px] font-bold text-[#4a5f7e]">PIN (6 díg.)</label>
+                  <label className="font-display text-[11px] font-semibold text-[#0B2545]">PIN (6 díg.)</label>
                   <input
                     type="password"
                     inputMode="numeric"
@@ -1866,7 +1905,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                     value={mandatePin}
                     onChange={(e) => setMandatePin(e.target.value.replace(/\D/g, ''))}
                     placeholder="••••••"
-                    className="mt-1 w-full px-2 py-2 rounded-xl bg-[#eff3ff] border border-[#b6ccfd] text-center font-mono tracking-[0.2em] font-black text-xs"
+                    className="mt-1 w-full h-10 px-2 rounded-[14px] bg-[#E6EDFD]/65 border border-[#AFC5F6] text-center font-mono tracking-[0.2em] font-bold text-xs text-[#0B2545] outline-none focus:border-[#1A3BB0]"
                   />
                 </div>
               </div>
@@ -1874,28 +1913,28 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 type="button"
                 disabled={busy || limitsLocked || mandatePin.length !== 6}
                 onClick={() => void createAp2Mandate()}
-                className="w-full py-2.5 rounded-2xl bg-[#00248b] text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                className="w-full h-11 rounded-full lg-btn-primary text-[#FFFEFF] font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
                 <ShieldCheck size={14} /> Firmar mandato AP2 (360 Pay)
               </button>
             </div>
 
             {mandates.length > 0 && (
-              <div className="space-y-2 pt-2 border-t border-[#e1e8f8]">
-                <p className="text-[10px] font-black uppercase text-[#4a5f7e]">Mandatos firmados ({mandates.length})</p>
+              <div className="space-y-2 pt-2 border-t border-[#E6EDFD]">
+                <p className="font-display text-xs font-semibold text-[#4A5F7E]">Mandatos firmados ({mandates.length})</p>
                 {mandates.map((m) => {
                   const pct = m.monthly_limit_cents > 0 ? Math.min(100, Math.round((m.spent_this_month_cents / m.monthly_limit_cents) * 100)) : 0;
                   return (
-                    <div key={m.id} className="p-3 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] space-y-2">
+                    <div key={m.id} className="p-3 rounded-[18px] bg-[#E6EDFD]/55 border border-[#AFC5F6]/70 space-y-2">
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <p className="text-xs font-black text-[#0b2545] truncate">{m.label}</p>
-                          <p className="text-[10px] text-[#4a5f7e]">
+                          <p className="font-display text-xs font-bold text-[#0B2545] truncate">{m.label}</p>
+                          <p className="text-[11px] text-[#4A5F7E] tabular-nums">
                             Máx. {soles(m.max_per_order_cents)}/pedido · {soles(m.remaining_monthly_cents)} disp. de {soles(m.monthly_limit_cents)}/mes
                           </p>
-                          <p className="font-mono text-[10px] text-[#1a3bb0] mt-0.5">
+                          <p className="font-mono text-[10px] text-[#1A3BB0] mt-0.5">
                             {m.id} · sig:{m.signature_fingerprint}… ·{' '}
-                            <span className={m.status === 'ACTIVE' ? 'text-emerald-700 font-bold' : 'text-red-600 font-bold'}>
+                            <span className={m.status === 'ACTIVE' ? 'text-[#1A3BB0] font-bold' : 'text-red-600 font-bold'}>
                               {m.status === 'ACTIVE' ? 'ACTIVO' : m.status}
                             </span>
                           </p>
@@ -1905,14 +1944,14 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                             type="button"
                             disabled={busy}
                             onClick={() => void revokeAp2Mandate(m.id)}
-                            className="px-2.5 py-1.5 rounded-xl bg-white border border-red-200 text-red-600 text-[10px] font-black cursor-pointer shrink-0"
+                            className="px-3 py-1.5 rounded-full bg-[#FFFEFF] border border-red-200 text-red-600 text-[11px] font-semibold cursor-pointer shrink-0"
                           >
                             Revocar
                           </button>
                         )}
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-[#dbe3f6] overflow-hidden">
-                        <div className="h-full bg-[#00248b] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                      <div className="w-full h-1.5 rounded-full bg-[#FFFEFF] overflow-hidden">
+                        <div className="h-full bg-[#1A3BB0] rounded-full transition-all" style={{ width: `${pct}%` }} />
                       </div>
                     </div>
                   );
@@ -1920,9 +1959,9 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               </div>
             )}
 
-            <div className="p-3 rounded-2xl bg-[#f7f9ff] text-[11px] text-[#4a5f7e] flex items-center gap-2">
-              <Lock size={14} className="text-[#1a3bb0] shrink-0" />
-              <span>¿Necesitas ayuda configurando Claude o ChatGPT? Escríbenos por WhatsApp ({supportDisplay()}).</span>
+            <div className="p-3 rounded-[18px] bg-[#E6EDFD]/60 text-xs text-[#4A5F7E] flex items-center gap-2">
+              <Lock size={14} className="text-[#1A3BB0] shrink-0" />
+              <span>Soporte directo Kuota por WhatsApp ({supportDisplay()}).</span>
             </div>
           </section>
         </div>

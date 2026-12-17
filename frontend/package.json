@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
+    "build:webapp": "tsc -b && vite build --base=/app/ --outDir ../backend/assets/webapp --emptyOutDir",
     "lint": "oxlint --deny-warnings",
     "test": "node --test test/frontend.test.ts test/kycImageQuality.test.ts test/productOpticalEngine.test.ts",
     "preview": "vite preview",

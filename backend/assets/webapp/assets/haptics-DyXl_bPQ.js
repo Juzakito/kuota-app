@@ -1,0 +1,1 @@
+import{t as e}from"./kuotaNotifications-B3C5r5nc.js";function t(){e.hapticFeedback({style:`light`}).catch(()=>{})}function n(){e.hapticFeedback({style:`medium`}).catch(()=>{})}function r(){e.hapticFeedback({style:`success`}).catch(()=>{})}export{n,r,t};

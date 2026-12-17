@@ -25,8 +25,9 @@ import { buyerRouter } from './routes/buyer.routes.js';
 import { storeRouter } from './routes/store.routes.js';
 import { storePageRouter } from './routes/storePage.routes.js';
 import { studioPageRouter } from './routes/studioPage.routes.js';
+import { webAppPageRouter } from './routes/webAppPage.routes.js';
 import { agenticLandingRouter, agenticLeadsPublicRouter } from './routes/agenticLandingPage.routes.js';
-import { mcpRouter, mcpStoreRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
+import { mcpBuyerRouter, mcpConnectorRouter, mcpRouter, mcpStoreRouter, ucpRouter, wellKnownUcpRouter } from './routes/agentProtocol.routes.js';
 import { MCP_TOOLS } from './routes/agent/mcpTools.js';
 import { mcpOAuthRouter, mcpOAuthWellKnownRouter } from './routes/mcpOAuth.routes.js';
 import { phase4Router } from './routes/phase4.routes.js';
@@ -97,6 +98,8 @@ export async function createApp() {
       req.path.startsWith('/api/v1/agent/webhook') ||
       req.path === '/mcp/store' ||
       req.path === '/mcp/merchant' ||
+      req.path === '/mcp/buyer' ||
+      req.path.startsWith('/mcp/c/') ||
       req.path === '/mcp' ||
       req.path === '/api/v1/mcp'
     ) {
@@ -314,14 +317,18 @@ a{display:block;padding:15px 22px;border-radius:999px;background:#1A3BB0;color:#
   });
   // v4.9 · Kuota Store Studio de escritorio (/studio · editor visual de web, catálogo, colecciones y canales)
   app.use('/studio', studioPageRouter);
+  // v5.21 · Kuota Web App 24/7 en la nube (/app · Modo Dual "Quiero comprar" + "Soy comercio" en PC y móvil)
+  app.use('/app', webAppPageRouter);
   // v5.0 · Kuota Agentic Commerce landing interactiva (/agentic · demo MCP/UCP/AP2 + alta de comercios)
   app.use('/agentic', agenticLandingRouter);
-  // Descubrimiento estándar UCP (/.well-known/ucp), OAuth 2.1 MCP (/.well-known/oauth-* + /oauth/*) y endpoints Streamable HTTP MCP (/mcp/store con login + /mcp público)
+  // Descubrimiento estándar UCP (/.well-known/ucp), OAuth 2.1 MCP (/.well-known/oauth-* + /oauth/*) y endpoints Streamable HTTP MCP
   app.use('/.well-known/ucp', wellKnownUcpRouter);
   app.use('/.well-known', mcpOAuthWellKnownRouter);
   app.use('/oauth', mcpOAuthRouter);
+  app.use('/mcp/buyer', mcpBuyerRouter);
   app.use('/mcp/store', mcpStoreRouter);
   app.use('/mcp/merchant', mcpStoreRouter);
+  app.use('/mcp/c', mcpConnectorRouter);
   app.use('/mcp', mcpRouter);
   // Backoffice operativo interno (/ops · autenticado en cliente con KUOTA_ADMIN_TOKEN)
   app.use('/ops', opsPageRouter);

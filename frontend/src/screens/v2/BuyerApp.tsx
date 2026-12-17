@@ -212,7 +212,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
 
   if ((loading || loadError) && !profile) {
     return (
-      <div className="flex-1 flex flex-col justify-center bg-[#f9f9ff] p-4 space-y-3">
+      <div className="flex-1 flex flex-col justify-center bg-[#E6EDFD] p-4 space-y-3">
         <LoadState
           error={loadError}
           onRetry={() => {
@@ -225,7 +225,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           <button
             type="button"
             onClick={onLogout}
-            className="mx-auto px-5 py-2.5 rounded-full bg-white border border-[#c5cfe8] text-xs font-bold text-[#00248b] cursor-pointer"
+            className="mx-auto px-5 py-2.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#1A3BB0] cursor-pointer"
           >
             Cerrar sesión e ingresar de nuevo
           </button>
@@ -359,10 +359,10 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         </button>
 
         {/* B8 · Lo que el agente aprendió de tus compras y valoraciones */}
-        <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
+        <section className="p-4 rounded-[24px] kuota-card space-y-3">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e] flex items-center gap-1.5">
-              <Brain size={14} className="text-[#1a3bb0]" /> Lo que tu agente aprendió ({learned.length})
+            <h2 className="font-display text-xs font-semibold text-[#4A5F7E] flex items-center gap-1.5">
+              <Brain size={14} className="text-[#1A3BB0]" /> Lo que tu agente aprendió ({learned.length})
             </h2>
             {learned.length > 0 && (
               <button
@@ -376,21 +376,21 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                     toast.error(e?.message || 'No pudimos borrar los recuerdos.');
                   }
                 }}
-                className="text-[11px] font-bold text-red-600 cursor-pointer"
+                className="text-[11px] font-semibold text-red-600 cursor-pointer"
               >
                 Borrar todo
               </button>
             )}
           </div>
           {learned.length === 0 ? (
-            <p className="text-xs text-[#4a5f7e]">
+            <p className="text-xs text-[#4A5F7E]">
               Cuando valores tus pedidos entregados, tu agente recordará aquí tus comercios favoritos o vetados. Puedes borrarlos cuando quieras.
             </p>
           ) : (
             <div className="space-y-2">
               {learned.map((item) => (
-                <div key={item.id} className="p-2.5 rounded-2xl bg-[#f7f9ff] border border-[#e1e8f8] flex items-center justify-between gap-2">
-                  <p className="text-xs font-semibold text-[#0b2545]">{item.label}</p>
+                <div key={item.id} className="p-2.5 rounded-[18px] bg-[#E6EDFD]/60 border border-[#AFC5F6]/70 flex items-center justify-between gap-2">
+                  <p className="text-xs font-semibold text-[#0B2545]">{item.label}</p>
                   <button
                     type="button"
                     aria-label="Borrar recuerdo"
@@ -403,7 +403,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                         toast.error(e?.message || 'No pudimos eliminar el recuerdo.');
                       }
                     }}
-                    className="p-1.5 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
+                    className="p-1.5 rounded-full text-red-600 hover:bg-red-50 cursor-pointer shrink-0"
                   >
                     <Trash2 size={14} />
                   </button>
@@ -444,7 +444,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         />
       )}
 
-      <div className="p-4 rounded-3xl bg-white border border-[#e1e8f8] flex items-center gap-3.5">
+      <div className="p-4 rounded-[24px] kuota-card flex items-center gap-3.5">
         <button
           type="button"
           disabled={avatarBusy}
@@ -453,17 +453,17 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           className="relative shrink-0 rounded-full cursor-pointer"
         >
           <Avatar url={profile?.avatar_url} name={profile?.full_name || 'Comprador'} size={58} />
-          <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#1a3bb0] border-2 border-white text-white flex items-center justify-center shadow-sm">
+          <span className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-[#1A3BB0] border-2 border-[#FFFEFF] text-[#FFFEFF] flex items-center justify-center shadow-sm">
             <Camera size={12} />
           </span>
         </button>
         <div className="min-w-0 flex-1">
-          <h1 className="text-base font-black text-[#0b2545] truncate">{profile?.full_name || 'Mi cuenta'}</h1>
-          <p className="text-xs text-[#4a5f7e]">{formatPePhone(profile?.phone)}</p>
+          <h1 className="font-display text-base font-bold text-[#0B2545] truncate">{profile?.full_name || 'Mi cuenta'}</h1>
+          <p className="text-xs text-[#4A5F7E] tabular-nums">{formatPePhone(profile?.phone)}</p>
           <button
             type="button"
             onClick={() => setPhotoSheet(true)}
-            className="text-[11px] font-black text-[#1a3bb0] mt-0.5 cursor-pointer"
+            className="font-display text-[11px] font-semibold text-[#1A3BB0] mt-0.5 cursor-pointer"
           >
             {profile?.avatar_url ? 'Editar foto de perfil' : '+ Agregar foto de perfil'}
           </button>
@@ -474,79 +474,79 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         <button
           type="button"
           onClick={onSwitchToCommerce}
-          className="w-full p-3.5 rounded-3xl bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white flex items-center justify-between gap-3 text-left shadow-sm cursor-pointer active:scale-[0.99] transition"
+          className="w-full p-3.5 rounded-[24px] lg-hero-sapphire text-[#FFFEFF] flex items-center justify-between gap-3 text-left cursor-pointer active:scale-[0.99] transition"
         >
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-10 h-10 rounded-2xl bg-white/15 flex items-center justify-center shrink-0">
+          <div className="relative z-10 flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-white/15 flex items-center justify-center shrink-0">
               <Store size={18} />
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-black">Cambiar a «Soy comercio»</p>
-              <p className="text-[10px] text-blue-100 truncate">Ventas, Validador Yape/Plin, POS y Tienda</p>
+              <p className="font-display text-xs font-bold">Cambiar a «Soy comercio»</p>
+              <p className="text-[11px] text-[#AFC5F6] truncate">Ventas, Validador Yape/Plin, KuotaPay y Tienda</p>
             </div>
           </div>
-          <span className="text-[11px] font-black bg-white/20 px-2.5 py-1 rounded-full shrink-0">Entrar</span>
+          <span className="relative z-10 font-display text-[11px] font-semibold bg-white/18 px-3 py-1 rounded-full shrink-0">Entrar</span>
         </button>
       )}
 
-      <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-3">
-        <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Tus datos</h2>
+      <section className="p-4 rounded-[24px] kuota-card space-y-3">
+        <h2 className="font-display text-xs font-semibold text-[#4A5F7E]">Tus datos</h2>
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold text-[#4a5f7e]">Nombre completo</span>
+          <span className="font-display text-xs font-semibold text-[#0B2545]">Nombre completo</span>
           <input
             type="text"
             value={fullName}
             onChange={(e) => setFullName(e.target.value)}
-            className="w-full h-11 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#d3dcf2] text-xs font-semibold"
+            className="w-full h-11 px-3.5 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] outline-none focus:border-[#1A3BB0]"
           />
         </label>
         <label className="block space-y-1">
-          <span className="text-[11px] font-bold text-[#4a5f7e]">Correo electrónico</span>
+          <span className="font-display text-xs font-semibold text-[#0B2545]">Correo electrónico</span>
           <input
             type="email"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="Opcional"
-            className="w-full h-11 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#d3dcf2] text-xs font-semibold"
+            className="w-full h-11 px-3.5 rounded-[16px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-semibold text-[#0B2545] outline-none focus:border-[#1A3BB0]"
           />
         </label>
-        <label className="flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] cursor-pointer">
-          <span className="flex items-center gap-2 text-xs font-bold text-[#0b2545]">
-            <MessageCircle size={16} className="text-emerald-700" />
+        <label className="flex items-center justify-between p-3 rounded-[18px] bg-[#E6EDFD]/70 cursor-pointer">
+          <span className="flex items-center gap-2 font-display text-xs font-semibold text-[#0B2545]">
+            <MessageCircle size={16} className="text-[#1A3BB0]" />
             WhatsApp conectado
           </span>
           <input
             type="checkbox"
             checked={waAuthorized}
             onChange={(e) => setWaAuthorized(e.target.checked)}
-            className="w-4 h-4 accent-[#1a3bb0]"
+            className="w-4 h-4 accent-[#1A3BB0]"
           />
         </label>
         <button
           type="button"
           disabled={saving}
           onClick={() => void saveAccount()}
-          className="w-full h-11 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+          className="w-full h-11 rounded-full lg-btn-primary text-[#FFFEFF] font-display text-xs font-semibold cursor-pointer disabled:opacity-60"
         >
           {saving ? 'Guardando…' : 'Actualizar datos'}
         </button>
       </section>
 
-      <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
-        <h2 className="text-xs font-black uppercase tracking-wider text-[#4a5f7e]">Seguridad</h2>
+      <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
+        <h2 className="font-display text-xs font-semibold text-[#4A5F7E]">Seguridad</h2>
         <button
           type="button"
           onClick={() => setShowPinForm((v) => !v)}
-          className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-bold text-[#0b2545] cursor-pointer"
+          className="w-full flex items-center justify-between p-3 rounded-[18px] bg-[#E6EDFD]/70 font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <KeyRound size={15} className="text-[#1a3bb0]" /> Cambiar PIN de 6 dígitos
+            <KeyRound size={15} className="text-[#1A3BB0]" /> Cambiar PIN de 6 dígitos
           </span>
-          <span className="text-[#1a3bb0]">{showPinForm ? 'Ocultar' : 'Cambiar'}</span>
+          <span className="text-[#1A3BB0]">{showPinForm ? 'Ocultar' : 'Cambiar'}</span>
         </button>
 
         {showPinForm && (
-          <div className="p-3 rounded-2xl bg-[#f9f9ff] border border-[#d3dcf2] space-y-2">
+          <div className="p-3 rounded-[18px] bg-[#E6EDFD]/45 border border-[#AFC5F6] space-y-2">
             <input
               type="password"
               inputMode="numeric"
@@ -554,7 +554,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               value={curPin}
               onChange={(e) => setCurPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="PIN actual (6 dígitos)"
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono tracking-widest"
+              className="w-full h-10 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-mono tracking-widest text-[#0B2545]"
             />
             <input
               type="password"
@@ -563,7 +563,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               value={newPin}
               onChange={(e) => setNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="Nuevo PIN (6 dígitos)"
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono tracking-widest"
+              className="w-full h-10 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-mono tracking-widest text-[#0B2545]"
             />
             <input
               type="password"
@@ -572,10 +572,10 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               value={confirmNewPin}
               onChange={(e) => setConfirmNewPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="Confirma tu nuevo PIN"
-              className="w-full h-10 px-3 rounded-xl bg-white border border-[#c5cfe8] text-xs font-mono tracking-widest"
+              className="w-full h-10 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-mono tracking-widest text-[#0B2545]"
             />
             {confirmNewPin.length === 6 && confirmNewPin !== newPin && (
-              <p className="text-[11px] font-bold text-red-600">Los PIN no coinciden.</p>
+              <p className="text-[11px] font-semibold text-red-600">Los PIN no coinciden.</p>
             )}
             <button
               type="button"
@@ -595,7 +595,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                   setSaving(false);
                 }
               }}
-              className="w-full h-10 rounded-full bg-[#1a3bb0] text-white text-xs font-bold cursor-pointer disabled:opacity-50"
+              className="w-full h-10 rounded-full bg-[#1A3BB0] text-[#FFFEFF] font-display text-xs font-semibold cursor-pointer disabled:opacity-50"
             >
               Guardar nuevo PIN
             </button>
@@ -612,27 +612,27 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               setDevices(r.data ?? []);
             }
           }}
-          className="w-full flex items-center justify-between p-3 rounded-2xl bg-[#eff3ff] text-xs font-bold text-[#0b2545] cursor-pointer"
+          className="w-full flex items-center justify-between p-3 rounded-[18px] bg-[#E6EDFD]/70 font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
         >
           <span className="flex items-center gap-2">
-            <Smartphone size={15} className="text-[#1a3bb0]" /> Dispositivos vinculados
+            <Smartphone size={15} className="text-[#1A3BB0]" /> Dispositivos vinculados
           </span>
-          <span className="text-[#1a3bb0]">{showDevices ? 'Ocultar' : 'Ver'}</span>
+          <span className="text-[#1A3BB0]">{showDevices ? 'Ocultar' : 'Ver'}</span>
         </button>
 
         {showDevices && (
           <div className="space-y-1.5">
             {devices.length === 0 ? (
-              <p className="text-[11px] text-[#4a5f7e] px-2">Solo este dispositivo tiene sesión activa.</p>
+              <p className="text-xs text-[#4A5F7E] px-2">Solo este dispositivo tiene sesión activa.</p>
             ) : (
               devices.map((d) => (
-                <div key={d.id} className="p-2.5 rounded-xl bg-[#f9f9ff] border border-[#e1e8f8] flex items-center justify-between text-xs">
+                <div key={d.id} className="p-2.5 rounded-[16px] bg-[#E6EDFD]/50 border border-[#AFC5F6]/70 flex items-center justify-between text-xs">
                   <div>
-                    <p className="font-bold text-[#0b2545]">{d.device_label}</p>
-                    <p className="text-[10px] text-[#4a5f7e]">Último acceso: {d.last_seen_at?.slice(0, 16).replace('T', ' ')}</p>
+                    <p className="font-display font-semibold text-[#0B2545]">{d.device_label}</p>
+                    <p className="text-[11px] text-[#4A5F7E] tabular-nums">Último acceso: {d.last_seen_at?.slice(0, 16).replace('T', ' ')}</p>
                   </div>
                   {d.revoked_at ? (
-                    <span className="text-[10px] font-bold text-slate-500">Cerrado</span>
+                    <span className="text-[11px] font-semibold text-[#4A5F7E]">Cerrado</span>
                   ) : (
                     <button
                       type="button"
@@ -649,7 +649,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                           setRevokingId(null);
                         }
                       }}
-                      className="text-[10px] font-bold text-red-600 cursor-pointer disabled:opacity-50"
+                      className="text-[11px] font-semibold text-red-600 cursor-pointer disabled:opacity-50"
                     >
                       {revokingId === d.id ? 'Cerrando…' : 'Desvincular'}
                     </button>
@@ -720,11 +720,11 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         </div>
       </section>
 
-      <section className="p-4 rounded-3xl bg-white border border-[#e1e8f8] space-y-2.5">
+      <section className="p-4 rounded-[24px] kuota-card space-y-2.5">
         <button
           type="button"
           onClick={onLogout}
-          className="w-full h-11 rounded-2xl bg-[#eff3ff] text-[#00248b] text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+          className="w-full h-11 rounded-full bg-[#E6EDFD] text-[#1A3BB0] font-display text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
         >
           <LogOut size={15} /> Cerrar sesión
         </button>
@@ -733,25 +733,25 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           <button
             type="button"
             onClick={() => setConfirmDelete(true)}
-            className="w-full h-10 rounded-2xl bg-red-50 text-red-700 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+            className="w-full h-10 rounded-full bg-red-50 text-red-700 font-display text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer"
           >
             <Trash2 size={15} /> Eliminar mi cuenta (Ley 29733)
           </button>
         ) : (
-          <div className="p-3 rounded-2xl bg-red-50 border border-red-200 space-y-2">
-            <p className="text-xs font-bold text-red-800">¿Seguro que deseas eliminar tu cuenta de comprador?</p>
+          <div className="p-3 rounded-[18px] bg-red-50 border border-red-200 space-y-2">
+            <p className="font-display text-xs font-semibold text-red-800">¿Seguro que deseas eliminar tu cuenta de comprador?</p>
             <input
               type="text"
               value={deleteReason}
               onChange={(e) => setDeleteReason(e.target.value)}
               placeholder="Motivo (opcional)"
-              className="w-full h-9 px-3 rounded-xl bg-white border border-red-200 text-xs"
+              className="w-full h-9 px-3 rounded-[12px] bg-[#FFFEFF] border border-red-200 text-xs"
             />
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmDelete(false)}
-                className="flex-1 h-9 rounded-xl bg-white text-xs font-bold text-[#4a5f7e] cursor-pointer"
+                className="flex-1 h-9 rounded-full bg-[#FFFEFF] text-xs font-semibold text-[#4A5F7E] cursor-pointer"
               >
                 Cancelar
               </button>
@@ -759,7 +759,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                 type="button"
                 disabled={saving}
                 onClick={() => void handleDeleteAccount()}
-                className="flex-1 h-9 rounded-xl bg-red-600 text-white text-xs font-bold cursor-pointer"
+                className="flex-1 h-9 rounded-full bg-red-600 text-white text-xs font-semibold cursor-pointer"
               >
                 Confirmar eliminación
               </button>

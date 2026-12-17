@@ -12,7 +12,7 @@ import { db } from '../db/database.js';
 import { KUOTA_API_VERSION } from '../version.js';
 import { randomId, randomToken, sha256Hex } from '../security/crypto.js';
 import { rateLimit } from '../security/guards.js';
-import { fail, headerString } from '../security/http.js';
+import { clientIp, fail, headerString } from '../security/http.js';
 import { addMinutes, formatSoles, nowIso } from '../security/time.js';
 import {
   buildPay360Instructions,
@@ -35,22 +35,34 @@ import {
 import { onStreamShutdown } from '../services/paymentEventsBus.js';
 import { hybridSemanticCatalogSearch } from '../services/semanticSearch.service.js';
 import { requestOrigin } from './store.routes.js';
-import { KUOTA_CHECKOUT_MCP_APP_URI, MCP_TOOLS, MUTATING_MCP_TOOLS, UCP_OPERATIONS } from './agent/mcpTools.js';
+import { KUOTA_CHECKOUT_MCP_APP_URI, MCP_BUYER_TOOLS, MCP_TOOLS, MUTATING_MCP_TOOLS, UCP_OPERATIONS } from './agent/mcpTools.js';
 import { isMerchantAdminOperation, recordMerchantMcpActivity, runMerchantAdminOperation, type ResolvedAgent } from './agent/merchantTools.js';
 
 export const ucpRouter = Router();
 export const mcpRouter = Router();
 export const mcpStoreRouter = Router();
+export const mcpBuyerRouter = Router();
+export const mcpConnectorRouter = Router();
 export const wellKnownUcpRouter = Router();
 
 const agentPublicLimiter = rateLimit({ name: 'ucp-mcp-agents', windowMs: 60_000, max: 120 });
 
+type McpBoundRequest = Request & {
+  kuotaConnectorToken?: string;
+  kuotaMcpProfile?: 'buyer' | 'merchant' | 'full';
+};
+
 /** Identifica al agente externo (`kag_...`), comprador BYO-Agent (`kbm_...`) o comercio MCP (`kmc_...`). */
 async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Promise<{ ok: true; agent: ResolvedAgent } | { ok: false; status: number; code: string; message: string }> {
+  const boundReq = req as McpBoundRequest;
   const auth = headerString(req, 'authorization') || '';
+  const queryTok = String((req.query as Record<string, unknown> | undefined)?.token || (req.query as Record<string, unknown> | undefined)?.api_key || '').trim();
+  const validQueryTok = queryTok.startsWith('kag_') || queryTok.startsWith('kbm_') || queryTok.startsWith('kmc_') ? queryTok : '';
   const rawKey =
+    (boundReq.kuotaConnectorToken || '').trim() ||
     headerString(req, 'x-kuota-agent-key') ||
-    (auth.startsWith('Bearer kag_') || auth.startsWith('Bearer kbm_') || auth.startsWith('Bearer kmc_') ? auth.slice(7).trim() : '');
+    (auth.startsWith('Bearer kag_') || auth.startsWith('Bearer kbm_') || auth.startsWith('Bearer kmc_') ? auth.slice(7).trim() : '') ||
+    validQueryTok;
 
   if (rawKey.startsWith('kmc_')) {
     const hash = sha256Hex(rawKey);
@@ -129,7 +141,8 @@ async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Prom
   const declaredName = (headerString(req, 'x-agent-name') || (protocol === 'MCP' ? 'Agente MCP externo' : 'Agente UCP externo'))
     .replace(/[\u0000-\u001f<>]/g, '')
     .slice(0, 60);
-  return { ok: true, agent: { id: `anon_${protocol.toLowerCase()}`, name: declaredName, type: 'EXTERNAL', protocol } };
+  const guestSeed = headerString(req, 'mcp-session-id') || clientIp(req) || 'guest';
+  return { ok: true, agent: { id: `anon_${protocol.toLowerCase()}`, name: declaredName, type: 'EXTERNAL', protocol, guestSeed } };
 }
 
 /** Verifica abuso: si el agente acumula >= 10 pedidos abiertos sin pagar, suspende o bloquea nuevos pedidos. */
@@ -280,7 +293,9 @@ function rpcNotify(method,params){
 }
 function openCheckoutUrl(url){
   if(!url)return;
-  rpcRequest("ui/open-link",{url:url}).catch(function(){
+  rpcRequest("ui/open-link",{url:url}).then(function(res){
+    if(res&&res.isError){try{window.open(url,"_blank","noopener,noreferrer")}catch(e){}}
+  }).catch(function(){
     try{window.open(url,"_blank","noopener,noreferrer")}catch(e){}
   });
 }
@@ -356,10 +371,22 @@ window.addEventListener("message",function(ev){
     if(msg.error)h.reject(msg.error);else h.resolve(msg.result);
     return;
   }
+  if(msg.id!==undefined&&typeof msg.method==="string"){
+    if(msg.method==="ping"||msg.method==="ui/resource-teardown"){
+      window.parent.postMessage({jsonrpc:"2.0",id:msg.id,result:{}},"*");
+    }
+    return;
+  }
+  if(msg.method==="ui/notifications/tool-input"&&!state){
+    var r0=document.getElementById("root");
+    if(r0)r0.innerHTML='<div class="bdy"><p class="foot">Reservando pedido y generando tu Botón de Pago 360 Pay…</p></div>';
+    return;
+  }
   if(msg.method==="ui/notifications/tool-result"&&msg.params){
-    var sc=msg.params.structuredContent;
-    if(!sc&&Array.isArray(msg.params.content)&&msg.params.content[0]&&msg.params.content[0].text){
-      try{sc=JSON.parse(msg.params.content[0].text)}catch(e){}
+    var sc=msg.params.structuredContent||(msg.params.result&&msg.params.result.structuredContent);
+    var cnt=msg.params.content||(msg.params.result&&msg.params.result.content);
+    if(!sc&&Array.isArray(cnt)&&cnt[0]&&cnt[0].text){
+      try{sc=JSON.parse(cnt[0].text)}catch(e){}
     }
     if(sc)render(sc);
   }
@@ -367,7 +394,7 @@ window.addEventListener("message",function(ev){
 
 rpcRequest("ui/initialize",{
   protocolVersion:"2026-01-26",
-  appInfo:{name:"Kuota 360 Pay Checkout Card",version:"5.18.0"},
+  appInfo:{name:"Kuota 360 Pay Checkout Card",version:"5.21.0"},
   appCapabilities:{}
 }).then(function(){
   rpcNotify("ui/notifications/initialized",{});
@@ -483,6 +510,126 @@ async function runAgentOperation(
       };
     }
 
+    // Modo invitado cero custodia (/mcp directo en Claude.ai o ChatGPT sin cabeceras personalizadas):
+    // genera orden de pago 360 Pay (Modo A: el usuario aprueba y paga en su propio banco/Yape) con guardrails anti-abuso e idempotencia.
+    if (agent.id.startsWith('anon_')) {
+      const guestAgentId = `guest_mcp_${sha256Hex(String(agent.guestSeed || 'guest')).slice(0, 16)}`;
+      const deliveryType = ((args.delivery_type || 'LOCAL') as DeliveryType);
+      const deliveryDistrict =
+        typeof (args.district || args.delivery_district) === 'string' && String(args.district || args.delivery_district).trim()
+          ? String(args.district || args.delivery_district).trim()
+          : null;
+      const preQuote = await quoteStoreCart({
+        slug: storeSlug,
+        items,
+        deliveryType,
+        district: deliveryDistrict || undefined,
+        agentType: 'EXTERNAL',
+        agentId: guestAgentId
+      });
+      if (!preQuote.ok) {
+        return { status: preQuote.status, body: { error: { code: preQuote.code, message: preQuote.message } } };
+      }
+      if (preQuote.quote.total_cents > 50_000) {
+        return {
+          status: 403,
+          body: {
+            error: {
+              code: 'GUEST_ORDER_LIMIT_EXCEEDED',
+              message: `Las compras sin login superan el tope invitado de S/ 500.00 (${formatSoles(preQuote.quote.total_cents)}). Conecta ${origin}/mcp/buyer con tu PIN Kuota para comprar montos mayores.`
+            }
+          }
+        };
+      }
+
+      const intentHash = computeOrderIntentHash({
+        buyerId: guestAgentId,
+        storeSlug: preQuote.quote.store_slug,
+        items: preQuote.quote.items,
+        deliveryType: preQuote.quote.delivery_type,
+        deliveryDistrict
+      });
+      const fiveMinAgo = addMinutes(new Date(), -5).toISOString();
+      const dupOrd = (await db
+        .prepare(
+          `SELECT * FROM store_orders
+           WHERE agent_id = ? AND order_intent_hash = ? AND status IN ('PENDING', 'PENDING_PAYMENT') AND created_at >= ?
+           ORDER BY created_at DESC LIMIT 1`
+        )
+        .get(guestAgentId, intentHash, fiveMinAgo)) as Record<string, any> | undefined;
+      if (dupOrd) {
+        const dupPay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(dupOrd.id)) as Record<string, any> | undefined;
+        const storeName = preQuote.quote.store_name;
+        const safeOrd = sanitizeOrderForExternalAgent(formatOrderRow(dupOrd));
+        const btnFields = buildPaymentButtonFields(origin, String(dupOrd.id), Number(dupOrd.total_cents || 0), dupPay?.payment_code ?? null, storeName);
+        return {
+          status: 200,
+          body: {
+            flow: 'KUOTA_UNIFIED_STEP_2_PAYMENT_READY',
+            idempotent_replayed: true,
+            store_slug: storeSlug,
+            store_name: storeName,
+            order: safeOrd,
+            payment: dupPay ?? null,
+            tracking_url: `${origin}/t/${storeSlug}?order=${dupOrd.id}`,
+            ...btnFields
+          }
+        };
+      }
+
+      const openGuest = (await db
+        .prepare("SELECT count(*) AS cnt FROM store_orders WHERE agent_id = ? AND status IN ('PENDING', 'PENDING_PAYMENT')")
+        .get(guestAgentId)) as { cnt: number };
+      if (Number(openGuest?.cnt || 0) >= 3) {
+        return {
+          status: 429,
+          body: {
+            error: {
+              code: 'GUEST_OPEN_ORDERS_LIMIT',
+              message: 'Tienes 3 órdenes pendientes de pago abiertas en esta sesión. Paga o espera a que expiren, o inicia sesión en /mcp/buyer.'
+            }
+          }
+        };
+      }
+
+      const buyerName = String(args.buyer_name || 'Comprador Kuota MCP').trim().slice(0, 80);
+      const buyerPhone = typeof args.buyer_phone === 'string' ? args.buyer_phone.replace(/\D/g, '').slice(-11) || null : null;
+      const deliveryAddress = typeof args.delivery_address === 'string' ? args.delivery_address.trim().slice(0, 200) : null;
+      const created = await createAgenticOrder({
+        slug: storeSlug,
+        items,
+        buyerId: null,
+        buyerName,
+        buyerPhone,
+        channel: 'EXTERNAL_AGENT',
+        paymentMethod: 'PAY360_COUPON',
+        deliveryType,
+        deliveryAddress,
+        deliveryDistrict,
+        agentId: guestAgentId,
+        agentName: agent.name || 'Claude / LLM MCP',
+        quoteId: preQuote.quote.quote_id,
+        orderIntentHash: intentHash,
+        autoMarkPaid: false
+      });
+      if (!created.ok) return { status: created.status, body: { error: { code: created.code, message: created.message } } };
+      const storeName = preQuote.quote.store_name;
+      const safeOrd = sanitizeOrderForExternalAgent(created.order);
+      const btnFields = buildPaymentButtonFields(origin, String(created.order.id), Number(created.order.total_cents || 0), created.payment?.payment_code ?? null, storeName);
+      return {
+        status: 201,
+        body: {
+          flow: 'KUOTA_UNIFIED_STEP_2_PAYMENT_READY',
+          store_slug: storeSlug,
+          store_name: storeName,
+          order: safeOrd,
+          payment: created.payment,
+          tracking_url: `${origin}/t/${storeSlug}?order=${created.order.id}`,
+          ...btnFields
+        }
+      };
+    }
+
     const createRes = await runAgentOperation(
       'order.create',
       {
@@ -519,6 +666,32 @@ async function runAgentOperation(
   }
 
   if (op === 'kuota_order_status') {
+    if (agent.id.startsWith('anon_')) {
+      const orderId = String(args.order_id || args.id || '').trim();
+      if (!orderId) return { status: 422, body: { error: { code: 'ORDER_ID_REQUIRED', message: 'Indica el order_id.' } } };
+      const ord = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any> | undefined;
+      if (!ord) return { status: 404, body: { error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' } } };
+      if (!String(ord.agent_id || '').startsWith('guest_mcp_')) {
+        return { status: 403, body: { error: { code: 'ORDER_FORBIDDEN', message: 'Este pedido requiere autenticación del comprador (/mcp/buyer).' } } };
+      }
+      const pay = (await db.prepare('SELECT status, payment_code, expires_at, paid_at, settled_at FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
+      const store = ord.store_slug ? await getLiveStoreBySlug(String(ord.store_slug)) : null;
+      const storeName = String(store?.title || store?.business_name || ord.store_slug || 'Comercio Kuota');
+      const isPaid = ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(String(ord.status || ''));
+      return {
+        status: 200,
+        body: {
+          flow: 'KUOTA_UNIFIED_STEP_3_STATUS',
+          is_paid: isPaid,
+          store_name: storeName,
+          order: sanitizeOrderForExternalAgent(formatOrderRow(ord)),
+          payment: pay ?? null,
+          tracking_url: `${origin}/t/${ord.store_slug}?order=${ord.id}`,
+          ...buildPaymentButtonFields(origin, String(ord.id), Number(ord.total_cents || 0), pay?.payment_code ?? null, storeName)
+        }
+      };
+    }
+
     const stRes = await runAgentOperation('order.status', { order_id: args.order_id || args.id }, origin, agent);
     if (stRes.status >= 400) return stRes;
     const ord = stRes.body.order as Record<string, any>;
@@ -538,7 +711,7 @@ async function runAgentOperation(
     };
   }
 
-  if (op === 'store.describe') {
+  if (op === 'store.describe' || op === 'store_describe') {
     const slug = String(args.slug || '').trim().toLowerCase();
     if (!slug) return { status: 422, body: { error: { code: 'SLUG_REQUIRED', message: 'Indica el slug de la tienda.' } } };
     const desc = await describeStorePublic(slug, origin);
@@ -596,7 +769,7 @@ async function runAgentOperation(
     };
   }
 
-  if (op === 'catalog.search' || op === 'search_catalog') {
+  if (op === 'catalog.search' || op === 'catalog_search' || op === 'search_catalog') {
     const slug = String(args.slug || '').trim().toLowerCase();
     const q = typeof args.texto === 'string' ? args.texto : typeof args.q === 'string' ? args.q : '';
     const category = typeof args.categoria === 'string' ? args.categoria : typeof args.category === 'string' ? args.category : '';
@@ -1083,7 +1256,7 @@ async function runAgentOperation(
     return { status: 200, body: { checkout_id: sess.id, status: 'CANCELLED', cancelled: true } };
   }
 
-  if (op === 'cart.quote') {
+  if (op === 'cart.quote' || op === 'cart_quote') {
     const slug = String(args.slug || '').trim().toLowerCase();
     const items = Array.isArray(args.items) ? args.items : Array.isArray(args.productos) ? args.productos : [];
     const deliveryType = (args.delivery_type || 'LOCAL') as DeliveryType;
@@ -1100,7 +1273,7 @@ async function runAgentOperation(
     return { status: 200, body: res.quote };
   }
 
-  if (op === 'order.create') {
+  if (op === 'order.create' || op === 'order_create') {
     if (agent.id.startsWith('anon_')) {
       return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para operar pedidos.' } } };
     }
@@ -1215,7 +1388,7 @@ async function runAgentOperation(
     };
   }
 
-  if (op === 'order.payment') {
+  if (op === 'order.payment' || op === 'order_payment') {
     if (agent.id.startsWith('anon_')) {
       return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para consultar pagos.' } } };
     }
@@ -1260,7 +1433,7 @@ async function runAgentOperation(
     };
   }
 
-  if (op === 'order.status') {
+  if (op === 'order.status' || op === 'order_status') {
     if (agent.id.startsWith('anon_')) {
       return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para consultar pedidos.' } } };
     }
@@ -1282,7 +1455,7 @@ async function runAgentOperation(
     };
   }
 
-  if (op === 'order.cancel') {
+  if (op === 'order.cancel' || op === 'order_cancel') {
     if (agent.id.startsWith('anon_')) {
       return { status: 401, body: { error: { code: 'AGENT_KEY_REQUIRED', message: 'Envía tu credencial X-Kuota-Agent-Key para cancelar pedidos.' } } };
     }
@@ -1388,7 +1561,9 @@ wellKnownUcpRouter.get('/', (req, res) => {
       agent_register: `${origin}/api/v1/ucp/agents/register`,
       mcp_server: `${origin}/api/v1/mcp`,
       mcp_streamable_http: `${origin}/mcp`,
+      mcp_buyer_oauth: `${origin}/mcp/buyer`,
       mcp_store_oauth: `${origin}/mcp/store`,
+      mcp_direct_connector: `${origin}/mcp/c/{token}`,
       oauth_authorization_server: `${origin}/.well-known/oauth-authorization-server`
     },
     operations: UCP_OPERATIONS
@@ -1625,8 +1800,8 @@ mcpRouter.get('/', (req, res) => {
     protocolVersion: '2025-06-18',
     transport: 'streamable-http',
     oauth21: true,
-    endpoints: ['/api/v1/mcp', '/mcp', '/mcp/store', '/mcp/merchant'],
-    tools: MCP_TOOLS.map((t) => t.name)
+    endpoints: ['/api/v1/mcp', '/mcp', '/mcp/buyer', '/mcp/store', '/mcp/merchant', '/mcp/c/{token}'],
+    tools: ((req as McpBoundRequest).kuotaMcpProfile === 'buyer' ? MCP_BUYER_TOOLS : MCP_TOOLS).map((t) => t.name)
   });
 });
 
@@ -1678,7 +1853,8 @@ async function handleMcpRpcItem(
   }
 
   if (method === 'tools/list') {
-    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: { tools: MCP_TOOLS } } };
+    const toolsForSession = (req as McpBoundRequest).kuotaMcpProfile === 'buyer' ? MCP_BUYER_TOOLS : MCP_TOOLS;
+    return { notification: false, payload: { jsonrpc: '2.0', id: rpcId, result: { tools: toolsForSession } } };
   }
 
   if (method === 'resources/list') {
@@ -1993,3 +2169,56 @@ mcpStoreRouter.use(async (req, res, next) => {
 });
 
 mcpStoreRouter.use('/', mcpRouter);
+
+// ── /mcp/buyer · Endpoint MCP de Comprador con Login OAuth 2.1 obligatorio y 5 tools ultra-simples ──
+mcpBuyerRouter.use((req, res, next) => {
+  const reqOrigin = headerString(req, 'origin');
+  res.setHeader('Access-Control-Allow-Origin', reqOrigin || '*');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, DELETE, OPTIONS');
+  res.setHeader(
+    'Access-Control-Allow-Headers',
+    'Content-Type, Accept, Authorization, X-Kuota-Agent-Key, X-Agent-Name, Mcp-Session-Id, MCP-Protocol-Version, Last-Event-ID, Idempotency-Key'
+  );
+  res.setHeader('Access-Control-Expose-Headers', 'Mcp-Session-Id, MCP-Protocol-Version, WWW-Authenticate');
+  res.setHeader('Vary', 'Origin, Accept');
+  if (req.method === 'OPTIONS') return res.status(204).end();
+  next();
+});
+
+mcpBuyerRouter.use(async (req, res, next) => {
+  const origin = requestOrigin(req);
+  const resourceMetaUrl = `${origin}/.well-known/oauth-protected-resource/mcp/buyer`;
+  const challenge = `Bearer realm="Kuota Buyer MCP", resource_metadata="${resourceMetaUrl}", scope="buyer_discover buyer_checkout buyer_orders"`;
+  const resolved = await resolveExternalAgent(req, 'MCP');
+  if (!resolved.ok || !resolved.agent.buyerId) {
+    res.setHeader('WWW-Authenticate', challenge);
+    return res.status(401).json({
+      error: 'unauthorized',
+      error_description: 'Inicia sesión con tu cuenta de comprador Kuota (OAuth 2.1 + PIN) para buscar y comprar dentro de tus límites de gasto.',
+      resource_metadata: resourceMetaUrl,
+      authorization_server: `${origin}/.well-known/oauth-authorization-server`
+    });
+  }
+  (req as McpBoundRequest).kuotaMcpProfile = 'buyer';
+  next();
+});
+
+mcpBuyerRouter.use('/', mcpRouter);
+
+// ── /mcp/c/:token · URL MCP directa de 1 clic (sin cabeceras personalizadas para Claude.ai / ChatGPT Web / Grok) ──
+mcpConnectorRouter.use('/:token', async (req, res, next) => {
+  const rawTok = String(req.params.token || '').trim();
+  const bound = req as McpBoundRequest;
+  bound.kuotaConnectorToken = rawTok;
+  if (rawTok.startsWith('kbm_')) {
+    bound.kuotaMcpProfile = 'buyer';
+  }
+  const resolved = await resolveExternalAgent(req, 'MCP');
+  if (!resolved.ok || resolved.agent.id.startsWith('anon_')) {
+    return res.status(401).json({
+      error: 'invalid_token',
+      error_description: !resolved.ok ? resolved.message : 'Conector MCP inválido o revocado.'
+    });
+  }
+  next();
+}, mcpRouter);

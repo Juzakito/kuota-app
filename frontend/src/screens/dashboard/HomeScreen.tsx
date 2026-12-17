@@ -41,7 +41,6 @@ import {
   Receipt,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Store
 } from 'lucide-react';
 
@@ -83,7 +82,6 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenFormalize,
   onOpenCharge,
   onOpenStore,
-  onOpenPhase4,
   onOpenProfile,
   onOpenNotifications,
   onOpenTour,
@@ -581,44 +579,26 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         </m.div>
       )}
 
-      {/* 5. Grilla 2 columnas alternada Suave + Estándar (DESIGN.md §6.3 · sin pills Con RUC ni 0%) */}
-      {showAdvancedCards && (onOpenStore || onOpenPhase4) && (
-        <div className="grid grid-cols-2 gap-3">
-          {onOpenStore && (
-            <button
-              type="button"
-              onClick={onOpenStore}
-              className="p-4 rounded-[24px] kuota-card-soft text-left flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.98] transition"
-            >
-              <div className="flex items-center justify-between">
-                <span className="w-10 h-10 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center">
-                  <Store size={19} strokeWidth={1.9} />
-                </span>
-                <span className="w-9 h-9 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center">
-                  <ArrowUpRight size={16} />
-                </span>
-              </div>
+      {/* 5. Acceso limpio a Kuota Studio (Fase 1 · sin tarjeta BNPL en Inicio) */}
+      {showAdvancedCards && onOpenStore && (
+        <button
+          type="button"
+          onClick={onOpenStore}
+          className="w-full p-4 rounded-[24px] kuota-card-soft text-left flex items-center justify-between gap-3 cursor-pointer active:scale-[0.99] transition"
+        >
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-10 h-10 rounded-full bg-[#FFFEFF] text-[#0B2545] flex items-center justify-center shrink-0">
+              <Store size={19} strokeWidth={1.9} />
+            </span>
+            <div className="min-w-0">
               <p className="font-display text-[15px] font-semibold text-[#0B2545] leading-snug">Kuota Studio</p>
-            </button>
-          )}
-          {onOpenPhase4 && (
-            <button
-              type="button"
-              onClick={() => onOpenPhase4((data.cashback_balance_cents || 0) > 0 ? 'cashback' : 'bnpl')}
-              className="p-4 rounded-[24px] kuota-card text-left flex flex-col justify-between gap-4 cursor-pointer active:scale-[0.98] transition"
-            >
-              <div className="flex items-center justify-between">
-                <span className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center">
-                  <Sparkles size={19} strokeWidth={1.9} />
-                </span>
-                <span className="w-9 h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center">
-                  <ArrowUpRight size={16} />
-                </span>
-              </div>
-              <p className="font-display text-[15px] font-semibold text-[#0B2545] leading-snug">Crédito y Red</p>
-            </button>
-          )}
-        </div>
+              <p className="text-xs text-[#4A5F7E] truncate">Gestiona tu tienda web, catálogo y canales IA en PC</p>
+            </div>
+          </div>
+          <span className="w-9 h-9 rounded-full bg-[#0B2545] text-[#FFFEFF] flex items-center justify-center shrink-0">
+            <ArrowUpRight size={16} />
+          </span>
+        </button>
       )}
 
       {/* 6. Banner Formalízate (Periwinkle limpio DESIGN.md · sin caja amarilla) */}

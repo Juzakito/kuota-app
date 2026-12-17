@@ -877,12 +877,15 @@ export const v3Api = {
       body: '{}'
     }),
 
-  // Kuota v5.0 · Conectores BYO-Agent MCP (Claude / ChatGPT / Grok) y Mandatos Delegados AP2
+  // Kuota v5.0 / v5.21 · Conectores BYO-Agent MCP (Claude / ChatGPT / Grok) y Mandatos Delegados AP2
   getBuyerMcpConnectors: () =>
     buyerRequest<{
       mcp_server_url: string;
-      ucp_discovery_url: string;
-      instructions: { claude: string; chatgpt: string; grok: string };
+      mcp_buyer_oauth_url?: string;
+      ucp_discovery_url?: string;
+      ucp_manifest_url?: string;
+      instructions?: { claude: string; chatgpt: string; grok: string };
+      setup_guides?: { claude: string; chatgpt: string; grok: string };
       connectors: Array<{
         id: string;
         client_name: string;
@@ -899,6 +902,8 @@ export const v3Api = {
       connector: { id: string; client_name: string; token_prefix: string; scopes: string[]; status: string; created_at: string };
       token: string;
       mcp_server_url: string;
+      mcp_buyer_oauth_url?: string;
+      mcp_direct_url?: string;
       header: string;
       note: string;
     }>('/buyer/mcp-connectors', {
