@@ -14,30 +14,6 @@ const WEBAPP_DIR = path.resolve(__dirname, '../../assets/webapp');
 const WEBAPP_CSP =
   "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' https: data: blob:; media-src 'self' blob: data:; connect-src 'self' https:; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
 
-// Archivos estáticos con hash inmutable en /app/assets/*
-webAppPageRouter.use(
-  '/assets',
-  express.static(path.join(WEBAPP_DIR, 'assets'), {
-    fallthrough: false,
-    immutable: true,
-    maxAge: '365d',
-    setHeaders(res) {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-    }
-  })
-);
-
-// Otros recursos públicos dentro del bundle (/app/brand/*, /app/favicon.svg, /app/icons.svg)
-webAppPageRouter.use(
-  express.static(WEBAPP_DIR, {
-    index: false,
-    maxAge: '1h',
-    setHeaders(res) {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-    }
-  })
-);
-
 function sendWebAppShell(_req: Request, res: Response) {
   const indexPath = path.join(WEBAPP_DIR, 'index.html');
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
@@ -54,7 +30,35 @@ function sendWebAppShell(_req: Request, res: Response) {
   return res.sendFile(indexPath, { dotfiles: 'allow' });
 }
 
+// Servir shell directamente en /app sin redirección a /app/ (compatible con trailingSlash: false en kuota.pro)
 webAppPageRouter.get('/', sendWebAppShell);
+
+// Archivos estáticos con hash inmutable en /app/assets/*
+webAppPageRouter.use(
+  '/assets',
+  express.static(path.join(WEBAPP_DIR, 'assets'), {
+    fallthrough: false,
+    redirect: false,
+    immutable: true,
+    maxAge: '365d',
+    setHeaders(res) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
+  })
+);
+
+// Otros recursos públicos dentro del bundle (/app/brand/*, /app/favicon.svg, /app/icons.svg)
+webAppPageRouter.use(
+  express.static(WEBAPP_DIR, {
+    index: false,
+    redirect: false,
+    maxAge: '1h',
+    setHeaders(res) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+    }
+  })
+);
+
 webAppPageRouter.get('/{*splat}', (req, res) => {
   // Si piden un archivo inexistente con extensión (.js, .css, .png), devolver 404 en vez de HTML
   if (/\.[a-z0-9]{2,6}$/i.test(req.path)) {
