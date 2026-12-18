@@ -5,8 +5,6 @@ import { vaultGet, vaultSet } from '../services/secureVault';
 // URL del backend: VITE_API_BASE, mismo origen cuando la Web App corre en /app (kuota.pro/app o kuota-studio.vercel.app/app),
 // o Vercel Fluid Compute en producción para el APK nativo Capacitor.
 function resolveDefaultApiBase(): string {
-  const envBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();
-  if (envBase) return envBase.replace(/\/+$/, '');
   if (
     typeof window !== 'undefined' &&
     !Capacitor.isNativePlatform() &&
@@ -15,6 +13,8 @@ function resolveDefaultApiBase(): string {
   ) {
     return `${window.location.origin}/api/v1`;
   }
+  const envBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();
+  if (envBase) return envBase.replace(/\/+$/, '');
   return 'https://kuota-studio.vercel.app/api/v1';
 }
 
@@ -180,7 +180,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 48;
+export const CURRENT_APP_VERSION_CODE = 49;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -261,8 +261,33 @@ export async function apiRequest<T = any>(endpoint: string, options: ApiRequestO
   } catch (err: any) {
     // Solo fallas inesperadas (red o servidor); los 4xx son flujos que maneja la interfaz
     // (PIN, límites, confirmaciones). Sin el cuerpo: puede traer datos del comercio.
-    // El token de identidad venció o fue revocado: volver al inicio de sesión.
-    if (err instanceof ApiError && endpoint !== '/providers/logout' && (err.code === 'MERCHANT_AUTH_REQUIRED' || err.code === 'MERCHANT_NOT_FOUND')) {
+    // Reintento automático único ante cierres transitorios de HTTP/2 en Safari WebKit.
+    const methodUpper = String(options.method || 'GET').toUpperCase();
+    const retryableWebKitReset =
+      !_retried &&
+      !(err instanceof ApiError) &&
+      err?.name !== 'AbortError' &&
+      (methodUpper === 'GET' ||
+        methodUpper === 'HEAD' ||
+        endpoint.startsWith('/v2/otp/') ||
+        endpoint.startsWith('/onboarding/') ||
+        endpoint.startsWith('/auth/sessions'));
+    if (retryableWebKitReset) {
+      await new Promise((r) => window.setTimeout(r, 180));
+      return apiRequest<T>(endpoint, options, true);
+    }
+
+    // El token de identidad venció o fue revocado en una sesión activa: volver al inicio de sesión.
+    // Nunca disparar cierre de sesión falso durante /auth/* (ej. celular no registrado en Login).
+    const isAuthAttempt = endpoint.startsWith('/auth/');
+    const hasActiveMerchantSession = Boolean(merchantId || getMerchantToken());
+    if (
+      err instanceof ApiError &&
+      endpoint !== '/providers/logout' &&
+      !isAuthAttempt &&
+      hasActiveMerchantSession &&
+      (err.code === 'MERCHANT_AUTH_REQUIRED' || err.code === 'MERCHANT_NOT_FOUND')
+    ) {
       if (!_retried && err.code === 'MERCHANT_AUTH_REQUIRED') {
         const outcome = await tryRefreshMerchantToken();
         if (outcome === 'REFRESHED') {

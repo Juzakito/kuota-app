@@ -59,7 +59,7 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
   const [claimAmount, setClaimAmount] = useState<string>('');
   const [description, setDescription] = useState<string>('');
   const [consumerRequest, setConsumerRequest] = useState<string>('');
-  const [privacyAck, setPrivacyAck] = useState<boolean>(true);
+  const [privacyAck, setPrivacyAck] = useState<boolean>(false);
 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -76,8 +76,12 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    if (!consumerRequest.trim()) {
+      setError('Indica el pedido concreto o solución que solicitas.');
+      return;
+    }
     if (!privacyAck) {
-      setError('Confirma el tratamiento de tus datos para tramitar la Hoja de Reclamación.');
+      setError('Confirma el aviso de tratamiento de datos para tramitar la Hoja de Reclamación.');
       return;
     }
     setBusy(true);
@@ -250,7 +254,7 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                   {/* Identificación del proveedor y diferencia legal Reclamo vs Queja */}
                   <div className="p-3.5 rounded-[20px] kuota-card-soft text-xs text-[#0B2545] space-y-1.5 leading-relaxed">
                     <p className="font-display font-bold text-[#1A3BB0]">
-                      Proveedor: Kuota Perú (kuota.pro · App Kuota)
+                      Proveedor: Kuota Perú · Lima, Perú (kuota.pro · contacto@kuota.pe)
                     </p>
                     <p className="text-[11.5px] text-[#4A5F7E]">
                       <strong className="text-[#0B2545]">Reclamo:</strong> disconformidad con los productos o servicios.{' '}
@@ -259,13 +263,15 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                   </div>
 
                   {/* Selector Reclamo / Queja */}
-                  <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#D6E3FC]/75">
+                  <div className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#D6E3FC]/75" role="radiogroup" aria-label="Tipo de solicitud">
                     {(['RECLAMO', 'QUEJA'] as const).map((k) => (
                       <button
                         key={k}
                         type="button"
+                        role="radio"
+                        aria-checked={kind === k}
                         onClick={() => setKind(k)}
-                        className={`h-9 rounded-full font-display text-xs font-semibold transition cursor-pointer ${
+                        className={`min-h-[38px] rounded-full font-display text-xs font-semibold transition cursor-pointer ${
                           kind === k ? 'bg-[#1A3BB0] text-[#FFFEFF]' : 'text-[#0B2545]'
                         }`}
                       >
@@ -276,10 +282,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
 
                   <div className="p-4 rounded-[24px] kuota-card space-y-3">
                     <div>
-                      <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                      <label htmlFor="cb-service" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                         Servicio relacionado
                       </label>
                       <select
+                        id="cb-service"
                         value={service}
                         onChange={(e) => setService(e.target.value)}
                         className="w-full h-11 px-3 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs text-[#0B2545] outline-none focus:border-[#1A3BB0]"
@@ -293,10 +300,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                      <label htmlFor="cb-fullname" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                         Nombre completo o razón social *
                       </label>
                       <input
+                        id="cb-fullname"
                         type="text"
                         required
                         minLength={3}
@@ -310,10 +318,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
 
                     <div className="grid grid-cols-[104px_1fr] gap-2">
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-doctype" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Documento
                         </label>
                         <select
+                          id="cb-doctype"
                           value={docType}
                           onChange={(e) => setDocType(e.target.value as 'DNI' | 'RUC' | 'CE')}
                           className="w-full h-11 px-2.5 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs text-[#0B2545] outline-none focus:border-[#1A3BB0]"
@@ -324,10 +333,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                         </select>
                       </div>
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-docnum" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Número *
                         </label>
                         <input
+                          id="cb-docnum"
                           type="text"
                           required
                           inputMode="numeric"
@@ -342,10 +352,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-phone" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Celular (9 dígitos) *
                         </label>
                         <input
+                          id="cb-phone"
                           type="tel"
                           required
                           inputMode="numeric"
@@ -357,10 +368,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-email" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Correo para respuesta *
                         </label>
                         <input
+                          id="cb-email"
                           type="email"
                           required
                           maxLength={120}
@@ -374,10 +386,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
 
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-address" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Distrito / Domicilio (opcional)
                         </label>
                         <input
+                          id="cb-address"
                           type="text"
                           maxLength={160}
                           value={address}
@@ -387,10 +400,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        <label htmlFor="cb-amount" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                           Monto reclamado S/ (opcional)
                         </label>
                         <input
+                          id="cb-amount"
                           type="text"
                           inputMode="decimal"
                           maxLength={12}
@@ -403,10 +417,11 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                      <label htmlFor="cb-description" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
                         Detalle del {kind === 'QUEJA' ? 'malestar (queja)' : 'reclamo'} *
                       </label>
                       <textarea
+                        id="cb-description"
                         required
                         minLength={10}
                         maxLength={2000}
@@ -419,10 +434,13 @@ export const ComplaintsBookModal: React.FC<ComplaintsBookModalProps> = ({
                     </div>
 
                     <div>
-                      <label className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
-                        Pedido concreto del consumidor (opcional)
+                      <label htmlFor="cb-request" className="block font-display text-xs font-semibold text-[#0B2545] mb-1">
+                        Pedido concreto del consumidor *
                       </label>
                       <textarea
+                        id="cb-request"
+                        required
+                        minLength={3}
                         maxLength={1000}
                         rows={2}
                         value={consumerRequest}

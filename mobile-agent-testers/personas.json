@@ -1,0 +1,110 @@
+[
+  {
+    "id": "rosa",
+    "platform": "android",
+    "profile": "Bodeguera en San Juan de Lurigancho, 64 años, presbicia, usa el texto más grande de Android (200%), alto contraste y poca paciencia con jerga técnica.",
+    "goal": "Entender qué ofrece Kuota desde la bienvenida, entrar a «Soy comercio» y avanzar por el registro o inicio de sesión sin hacer zoom y sin que ningún botón o texto quede cortado.",
+    "locale": "es-PE",
+    "geo": [-12.0017, -77.0078],
+    "device": {"name": "Teléfono compacto, Android 14, texto 200%", "profile": "Nexus 5", "android_api": 34, "font_scale": 2.0, "theme": "light", "increase_contrast": true}
+  },
+  {
+    "id": "diego",
+    "platform": "android",
+    "profile": "Emprendedor joven en Gamarra, 22 años, salta textos largos, toca rápido y usa modo oscuro en todo su celular.",
+    "goal": "Recorrer la bienvenida, alternar entre «Quiero comprar» y «Soy comercio», abrir el inicio de sesión con PIN y comprobar que el modo oscuro tenga contraste legible en todas las tarjetas.",
+    "locale": "es-PE",
+    "geo": [-12.0651, -77.0144],
+    "device": {"name": "Pixel 7, Android 14 (Oscuro)", "profile": "pixel_7", "android_api": 34, "font_scale": 1.0, "theme": "dark"}
+  },
+  {
+    "id": "felipe",
+    "platform": "android",
+    "profile": "Repartidor motorizado en Miraflores, 28 años, daltonismo rojo-verde (deuteranopía), usa el celular con una mano entre entregas.",
+    "goal": "Probar el ingreso a «Quiero comprar» y «Soy comercio», provocar un error de validación y comprobar que botones, estados y alertas se distingan claramente bajo deuteranopía.",
+    "locale": "es-PE",
+    "geo": [-12.1191, -77.0349],
+    "device": {"name": "Pixel 3a, Android 13 (Deuteranopía)", "profile": "pixel_3a", "android_api": 33, "font_scale": 1.15, "theme": "light", "color_filter": "deuteranopia"}
+  },
+  {
+    "id": "lucia",
+    "platform": "android",
+    "profile": "Dueña de minimarket en Arequipa, 47 años, usa una tablet Android sobre el mostrador.",
+    "goal": "Abrir Kuota en pantalla grande de tablet, revisar bienvenida, formularios y modales legales para evaluar si el diseño aprovecha o centra bien el espacio.",
+    "locale": "es-PE",
+    "geo": [-16.4090, -71.5375],
+    "device": {"name": "Pixel Tablet, Android 14", "profile": "pixel_tablet", "android_api": 34, "font_scale": 1.0, "theme": "light"}
+  },
+  {
+    "id": "mateo",
+    "platform": "android",
+    "profile": "Ingeniero QA en Lima, 33 años, ingresa nombres con tildes y ñ (José María Ñañez), celulares inválidos, PINs débiles (123456) y textos muy largos.",
+    "goal": "Probar todos los campos de texto y validaciones de celular, PIN, correo y Libro de Reclamaciones para detectar errores silenciosos o desbordes.",
+    "locale": "es-PE",
+    "geo": [-12.0464, -77.0428],
+    "device": {"name": "Pixel 8, Android 15", "profile": "pixel_8", "android_api": 35, "font_scale": 1.0, "theme": "light"}
+  },
+  {
+    "id": "clara",
+    "platform": "ios",
+    "profile": "Diseñadora UX en Barranco, 34 años, iPhone SE pequeño, rechaza permisos de cámara y ubicación, detecta cualquier píxel o tipografía fuera de lugar.",
+    "goal": "Explorar Kuota en iPhone SE y evaluar consistencia visual, jerarquía tipográfica y respuesta al denegar permisos.",
+    "locale": "es-PE",
+    "geo": [-12.1417, -77.0219],
+    "device": {"simulator": "iPhone SE (3rd generation)", "ios": 18, "text_size": "large", "theme": "light"}
+  },
+  {
+    "id": "arturo",
+    "platform": "ios",
+    "profile": "Contador jubilado en Surco, 76 años, iPhone SE con el tamaño de texto de accesibilidad más grande y movimiento reducido.",
+    "goal": "Completar un flujo de registro o consulta legal verificando que todos los botones sigan alcanzables y legibles.",
+    "locale": "es-PE",
+    "geo": [-12.1328, -76.9908],
+    "device": {"simulator": "iPhone SE (3rd generation)", "ios": 18, "text_size": "accessibility-extra-extra-extra-large", "theme": "dark", "increase_contrast": true, "reduce_motion": true}
+  },
+  {
+    "id": "jonas",
+    "platform": "ios",
+    "profile": "Proveedor mayorista, 45 años, usa un iPad Air en modo oscuro con texto extra grande.",
+    "goal": "Revisar los flujos de comercio y comprador en iPad y probar entradas inusuales.",
+    "locale": "es-PE",
+    "geo": [-12.0931, -77.0465],
+    "device": {"simulator": "iPad Air 11-inch (M2)", "ios": 18, "text_size": "accessibility-extra-large", "theme": "dark"}
+  },
+  {
+    "id": "camila",
+    "platform": "web",
+    "profile": "Compradora digital en Lima, 24 años, navega desde un iPhone SE pequeño (Safari WebKit 375x667) con poco tiempo.",
+    "goal": "Entrar a Kuota App Web, elegir «Quiero comprar», registrar una cuenta nueva con límites de gasto 360 Pay, explorar Red de Comercios, Rocki IA y el panel MCP para Claude/ChatGPT comprobando que nada se corte en 375 px.",
+    "locale": "es-PE",
+    "geo": [-12.0464, -77.0428],
+    "device": {"name": "iPhone SE, Safari (WebKit)", "emulate": "iPhone SE", "theme": "light"}
+  },
+  {
+    "id": "carlos",
+    "platform": "web",
+    "profile": "Dueño de cafetería nocturna en Miraflores, 35 años, navega en modo oscuro con una mano en un Pixel 7 (Chrome).",
+    "goal": "Entrar a Kuota App Web en modo oscuro, elegir «Soy comercio», recorrer el flujo de acceso/onboarding, documentos legales y Libro de Reclamaciones verificando contraste, errores HTTP/consola y fluidez.",
+    "locale": "es-PE",
+    "geo": [-12.1211, -77.0297],
+    "device": {"name": "Pixel 7, Chrome (Chromium, Oscuro)", "emulate": "Pixel 7", "theme": "dark"}
+  },
+  {
+    "id": "elena",
+    "platform": "web",
+    "profile": "Arquitecta en San Isidro, 52 años, sufre mareos con animaciones bruscas (prefers-reduced-motion activo), lee cada término legal con lupa.",
+    "goal": "Revisar las páginas de kuota.pro (Inicio, Quiero comprar con IA, Comercio Agéntico, Pagos, Privacidad, Términos y Libro de Reclamaciones) y abrir /app comprobando que nada se mueva solo y ningún enlace falle.",
+    "locale": "es-PE",
+    "geo": [-12.0977, -77.0365],
+    "device": {"name": "iPhone 15 Pro Max, Safari (WebKit, Movimiento reducido)", "emulate": "iPhone 15 Pro Max", "theme": "light", "reduce_motion": true}
+  },
+  {
+    "id": "renzo",
+    "platform": "web",
+    "profile": "Estudiante universitario, 20 años, impaciente, daltonismo deuteranopía y alto contraste activo en un Galaxy S24.",
+    "goal": "Probar validaciones límite (celulares cortos, PINs débiles como 123456, campos vacíos) en «Quiero comprar» y «Soy comercio», y auditar objetivos táctiles (<24 px) y controles sin etiqueta accesible.",
+    "locale": "es-PE",
+    "geo": [-12.0722, -77.0802],
+    "device": {"name": "Galaxy S24, Chrome (Alto contraste + Deuteranopía)", "emulate": "Galaxy S24", "theme": "light", "increase_contrast": true, "color_filter": "deuteranopia"}
+  }
+]

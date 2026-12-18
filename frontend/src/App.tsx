@@ -188,7 +188,40 @@ function AppShell() {
 
   const goTo = useCallback((screen: string) => {
     trackScreen(screen);
-    setCurrentScreen(screen);
+    setCurrentScreen((prev) => {
+      if (prev !== screen && typeof window !== 'undefined' && !Capacitor.isNativePlatform()) {
+        try {
+          window.history.pushState({ kuotaScreen: screen }, '');
+        } catch {
+          /* history restringido */
+        }
+      }
+      return screen;
+    });
+  }, []);
+
+  const initialScreenRef = useRef(currentScreen);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || Capacitor.isNativePlatform()) return;
+    try {
+      if (!window.history.state?.kuotaScreen) {
+        window.history.replaceState({ kuotaScreen: initialScreenRef.current }, '');
+      }
+    } catch {
+      /* history restringido */
+    }
+    const onPopState = (e: PopStateEvent) => {
+      const target = e.state?.kuotaScreen;
+      if (typeof target === 'string' && target.length > 0) {
+        trackScreen(target);
+        setCurrentScreen(target);
+      } else {
+        setCurrentScreen('welcome');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
   // Sincronizar estado formal al iniciar sesión como comercio
@@ -500,10 +533,24 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
     applyThemePreference();
+    if (Capacitor.isNativePlatform()) {
+      void StatusBar.setOverlaysWebView({ overlay: false }).catch(() => {});
+    }
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      const mq = window.matchMedia('(prefers-color-scheme: dark)');
+      const onSchemeChange = () => applyThemePreference();
+      mq.addEventListener?.('change', onSchemeChange);
+      return () => mq.removeEventListener?.('change', onSchemeChange);
+    }
   }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    if (currentScreen === 'dashboard' || currentScreen === 'buyer') {
+      void KuotaNotifications.requestPostPermission().catch(() => {});
+    }
+  }, [currentScreen]);
 
   // V6 · Validador Yape y Plin: banner in-app clickable + sincronización al volver a la app
   useEffect(() => {
@@ -778,6 +825,7 @@ function AppShell() {
       case 'login':
         return (
           <LoginScreen
+            initialIntent={appMode === 'buyer' ? 'BUYER' : 'COMMERCE'}
             onSuccess={(role, _profiles, accounts, preferredMode) => {
               writeFlag(ONBOARDED_KEY, true);
               if (accounts && accounts.includes('COMMERCE') && accounts.includes('BUYER')) {
@@ -807,6 +855,7 @@ function AppShell() {
         return (
           <CommerceOnboardingFlow
             sessionId={sessionId}
+            onBack={() => goTo('welcome')}
             onFinishToHome={() => {
               writeFlag(ONBOARDED_KEY, true);
               enterCommerce(true);
@@ -816,7 +865,10 @@ function AppShell() {
               setAppMode('commerce');
               goTo('formalization');
             }}
-            onGoToLogin={() => goTo('login')}
+            onGoToLogin={() => {
+              setAppMode('commerce');
+              goTo('login');
+            }}
           />
         );
 
@@ -828,7 +880,10 @@ function AppShell() {
               enterBuyer(true);
             }}
             onBackToWelcome={() => goTo('welcome')}
-            onGoToLogin={() => goTo('login')}
+            onGoToLogin={() => {
+              setAppMode('buyer');
+              goTo('login');
+            }}
           />
         );
 

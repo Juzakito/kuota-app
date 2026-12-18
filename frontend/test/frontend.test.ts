@@ -210,10 +210,12 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
 
   test('8. Tema visual OLED persiste Claro / Oscuro / Automático y resuelve tema efectivo', () => {
     installMockLocalStorage();
-    assert.equal(getThemePreference(), 'light');
+    assert.equal(getThemePreference(), 'system');
     assert.equal(resolveEffectiveTheme('light'), 'light');
     assert.equal(resolveEffectiveTheme('dark'), 'dark');
 
+    setThemePreference('light');
+    assert.equal(getThemePreference(), 'light');
     setThemePreference('dark');
     assert.equal(getThemePreference(), 'dark');
     setThemePreference('system');

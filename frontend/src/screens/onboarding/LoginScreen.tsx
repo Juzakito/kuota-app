@@ -28,15 +28,16 @@ import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocu
 export type V2AccountKind = 'COMMERCE' | 'BUYER';
 
 interface LoginScreenProps {
+  initialIntent?: V2AccountKind;
   onSuccess: (role?: 'PROVIDER' | 'BUYER', profiles?: ProfileKind[], accounts?: V2AccountKind[], preferredMode?: V2AccountKind) => void;
   onBack: () => void;
 }
 
 type LoginStep = 'phone' | 'pin' | 'recovery_dni' | 'recovery_otp' | 'recovery_didit' | 'recovery_pin';
 
-export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) => {
+export const LoginScreen: React.FC<LoginScreenProps> = ({ initialIntent = 'COMMERCE', onSuccess, onBack }) => {
   const [step, setStep] = useState<LoginStep>('phone');
-  const [loginIntent, setLoginIntent] = useState<V2AccountKind>('COMMERCE');
+  const [loginIntent, setLoginIntent] = useState<V2AccountKind>(initialIntent);
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState<string[]>([]);
   const [recoveryDni, setRecoveryDni] = useState('');
@@ -216,6 +217,14 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
         setPinLocked(true);
         setAttemptsLeft(0);
         setError('Tu PIN se bloqueó por 5 minutos tras varios intentos fallidos. Inténtalo nuevamente luego.');
+      } else if (
+        err?.status === 404 ||
+        err?.code === 'MERCHANT_NOT_FOUND' ||
+        err?.code === 'BUYER_NOT_FOUND' ||
+        err?.code === 'ACCOUNT_NOT_FOUND'
+      ) {
+        setPinLocked(false);
+        setError('No encontramos una cuenta con ese celular. Verifica el número o vuelve atrás para registrarte.');
       } else if (err?.code === 'PIN_INVALID' || msg.includes('incorrecto') || msg.includes('incorrect')) {
         setPinLocked(false);
         setAttemptsLeft((prev) => (typeof srvLeft === 'number' ? Math.max(0, srvLeft) : Math.max(0, prev - 1)));
@@ -437,7 +446,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
         <button
           type="button"
           onClick={handleBack}
-          className="w-9 h-9 rounded-full lg-pill flex items-center justify-center cursor-pointer"
+          aria-label="Volver"
+          className="w-11 h-11 rounded-full lg-pill flex items-center justify-center cursor-pointer"
         >
           <ArrowLeft size={18} className="text-[#0b2545]" />
         </button>
@@ -507,7 +517,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-[#0b2545]">Número de celular</label>
+                  <label htmlFor="login-phone-input" className="text-xs font-bold text-[#0b2545]">Número de celular</label>
                   <div className="relative">
                     <div className="absolute left-3.5 top-1/2 -translate-y-1/2 z-10 pointer-events-none flex items-center gap-1.5">
                       <Phone size={16} className="text-[#4a5f7e]" />
@@ -515,9 +525,11 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                       <span className="w-px h-4 bg-[#c5c5d6]" />
                     </div>
                     <input
+                      id="login-phone-input"
                       type="tel"
                       inputMode="numeric"
                       maxLength={9}
+                      aria-invalid={Boolean(error)}
                       value={phone}
                       onChange={(e) => {
                         setPhone(e.target.value.replace(/\D/g, '').slice(0, 9));
@@ -525,8 +537,9 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                       }}
                       onKeyDown={(e) => { if (e.key === 'Enter') handlePhoneNext(); }}
                       placeholder="9XXXXXXXX"
-                      className="w-full pl-20 pr-4 py-3.5 rounded-2xl bg-white border border-[#c5c5d6] text-sm font-bold text-[#0b2545] focus:outline-none focus:border-[#1a3bb0] focus:ring-2 focus:ring-[#1a3bb0]/20 shadow-sm transition tracking-widest"
-                      autoFocus
+                      className={`w-full pl-20 pr-4 py-3.5 rounded-2xl bg-white border text-sm font-bold text-[#0b2545] focus:outline-none focus:border-[#1a3bb0] focus:ring-2 focus:ring-[#1a3bb0]/20 shadow-sm transition tracking-widest ${
+                        error ? 'border-2 border-[#0B2545]' : 'border-[#c5c5d6]'
+                      }`}
                     />
                   </div>
                 </div>
@@ -534,12 +547,13 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                 <AnimatePresence>
                   {error && (
                     <m.div
+                      role="alert"
                       initial={{ opacity: 0, y: -4 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0 }}
-                      className="flex items-center gap-2 text-xs text-red-700 bg-red-50 border border-red-200 rounded-2xl px-3 py-2.5"
+                      className="flex items-center gap-2 text-xs font-semibold text-red-800 bg-red-50 border-2 border-red-700/60 rounded-2xl px-3 py-2.5"
                     >
-                      <AlertCircle size={15} className="shrink-0" />
+                      <AlertCircle size={16} className="shrink-0" />
                       <span>{error}</span>
                     </m.div>
                   )}
@@ -569,16 +583,16 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onSuccess, onBack }) =
                   <ArrowRight size={16} />
                 </m.button>
 
-                <div className="pt-1 flex items-center justify-center gap-3 flex-wrap text-[11px] text-[#4A5F7E]">
-                  <button type="button" onClick={() => setLegalTab('terms')} className="underline font-semibold text-[#1A3BB0] cursor-pointer">
+                <div className="pt-1 flex items-center justify-center gap-1.5 flex-wrap text-[11px] text-[#4A5F7E]">
+                  <button type="button" onClick={() => setLegalTab('terms')} className="min-h-[32px] px-2.5 rounded-full underline font-semibold text-[#1A3BB0] inline-flex items-center cursor-pointer">
                     Términos
                   </button>
-                  <span>·</span>
-                  <button type="button" onClick={() => setLegalTab('privacy')} className="underline font-semibold text-[#1A3BB0] cursor-pointer">
+                  <span aria-hidden="true">·</span>
+                  <button type="button" onClick={() => setLegalTab('privacy')} className="min-h-[32px] px-2.5 rounded-full underline font-semibold text-[#1A3BB0] inline-flex items-center cursor-pointer">
                     Privacidad
                   </button>
-                  <span>·</span>
-                  <button type="button" onClick={() => setComplaintsOpen(true)} className="inline-flex items-center gap-1 underline font-semibold text-[#0B2545] cursor-pointer">
+                  <span aria-hidden="true">·</span>
+                  <button type="button" onClick={() => setComplaintsOpen(true)} className="min-h-[32px] px-2.5 rounded-full inline-flex items-center gap-1 underline font-semibold text-[#0B2545] cursor-pointer">
                     <BookOpen size={12} className="text-[#1A3BB0]" /> Libro de Reclamaciones
                   </button>
                 </div>

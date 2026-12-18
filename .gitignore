@@ -57,3 +57,10 @@ docs/gtm/
 
 # Informes locales del pentest
 security-tests/reports/
+
+# Mobile Agent Testers (nunca subir corridas sin cifrar ni llaves privadas; sí permitir llave pública RSA)
+!mobile-agent-testers/results_public.pem
+mobile-agent-testers/runs/
+mobile-agent-testers/results/
+mobile-agent-testers/**/results/
+**/trace.params.json

@@ -7,22 +7,44 @@
     <link rel="shortcut icon" href="/app/brand/favicon.ico" />
     <link rel="apple-touch-icon" href="/app/brand/LogoKuota_.png" />
     <meta property="og:site_name" content="Kuota" />
-    <meta property="og:title" content="Kuota · Validador Yape/Plin, Comercio Agéntico y Crédito" />
-    <meta property="og:description" content="Valida pagos Yape y Plin, vende por WhatsApp y agentes de IA, cobra al 1% y accede a crédito para crecer." />
+    <meta property="og:title" content="Kuota · Cobros, Comercio Agéntico y Compras con IA" />
+    <meta property="og:description" content="Valida pagos Yape y Plin, vende por WhatsApp y agentes de IA, cobra al 1% y compra seguro con límites 360 Pay." />
     <meta property="og:image" content="/app/brand/Kuotafly1_1.png" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content="/app/brand/Kuotafly1_1.png" />
-    <meta name="theme-color" content="#E6EDFD" />
+    <meta name="theme-color" content="#E6EDFD" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#060D1C" media="(prefers-color-scheme: dark)" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <title>Kuota · Fintech de Crédito y Cobros para Emprendedores</title>
-    <script type="module" crossorigin src="/app/assets/main-BZJ37MHY.js"></script>
+    <title>Kuota · Tu negocio y tus compras con IA</title>
+    <script>
+      (function () {
+        try {
+          var saved = localStorage.getItem('kuota.pref.theme');
+          var dark =
+            saved === 'dark' ||
+            ((!saved || saved === 'system') &&
+              window.matchMedia &&
+              window.matchMedia('(prefers-color-scheme: dark)').matches);
+          var root = document.documentElement;
+          root.setAttribute('data-theme', dark ? 'dark' : 'light');
+          if (dark) root.classList.add('dark');
+        } catch (_e) {}
+      })();
+    </script>
+    <style>html,body{color:#0b2545;background-color:#e6edfd;min-height:100dvh;margin:0;font-family:system-ui,-apple-system,sans-serif}html.dark,html.dark body{color:#f1f5ff;background-color:#060d1c}.kuota-boot-splash{box-sizing:border-box;flex-direction:column;justify-content:center;align-items:center;gap:14px;width:100%;min-height:100dvh;padding:24px;display:flex}.kuota-boot-mark{color:#fffeff;letter-spacing:-.03em;background:#1a3bb0;border-radius:18px;justify-content:center;align-items:center;width:56px;height:56px;font-size:24px;font-weight:800;display:flex;box-shadow:0 8px 24px #0b254529}.kuota-boot-label{opacity:.85;font-size:14px;font-weight:600}</style>
+    <script type="module" crossorigin src="/app/assets/main-Dn_xCMSs.js"></script>
     <link rel="modulepreload" crossorigin href="/app/assets/rolldown-runtime-XKyaHtl9.js">
     <link rel="modulepreload" crossorigin href="/app/assets/vendor-icons-BkWwajKq.js">
     <link rel="modulepreload" crossorigin href="/app/assets/vendor-react-B0xN8Jqu.js">
     <link rel="modulepreload" crossorigin href="/app/assets/vendor-capacitor-D_b3OwVK.js">
-    <link rel="stylesheet" crossorigin href="/app/assets/main-z16QNb6p.css">
+    <link rel="stylesheet" crossorigin href="/app/assets/main-B4wmUQ2K.css">
   </head>
   <body class="bg-[#E6EDFD] text-[#0B2545] antialiased min-h-[100dvh] flex items-center justify-center p-0 lg:p-4 overflow-x-clip">
-    <div id="root" class="w-full flex justify-center"></div>
+    <div id="root" class="w-full flex justify-center">
+      <div class="kuota-boot-splash" role="status" aria-label="Cargando Kuota">
+        <div class="kuota-boot-mark" aria-hidden="true">K</div>
+        <span class="kuota-boot-label">Cargando Kuota…</span>
+      </div>
+    </div>
   </body>
 </html>

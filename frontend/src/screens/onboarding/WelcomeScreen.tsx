@@ -76,7 +76,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 onOpenIntro();
               }}
               aria-label="Ver guía rápida"
-              className="h-10 px-3.5 rounded-full lg-pill text-[#0B2545] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[44px] px-4 rounded-full lg-pill text-[#0B2545] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Compass size={15} className="text-[#1A3BB0]" />
               <span>Guía</span>
@@ -89,17 +89,17 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           initial={reduced ? false : { opacity: 0, y: 10 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-          className="relative overflow-hidden kuota-splash-gradient rounded-[28px] p-6 text-[#FFFEFF] shadow-[0_8px_24px_rgba(11,37,69,0.16)]"
+          className="relative overflow-hidden kuota-splash-gradient rounded-[28px] p-4 sm:p-6 text-[#FFFEFF] shadow-[0_8px_24px_rgba(11,37,69,0.16)]"
         >
           {/* Píldoras decorativas sutiles DESIGN.md §5 */}
           <span aria-hidden="true" className="pointer-events-none absolute -top-5 right-8 w-8 h-28 rounded-full bg-[#AFC5F6]/15" />
           <span aria-hidden="true" className="pointer-events-none absolute top-6 -right-2 w-8 h-24 rounded-full bg-[#FFFEFF]/10" />
 
-          <div className="relative z-10 flex items-center gap-4">
+          <div className="relative z-10 flex items-center gap-3.5">
             <img
               src="/brand/rocki-wave.png"
               alt="Rocki, mascota de Kuota"
-              className="w-20 h-20 object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(11,37,69,0.28)]"
+              className="w-16 h-16 sm:w-20 sm:h-20 object-contain shrink-0 drop-shadow-[0_6px_12px_rgba(11,37,69,0.28)]"
             />
             <div className="min-w-0 flex-1 space-y-1.5">
               <p className="font-display text-xs font-semibold uppercase tracking-[0.06em] text-[#AFC5F6]">
@@ -114,7 +114,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
       </div>
 
       {/* Dos caminos limpios (Soy comercio / Quiero comprar) + Iniciar sesión */}
-      <div className="space-y-3 pt-5 pb-2">
+      <div className="space-y-2.5 pt-3 pb-2">
         <p className="font-display text-sm font-semibold text-[#0B2545] px-1">
           Elige cómo empezar
         </p>
@@ -182,37 +182,35 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         </m.button>
 
         <div className="pt-1 space-y-1.5 text-center">
-          <p className="text-xs leading-relaxed text-[#4A5F7E] px-1">
-            Consulta nuestros{' '}
+          <div className="flex items-center justify-center gap-1.5 flex-wrap text-xs text-[#4A5F7E]">
             <button
               type="button"
               onClick={() => setLegalTab('terms')}
-              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+              className="min-h-[32px] px-2.5 rounded-full underline font-semibold text-[#1A3BB0] inline-flex items-center cursor-pointer"
             >
               Términos
             </button>
-            ,{' '}
+            <span aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => setLegalTab('privacy')}
-              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+              className="min-h-[32px] px-2.5 rounded-full underline font-semibold text-[#1A3BB0] inline-flex items-center cursor-pointer"
             >
               Privacidad
-            </button>{' '}
-            y{' '}
+            </button>
+            <span aria-hidden="true">·</span>
             <button
               type="button"
               onClick={() => setLegalTab('cross_border')}
-              className="underline font-semibold text-[#1A3BB0] cursor-pointer"
+              className="min-h-[32px] px-2.5 rounded-full underline font-semibold text-[#1A3BB0] inline-flex items-center cursor-pointer"
             >
               Transferencia internacional
             </button>
-            .
-          </p>
+          </div>
           <button
             type="button"
             onClick={() => setComplaintsOpen(true)}
-            className="mx-auto px-3 py-1 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/75 text-[11.5px] font-semibold text-[#0B2545] inline-flex items-center gap-1.5 cursor-pointer"
+            className="mx-auto min-h-[34px] px-3.5 py-1.5 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/75 text-[11.5px] font-semibold text-[#0B2545] inline-flex items-center gap-1.5 cursor-pointer"
           >
             <BookOpen size={13} className="text-[#1A3BB0]" />
             <span>Libro de Reclamaciones Virtual</span>

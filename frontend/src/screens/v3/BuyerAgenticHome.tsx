@@ -51,6 +51,7 @@ import {
 
 interface BuyerAgenticHomeProps {
   buyerName: string;
+  savedPreferencesCount?: number;
   hasCommerceAccount?: boolean;
   onSwitchToCommerce?: () => void;
   onOpenPrefs: () => void;
@@ -83,6 +84,7 @@ const ORDER_STATUS_LABEL: Record<string, string> = {
 
 export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   buyerName,
+  savedPreferencesCount,
   hasCommerceAccount = false,
   onSwitchToCommerce,
   onOpenPrefs,
@@ -717,7 +719,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           )}
         </div>
 
-        <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+        <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Secciones de compras">
           {(
             [
               { id: 'B1', label: 'Inicio' },
@@ -726,20 +728,25 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               { id: 'B7', label: 'Límites' },
               { id: 'B9', label: 'MCP' }
             ] as const
-          ).map((t) => (
-            <button
-              key={t.id}
-              type="button"
-              onClick={() => setView(t.id)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
-                view === t.id || (view === 'B4' && t.id === 'B5')
-                  ? 'bg-[#1A3BB0] text-white'
-                  : 'bg-[#FFFEFF] text-[#4A5F7E] border border-[#AFC5F6]/70'
-              }`}
-            >
-              {t.label}
-            </button>
-          ))}
+          ).map((t) => {
+            const selected = view === t.id || (view === 'B4' && t.id === 'B5');
+            return (
+              <button
+                key={t.id}
+                type="button"
+                role="tab"
+                aria-selected={selected}
+                onClick={() => setView(t.id)}
+                className={`min-h-[34px] px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap cursor-pointer transition ${
+                  selected
+                    ? 'bg-[#1A3BB0] text-white'
+                    : 'bg-[#FFFEFF] text-[#4A5F7E] border border-[#AFC5F6]/70'
+                }`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
@@ -825,7 +832,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 <p className="font-display text-sm font-semibold text-[#0B2545]">
                   {limitsLocked ? 'Activa tu agente con límites' : 'Pedir a mi agente'}
                 </p>
-                <p className="text-xs text-[#4A5F7E] truncate">
+                <p className="text-xs text-[#4A5F7E] line-clamp-2 leading-snug">
                   {limitsLocked ? 'Define tus topes con PIN' : 'Cotiza y genera orden 360 Pay'}
                 </p>
               </div>
@@ -848,7 +855,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 </div>
                 <div className="min-w-0">
                   <p className="font-display text-sm font-semibold text-[#0B2545]">Red de Comercios</p>
-                  <p className="text-xs text-[#4A5F7E] truncate">Tiendas verificadas con RUC</p>
+                  <p className="text-xs text-[#4A5F7E] line-clamp-2 leading-snug">Tiendas verificadas con RUC</p>
                 </div>
               </div>
               <span className="px-3.5 py-2 rounded-full bg-[#FFFEFF] text-[#0B2545] text-xs font-semibold shrink-0">
@@ -924,7 +931,12 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               </div>
               <div>
                 <p className="font-display text-sm font-semibold text-[#0B2545]">Mis preferencias</p>
-                <p className="text-xs text-[#4A5F7E]">{budget?.learned_preferences?.length || 0} guardadas · Ley 29733</p>
+                <p className="text-xs text-[#4A5F7E]">
+                  {typeof savedPreferencesCount === 'number'
+                    ? savedPreferencesCount
+                    : budget?.learned_preferences?.length || 0}{' '}
+                  guardadas · Ley 29733
+                </p>
               </div>
             </div>
             <CheckCircle2 size={17} className="text-[#1A3BB0]" />

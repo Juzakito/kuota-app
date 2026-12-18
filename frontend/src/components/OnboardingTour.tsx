@@ -127,8 +127,8 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
 
   return (
     <div
-      className="fixed inset-0 z-[64] flex flex-col justify-end items-center px-3.5 pb-24"
-      style={{ paddingBottom: 'calc(94px + env(safe-area-inset-bottom, 0px))' }}
+      className="fixed inset-0 z-[64] flex flex-col justify-end items-center px-3 pt-3"
+      style={{ paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
     >
           {/* Backdrop cristalino: deja ver suavemente la pantalla real detrás */}
           <m.div
@@ -161,10 +161,10 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
               if (delta < -45 && !isLast) goStep(stepIdx + 1);
               else if (delta > 45 && stepIdx > 0) goStep(stepIdx - 1);
             }}
-            className="relative z-10 w-full max-w-sm max-h-[82dvh] overflow-y-auto lg-surface-strong rounded-[30px] p-4 sm:p-5 space-y-3.5"
+            className="relative z-10 w-full max-w-sm max-h-[calc(100dvh-100px)] flex flex-col overflow-hidden lg-surface-strong rounded-[28px] p-4 sm:p-5 gap-3"
           >
-            {/* Cabecera: contador + cerrar */}
-            <div className="flex items-center justify-between gap-2">
+            {/* Cabecera fija: contador + cerrar */}
+            <div className="flex items-center justify-between gap-2 shrink-0">
               <span className="inline-flex items-center gap-1.5 text-[10.5px] font-black uppercase tracking-wider text-[#1a3bb0]">
                 <Sparkles size={12} />
                 Guía rápida · {stepIdx + 1} de {steps.length}
@@ -176,23 +176,24 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
                   onClose();
                 }}
                 aria-label="Cerrar guía rápida"
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full lg-pill text-[10.5px] font-bold text-[#4a5f7e] cursor-pointer"
+                className="min-h-[32px] inline-flex items-center gap-1 px-3 py-1.5 rounded-full lg-pill text-[11px] font-bold text-[#4a5f7e] cursor-pointer"
               >
                 <span>Saltar</span>
                 <X size={13} />
               </button>
             </div>
 
-            {/* Contenido del paso */}
-            <AnimatePresence mode="wait" custom={dir}>
-              <m.div
-                key={current.id}
-                initial={reduced ? { opacity: 0 } : { opacity: 0, x: dir * 20 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={reduced ? { opacity: 0 } : { opacity: 0, x: dir * -20 }}
-                transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="space-y-3.5"
-              >
+            {/* Contenido desplazable del paso (nunca corta el botón Siguiente en pantallas de 568px) */}
+            <div className="flex-1 min-h-0 overflow-y-auto pr-0.5">
+              <AnimatePresence mode="wait" custom={dir}>
+                <m.div
+                  key={current.id}
+                  initial={reduced ? { opacity: 0 } : { opacity: 0, x: dir * 20 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={reduced ? { opacity: 0 } : { opacity: 0, x: dir * -20 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                  className="space-y-3"
+                >
                 <div className="flex items-center gap-3">
                   <m.div
                     initial={reduced ? false : { scale: 0.8, rotate: -6 }}
@@ -233,22 +234,28 @@ const OnboardingTourDialog: React.FC<Omit<OnboardingTourProps, 'open'>> = ({
                     </m.li>
                   ))}
                 </ul>
-              </m.div>
-            </AnimatePresence>
+                </m.div>
+              </AnimatePresence>
+            </div>
 
-            {/* Indicadores + botones */}
-            <div className="space-y-3 pt-1">
-              <div className="flex items-center justify-center gap-1.5">
+            {/* Pie fijo: indicadores (>= 28x28px) + botones siempre visibles */}
+            <div className="space-y-2.5 pt-1 shrink-0 border-t border-[#AFC5F6]/30">
+              <div className="flex items-center justify-center gap-1">
                 {steps.map((s, i) => (
                   <button
                     key={s.id}
                     type="button"
                     aria-label={`Paso ${i + 1}: ${s.title}`}
+                    aria-current={i === stepIdx ? 'step' : undefined}
                     onClick={() => goStep(i)}
-                    className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                      i === stepIdx ? 'w-6 bg-[#1a3bb0]' : 'w-1.5 bg-[#0b2545]/20'
-                    }`}
-                  />
+                    className="min-w-[28px] min-h-[28px] flex items-center justify-center cursor-pointer"
+                  >
+                    <span
+                      className={`block h-1.5 rounded-full transition-all ${
+                        i === stepIdx ? 'w-6 bg-[#1a3bb0]' : 'w-1.5 bg-[#0b2545]/25'
+                      }`}
+                    />
+                  </button>
                 ))}
               </div>
 

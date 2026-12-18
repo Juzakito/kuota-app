@@ -64,11 +64,11 @@ export function setAutoLockMinutes(min: AutoLockMinutes) {
   write(KEYS.autoLock, String(min));
 }
 
-/** Preferencia de tema visual ('light' | 'dark' | 'system'). */
+/** Preferencia de tema visual ('light' | 'dark' | 'system'). Por defecto respeta el sistema operativo. */
 export function getThemePreference(): ThemePreference {
   const v = read(KEYS.theme);
   if (v === 'dark' || v === 'light' || v === 'system') return v;
-  return 'light';
+  return 'system';
 }
 
 export function resolveEffectiveTheme(pref: ThemePreference = getThemePreference()): 'light' | 'dark' {

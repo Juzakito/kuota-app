@@ -55,8 +55,8 @@ export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => 
           setOpen(true);
         }}
         aria-label="Ayuda, guía rápida y soporte"
-        className="fixed right-2.5 sm:right-3.5 z-[55] w-9 h-9 sm:w-10 sm:h-10 rounded-full lg-pill text-[#1A3BB0] flex items-center justify-center cursor-pointer shadow-sm"
-        style={{ bottom: 'calc(88px + env(safe-area-inset-bottom, 0px))' }}
+        className="fixed right-2.5 sm:right-3.5 z-[55] w-9 h-9 sm:w-10 sm:h-10 rounded-full lg-pill text-[#1A3BB0] flex items-center justify-center cursor-pointer shadow-sm opacity-90 hover:opacity-100"
+        style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
       >
         <HelpCircle size={18} strokeWidth={2.2} />
       </button>

@@ -236,9 +236,15 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
 
   // ── B1–B7 & B9 · Inicio del Comprador (Límites obligatorios + Agente + 360 Pay Modo A) ──
   if (activeTab === 'buyer_home') {
+    const savedPrefsTotal =
+      categories.length +
+      (brands.trim() ? 1 : 0) +
+      (restrictions.trim() ? 1 : 0) +
+      (learned?.length || 0);
     return (
       <BuyerAgenticHome
         buyerName={profile?.full_name || 'Comprador'}
+        savedPreferencesCount={savedPrefsTotal}
         hasCommerceAccount={hasCommerceAccount}
         onSwitchToCommerce={onSwitchToCommerce}
         onOpenPrefs={() => onTabChange('buyer_prefs')}

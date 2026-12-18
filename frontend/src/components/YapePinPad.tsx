@@ -1,7 +1,7 @@
 // Teclado y encuadre de PIN estilo Yape (Kuota v5.15 · ergonómico a pantalla completa, modo claro y oscuro).
-import React from 'react';
+import React, { useEffect } from 'react';
 import { m } from 'framer-motion';
-import { ArrowLeft, CheckCircle2, Delete, Fingerprint, Loader2, X } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Delete, Fingerprint, Loader2, X } from 'lucide-react';
 import { hapticLight } from '../lib/haptics';
 
 interface YapePinPadProps {
@@ -63,6 +63,26 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
   footer
 }) => {
   const shakeAnim = shakeKey ? { x: [-9, 9, -7, 7, -4, 4, 0] } : { x: 0 };
+
+  // Soporte de teclado físico / accesibilidad (0–9, Backspace, Escape)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (busy || locked) return;
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (/^[0-9]$/.test(e.key)) {
+        e.preventDefault();
+        hapticLight();
+        onDigit(e.key);
+      } else if (e.key === 'Backspace' || e.key === 'Delete') {
+        e.preventDefault();
+        hapticLight();
+        onDelete();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [busy, locked, onDigit, onDelete]);
 
   return (
     <div className="flex-1 min-h-0 flex flex-col justify-between bg-[#E6EDFD] text-[#0B2545] px-4 sm:px-5 pt-[max(10px,env(safe-area-inset-top))] pb-[max(14px,env(safe-area-inset-bottom))] select-none overflow-y-auto overflow-x-hidden">
@@ -163,7 +183,10 @@ export const YapePinPad: React.FC<YapePinPadProps> = ({
               <Loader2 size={14} className="motion-safe:animate-spin" /> Verificando…
             </span>
           ) : error ? (
-            <span className="text-xs font-semibold text-red-600 leading-snug">{error}</span>
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-red-50 border-2 border-red-700/60 text-xs font-semibold text-red-800 leading-snug">
+              <AlertCircle size={14} className="shrink-0" />
+              <span>{error}</span>
+            </span>
           ) : hint ? (
             <span className="text-xs font-medium text-[#4A5F7E]">{hint}</span>
           ) : null}

@@ -394,7 +394,7 @@ window.addEventListener("message",function(ev){
 
 rpcRequest("ui/initialize",{
   protocolVersion:"2026-01-26",
-  appInfo:{name:"Kuota 360 Pay Checkout Card",version:"5.21.0"},
+  appInfo:{name:"Kuota 360 Pay Checkout Card",version:"5.21.1"},
   appCapabilities:{}
 }).then(function(){
   rpcNotify("ui/notifications/initialized",{});

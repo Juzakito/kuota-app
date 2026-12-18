@@ -269,7 +269,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
         title={step === 'PIN_CREATE' ? 'Crea tu PIN de 6 dígitos' : 'Confirma tu PIN'}
         subtitle={
           step === 'PIN_CREATE'
-            ? 'Lo usarás para entrar y confirmar compras'
+            ? 'Lo usarás para entrar y confirmar compras (evita repetidos o 123456)'
             : 'Vuelve a digitar los 6 números'
         }
         pinLength={currentLen}
@@ -293,7 +293,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
             <button
               type="button"
               onClick={goBack}
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full lg-pill text-xs font-extrabold text-[#1a3bb0] cursor-pointer"
+              className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-full lg-pill text-xs font-extrabold text-[#1a3bb0] cursor-pointer"
             >
               <ArrowLeft size={14} /> Atrás
             </button>
@@ -319,8 +319,8 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 <ShoppingBag size={24} />
               </div>
               <div>
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black mb-2">
-                  Kuota Commerce · 360 Pay activo
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10.5px] font-bold mb-2">
+                  <CheckCircle2 size={12} /> Kuota Commerce · 360 Pay activo
                 </span>
                 <h1 className="text-xl font-black text-[#0b2545] tracking-tight">
                   Compra con tu Agente IA sin recargar saldo
@@ -331,93 +331,96 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-[11px] font-bold text-[#4a5f7e]">Tu celular (+51)</label>
-                <div className="flex items-center gap-2 h-12 px-3.5 rounded-2xl bg-white border border-[#c5cfe8] focus-within:ring-2 focus-within:ring-[#1a3bb0]/40">
-                  <Phone size={16} className="text-[#1a3bb0]" />
-                  <span className="text-sm font-black text-[#4a5f7e]">+51</span>
+                <label htmlFor="buyer-reg-phone" className="block text-[11px] font-bold text-[#4a5f7e]">
+                  Tu celular (+51)
+                </label>
+                <label
+                  htmlFor="buyer-reg-phone"
+                  className={`flex items-center gap-2 min-h-[48px] px-3.5 rounded-2xl bg-white border focus-within:ring-2 focus-within:ring-[#1a3bb0]/40 cursor-text ${
+                    error ? 'border-2 border-[#0B2545]' : 'border-[#c5cfe8]'
+                  }`}
+                >
+                  <Phone size={16} className="text-[#1a3bb0] shrink-0" />
+                  <span className="text-sm font-black text-[#4a5f7e] shrink-0">+51</span>
                   <input
+                    id="buyer-reg-phone"
                     type="tel"
                     inputMode="numeric"
                     maxLength={9}
+                    aria-invalid={Boolean(error)}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 9))}
+                    onChange={(e) => {
+                      setPhone(e.target.value.replace(/\D/g, '').slice(0, 9));
+                      setError(null);
+                    }}
                     placeholder="987 654 321"
-                    className="flex-1 bg-transparent outline-none text-sm font-bold text-[#0b2545]"
+                    className="flex-1 min-w-0 h-11 bg-transparent outline-none text-sm font-bold text-[#0b2545]"
                   />
-                </div>
+                </label>
                 <p className="text-[10px] text-[#4a5f7e]">
                   Si ya tienes cuenta de comercio con este número, podrás usar ambas desde la misma app.
                 </p>
               </div>
 
-              <div className="p-3 rounded-2xl bg-[#FFFEFF] border border-[#AFC5F6]/70 space-y-2">
-                <label className="flex items-start gap-2.5 cursor-pointer">
+              <div className="p-3 rounded-2xl bg-[#FFFEFF] border border-[#AFC5F6]/70 space-y-2.5">
+                <label htmlFor="buyer-legal-consent" className="flex items-start gap-3 min-h-[40px] py-1 cursor-pointer">
                   <input
+                    id="buyer-legal-consent"
+                    aria-label="Acepto los Términos, la Política de Privacidad y el Flujo Internacional de Datos"
                     type="checkbox"
                     checked={legalAccepted}
                     onChange={(e) => {
                       setLegalAccepted(e.target.checked);
                       if (e.target.checked) setError(null);
                     }}
-                    className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                    className="mt-0.5 w-5 h-5 rounded accent-[#1A3BB0] shrink-0"
                   />
-                  <span className="text-[11px] text-[#0B2545] leading-snug">
-                    Acepto los{' '}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setLegalModalTab('terms');
-                      }}
-                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                    >
-                      Términos y Condiciones
-                    </button>
-                    , la{' '}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setLegalModalTab('privacy');
-                      }}
-                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                    >
-                      Política de Privacidad
-                    </button>{' '}
-                    y el{' '}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setLegalModalTab('cross_border');
-                      }}
-                      className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                    >
-                      Flujo Internacional de Datos
-                    </button>{' '}
-                    (Ley N.° 29733 ·{' '}
-                    <button
-                      type="button"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        setLegalModalTab('rnpdp');
-                      }}
-                      className="font-semibold text-[#1A3BB0] underline cursor-pointer"
-                    >
-                      RNPDP
-                    </button>
-                    ). *
+                  <span className="text-xs text-[#0B2545] leading-snug">
+                    Acepto los Términos y Condiciones, la Política de Privacidad y el Flujo Internacional de Datos (Ley N.° 29733 · RNPDP). *
                   </span>
                 </label>
 
-                <label className="flex items-start gap-2.5 pt-2 border-t border-[#E6EDFD] cursor-pointer">
+                <div className="flex flex-wrap gap-1.5 pl-7">
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('terms')}
+                    className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                  >
+                    Términos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('privacy')}
+                    className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                  >
+                    Privacidad
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('cross_border')}
+                    className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                  >
+                    Flujo internacional
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLegalModalTab('rnpdp')}
+                    className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                  >
+                    RNPDP
+                  </button>
+                </div>
+
+                <label htmlFor="buyer-mkt-consent" className="flex items-start gap-3 min-h-[40px] pt-2 border-t border-[#E6EDFD] cursor-pointer">
                   <input
+                    id="buyer-mkt-consent"
+                    aria-label="Deseo recibir novedades y ofertas de comercios Kuota (opcional)"
                     type="checkbox"
                     checked={marketingOptIn}
                     onChange={(e) => setMarketingOptIn(e.target.checked)}
-                    className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                    className="mt-0.5 w-5 h-5 rounded accent-[#1A3BB0] shrink-0"
                   />
-                  <span className="text-[11px] text-[#4A5F7E] leading-snug">
+                  <span className="text-xs text-[#4A5F7E] leading-snug">
                     Deseo recibir novedades y ofertas de comercios Kuota (opcional).
                   </span>
                 </label>
@@ -426,8 +429,8 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
 
             <div className="space-y-2">
               {error && (
-                <div role="alert" className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0" />
+                <div role="alert" className="p-2.5 rounded-xl bg-red-50 border-2 border-red-700/60 text-xs font-semibold text-red-800 flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
@@ -443,7 +446,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               <button
                 type="button"
                 onClick={onGoToLogin}
-                className="w-full py-2 text-xs font-bold text-[#1a3bb0] cursor-pointer"
+                className="w-full min-h-[40px] py-2 text-xs font-bold text-[#1a3bb0] cursor-pointer"
               >
                 Ya tengo cuenta · Iniciar sesión
               </button>
@@ -469,12 +472,19 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                   Código de verificación: <strong className="font-mono text-sm">{devOtpHint}</strong>
                 </div>
               )}
+              <label htmlFor="buyer-otp-code" className="sr-only">
+                Código de verificación de 6 dígitos
+              </label>
               <input
+                id="buyer-otp-code"
                 type="tel"
                 inputMode="numeric"
                 maxLength={6}
                 value={otpCode}
-                onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onChange={(e) => {
+                  setOtpCode(e.target.value.replace(/\D/g, '').slice(0, 6));
+                  setError(null);
+                }}
                 placeholder="000000"
                 className="w-full h-14 text-center tracking-[0.45em] font-mono text-2xl font-black rounded-2xl bg-white border border-[#c5cfe8] outline-none focus:ring-2 focus:ring-[#1a3bb0]"
               />
@@ -482,8 +492,8 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
 
             <div className="space-y-2">
               {error && (
-                <div role="alert" className="p-2.5 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 flex items-center gap-2">
-                  <AlertCircle size={15} className="shrink-0" />
+                <div role="alert" className="p-2.5 rounded-xl bg-red-50 border-2 border-red-700/60 text-xs font-semibold text-red-800 flex items-center gap-2">
+                  <AlertCircle size={16} className="shrink-0" />
                   <span>{error}</span>
                 </div>
               )}
@@ -495,6 +505,14 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
               >
                 <span>{busy ? 'Verificando…' : 'Confirmar código'}</span>
                 <ArrowRight size={16} />
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleSendOtp()}
+                className="w-full min-h-[38px] py-1.5 text-xs font-bold text-[#1a3bb0] cursor-pointer disabled:opacity-60"
+              >
+                Reenviar código
               </button>
             </div>
           </>
@@ -514,31 +532,36 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 </p>
               </div>
               <div className="space-y-3">
-                <label className="block space-y-1">
+                <label htmlFor="buyer-fullname" className="block space-y-1 cursor-text">
                   <span className="text-[11px] font-bold text-[#4a5f7e]">Nombre completo *</span>
-                  <div className="flex items-center gap-2 h-12 px-3.5 rounded-2xl bg-white border border-[#c5cfe8]">
-                    <User size={16} className="text-[#4a5f7e]" />
+                  <div className="flex items-center gap-2 min-h-[48px] px-3.5 rounded-2xl bg-white border border-[#c5cfe8] focus-within:border-[#1a3bb0] focus-within:ring-2 focus-within:ring-[#1a3bb0]/30">
+                    <User size={16} className="text-[#4a5f7e] shrink-0" />
                     <input
+                      id="buyer-fullname"
                       type="text"
                       value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
+                      onChange={(e) => {
+                        setFullName(e.target.value.replace(/[^\p{L}\s'-]/gu, ''));
+                        setError(null);
+                      }}
                       placeholder="Ej. Andrea Salazar"
                       maxLength={80}
-                      className="flex-1 bg-transparent outline-none text-sm font-semibold"
+                      className="flex-1 min-w-0 h-11 bg-transparent outline-none text-sm font-semibold"
                     />
                   </div>
                 </label>
-                <label className="block space-y-1">
+                <label htmlFor="buyer-email" className="block space-y-1 cursor-text">
                   <span className="text-[11px] font-bold text-[#4a5f7e]">Correo electrónico (opcional)</span>
-                  <div className="flex items-center gap-2 h-12 px-3.5 rounded-2xl bg-white border border-[#c5cfe8]">
-                    <Mail size={16} className="text-[#4a5f7e]" />
+                  <div className="flex items-center gap-2 min-h-[48px] px-3.5 rounded-2xl bg-white border border-[#c5cfe8] focus-within:border-[#1a3bb0] focus-within:ring-2 focus-within:ring-[#1a3bb0]/30">
+                    <Mail size={16} className="text-[#4a5f7e] shrink-0" />
                     <input
+                      id="buyer-email"
                       type="email"
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
                       placeholder="andrea@correo.com"
                       maxLength={100}
-                      className="flex-1 bg-transparent outline-none text-sm font-semibold"
+                      className="flex-1 min-w-0 h-11 bg-transparent outline-none text-sm font-semibold"
                     />
                   </div>
                 </label>
@@ -574,10 +597,20 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
         {step === 'U3' && (
           <>
             <div className="space-y-4 pt-1">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#1a3bb0] bg-[#eff3ff] px-2.5 py-1 rounded-full">
                   <Sparkles size={13} /> Preferencias ({prefSub + 1}/3)
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setError(null);
+                    setStep('LIMITS');
+                  }}
+                  className="min-h-[34px] px-3 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-[11px] font-bold text-[#4A5F7E] cursor-pointer"
+                >
+                  Omitir por ahora
+                </button>
               </div>
 
               {prefSub === 0 && (
@@ -595,8 +628,9 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                         <button
                           key={cat}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => toggleCategory(cat)}
-                          className={`px-3.5 py-2 rounded-2xl text-xs font-bold border transition cursor-pointer ${
+                          className={`min-h-[36px] px-3.5 py-2 rounded-2xl text-xs font-bold border transition cursor-pointer ${
                             active
                               ? 'bg-[#1a3bb0] text-white border-[#1a3bb0] shadow-xs'
                               : 'bg-white text-[#151c27] border-[#d3dcf2] hover:bg-[#eff3ff]'
@@ -654,6 +688,7 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                       <button
                         key={f.id}
                         type="button"
+                        aria-pressed={frequency === f.id}
                         onClick={() => setFrequency(f.id)}
                         className={`w-full p-3.5 rounded-2xl border text-left text-xs font-bold flex items-center justify-between cursor-pointer transition ${
                           frequency === f.id
@@ -700,8 +735,8 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 <Wallet size={24} />
               </div>
               <div>
-                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-black mb-1.5">
-                  Requisito de seguridad · Cero custodia
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10.5px] font-bold mb-1.5">
+                  <ShieldCheck size={12} /> Requisito de seguridad · Cero custodia
                 </span>
                 <h1 className="text-xl font-black text-[#0b2545]">Define tus límites de gasto</h1>
                 <p className="text-xs text-[#4a5f7e] mt-1 leading-relaxed">
@@ -711,25 +746,28 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
 
               <div className="p-3.5 rounded-2xl bg-white border border-[#dbe3f6] space-y-3">
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-[#0b2545]">Máximo por compra (S/) *</label>
+                  <label htmlFor="buyer-limit-per-order" className="block text-[11px] font-bold text-[#0b2545]">
+                    Máximo por compra (S/) *
+                  </label>
                   <input
-                    type="number"
+                    id="buyer-limit-per-order"
+                    type="text"
                     inputMode="decimal"
-                    min={10}
                     value={perOrderPen}
                     onChange={(e) => {
-                      setPerOrderPen(e.target.value);
+                      setPerOrderPen(e.target.value.replace(/[^0-9.]/g, ''));
                       setError(null);
                     }}
                     className="w-full h-11 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#c5cfe8] text-sm font-black text-[#00248b] outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
                   />
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {['80', '150', '250', '500'].map((v) => (
                       <button
                         key={v}
                         type="button"
+                        aria-pressed={perOrderPen === v}
                         onClick={() => setPerOrderPen(v)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black border cursor-pointer ${
+                        className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-black border cursor-pointer ${
                           perOrderPen === v ? 'bg-[#00248b] text-white border-[#00248b]' : 'bg-[#f7f9ff] text-[#4a5f7e] border-[#dbe3f6]'
                         }`}
                       >
@@ -740,25 +778,28 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 </div>
 
                 <div className="space-y-1.5">
-                  <label className="text-[11px] font-bold text-[#0b2545]">Presupuesto mensual (S/) *</label>
+                  <label htmlFor="buyer-limit-monthly" className="block text-[11px] font-bold text-[#0b2545]">
+                    Presupuesto mensual (S/) *
+                  </label>
                   <input
-                    type="number"
+                    id="buyer-limit-monthly"
+                    type="text"
                     inputMode="decimal"
-                    min={10}
                     value={monthlyPen}
                     onChange={(e) => {
-                      setMonthlyPen(e.target.value);
+                      setMonthlyPen(e.target.value.replace(/[^0-9.]/g, ''));
                       setError(null);
                     }}
                     className="w-full h-11 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#c5cfe8] text-sm font-black text-[#00248b] outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
                   />
-                  <div className="flex gap-1.5">
+                  <div className="flex flex-wrap gap-1.5">
                     {['300', '600', '1200', '2500'].map((v) => (
                       <button
                         key={v}
                         type="button"
+                        aria-pressed={monthlyPen === v}
                         onClick={() => setMonthlyPen(v)}
-                        className={`px-2.5 py-1 rounded-full text-[10px] font-black border cursor-pointer ${
+                        className={`min-h-[30px] px-3 py-1 rounded-full text-[11px] font-black border cursor-pointer ${
                           monthlyPen === v ? 'bg-[#00248b] text-white border-[#00248b]' : 'bg-[#f7f9ff] text-[#4a5f7e] border-[#dbe3f6]'
                         }`}
                       >
@@ -769,18 +810,20 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
                 </div>
 
                 <div className="space-y-1">
-                  <label className="text-[11px] font-bold text-[#4a5f7e]">Tope diario (S/, opcional)</label>
+                  <label htmlFor="buyer-limit-daily" className="block text-[11px] font-bold text-[#4a5f7e]">
+                    Tope diario (S/, opcional)
+                  </label>
                   <input
-                    type="number"
+                    id="buyer-limit-daily"
+                    type="text"
                     inputMode="decimal"
-                    min={10}
                     value={dailyPen}
                     onChange={(e) => {
-                      setDailyPen(e.target.value);
+                      setDailyPen(e.target.value.replace(/[^0-9.]/g, ''));
                       setError(null);
                     }}
-                    placeholder="Ej. 250 (sin tope diario si queda vacío)"
-                    className="w-full h-10 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#c5cfe8] text-xs font-bold text-[#0b2545] outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
+                    placeholder="Ej. 250 (opcional)"
+                    className="w-full h-11 px-3.5 rounded-xl bg-[#f9f9ff] border border-[#c5cfe8] text-xs font-bold text-[#0b2545] outline-none focus:ring-2 focus:ring-[#1a3bb0]/40"
                   />
                 </div>
               </div>

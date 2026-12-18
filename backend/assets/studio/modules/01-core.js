@@ -229,12 +229,28 @@
 
   // Sesión de Studio: las credenciales reales viven en cookies HttpOnly; SameSite=Strict del navegador.
   // En memoria solo guardamos metadata no sensible (merchant_id y nombre de negocio).
+  const SESSION_HINT_KEY = 'kuota.studio.has_session';
+
   function getSession() {
     return state.session && state.session.merchant_id ? state.session : null;
   }
 
+  function hasStoredSessionHint() {
+    try {
+      return localStorage.getItem(SESSION_HINT_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
   function setSessionMeta(meta) {
     state.session = meta && meta.merchant_id ? { merchant_id: meta.merchant_id, business_name: meta.business_name || null } : null;
+    try {
+      if (state.session) localStorage.setItem(SESSION_HINT_KEY, '1');
+      else localStorage.removeItem(SESSION_HINT_KEY);
+    } catch {
+      /* storage bloqueado */
+    }
   }
 
   let toastTimer = null;

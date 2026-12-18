@@ -1,7 +1,8 @@
 import React, { useRef, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react';
-import { FEE_PCT } from '../config/fee';
+import { FEE_MIN_PEN, FEE_PCT } from '../config/fee';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
 
 interface WelcomeIntroStoryProps {
@@ -49,24 +50,31 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
   const slides = [
     {
       title: 'Valida Yape y Plin al instante',
-      body: 'Escucha tus cobros reales con sonido y evita capturas falsas. 0 % comisión.',
+      body: 'Escucha tus cobros reales con sonido y evita capturas falsas. 0\u00A0% comisión.',
       visual: (
         <div className="space-y-3">
-          <div className="lg-hero-sapphire rounded-[28px] p-5 text-[#FFFEFF] flex items-center gap-4 text-left">
+          <div className="lg-hero-sapphire rounded-[28px] p-5 text-[#FFFEFF] flex items-center gap-3.5 text-left">
             <img
               src="/brand/rocki-wave.png"
               alt="Rocki"
-              className="relative z-10 w-18 h-18 object-contain shrink-0"
+              className="relative z-10 w-16 h-16 object-contain shrink-0"
             />
             <div className="relative z-10 min-w-0">
-              <p className="font-display text-xs font-semibold text-[#AFC5F6]">Yape validado</p>
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <p className="font-display text-xs font-semibold text-[#AFC5F6]">Yape validado</p>
+                {!Capacitor.isNativePlatform() && (
+                  <span className="px-2 py-0.5 rounded-full bg-[#FFFEFF]/18 text-[10.5px] font-semibold text-[#FFFEFF]">
+                    App Android
+                  </span>
+                )}
+              </div>
               <p className="font-display text-2xl font-bold tabular-nums mt-0.5">S/ 48.00</p>
-              <p className="text-xs text-[#AFC5F6] truncate mt-0.5">María Quispe · Cód. 482</p>
+              <p className="text-xs text-[#AFC5F6] mt-0.5 leading-snug">Cód. 482 · María Quispe</p>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="kuota-card p-3.5 text-left">
-              <p className="font-display text-sm font-semibold text-[#0B2545]">0 % comisión</p>
+              <p className="font-display text-sm font-semibold text-[#0B2545]">0\u00A0% comisión</p>
               <p className="text-xs text-[#4A5F7E] mt-0.5">Yape y Plin</p>
             </div>
             <div className="kuota-card-soft p-3.5 text-left">
@@ -78,8 +86,8 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
       )
     },
     {
-      title: 'Cobra al 1 % y vende con IA',
-      body: `Cobra con tarjeta vía KuotaPay (${FEE_PCT}% + IGV) y deja que tu Agente WhatsApp atienda 24/7.`,
+      title: 'Cobra al 1\u00A0% y vende con IA',
+      body: `Cobra con tarjeta vía KuotaPay (${FEE_PCT}% + IGV, mín. S/ ${FEE_MIN_PEN.toFixed(2)} + IGV) y deja que tu Agente WhatsApp atienda 24/7.`,
       visual: (
         <div className="space-y-3">
           <div className="lg-hero-sapphire rounded-[28px] p-5 text-[#FFFEFF] flex items-center gap-4 text-left">
@@ -87,9 +95,11 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
               <img src="/brand/rocki-kuotapay.png" alt="KuotaPay" className="w-14 h-14 object-contain" />
             </div>
             <div className="relative z-10 min-w-0">
-              <p className="font-display text-xs font-semibold text-[#AFC5F6]">KuotaPay · {FEE_PCT}% + IGV</p>
-              <p className="font-display text-2xl font-bold tabular-nums mt-0.5">S/ 120.00</p>
-              <p className="text-xs text-[#AFC5F6] truncate mt-0.5">Abono 48 h · Boleta lista</p>
+              <p className="font-display text-xs font-semibold text-[#AFC5F6]">
+                KuotaPay · {FEE_PCT}% + IGV (mín. S/ {FEE_MIN_PEN.toFixed(2)})
+              </p>
+              <p className="font-display text-2xl font-bold tabular-nums mt-0.5">S/ 500.00</p>
+              <p className="text-xs text-[#AFC5F6] mt-0.5 leading-snug">Abono 48 h · Boleta lista</p>
             </div>
           </div>
           <div className="kuota-card p-3.5 flex items-center gap-3 text-left">
@@ -142,40 +152,45 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
     >
       {/* Cabecera limpia */}
       <div className="space-y-4 pt-1">
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center justify-between gap-2 min-h-[44px]">
           <img
             src="/brand/Kuotalogotiposvg.svg"
             alt="Kuota"
             className="h-7 object-contain"
           />
-          <button
-            type="button"
-            onClick={() => {
-              hapticLight();
-              onFinish();
-            }}
-            className="h-9 px-4 rounded-full lg-pill font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
-          >
-            Omitir
-          </button>
+          {index < TOTAL_SLIDES - 1 && (
+            <button
+              type="button"
+              onClick={() => {
+                hapticLight();
+                onFinish();
+              }}
+              className="min-h-[44px] px-5 rounded-full lg-pill font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
+            >
+              Omitir
+            </button>
+          )}
         </div>
 
-        {/* Progreso Periwinkle -> Persian Blue (DESIGN.md §6.9) */}
-        <div className="grid grid-cols-3 gap-2" role="progressbar" aria-valuenow={index + 1} aria-valuemin={1} aria-valuemax={TOTAL_SLIDES}>
+        {/* Progreso Periwinkle -> Persian Blue (DESIGN.md §6.9 · área táctil >= 32px) */}
+        <div className="grid grid-cols-3 gap-2" role="group" aria-label={`Paso ${index + 1} de ${TOTAL_SLIDES}`}>
           {slides.map((s, i) => (
             <button
               key={s.title}
               type="button"
               aria-label={`Paso ${i + 1}`}
+              aria-current={i === index ? 'step' : undefined}
               onClick={() => go(i)}
-              className="h-1.5 rounded-full bg-[#AFC5F6]/55 overflow-hidden cursor-pointer"
+              className="py-3 cursor-pointer flex items-center"
             >
-              <m.div
-                className="h-full rounded-full bg-[#1A3BB0]"
-                initial={false}
-                animate={{ width: i <= index ? '100%' : '0%' }}
-                transition={reduced ? { duration: 0 } : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
-              />
+              <span className="block w-full h-1.5 rounded-full bg-[#AFC5F6]/55 overflow-hidden">
+                <m.div
+                  className="h-full rounded-full bg-[#1A3BB0]"
+                  initial={false}
+                  animate={{ width: i <= index ? '100%' : '0%' }}
+                  transition={reduced ? { duration: 0 } : { duration: 0.25, ease: [0.22, 1, 0.36, 1] }}
+                />
+              </span>
             </button>
           ))}
         </div>

@@ -6,6 +6,7 @@ export const feeLabel = `${FEE_PCT} %`;
 
 /** Comisión mínima por cobro sin IGV (S/ 4.50) e IGV (18 %). Debe coincidir con backend/src/security/pricing.ts. */
 export const MIN_FEE_CENTS = 450;
+export const FEE_MIN_PEN = MIN_FEE_CENTS / 100;
 export const MIN_AMOUNT_CENTS = 1000;
 export function localQuote(amountCents: number) {
   const base = Math.max(Math.ceil((amountCents * FEE_PCT) / 100), MIN_FEE_CENTS);

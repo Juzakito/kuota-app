@@ -1,0 +1,14 @@
+# Never commit the private key, unencrypted run/result outputs, or trace params
+*_private.pem
+*.key
+/runs/
+/results/
+**/results/
+**/trace.params.json
+.pytest_cache/
+node_modules/
+demo-app/android/
+demo-app/ios/
+demo-app/.expo/
+.DS_Store
+__pycache__/

@@ -64,8 +64,11 @@ class MainActivity : BridgeActivity() {
         if (!KuotaSecurePlugin.sensitive) {
             window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
         }
-        // Android 13+: solicitar permiso POST_NOTIFICATIONS para que todas las alertas sean emergentes y con sonido.
+        // Android 13+: solicitar POST_NOTIFICATIONS en segundo arranque solo cuando ya existe sesión activa
+        // (evita mostrar un diálogo de permisos sobre pantalla negra antes de explicar el Validador en el registro).
+        val hasActiveBgSession = getSharedPreferences("kuota_bg_sync_auth", MODE_PRIVATE).contains("payload_enc")
         if (
+            hasActiveBgSession &&
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !askedPostNotifications &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED

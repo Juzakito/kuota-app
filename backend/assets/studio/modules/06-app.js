@@ -5,7 +5,11 @@
       '<form id="loginForm" class="auth-card" novalidate>' +
       '<div class="brand-row">' +
       '<img class="brand-logo-lg" src="/brand/KuotaLogotipo.png" alt="Kuota" />' +
-      '<span class="brand-sub">Studio Desktop</span>' +
+      '<span class="brand-sub">Estudio Web (PC)</span>' +
+      '</div>' +
+      '<div class="mobile-app-hint">' +
+      '<span>Kuota Studio está diseñado para computadora. Si estás en tu celular, opera ventas y compras desde la app.</span>' +
+      '<a class="mobile-app-cta" href="/app">Abrir Kuota App →</a>' +
       '</div>' +
       '<h1 class="auth-title">Personaliza tu Tienda Agéntica</h1>' +
       '<p class="auth-sub">Inicia sesión con tu cuenta de comercio Kuota para editar tu web, productos, colecciones, inventario y diseño visual desde computadora.</p>' +
@@ -1500,8 +1504,14 @@
     if (e.key === 'Escape' && state.mobileMenuOpen) toggleMobileDrawer(false);
   });
 
-  // Arranque: comprobar sesión activa mediante cookie HttpOnly (persistente entre pestañas)
+  // Arranque: comprobar sesión activa mediante cookie HttpOnly solo cuando hubo sesión previa
   async function bootStudio() {
+    if (!hasStoredSessionHint()) {
+      state.booting = false;
+      setSessionMeta(null);
+      render();
+      return;
+    }
     render();
     try {
       const me = await api('/auth/me');

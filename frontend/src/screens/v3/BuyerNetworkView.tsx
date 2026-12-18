@@ -52,9 +52,16 @@ const DELIVERY_FALLBACK_LABEL: Record<string, string> = {
 const CATEGORY_FRIENDLY: Record<string, string> = {
   FOOD: 'Bodega y alimentos',
   TEXTILES: 'Ropa y moda',
+  FASHION: 'Ropa y moda',
   GASTRONOMY: 'Restaurantes y cafés',
   FOOTWEAR: 'Calzado',
   TECH: 'Tecnología',
+  RETAIL: 'Tienda y comercio',
+  SERVICES: 'Servicios',
+  BEAUTY: 'Belleza y cuidado',
+  HEALTH: 'Salud y bienestar',
+  HOME: 'Hogar y decoración',
+  GROCERY: 'Bodega y alimentos',
   OTHER: 'General'
 };
 
@@ -115,6 +122,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   const [detailSearch, setDetailSearch] = useState<string>('');
   const [cart, setCart] = useState<Record<string, { name: string; price_cents: number; qty: number }>>({});
   const [directOrdering, setDirectOrdering] = useState(false);
+  const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
 
   const fetchStores = useCallback(async (q: string, category: string, district: string) => {
     setLoading(true);
@@ -257,7 +265,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   }, [storeDetail, detailCat, detailSearch]);
 
   return (
-    <div className="flex-1 p-4 space-y-4 bg-[#E6EDFD] overflow-y-auto">
+    <div className="flex-1 p-4 pb-24 space-y-4 bg-[#E6EDFD] overflow-y-auto">
       {/* Cabecera Comercios Agentic */}
       <div className="flex items-center justify-between gap-2">
         <div>
@@ -289,9 +297,14 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
           </span>
         </div>
 
-        <div className="relative z-10 flex items-center gap-2 h-12 pl-3.5 pr-1.5 rounded-full bg-[#FFFEFF] text-[#0B2545]">
+        <label
+          htmlFor="buyer-network-search"
+          className="relative z-10 flex items-center gap-2 min-h-[48px] pl-3.5 pr-1.5 rounded-full bg-[#FFFEFF] text-[#0B2545] cursor-text"
+        >
           <Search size={16} className="text-[#4A5F7E] shrink-0" />
           <input
+            id="buyer-network-search"
+            aria-label="Buscar tienda o producto"
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -301,7 +314,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
               }
             }}
             placeholder="Busca tienda o producto (ej. zapatillas)…"
-            className="flex-1 min-w-0 bg-transparent outline-none text-xs font-medium text-[#0B2545] placeholder:text-[#4A5F7E]/75"
+            className="flex-1 min-w-0 h-11 bg-transparent outline-none text-xs font-medium text-[#0B2545] placeholder:text-[#4A5F7E]/75"
           />
           {query.trim().length >= 2 && (
             <button
@@ -312,7 +325,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
               <Sparkles size={12} /> Pedir IA
             </button>
           )}
-        </div>
+        </label>
 
         <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto pb-0.5">
           {QUICK_AI_IDEAS.map((idea) => (
@@ -335,8 +348,9 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
             <div className="flex gap-1.5 overflow-x-auto pb-0.5">
               <button
                 type="button"
+                aria-pressed={selectedCategory === 'ALL'}
                 onClick={() => setSelectedCategory('ALL')}
-                className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer transition ${
+                className={`min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer transition ${
                   selectedCategory === 'ALL'
                     ? 'bg-[#1A3BB0] text-white border-[#1A3BB0]'
                     : 'bg-[#FFFEFF] text-[#4A5F7E] border-[#AFC5F6]/70'
@@ -348,8 +362,9 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={selectedCategory === cat}
                   onClick={() => setSelectedCategory(cat)}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer transition ${
+                  className={`min-h-[34px] px-3.5 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap border cursor-pointer transition ${
                     selectedCategory === cat
                       ? 'bg-[#1A3BB0] text-white border-[#1A3BB0]'
                       : 'bg-[#FFFEFF] text-[#4A5F7E] border-[#AFC5F6]/70'
@@ -470,15 +485,22 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
               <article key={st.slug} className="kuota-list-item p-4 rounded-[24px] kuota-card space-y-3">
                 {/* Identidad del comercio */}
                 <div className="flex items-start gap-3">
-                  {st.logo_url ? (
+                  {st.logo_url && !brokenLogos[st.slug] ? (
                     <img
                       src={st.logo_url}
                       alt={st.title}
-                      className="w-12 h-12 rounded-[16px] object-cover border border-[#AFC5F6]/60 shrink-0"
+                      onError={() => setBrokenLogos((prev) => ({ ...prev, [st.slug]: true }))}
+                      className="w-12 h-12 rounded-[16px] object-cover border border-[#AFC5F6]/60 bg-[#E6EDFD] shrink-0"
                     />
                   ) : (
                     <div className="w-12 h-12 rounded-[16px] text-white font-display font-bold text-sm flex items-center justify-center shrink-0 bg-[#1A3BB0]">
-                      {(st.title || 'K').slice(0, 2).toUpperCase()}
+                      {(st.title || 'K')
+                        .split(/\s+/)
+                        .filter(Boolean)
+                        .slice(0, 2)
+                        .map((w) => w[0])
+                        .join('')
+                        .toUpperCase() || 'K'}
                     </div>
                   )}
 
@@ -492,11 +514,11 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                       )}
                     </div>
                     {st.tagline && <p className="text-xs text-[#4A5F7E] line-clamp-1 mt-0.5">{st.tagline}</p>}
-                    <div className="flex items-center gap-1.5 flex-wrap mt-1 text-[11px] text-[#4A5F7E]">
+                    <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap mt-1 text-[11px] text-[#4A5F7E]">
                       <span className="font-medium text-[#0B2545]">{formatCategoryLabel(st.category)}</span>
-                      {(st.district || st.zone) && <span>· {st.district || st.zone}</span>}
+                      {(st.district || st.zone) && <span>{st.district || st.zone}</span>}
                       <span className="tabular-nums">
-                        · {st.product_count} {st.product_count === 1 ? 'producto' : 'productos'}
+                        {st.product_count} {st.product_count === 1 ? 'producto' : 'productos'}
                         {st.min_price_cents ? ` desde ${soles(st.min_price_cents)}` : ''}
                       </span>
                     </div>
@@ -561,7 +583,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                       href={st.storefront_url}
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[11px] font-semibold text-[#4A5F7E] hover:text-[#1A3BB0] inline-flex items-center gap-1 shrink-0"
+                      className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD]/70 text-[11px] font-semibold text-[#1A3BB0] inline-flex items-center gap-1 shrink-0"
                     >
                       Web <ExternalLink size={11} />
                     </a>

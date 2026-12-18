@@ -31,6 +31,7 @@ import {
 
 interface CommerceOnboardingFlowProps {
   sessionId: string;
+  onBack?: () => void;
   onFinishToHome: () => void;
   onFinishToFormalize: () => void;
   onGoToLogin: () => void;
@@ -80,6 +81,7 @@ function readDraft(): Record<string, any> {
 
 export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
   sessionId,
+  onBack,
   onFinishToHome,
   onFinishToFormalize,
   onGoToLogin
@@ -453,7 +455,8 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
 
   const goBackStep = () => {
     setError(null);
-    if (step === 'A4' || step === 'R2') setStep('R1');
+    if (step === 'R1') onBack?.();
+    else if (step === 'A4' || step === 'R2') setStep('R1');
     else if (step === 'R3') {
       if (r3Sub > 0) setR3Sub((r3Sub - 1) as 0 | 1 | 2);
       else setStep('R2');
@@ -463,23 +466,23 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
     } else if (step === 'R5') setStep('R4');
   };
 
-  const pct = Math.round((STEP_INDEX[step] / 8) * 100);
+  const pct = Math.min(100, Math.round((STEP_INDEX[step] / 7) * 100));
 
   return (
-    <div className="flex-1 flex flex-col justify-between p-4.5 overflow-y-auto">
+    <div className="flex-1 flex flex-col justify-between p-4 pb-[max(18px,env(safe-area-inset-bottom))] overflow-y-auto">
       <div className="space-y-4">
         {/* Barra de progreso Apple Liquid Glass */}
         <div className="lg-surface rounded-2xl p-3 space-y-2">
-          <div className="flex justify-between items-center text-[11px] font-bold text-[#4a5f7e]">
+          <div className="flex justify-between items-center gap-2 text-[11px] font-bold text-[#4a5f7e]">
             <div className="flex items-center gap-2 min-w-0">
-              {step !== 'R1' && step !== 'R6' && (
+              {step !== 'R6' && (step !== 'R1' || onBack) && (
                 <button
                   type="button"
                   onClick={goBackStep}
                   aria-label="Paso anterior"
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#eff3ff] text-[#1a3bb0] font-extrabold cursor-pointer shrink-0"
+                  className="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#eff3ff] text-[#1a3bb0] font-extrabold cursor-pointer shrink-0"
                 >
-                  <ArrowLeft size={13} /> Atrás
+                  <ArrowLeft size={14} /> Atrás
                 </button>
               )}
               <span className="truncate font-extrabold text-[#0b2545]">{STEP_LABEL[step]}</span>
@@ -503,88 +506,88 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
                 Te enviaremos un código por WhatsApp o SMS para validar tu número.
               </p>
             </div>
-            <div className="flex items-stretch rounded-2xl border border-[#c5cfe8] bg-white overflow-hidden focus-within:border-[#1a3bb0] focus-within:ring-2 focus-within:ring-[#1a3bb0]/20">
-              <span className="flex items-center px-3.5 text-sm font-black text-[#0b2545] bg-[#eff3ff] border-r border-[#c5cfe8]">🇵🇪 +51</span>
+            <label
+              htmlFor="merchant-reg-phone"
+              className={`flex items-stretch min-h-[52px] rounded-2xl border bg-white overflow-hidden focus-within:border-[#1a3bb0] focus-within:ring-2 focus-within:ring-[#1a3bb0]/20 cursor-text ${
+                error ? 'border-2 border-[#0B2545]' : 'border-[#c5cfe8]'
+              }`}
+            >
+              <span className="flex items-center px-3 text-sm font-black text-[#0b2545] bg-[#eff3ff] border-r border-[#c5cfe8] shrink-0 whitespace-nowrap">
+                +51
+              </span>
               <input
+                id="merchant-reg-phone"
+                aria-label="Número de celular de 9 dígitos"
+                aria-invalid={Boolean(error)}
                 type="tel"
                 inputMode="numeric"
                 maxLength={9}
                 value={phone}
                 onChange={(e) => { setPhone(e.target.value.replace(/\D/g, '').slice(0, 9)); setError(null); }}
                 placeholder="987 654 321"
-                className="flex-1 px-3.5 py-3.5 text-base font-mono font-bold text-[#0b2545] outline-none"
-                autoFocus
+                className="flex-1 min-w-0 px-3.5 py-3 text-base font-mono font-bold text-[#0b2545] outline-none bg-transparent"
               />
-            </div>
+            </label>
 
             <div className="p-3 rounded-2xl bg-[#FFFEFF] border border-[#AFC5F6]/70 space-y-2.5">
-              <label className="flex items-start gap-2.5 cursor-pointer">
+              <label htmlFor="merchant-legal-consent" className="flex items-start gap-3 min-h-[40px] py-1 cursor-pointer">
                 <input
+                  id="merchant-legal-consent"
+                  aria-label="Acepto los Términos, Política de Privacidad y Transferencia Internacional de Datos"
                   type="checkbox"
                   checked={legalAccepted}
                   onChange={(e) => {
                     setLegalAccepted(e.target.checked);
                     if (e.target.checked) setError(null);
                   }}
-                  className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded accent-[#1A3BB0] shrink-0"
                 />
-                <span className="text-[11px] text-[#0B2545] leading-snug">
-                  He leído y acepto los{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setLegalModalTab('terms');
-                    }}
-                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                  >
-                    Términos y Condiciones
-                  </button>
-                  , la{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setLegalModalTab('privacy');
-                    }}
-                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                  >
-                    Política de Privacidad
-                  </button>{' '}
-                  y autorizo la{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setLegalModalTab('cross_border');
-                    }}
-                    className="font-bold text-[#1A3BB0] underline cursor-pointer"
-                  >
-                    Transferencia Internacional de Datos
-                  </button>{' '}
-                  (Ley N.° 29733 ·{' '}
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.preventDefault();
-                      setLegalModalTab('rnpdp');
-                    }}
-                    className="font-semibold text-[#1A3BB0] underline cursor-pointer"
-                  >
-                    Bancos RNPDP
-                  </button>
-                  ). *
+                <span className="text-xs text-[#0B2545] leading-snug">
+                  He leído y acepto los Términos, la Política de Privacidad y autorizo la Transferencia Internacional de Datos (Ley N.° 29733 · Bancos RNPDP). *
                 </span>
               </label>
 
-              <label className="flex items-start gap-2.5 pt-2 border-t border-[#E6EDFD] cursor-pointer">
+              <div className="flex flex-wrap gap-1.5 pl-7">
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('terms')}
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                >
+                  Términos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('privacy')}
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                >
+                  Privacidad
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('cross_border')}
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                >
+                  Transferencia internacional
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setLegalModalTab('rnpdp')}
+                  className="min-h-[32px] px-2.5 rounded-full bg-[#E6EDFD] text-[11px] font-semibold text-[#1A3BB0] cursor-pointer"
+                >
+                  Bancos RNPDP
+                </button>
+              </div>
+
+              <label htmlFor="merchant-mkt-consent" className="flex items-start gap-3 min-h-[40px] pt-2 border-t border-[#E6EDFD] cursor-pointer">
                 <input
+                  id="merchant-mkt-consent"
+                  aria-label="Deseo recibir novedades, talleres y promociones comerciales de Kuota (opcional)"
                   type="checkbox"
                   checked={marketingOptIn}
                   onChange={(e) => setMarketingOptIn(e.target.checked)}
-                  className="mt-0.5 w-4 h-4 rounded accent-[#1A3BB0] shrink-0"
+                  className="mt-0.5 w-5 h-5 rounded accent-[#1A3BB0] shrink-0"
                 />
-                <span className="text-[11px] text-[#4A5F7E] leading-snug">
+                <span className="text-xs text-[#4A5F7E] leading-snug">
                   Deseo recibir novedades, talleres y promociones comerciales de Kuota (opcional).
                 </span>
               </label>
@@ -994,8 +997,8 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
         )}
 
         {error && error !== 'PHONE_ALREADY_REGISTERED' && (
-          <div role="alert" className="p-3 rounded-2xl bg-red-50 border border-red-200 text-xs font-bold text-red-700 flex items-center gap-2">
-            <AlertCircle size={15} className="shrink-0" />
+          <div role="alert" className="p-3 rounded-2xl bg-red-50 border-2 border-red-700/60 text-xs font-bold text-red-800 flex items-center gap-2">
+            <AlertCircle size={16} className="shrink-0" />
             <span>{error}</span>
           </div>
         )}
@@ -1012,10 +1015,19 @@ export const CommerceOnboardingFlow: React.FC<CommerceOnboardingFlowProps> = ({
       {/* CTAs inferiores */}
       <div className="pt-4 space-y-2">
         {step === 'R1' && (
-          <button type="button" disabled={busy} onClick={() => void sendOtp()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
-            <span>{busy ? 'Enviando código…' : 'Enviar código de verificación'}</span>
-            <ArrowRight size={16} />
-          </button>
+          <>
+            <button type="button" disabled={busy} onClick={() => void sendOtp()} className="w-full min-h-[48px] py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
+              <span>{busy ? 'Enviando código…' : 'Enviar código de verificación'}</span>
+              <ArrowRight size={16} />
+            </button>
+            <button
+              type="button"
+              onClick={onGoToLogin}
+              className="w-full min-h-[40px] py-2 text-xs font-bold text-[#1a3bb0] cursor-pointer"
+            >
+              Ya tengo cuenta · Iniciar sesión
+            </button>
+          </>
         )}
         {step === 'A4' && (
           <button type="button" disabled={busy} onClick={() => void verifyOtp()} className="w-full py-3.5 rounded-full lg-btn-primary text-white font-black text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60">
