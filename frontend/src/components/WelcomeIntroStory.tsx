@@ -74,7 +74,7 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="kuota-card p-3.5 text-left">
-              <p className="font-display text-sm font-semibold text-[#0B2545]">0\u00A0% comisión</p>
+              <p className="font-display text-sm font-semibold text-[#0B2545]">{'0\u00A0% comisión'}</p>
               <p className="text-xs text-[#4A5F7E] mt-0.5">Yape y Plin</p>
             </div>
             <div className="kuota-card-soft p-3.5 text-left">
