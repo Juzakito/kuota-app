@@ -1,6 +1,6 @@
 import React, { useRef, useState } from 'react';
 import { Capacitor } from '@capacitor/core';
-import { AnimatePresence, m, useReducedMotion } from 'framer-motion';
+import { m, useReducedMotion } from 'framer-motion';
 import { ArrowLeft, ArrowRight, CheckCircle2 } from 'lucide-react';
 import { FEE_MIN_PEN, FEE_PCT } from '../config/fee';
 import { hapticLight, hapticSuccess } from '../lib/haptics';
@@ -196,29 +196,26 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
         </div>
       </div>
 
-      {/* Contenido central */}
+      {/* Contenido central (sin mode="wait" para evitar cuadros en blanco en WebViews lentos) */}
       <div className="my-auto py-4">
-        <AnimatePresence mode="wait" custom={direction}>
-          <m.div
-            key={index}
-            initial={reduced ? { opacity: 0 } : { opacity: 0, x: direction * 24 }}
-            animate={{ opacity: 1, x: 0 }}
-            exit={reduced ? { opacity: 0 } : { opacity: 0, x: direction * -24 }}
-            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-            className="space-y-6"
-          >
-            {current.visual}
+        <m.div
+          key={index}
+          initial={reduced ? false : { opacity: 0.25, x: direction * 18 }}
+          animate={{ opacity: 1, x: 0 }}
+          transition={reduced ? { duration: 0 } : { duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="space-y-6"
+        >
+          {current.visual}
 
-            <div className="space-y-2 text-center px-1">
-              <h1 className="font-display text-[22px] font-bold text-[#0B2545] tracking-[-0.015em] leading-snug">
-                {current.title}
-              </h1>
-              <p className="text-sm text-[#4A5F7E] leading-relaxed max-w-xs mx-auto">
-                {current.body}
-              </p>
-            </div>
-          </m.div>
-        </AnimatePresence>
+          <div className="space-y-2 text-center px-1">
+            <h1 className="font-display text-[22px] font-bold text-[#0B2545] tracking-[-0.015em] leading-snug">
+              {current.title}
+            </h1>
+            <p className="text-sm text-[#4A5F7E] leading-relaxed max-w-xs mx-auto">
+              {current.body}
+            </p>
+          </div>
+        </m.div>
       </div>
 
       {/* Controles inferiores (56px DESIGN.md §6.1) */}

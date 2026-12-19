@@ -1691,6 +1691,7 @@ tr:last-child td { border-bottom: 0; }
 }
 .mcp-tl-main { min-width: 0; }
 .mcp-tl-summary { font-size: 13px; font-weight: 600; color: var(--text); margin-top: 3px; }
+.btn-toggle-simple { margin-top: 8px; opacity: .85; font-size: 12px; }
 
 @media (max-width: 1024px) {
   .menu-toggle { display: inline-flex; }

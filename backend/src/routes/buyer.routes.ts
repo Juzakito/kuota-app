@@ -1160,6 +1160,7 @@ buyerRouter.get('/network/stores', async (req, res) => {
       schedule_text: st.schedule_text ? String(st.schedule_text) : null,
       ruc_verified: Boolean(st.ruc_verified),
       pay360_ready: Boolean(st.ruc_verified),
+      is_demo: String(st.slug || '').toLowerCase().startsWith('demo-') || /\bdemo\b/i.test(String(st.title || '')),
       agents_mode: String(st.agents_mode || 'ALL'),
       agent_max_order_cents: Number(st.agent_max_order_cents || 200000),
       product_count: inStock.length,
@@ -1184,6 +1185,12 @@ buyerRouter.get('/network/stores', async (req, res) => {
     });
     if (enriched.length >= 40) break;
   }
+
+  enriched.sort((a, b) => {
+    if (Boolean(a.is_demo) !== Boolean(b.is_demo)) return a.is_demo ? 1 : -1;
+    if (Boolean(a.ruc_verified) !== Boolean(b.ruc_verified)) return a.ruc_verified ? -1 : 1;
+    return 0;
+  });
 
   res.json({
     payment_rail: 'PAY360_COUPON',
@@ -1238,6 +1245,7 @@ buyerRouter.get('/network/stores/:slug', async (req, res) => {
       return_window_days: Number(st.return_window_days || 7),
       ruc_verified: Boolean(st.ruc_verified),
       pay360_ready: Boolean(st.ruc_verified),
+      is_demo: String(st.slug || '').toLowerCase().startsWith('demo-') || /\bdemo\b/i.test(String(st.title || '')),
       agents_mode: String(st.agents_mode || 'ALL'),
       agent_max_order_cents: Number(st.agent_max_order_cents || 200000),
       product_count: inStock.length,

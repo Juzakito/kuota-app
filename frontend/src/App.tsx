@@ -102,9 +102,7 @@ const ONBOARDED_KEY = 'kuota.onboarded';
 const HELP_TABS = new Map<string, string>([
   ['ventas', 'Mis ventas'],
   ['cobros', 'Cobrar con KuotaPay'],
-  ['agente', 'Agente WhatsApp'],
-  ['buyer_home', 'Compras IA'],
-  ['buyer_network', 'Red de Comercios']
+  ['agente', 'Agente WhatsApp']
 ]);
 
 const SENSITIVE_SCREENS = new Set([

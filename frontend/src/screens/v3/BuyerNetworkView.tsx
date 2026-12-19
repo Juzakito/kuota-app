@@ -12,6 +12,7 @@ import {
   type StoreOrder
 } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
+import { HelpFab } from '../../components/HelpFab';
 import { hapticLight, hapticMedium } from '../../lib/haptics';
 import {
   ArrowLeft,
@@ -38,6 +39,7 @@ interface BuyerNetworkViewProps {
   onShopWithAgent: (storeSlug: string, storeName: string, prompt?: string) => void;
   onDirectOrderCreated?: (order: StoreOrder) => void;
   onLimitsRequired?: () => void;
+  onOpenTour?: () => void;
 }
 
 const soles = (cents: number) =>
@@ -102,7 +104,8 @@ function normalizeDeliveryChips(
 export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   onShopWithAgent,
   onDirectOrderCreated,
-  onLimitsRequired
+  onLimitsRequired,
+  onOpenTour
 }) => {
   const toast = useToast();
   const [query, setQuery] = useState('');
@@ -276,14 +279,17 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
               : `${stores.length} ${stores.length === 1 ? 'tienda conectada a tu Agente IA' : 'tiendas conectadas a tu Agente IA'}`}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => void fetchStores(query, selectedCategory, selectedDistrict)}
-          aria-label="Actualizar comercios"
-          className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-[#0B2545] flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0"
-        >
-          <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <HelpFab screenName="Red de Comercios" onStartTour={onOpenTour} inline />
+          <button
+            type="button"
+            onClick={() => void fetchStores(query, selectedCategory, selectedDistrict)}
+            aria-label="Actualizar comercios"
+            className="w-10 h-10 rounded-full bg-[#FFFEFF] border border-[#AFC5F6]/70 text-[#0B2545] flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
+        </div>
       </div>
 
       {/* Hero Agentic Search: busca tiendas/productos o pídeselo directo al Agente IA */}
@@ -507,7 +513,12 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <h2 className="font-display text-[15px] font-bold text-[#0B2545] truncate">{st.title}</h2>
-                      {st.ruc_verified && (
+                      {(st.is_demo || st.slug.startsWith('demo-')) && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-100 border border-amber-400/70 text-amber-900 text-[10px] font-bold shrink-0">
+                          Demo · Prueba
+                        </span>
+                      )}
+                      {st.ruc_verified && !st.is_demo && !st.slug.startsWith('demo-') && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10px] font-semibold shrink-0">
                           <BadgeCheck size={11} /> 360 Pay
                         </span>

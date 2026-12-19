@@ -19,6 +19,7 @@ import {
 } from '../../api/v3';
 import { useToast } from '../../components/toast-context';
 import { QrCode } from '../../components/QrCode';
+import { HelpFab } from '../../components/HelpFab';
 import { supportDisplay, whatsappLink } from '../../config/support';
 import {
   CheckCircle2,
@@ -62,6 +63,7 @@ interface BuyerAgenticHomeProps {
   onConsumeDirectPayOrder?: () => void;
   openLimitsShortcut?: boolean;
   onConsumeLimitsShortcut?: () => void;
+  onOpenTour?: () => void;
 }
 
 type BuyerSubView = 'B1' | 'B2' | 'B4' | 'B5' | 'B7' | 'B9';
@@ -94,7 +96,8 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   directPayOrder = null,
   onConsumeDirectPayOrder,
   openLimitsShortcut = false,
-  onConsumeLimitsShortcut
+  onConsumeLimitsShortcut,
+  onOpenTour
 }) => {
   const toast = useToast();
   const [view, setView] = useState<BuyerSubView>(() =>
@@ -708,15 +711,18 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               </h1>
             </div>
           </div>
-          {hasCommerceAccount && onSwitchToCommerce && (
-            <button
-              type="button"
-              onClick={onSwitchToCommerce}
-              className="px-3.5 py-2 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] text-xs font-semibold cursor-pointer active:scale-95 transition shrink-0"
-            >
-              Comercio
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            <HelpFab screenName="Compras IA" onStartTour={onOpenTour} inline />
+            {hasCommerceAccount && onSwitchToCommerce && (
+              <button
+                type="button"
+                onClick={onSwitchToCommerce}
+                className="min-h-[40px] px-3.5 py-2 rounded-full bg-[#FFFEFF] border border-[#AFC5F6] text-[#0B2545] text-xs font-semibold cursor-pointer active:scale-95 transition shrink-0"
+              >
+                Comercio
+              </button>
+            )}
+          </div>
         </div>
 
         <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Secciones de compras">

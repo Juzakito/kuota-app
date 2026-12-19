@@ -241,6 +241,7 @@ export interface BuyerNetworkStore {
   schedule_text: string | null;
   ruc_verified: boolean;
   pay360_ready: boolean;
+  is_demo?: boolean;
   agents_mode: string;
   agent_max_order_cents: number;
   product_count: number;

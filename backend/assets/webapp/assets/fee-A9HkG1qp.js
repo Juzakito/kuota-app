@@ -1,0 +1,1 @@
+var e=4.5;function t(e){let t=Math.max(Math.ceil(e/100),450),n=Math.ceil(t*.18);return{amount_cents:e,fee_base_cents:t,igv_cents:n,fee_cents:t+n,net_cents:e-t-n}}export{t as n,e as t};

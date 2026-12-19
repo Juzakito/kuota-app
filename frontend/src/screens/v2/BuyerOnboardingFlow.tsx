@@ -297,14 +297,18 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
             >
               <ArrowLeft size={14} /> Atrás
             </button>
-            <span className="text-[11px] font-extrabold text-[#0b2545] truncate">
-              Paso {STEP_NUM[step]} de 7 · {STEP_TITLE[step]}
+            <span className="text-[11px] font-extrabold text-[#0b2545] truncate" aria-current="step">
+              {step === 'U3'
+                ? `Paso 4.${prefSub + 1} de 7 · ${['Categorías', 'Gustos', 'Frecuencia'][prefSub]}`
+                : `Paso ${STEP_NUM[step]} de 7 · ${STEP_TITLE[step]}`}
             </span>
           </div>
           <div className="h-1.5 w-full rounded-full bg-[#0b2545]/10 overflow-hidden">
             <div
               className="h-full bg-gradient-to-r from-[#00248b] to-[#2a59ee] rounded-full transition-all duration-300"
-              style={{ width: `${(STEP_NUM[step] / 7) * 100}%` }}
+              style={{
+                width: `${((step === 'U3' ? 4 + (prefSub + 1) / 3 - 0.33 : STEP_NUM[step]) / 7) * 100}%`
+              }}
             />
           </div>
         </div>
@@ -706,7 +710,11 @@ export const BuyerOnboardingFlow: React.FC<BuyerOnboardingFlowProps> = ({
             </div>
 
             <div className="space-y-2">
-              {error && <p className="text-xs text-red-600 font-semibold">{error}</p>}
+              {error && (
+                <p role="alert" className="p-2.5 rounded-xl bg-red-50 border-2 border-red-700/60 text-xs text-red-800 font-bold">
+                  {error}
+                </p>
+              )}
               <button
                 type="button"
                 onClick={() => {

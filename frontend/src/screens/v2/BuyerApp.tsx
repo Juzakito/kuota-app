@@ -255,6 +255,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
         onConsumeDirectPayOrder={() => setDirectPayOrder(null)}
         openLimitsShortcut={openLimitsShortcut}
         onConsumeLimitsShortcut={() => setOpenLimitsShortcut(false)}
+        onOpenTour={onOpenTour}
       />
     );
   }
@@ -275,6 +276,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
           setOpenLimitsShortcut(true);
           onTabChange('buyer_home');
         }}
+        onOpenTour={onOpenTour}
       />
     );
   }
@@ -297,6 +299,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
                 <button
                   key={cat}
                   type="button"
+                  aria-pressed={active}
                   onClick={() =>
                     setCategories((prev) => (prev.includes(cat) ? prev.filter((c) => c !== cat) : [...prev, cat]))
                   }

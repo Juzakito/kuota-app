@@ -27,10 +27,12 @@ const FAQ: { q: string; a: string }[] = [
 interface HelpFabProps {
   screenName: string;
   onStartTour?: () => void;
+  /** Renderiza el botón ? dentro de la cabecera (sin flotar sobre precios ni tarjetas). */
+  inline?: boolean;
 }
 
-/** Botón flotante Liquid Glass de ayuda y guía rápida: 1 toque desde las pantallas principales. */
-export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => {
+/** Botón Liquid Glass de ayuda y guía rápida (en cabecera o flotante discreto). */
+export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour, inline = false }) => {
   const [open, setOpen] = useState(false);
   const [openIdx, setOpenIdx] = useState<number | null>(null);
 
@@ -55,8 +57,12 @@ export const HelpFab: React.FC<HelpFabProps> = ({ screenName, onStartTour }) => 
           setOpen(true);
         }}
         aria-label="Ayuda, guía rápida y soporte"
-        className="fixed right-2.5 sm:right-3.5 z-[55] w-9 h-9 sm:w-10 sm:h-10 rounded-full lg-pill text-[#1A3BB0] flex items-center justify-center cursor-pointer shadow-sm opacity-90 hover:opacity-100"
-        style={{ bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
+        className={
+          inline
+            ? 'w-10 h-10 rounded-full lg-pill text-[#1A3BB0] flex items-center justify-center cursor-pointer active:scale-95 transition shrink-0'
+            : 'fixed right-2.5 sm:right-3.5 z-[55] w-9 h-9 sm:w-10 sm:h-10 rounded-full lg-pill text-[#1A3BB0] flex items-center justify-center cursor-pointer shadow-sm opacity-90 hover:opacity-100'
+        }
+        style={inline ? undefined : { bottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
       >
         <HelpCircle size={18} strokeWidth={2.2} />
       </button>
