@@ -66,7 +66,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
           <img
             src="/brand/Kuotalogotiposvg.svg"
             alt="Kuota"
-            className="h-8 object-contain"
+            className="h-8 object-contain kuota-logo-light"
+          />
+          <img
+            src="/brand/Kuotalogotiposvg-dark.svg"
+            alt="Kuota"
+            className="h-8 object-contain kuota-logo-dark"
           />
           {onOpenIntro && (
             <button

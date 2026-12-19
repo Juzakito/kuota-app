@@ -156,7 +156,12 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
           <img
             src="/brand/Kuotalogotiposvg.svg"
             alt="Kuota"
-            className="h-7 object-contain"
+            className="h-7 object-contain kuota-logo-light"
+          />
+          <img
+            src="/brand/Kuotalogotiposvg-dark.svg"
+            alt="Kuota"
+            className="h-7 object-contain kuota-logo-dark"
           />
           {index < TOTAL_SLIDES - 1 && (
             <button

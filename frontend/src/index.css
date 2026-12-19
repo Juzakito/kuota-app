@@ -631,16 +631,22 @@ html[data-theme='dark'] .bg-red-100 {
 }
 html[data-theme='dark'] .border-rose-100,
 html[data-theme='dark'] .border-rose-200,
-html[data-theme='dark'] .border-red-200 {
-  border-color: rgba(251, 113, 133, 0.30) !important;
+html[data-theme='dark'] .border-red-200,
+html[data-theme='dark'] .border-red-700\/60 {
+  border-color: rgba(251, 113, 133, 0.55) !important;
 }
 html[data-theme='dark'] .text-rose-800,
 html[data-theme='dark'] .text-rose-900,
 html[data-theme='dark'] .text-rose-700,
 html[data-theme='dark'] .text-red-700,
+html[data-theme='dark'] .text-red-800,
+html[data-theme='dark'] .text-red-900,
 html[data-theme='dark'] .text-red-600 {
-  color: #fda4af !important;
+  color: #fecdd3 !important;
 }
+.kuota-logo-dark { display: none; }
+html[data-theme='dark'] .kuota-logo-light { display: none; }
+html[data-theme='dark'] .kuota-logo-dark { display: block; }
 html[data-theme='dark'] input,
 html[data-theme='dark'] select,
 html[data-theme='dark'] textarea {
