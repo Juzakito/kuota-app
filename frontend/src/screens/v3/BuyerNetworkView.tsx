@@ -1,7 +1,7 @@
 // Red de Comercios Kuota Agentic Commerce · Marketplace interactivo para el modo Comprador (Kuota v5.16).
 // Incluye buscador híbrido de tiendas y productos, sugerencias rápidas para el Agente IA,
 // carrusel visual de productos con foto real, visor de catálogo completo in-app y mini-carrito conectado a 360 Pay.
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { m, AnimatePresence } from 'framer-motion';
 import {
@@ -14,6 +14,17 @@ import {
 import { useToast } from '../../components/toast-context';
 import { HelpFab } from '../../components/HelpFab';
 import { hapticLight, hapticMedium } from '../../lib/haptics';
+import { recordShoppingMetric } from '../../hooks/useConsumerHardware';
+import {
+  availabilityBadge,
+  computeCheckoutTotals,
+  normalizeCheckoutDeliveryOptions,
+  type CheckoutDeliveryType
+} from '../../lib/checkoutMath';
+
+function elapsedSince(startMs: number): number {
+  return Math.max(0, Math.round(performance.now() - startMs));
+}
 import {
   ArrowLeft,
   BadgeCheck,
@@ -101,6 +112,29 @@ function normalizeDeliveryChips(
   });
 }
 
+const RECENT_SEARCHES_KEY = 'kuota.buyer.recentSearches';
+const SAVED_ADDR_KEY = 'kuota.buyer.lastAddress';
+
+function loadRecentSearches(): string[] {
+  try {
+    const raw = localStorage.getItem(RECENT_SEARCHES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string' && x.trim()).slice(0, 5) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentSearch(term: string): string[] {
+  const clean = term.trim().slice(0, 48);
+  if (clean.length < 2) return loadRecentSearches();
+  const next = [clean, ...loadRecentSearches().filter((x) => x.toLowerCase() !== clean.toLowerCase())].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_SEARCHES_KEY, JSON.stringify(next));
+  } catch { /* noop */ }
+  return next;
+}
+
 export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   onShopWithAgent,
   onDirectOrderCreated,
@@ -108,7 +142,10 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   onOpenTour
 }) => {
   const toast = useToast();
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const catalogOpenedAtRef = useRef<number>(0);
   const [query, setQuery] = useState('');
+  const [recentSearches, setRecentSearches] = useState<string[]>(() => loadRecentSearches());
   const [selectedCategory, setSelectedCategory] = useState('ALL');
   const [selectedDistrict, setSelectedDistrict] = useState('ALL');
   const [stores, setStores] = useState<BuyerNetworkStore[]>([]);
@@ -117,13 +154,19 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  // Visor de catálogo completo in-app + mini-carrito Agentic
+  // Visor de catálogo familiar + Checkout 2 pasos (1. Productos -> 2. Entrega y total -> 3. Pagar 360 Pay)
   const [openStoreSlug, setOpenStoreSlug] = useState<string | null>(null);
   const [storeDetail, setStoreDetail] = useState<BuyerNetworkStoreDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailCat, setDetailCat] = useState<string>('ALL');
   const [detailSearch, setDetailSearch] = useState<string>('');
   const [cart, setCart] = useState<Record<string, { name: string; price_cents: number; qty: number }>>({});
+  const [checkoutStep, setCheckoutStep] = useState<'CATALOG' | 'REVIEW'>('CATALOG');
+  const [deliveryType, setDeliveryType] = useState<CheckoutDeliveryType>('PICKUP');
+  const [deliveryAddress, setDeliveryAddress] = useState<string>(() => {
+    try { return localStorage.getItem(SAVED_ADDR_KEY) || ''; } catch { return ''; }
+  });
+  const [deliveryDistrict, setDeliveryDistrict] = useState<string>('');
   const [directOrdering, setDirectOrdering] = useState(false);
   const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
 
@@ -149,21 +192,72 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
   useEffect(() => {
     const t = window.setTimeout(() => {
       void fetchStores(query, selectedCategory, selectedDistrict);
-    }, query ? 240 : 0);
+      if (query.trim().length >= 2) {
+        setRecentSearches(saveRecentSearch(query));
+        recordShoppingMetric('search_used', { query_len: query.trim().length });
+      }
+    }, query ? 260 : 0);
     return () => window.clearTimeout(t);
   }, [query, selectedCategory, selectedDistrict, fetchStores]);
 
-  const openStoreCatalog = async (st: BuyerNetworkStore) => {
+  // Atajos de teclado cómodos en PC / tablet ('/' busca, 'Esc' regresa o cierra el catálogo)
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable);
+      if (e.key === 'Escape' && openStoreSlug) {
+        e.preventDefault();
+        if (checkoutStep === 'REVIEW') setCheckoutStep('CATALOG');
+        else setOpenStoreSlug(null);
+        return;
+      }
+      if (e.key === '/' && !openStoreSlug && !typing) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [openStoreSlug, checkoutStep]);
+
+  const deliveryOptions = useMemo(
+    () => normalizeCheckoutDeliveryOptions(storeDetail?.store.delivery_types),
+    [storeDetail]
+  );
+
+  const selectedDelivery = useMemo(
+    () => deliveryOptions.find((d) => d.type === deliveryType) || deliveryOptions[0],
+    [deliveryOptions, deliveryType]
+  );
+
+  const openStoreCatalog = async (
+    st: BuyerNetworkStore,
+    quickAdd?: { product_id: string; name: string; price_cents: number }
+  ) => {
     hapticLight();
+    catalogOpenedAtRef.current = performance.now();
     setOpenStoreSlug(st.slug);
+    setCheckoutStep('CATALOG');
     setDetailLoading(true);
     setStoreDetail(null);
     setDetailCat('ALL');
     setDetailSearch('');
-    setCart({});
+    const opts = normalizeCheckoutDeliveryOptions(st.delivery_types);
+    setDeliveryType(opts[0].type);
+    setDeliveryDistrict(st.district || st.zone || '');
+    setCart(
+      quickAdd
+        ? { [quickAdd.product_id]: { name: quickAdd.name, price_cents: quickAdd.price_cents, qty: 1 } }
+        : {}
+    );
+    if (quickAdd) {
+      recordShoppingMetric('product_quick_added', { price_cents: quickAdd.price_cents, source: 'carousel' });
+    }
     try {
       const detail = await v3Api.getBuyerNetworkStoreDetail(st.slug);
       setStoreDetail(detail);
+      const liveOpts = normalizeCheckoutDeliveryOptions(detail.store.delivery_types);
+      setDeliveryType(liveOpts[0].type);
     } catch {
       // Respaldo inmediato con los productos destacados ya cargados
       setStoreDetail({
@@ -188,6 +282,9 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
 
   const updateCartQty = (prod: { product_id: string; name: string; price_cents: number }, delta: number) => {
     hapticLight();
+    if (delta > 0 && !cart[prod.product_id]) {
+      recordShoppingMetric('product_quick_added', { price_cents: prod.price_cents, source: 'catalog' });
+    }
     setCart((prev) => {
       const cur = prev[prod.product_id]?.qty || 0;
       const nextQty = Math.max(0, Math.min(20, cur + delta));
@@ -210,6 +307,11 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
     return { entries, totalUnits, subtotalCents };
   }, [cart]);
 
+  const checkoutTotals = useMemo(
+    () => computeCheckoutTotals(cartSummary.subtotalCents, selectedDelivery?.feeCents ?? 0),
+    [cartSummary.subtotalCents, selectedDelivery]
+  );
+
   const handleDirectPay360Order = async () => {
     if (!storeDetail || directOrdering) return;
     const items = Object.entries(cart).map(([product_id, v]) => ({ product_id, qty: v.qty }));
@@ -217,25 +319,41 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
       handleCheckoutWithAgent();
       return;
     }
+    if (selectedDelivery.type !== 'PICKUP' && deliveryAddress.trim().length < 5) {
+      toast.info('Escribe tu dirección de entrega para continuar.');
+      return;
+    }
     hapticMedium();
     setDirectOrdering(true);
     try {
+      if (selectedDelivery.type !== 'PICKUP' && deliveryAddress.trim()) {
+        try { localStorage.setItem(SAVED_ADDR_KEY, deliveryAddress.trim()); } catch { /* noop */ }
+      }
       const res = await v3Api.createDirectBuyerOrder({
         store_slug: storeDetail.store.slug,
         items,
-        delivery_type: 'PICKUP'
+        delivery_type: selectedDelivery.type,
+        delivery_address: selectedDelivery.type !== 'PICKUP' ? deliveryAddress.trim() : undefined,
+        delivery_district: selectedDelivery.type !== 'PICKUP' ? (deliveryDistrict.trim() || undefined) : undefined
+      });
+      recordShoppingMetric('checkout_completed', {
+        duration_ms: catalogOpenedAtRef.current ? elapsedSince(catalogOpenedAtRef.current) : 0,
+        items_count: cartSummary.totalUnits,
+        delivery_type: selectedDelivery.type,
+        total_cents: checkoutTotals.totalCents
       });
       setOpenStoreSlug(null);
+      setCheckoutStep('CATALOG');
       setCart({});
-      toast.success('Orden 360 Pay generada dentro de tus límites.');
+      toast.success('Listo · tu orden de pago 360 Pay está creada.');
       onDirectOrderCreated?.(res.order);
     } catch (err: any) {
       if (err?.code === 'BUYER_LIMITS_REQUIRED') {
         setOpenStoreSlug(null);
-        toast.info('Fija tus límites de gasto con PIN antes de emitir órdenes 360 Pay.');
+        toast.info('Primero fija tus topes de compra con PIN para proteger tu dinero.');
         onLimitsRequired?.();
       } else {
-        toast.error(err?.message || 'No pudimos generar la orden 360 Pay.');
+        toast.error(err?.message || 'No pudimos crear la orden. Intenta nuevamente.');
       }
     } finally {
       setDirectOrdering(false);
@@ -309,6 +427,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
         >
           <Search size={16} className="text-[#4A5F7E] shrink-0" />
           <input
+            ref={searchInputRef}
             id="buyer-network-search"
             aria-label="Buscar tienda o producto"
             type="search"
@@ -316,10 +435,11 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && query.trim().length >= 2) {
+                setRecentSearches(saveRecentSearch(query));
                 onShopWithAgent('', 'Red Kuota', query.trim());
               }
             }}
-            placeholder="Busca tienda o producto (ej. zapatillas)…"
+            placeholder="¿Qué quieres comprar hoy? (ej. zapatillas)…"
             className="flex-1 min-w-0 h-11 bg-transparent outline-none text-xs font-medium text-[#0B2545] placeholder:text-[#4A5F7E]/75"
           />
           {query.trim().length >= 2 && (
@@ -328,12 +448,37 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
               onClick={() => onShopWithAgent('', 'Red Kuota', query.trim())}
               className="h-9 px-3 rounded-full bg-[#1A3BB0] text-white font-display text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
             >
-              <Sparkles size={12} /> Pedir IA
+              <Sparkles size={12} /> Rocki IA
             </button>
           )}
         </label>
 
         <div className="relative z-10 flex items-center gap-1.5 overflow-x-auto pb-0.5">
+          {recentSearches.length > 0 && (
+            <>
+              {recentSearches.map((term) => (
+                <button
+                  key={`rec-${term}`}
+                  type="button"
+                  onClick={() => setQuery(term)}
+                  className="px-3 py-1 rounded-full bg-white/22 hover:bg-white/30 text-[11px] font-semibold text-white whitespace-nowrap cursor-pointer transition inline-flex items-center gap-1"
+                >
+                  <Clock size={10} /> {term}
+                </button>
+              ))}
+              <button
+                type="button"
+                aria-label="Borrar búsquedas recientes"
+                onClick={() => {
+                  setRecentSearches([]);
+                  try { localStorage.removeItem(RECENT_SEARCHES_KEY); } catch { /* noop */ }
+                }}
+                className="px-2 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[10.5px] text-white/90 whitespace-nowrap cursor-pointer"
+              >
+                Limpiar
+              </button>
+            </>
+          )}
           {QUICK_AI_IDEAS.map((idea) => (
             <button
               key={idea}
@@ -483,7 +628,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
           </div>
         </div>
       ) : (
-        <div className="space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
           {stores.map((st) => {
             const deliveryChips = normalizeDeliveryChips(st.delivery_types);
             const featured = Array.isArray(st.featured_products) ? st.featured_products : [];
@@ -536,7 +681,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                   </div>
                 </div>
 
-                {/* Carrusel visual de productos con foto real y pedido en 1 toque */}
+                {/* Carrusel visual de productos con foto real · 1 toque agrega y abre la tienda (como apps de compras conocidas) */}
                 {featured.length > 0 && (
                   <div className="flex gap-2 overflow-x-auto pb-0.5">
                     {featured.slice(0, 5).map((prod, idx) => {
@@ -546,15 +691,21 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                           key={pid}
                           type="button"
                           onClick={() =>
-                            onShopWithAgent(st.slug, st.title, `Quiero pedir 1x ${prod.name} en ${st.title}`)
+                            void openStoreCatalog(st, {
+                              product_id: pid,
+                              name: prod.name,
+                              price_cents: prod.price_cents
+                            })
                           }
-                          className="w-[144px] p-2 rounded-[16px] bg-[#E6EDFD]/65 hover:bg-[#D6E3FC] border border-[#AFC5F6]/50 text-left shrink-0 cursor-pointer transition flex items-center gap-2"
+                          aria-label={`Ver y agregar ${prod.name} a tu pedido por ${soles(prod.price_cents)}`}
+                          className="w-[152px] p-2 rounded-[16px] bg-[#E6EDFD]/65 hover:bg-[#D6E3FC] border border-[#AFC5F6]/50 text-left shrink-0 cursor-pointer transition flex items-center gap-2"
                         >
                           {prod.photo_url ? (
                             <img
                               src={prod.photo_url}
                               alt={prod.name}
                               loading="lazy"
+                              decoding="async"
                               className="w-11 h-11 rounded-[12px] object-cover bg-white shrink-0"
                             />
                           ) : (
@@ -601,23 +752,23 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                   )}
                 </div>
 
-                {/* Doble acción: Explorar catálogo in-app o Pedir directo con Agente IA */}
+                {/* Doble acción: Explorar tienda familiar o Pedir directo con Rocki */}
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     onClick={() => void openStoreCatalog(st)}
-                    className="h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+                    className="h-11 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
                   >
                     <ShoppingBag size={14} className="text-[#1A3BB0]" />
-                    <span>Ver catálogo</span>
+                    <span>Ver tienda</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => onShopWithAgent(st.slug, st.title)}
-                    className="h-10 rounded-full lg-btn-primary text-white font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
+                    className="h-11 rounded-full lg-btn-primary text-white font-display text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer active:scale-[0.98] transition"
                   >
                     <Sparkles size={13} />
-                    <span>Pedir con IA</span>
+                    <span>Pedir con Rocki</span>
                   </button>
                 </div>
               </article>
@@ -644,45 +795,79 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
             <m.section
               role="dialog"
               aria-modal="true"
-              aria-label="Catálogo del comercio"
+              aria-label={checkoutStep === 'REVIEW' ? 'Revisar pedido y entrega' : 'Catálogo del comercio'}
               initial={{ y: '100%' }}
               animate={{ y: 0 }}
               exit={{ y: '100%' }}
               transition={{ type: 'spring', damping: 30, stiffness: 320 }}
-              className="relative z-10 w-full max-w-md h-[86dvh] bg-[#E6EDFD] rounded-t-[28px] border-t border-[#AFC5F6]/60 shadow-[0_-10px_32px_rgba(11,37,69,0.2)] flex flex-col overflow-hidden text-[#0B2545]"
+              className="relative z-10 w-full max-w-lg h-[88dvh] bg-[#E6EDFD] rounded-t-[28px] border-t border-[#AFC5F6]/60 shadow-[0_-10px_32px_rgba(11,37,69,0.2)] flex flex-col overflow-hidden text-[#0B2545]"
             >
-              {/* Cabecera fija del comercio */}
-              <div className="px-4 pt-3 pb-3 bg-[#FFFEFF] border-b border-[#AFC5F6]/40 shrink-0 space-y-2.5">
+              {/* Indicador visual de arrastre + cabecera fija */}
+              <div className="px-4 pt-2.5 pb-3 bg-[#FFFEFF] border-b border-[#AFC5F6]/40 shrink-0 space-y-2.5">
+                <div aria-hidden="true" className="w-10 h-1 rounded-full bg-[#AFC5F6]/80 mx-auto" />
                 <div className="flex items-center justify-between gap-2">
                   <button
                     type="button"
-                    onClick={() => setOpenStoreSlug(null)}
-                    className="w-9 h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center cursor-pointer"
-                    aria-label="Volver a comercios"
+                    onClick={() => {
+                      if (checkoutStep === 'REVIEW') setCheckoutStep('CATALOG');
+                      else setOpenStoreSlug(null);
+                    }}
+                    className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center cursor-pointer"
+                    aria-label={checkoutStep === 'REVIEW' ? 'Volver a productos' : 'Volver a tiendas'}
                   >
                     <ArrowLeft size={17} />
                   </button>
                   <div className="min-w-0 flex-1 text-center">
                     <h3 className="font-display text-sm font-bold text-[#0B2545] truncate">
-                      {storeDetail?.store.title || 'Cargando comercio…'}
+                      {checkoutStep === 'REVIEW'
+                        ? 'Revisa tu pedido'
+                        : storeDetail?.store.title || 'Cargando tienda…'}
                     </h3>
-                    {storeDetail?.store.schedule_text && (
-                      <p className="text-[10.5px] text-[#4A5F7E] inline-flex items-center gap-1 truncate">
-                        <Clock size={10} /> {storeDetail.store.schedule_text}
-                      </p>
-                    )}
+                    <p className="text-[10.5px] text-[#4A5F7E] inline-flex items-center gap-1 truncate">
+                      {checkoutStep === 'REVIEW'
+                        ? storeDetail?.store.title
+                        : storeDetail?.store.schedule_text && (
+                            <>
+                              <Clock size={10} /> {storeDetail.store.schedule_text}
+                            </>
+                          )}
+                    </p>
                   </div>
                   <button
                     type="button"
                     onClick={() => setOpenStoreSlug(null)}
-                    className="w-9 h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center cursor-pointer"
-                    aria-label="Cerrar catálogo"
+                    className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#0B2545] flex items-center justify-center cursor-pointer"
+                    aria-label="Cerrar tienda"
                   >
                     <X size={16} />
                   </button>
                 </div>
 
-                {storeDetail && (
+                {/* Progreso familiar de compra: 1. Eliges → 2. Entrega y total → 3. Pagas */}
+                <div className="grid grid-cols-3 gap-1.5 text-[10px] font-semibold" aria-label="Pasos de compra">
+                  {[
+                    { idx: 1, label: '1. Productos', active: checkoutStep === 'CATALOG', done: checkoutStep === 'REVIEW' },
+                    { idx: 2, label: '2. Entrega', active: checkoutStep === 'REVIEW', done: false },
+                    { idx: 3, label: '3. Pagar', active: false, done: false }
+                  ].map((s) => (
+                    <div key={s.idx} className="space-y-1">
+                      <div
+                        className={`h-1 rounded-full ${
+                          s.active || s.done ? 'bg-[#1A3BB0]' : 'bg-[#AFC5F6]/50'
+                        }`}
+                      />
+                      <span
+                        className={`block truncate text-center ${
+                          s.active || s.done ? 'text-[#1A3BB0]' : 'text-[#4A5F7E]'
+                        }`}
+                      >
+                        {s.label}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                {storeDetail && checkoutStep === 'CATALOG' && (
                   <>
                     <div className="flex items-center gap-2 h-9 px-3 rounded-full bg-[#E6EDFD]/70 border border-[#AFC5F6]/50">
                       <Search size={14} className="text-[#4A5F7E] shrink-0" />
@@ -724,9 +909,134 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                 )}
               </div>
 
-              {/* Lista de productos del comercio */}
-              <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
-                {detailLoading ? (
+              {/* Cuerpo: Paso 1 Productos o Paso 2 Revisión de entrega y total */}
+              <div className="flex-1 overflow-y-auto p-4 space-y-3">
+                {checkoutStep === 'REVIEW' ? (
+                  <>
+                    {/* Resumen de productos */}
+                    <section className="p-4 rounded-[22px] kuota-card space-y-2.5">
+                      <div className="flex items-center justify-between">
+                        <h4 className="font-display text-xs font-bold text-[#0B2545]">
+                          Tu carrito ({cartSummary.totalUnits} {cartSummary.totalUnits === 1 ? 'unidad' : 'unidades'})
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => setCheckoutStep('CATALOG')}
+                          className="text-xs font-semibold text-[#1A3BB0] cursor-pointer"
+                        >
+                          Editar
+                        </button>
+                      </div>
+                      <div className="divide-y divide-[#AFC5F6]/35">
+                        {Object.entries(cart).map(([pid, item]) => (
+                          <div key={pid} className="py-2 flex items-center justify-between gap-3 text-xs">
+                            <div className="min-w-0">
+                              <p className="font-semibold text-[#0B2545] truncate">
+                                {item.qty}× {item.name}
+                              </p>
+                              <p className="text-[11px] text-[#4A5F7E] tabular-nums">
+                                {soles(item.price_cents)} c/u
+                              </p>
+                            </div>
+                            <span className="font-display font-bold text-[#0B2545] tabular-nums shrink-0">
+                              {soles(item.price_cents * item.qty)}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+
+                    {/* Selector de entrega (como Rappi / Falabella / Mercado Libre) */}
+                    <section className="p-4 rounded-[22px] kuota-card space-y-2.5">
+                      <h4 className="font-display text-xs font-bold text-[#0B2545]">¿Cómo quieres recibirlo?</h4>
+                      <div className="space-y-2" role="radiogroup" aria-label="Método de entrega">
+                        {deliveryOptions.map((opt) => {
+                          const active = selectedDelivery.type === opt.type;
+                          return (
+                            <button
+                              key={opt.type}
+                              type="button"
+                              role="radio"
+                              aria-checked={active}
+                              onClick={() => {
+                                hapticLight();
+                                setDeliveryType(opt.type);
+                              }}
+                              className={`w-full p-3 rounded-[16px] border text-left flex items-center justify-between gap-3 cursor-pointer transition ${
+                                active
+                                  ? 'bg-[#E6EDFD] border-[#1A3BB0] text-[#0B2545]'
+                                  : 'bg-[#FFFEFF] border-[#AFC5F6]/60 text-[#0B2545]'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <p className="font-display text-xs font-bold">{opt.label}</p>
+                                <p className="text-[11px] text-[#4A5F7E] mt-0.5">{opt.etaText}</p>
+                              </div>
+                              <span className="font-display text-xs font-bold text-[#1A3BB0] shrink-0 tabular-nums">
+                                {opt.feeCents === 0 ? 'Gratis' : soles(opt.feeCents)}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      {selectedDelivery.type !== 'PICKUP' && (
+                        <div className="space-y-2 pt-2 border-t border-[#AFC5F6]/35">
+                          <label htmlFor="buyer-checkout-address" className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-[#4A5F7E]">Dirección de entrega *</span>
+                            <input
+                              id="buyer-checkout-address"
+                              type="text"
+                              value={deliveryAddress}
+                              onChange={(e) => setDeliveryAddress(e.target.value)}
+                              placeholder="Ej. Av. Larco 450, dpto. 302"
+                              maxLength={180}
+                              autoComplete="street-address"
+                              className="w-full h-11 px-3.5 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-medium text-[#0B2545] outline-none"
+                            />
+                          </label>
+                          <label htmlFor="buyer-checkout-district" className="block space-y-1">
+                            <span className="text-[11px] font-semibold text-[#4A5F7E]">Distrito / referencia</span>
+                            <input
+                              id="buyer-checkout-district"
+                              type="text"
+                              value={deliveryDistrict}
+                              onChange={(e) => setDeliveryDistrict(e.target.value)}
+                              placeholder="Ej. Miraflores, frente al parque"
+                              maxLength={80}
+                              className="w-full h-11 px-3.5 rounded-[14px] bg-[#FFFEFF] border border-[#AFC5F6] text-xs font-medium text-[#0B2545] outline-none"
+                            />
+                          </label>
+                        </div>
+                      )}
+                    </section>
+
+                    {/* Desglose claro antes de pagar */}
+                    <section className="p-4 rounded-[22px] kuota-card space-y-2 text-xs">
+                      <div className="flex justify-between text-[#4A5F7E]">
+                        <span>Productos</span>
+                        <span className="tabular-nums font-medium">{soles(checkoutTotals.subtotalCents)}</span>
+                      </div>
+                      <div className="flex justify-between text-[#4A5F7E]">
+                        <span>Entrega ({selectedDelivery.label})</span>
+                        <span className="tabular-nums font-medium text-[#1A3BB0]">
+                          {checkoutTotals.isFreeDelivery ? 'Gratis' : soles(checkoutTotals.deliveryFeeCents)}
+                        </span>
+                      </div>
+                      <div className="flex justify-between items-baseline pt-2 border-t border-[#AFC5F6]/45 text-sm font-bold text-[#0B2545]">
+                        <span>Total a pagar</span>
+                        <span className="font-display text-lg tabular-nums">{soles(checkoutTotals.totalCents)}</span>
+                      </div>
+                      <p className="text-[11px] text-[#4A5F7E] flex items-center gap-1.5 pt-1">
+                        <ShieldCheck size={14} className="text-[#1A3BB0] shrink-0" />
+                        <span>
+                          Protegido por tus topes mensuales · Garantía de devolución{' '}
+                          {storeDetail?.store.return_window_days ?? 7} días.
+                        </span>
+                      </p>
+                    </section>
+                  </>
+                ) : detailLoading ? (
                   <div className="py-12 flex justify-center">
                     <Loader2 size={24} className="animate-spin text-[#1A3BB0]" />
                   </div>
@@ -735,12 +1045,14 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                     <Package size={24} className="mx-auto text-[#4A5F7E]" />
                     <p className="font-display text-xs font-bold text-[#0B2545]">Sin productos en esta vista</p>
                     <p className="text-[11px] text-[#4A5F7E]">
-                      Puedes escribirle directo a tu Agente IA qué producto deseas cotizar en esta tienda.
+                      Puedes preguntarle a Rocki si tienen stock o algo parecido en esta tienda.
                     </p>
                   </div>
                 ) : (
                   filteredDetailProducts.map((prod) => {
                     const qty = cart[prod.product_id]?.qty || 0;
+                    const badge = availabilityBadge(prod.available_stock);
+                    const outOfStock = badge.tone === 'out';
                     return (
                       <div
                         key={prod.product_id}
@@ -751,6 +1063,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                             src={prod.photo_url}
                             alt={prod.name}
                             loading="lazy"
+                            decoding="async"
                             className="w-16 h-16 rounded-[14px] object-cover bg-white border border-[#AFC5F6]/40 shrink-0"
                           />
                         ) : (
@@ -768,47 +1081,54 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                               {prod.description}
                             </p>
                           )}
-                          <div className="flex items-center gap-2 pt-0.5">
+                          <div className="flex items-center gap-2 flex-wrap pt-0.5">
                             <span className="font-display text-sm font-bold text-[#1A3BB0] tabular-nums">
                               {soles(prod.price_cents)}
                             </span>
-                            {prod.available_stock !== null && (
-                              <span className="text-[10px] text-[#4A5F7E]">
-                                Stock: {prod.available_stock}
-                              </span>
-                            )}
+                            <span
+                              className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                                badge.tone === 'low'
+                                  ? 'bg-amber-100 text-amber-900'
+                                  : badge.tone === 'out'
+                                    ? 'bg-red-50 text-red-700'
+                                    : 'bg-[#E6EDFD] text-[#4A5F7E]'
+                              }`}
+                            >
+                              {badge.label}
+                            </span>
                           </div>
                         </div>
 
-                        {/* Selector de cantidad mini-carrito */}
+                        {/* Selector de cantidad cómodo para pulgar (botones de 36px en cápsula de 44px) */}
                         {qty === 0 ? (
                           <button
                             type="button"
+                            disabled={outOfStock}
                             onClick={() => updateCartQty(prod, 1)}
-                            className="h-9 px-3 rounded-full bg-[#E6EDFD] hover:bg-[#D6E3FC] text-[#1A3BB0] font-display text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                            className="min-h-[40px] px-3.5 rounded-full bg-[#E6EDFD] hover:bg-[#D6E3FC] text-[#1A3BB0] font-display text-xs font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer disabled:opacity-45"
                           >
-                            <Plus size={13} /> Elegir
+                            <Plus size={14} /> Agregar
                           </button>
                         ) : (
-                          <div className="flex items-center gap-1.5 bg-[#1A3BB0] text-white rounded-full px-1.5 py-1 shrink-0">
+                          <div className="flex items-center gap-1 bg-[#1A3BB0] text-white rounded-full p-1 shrink-0">
                             <button
                               type="button"
                               aria-label="Restar unidad"
                               onClick={() => updateCartQty(prod, -1)}
-                              className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
                             >
-                              <Minus size={12} />
+                              <Minus size={14} />
                             </button>
-                            <span className="font-display text-xs font-bold w-4 text-center tabular-nums">
+                            <span className="font-display text-xs font-bold w-5 text-center tabular-nums">
                               {qty}
                             </span>
                             <button
                               type="button"
                               aria-label="Sumar unidad"
                               onClick={() => updateCartQty(prod, 1)}
-                              className="w-6 h-6 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
+                              className="w-8 h-8 rounded-full bg-white/15 flex items-center justify-center cursor-pointer"
                             >
-                              <Plus size={12} />
+                              <Plus size={14} />
                             </button>
                           </div>
                         )}
@@ -818,9 +1138,9 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                 )}
               </div>
 
-              {/* Barra inferior fija para pagar directo con 360 Pay o consultar a Rocki IA */}
+              {/* Barra inferior fija: Paso 1 revisa carrito -> Paso 2 confirma y genera pago 360 Pay */}
               <div className="p-3.5 pb-[max(16px,env(safe-area-inset-bottom))] bg-[#FFFEFF] border-t border-[#AFC5F6]/45 shrink-0 space-y-2">
-                {cartSummary.totalUnits > 0 ? (
+                {checkoutStep === 'REVIEW' ? (
                   <>
                     <button
                       type="button"
@@ -831,26 +1151,50 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                       {directOrdering ? (
                         <>
                           <Loader2 size={15} className="animate-spin" />
-                          <span>Generando orden 360 Pay…</span>
+                          <span>Creando orden segura…</span>
                         </>
                       ) : (
                         <>
                           <CreditCard size={15} />
-                          <span>
-                            Pagar {cartSummary.totalUnits} {cartSummary.totalUnits === 1 ? 'producto' : 'productos'} con 360 Pay ·{' '}
-                            {soles(cartSummary.subtotalCents)}
-                          </span>
+                          <span>Confirmar y pagar · {soles(checkoutTotals.totalCents)}</span>
                         </>
                       )}
                     </button>
                     <button
                       type="button"
                       disabled={directOrdering}
+                      onClick={() => setCheckoutStep('CATALOG')}
+                      className="w-full h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-[11.5px] font-semibold cursor-pointer"
+                    >
+                      ← Seguir viendo productos
+                    </button>
+                  </>
+                ) : cartSummary.totalUnits > 0 ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        hapticLight();
+                        setCheckoutStep('REVIEW');
+                        recordShoppingMetric('cart_review_opened', {
+                          items_count: cartSummary.totalUnits,
+                          subtotal_cents: cartSummary.subtotalCents
+                        });
+                      }}
+                      className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
+                    >
+                      <ShoppingBag size={15} />
+                      <span>
+                        Revisar pedido ({cartSummary.totalUnits}) · {soles(cartSummary.subtotalCents)} →
+                      </span>
+                    </button>
+                    <button
+                      type="button"
                       onClick={handleCheckoutWithAgent}
                       className="w-full h-9 rounded-full bg-[#E6EDFD] text-[#0B2545] font-display text-[11.5px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <Sparkles size={13} className="text-[#1A3BB0]" />
-                      <span>O cotizar envío con Rocki IA</span>
+                      <span>O pregúntale a Rocki sobre este pedido</span>
                     </button>
                   </>
                 ) : (
@@ -860,7 +1204,7 @@ export const BuyerNetworkView: React.FC<BuyerNetworkViewProps> = ({
                     className="w-full h-12 rounded-full lg-btn-primary text-white font-display text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
                   >
                     <Sparkles size={15} />
-                    <span>Consultar a Rocki IA en {storeDetail?.store.title || 'esta tienda'}</span>
+                    <span>Pedir ayuda a Rocki en {storeDetail?.store.title || 'esta tienda'}</span>
                   </button>
                 )}
               </div>

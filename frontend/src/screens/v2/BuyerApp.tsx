@@ -12,6 +12,7 @@ import { BuyerAgenticHome } from '../v3/BuyerAgenticHome';
 import { BuyerNetworkView } from '../v3/BuyerNetworkView';
 import { ComplaintsBookModal } from '../../components/ComplaintsBookModal';
 import { LegalDocumentModal, type LegalDocTab } from '../../components/LegalDocumentModal';
+import { useConsumerHardware, type ComfortModePreference } from '../../hooks/useConsumerHardware';
 import type { StoreOrder } from '../../api/v3';
 import {
   BookOpen,
@@ -66,6 +67,7 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
   onOpenTour
 }) => {
   const toast = useToast();
+  const { profile: hwProfile, metrics: uxMetrics, setPreference: setComfortPref } = useConsumerHardware();
   const [profile, setProfile] = useState<BuyerProfile | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
@@ -667,6 +669,90 @@ export const BuyerApp: React.FC<BuyerAppProps> = ({
               ))
             )}
           </div>
+        )}
+      </section>
+
+      <section className="p-4 rounded-[24px] kuota-card space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <h2 className="font-display text-xs font-semibold text-[#4A5F7E]">Comodidad y rendimiento</h2>
+            <p className="font-display text-sm font-bold text-[#0B2545] mt-0.5">
+              {hwProfile.activeTier === 'lite'
+                ? 'Modo ahorro y fluidez'
+                : hwProfile.activeTier === 'balanced'
+                  ? 'Modo equilibrado'
+                  : 'Modo máximo detalle'}
+            </p>
+          </div>
+          <span className="px-2.5 py-1 rounded-full bg-[#E6EDFD] text-[#1A3BB0] text-[10.5px] font-semibold shrink-0">
+            {hwProfile.preference === 'auto' ? 'Auto' : 'Manual'}
+          </span>
+        </div>
+
+        <div className="grid grid-cols-3 gap-1.5" role="radiogroup" aria-label="Nivel de comodidad visual">
+          {(
+            [
+              { id: 'auto', label: 'Automático' },
+              { id: 'comfort', label: 'Detalle' },
+              { id: 'lite', label: 'Ahorro' }
+            ] as Array<{ id: ComfortModePreference; label: string }>
+          ).map((opt) => {
+            const active = hwProfile.preference === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => setComfortPref(opt.id)}
+                className={`min-h-[38px] px-2 rounded-full text-xs font-semibold border transition cursor-pointer ${
+                  active
+                    ? 'bg-[#1A3BB0] text-white border-[#1A3BB0]'
+                    : 'bg-[#E6EDFD]/70 text-[#0B2545] border-[#AFC5F6]/70'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
+          <div className="p-2.5 rounded-[14px] bg-[#E6EDFD]/70">
+            <p className="text-[#4A5F7E]">Equipo</p>
+            <p className="font-display font-bold text-[#0B2545] tabular-nums">
+              {hwProfile.deviceMemoryGb ? `${hwProfile.deviceMemoryGb} GB` : 'Auto'}
+              {hwProfile.cpuCores ? ` · ${hwProfile.cpuCores}c` : ''}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-[14px] bg-[#E6EDFD]/70">
+            <p className="text-[#4A5F7E]">Red y control</p>
+            <p className="font-display font-bold text-[#0B2545] uppercase">
+              {hwProfile.effectiveNetwork || 'Estándar'} · {hwProfile.pointerClass === 'fine' ? 'PC' : 'Táctil'}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-[14px] bg-[#E6EDFD]/70">
+            <p className="text-[#4A5F7E]">Carga (LCP)</p>
+            <p className="font-display font-bold text-[#0B2545] tabular-nums">
+              {uxMetrics.lcpMs !== null ? `${(uxMetrics.lcpMs / 1000).toFixed(2)} s` : 'Midiendo…'}
+            </p>
+          </div>
+          <div className="p-2.5 rounded-[14px] bg-[#E6EDFD]/70">
+            <p className="text-[#4A5F7E]">Estabilidad</p>
+            <p className="font-display font-bold text-[#0B2545] tabular-nums">
+              {uxMetrics.inpMs !== null
+                ? `INP ${uxMetrics.inpMs} ms`
+                : uxMetrics.cls !== null
+                  ? `CLS ${uxMetrics.cls}`
+                  : 'Midiendo…'}
+            </p>
+          </div>
+        </div>
+        {uxMetrics.lastCheckoutMs !== null && (
+          <p className="text-[11px] text-[#4A5F7E] tabular-nums">
+            Última compra preparada en {(uxMetrics.lastCheckoutMs / 1000).toFixed(1)} s
+            {uxMetrics.lastCheckoutItems ? ` (${uxMetrics.lastCheckoutItems} ${uxMetrics.lastCheckoutItems === 1 ? 'producto' : 'productos'})` : ''}.
+          </p>
         )}
       </section>
 

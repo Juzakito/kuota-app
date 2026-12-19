@@ -64,6 +64,7 @@ import { getBuyerId, setBuyerSession, v2Api } from './api/v2';
 import { v3Api } from './api/v3';
 import { deviceId, forgetSession, isCancelled, logout as logoutPayments, unlockWithPin } from './api/payments';
 import { useDeviceMode } from './hooks/useDeviceMode';
+import { useConsumerHardware } from './hooks/useConsumerHardware';
 import { useDialog } from './hooks/useDialog';
 import { identifyUser, initAnalytics, resetUser, track, trackScreen } from './lib/analytics';
 
@@ -178,6 +179,7 @@ function AppShell() {
   const [notificationsSeen, setNotificationsSeen] = useState<boolean>(false);
   const [sessionId, setSessionId] = useState<string>('ses_v2_default');
   const device = useDeviceMode();
+  useConsumerHardware();
   const appToast = useToast();
   const toastRef = useRef(appToast);
   useEffect(() => {

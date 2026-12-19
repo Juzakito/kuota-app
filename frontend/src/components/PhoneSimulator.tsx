@@ -104,7 +104,9 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       <div
         className={`relative w-full h-full kuota-liquid-canvas kuota-lg-scope flex flex-col overflow-hidden text-[#0b2545] [transform:translateZ(0)] ${
           bare
-            ? 'max-w-[540px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
+            ? navMode === 'buyer'
+              ? 'max-w-[560px] md:max-w-[780px] lg:max-w-[960px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
+              : 'max-w-[540px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
             : 'rounded-[38px]'
         }`}
         style={bare ? { paddingTop: SAFE_TOP, paddingLeft: SAFE_LEFT, paddingRight: SAFE_RIGHT } : undefined}
@@ -299,8 +301,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
             >
               {[
                 { id: 'buyer_home', Icon: Home, label: 'Inicio' },
-                { id: 'buyer_network', Icon: Store, label: 'Comercios' },
-                { id: 'buyer_prefs', Icon: SlidersHorizontal, label: 'Prefs' },
+                { id: 'buyer_network', Icon: Store, label: 'Tiendas' },
+                { id: 'buyer_prefs', Icon: SlidersHorizontal, label: 'Gustos' },
                 { id: 'buyer_account', Icon: User, label: 'Cuenta' }
               ].map(({ id, Icon, label }) => (
                 <m.button

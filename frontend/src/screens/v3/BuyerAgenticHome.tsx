@@ -729,10 +729,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
           {(
             [
               { id: 'B1', label: 'Inicio' },
-              { id: 'B2', label: `Agente${openProposals.length ? ` (${openProposals.length})` : ''}` },
+              { id: 'B2', label: `Rocki IA${openProposals.length ? ` (${openProposals.length})` : ''}` },
               { id: 'B5', label: `Pedidos${orders.length ? ` (${orders.length})` : ''}` },
               { id: 'B7', label: 'Límites' },
-              { id: 'B9', label: 'MCP' }
+              { id: 'B9', label: 'Apps IA' }
             ] as const
           ).map((t) => {
             const selected = view === t.id || (view === 'B4' && t.id === 'B5');
@@ -785,13 +785,13 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
           <section className="p-5 rounded-[28px] lg-hero-sapphire text-white space-y-3.5">
             <div className="relative z-10 flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[#AFC5F6]">Cupo mensual disponible</span>
+              <span className="text-xs font-semibold text-[#AFC5F6]">Disponible este mes</span>
               <button
                 type="button"
                 onClick={() => setView('B7')}
-                className="px-3 py-1 rounded-full bg-white/14 text-xs font-semibold text-white cursor-pointer"
+                className="min-h-[34px] px-3.5 py-1 rounded-full bg-white/14 text-xs font-semibold text-white cursor-pointer"
               >
-                {limitsLocked ? 'Configurar' : 'Ajustar'}
+                {limitsLocked ? 'Configurar' : 'Ajustar tope'}
               </button>
             </div>
             <div className="relative z-10">
@@ -799,7 +799,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 {soles(budget?.remaining_month_cents ?? 60000)}
               </p>
               <p className="text-xs text-[#E6EDFD]/90 mt-2 tabular-nums">
-                Usado {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 15000)}/compra
+                Gastado {soles(budget?.spent_this_month_cents ?? 0)} de {soles(budget?.monthly_cents ?? 60000)} · Máx. {soles(budget?.per_order_max_cents ?? 15000)} por compra
               </p>
               {budget?.daily_cents ? (
                 <p className="text-xs text-[#AFC5F6] mt-1 tabular-nums">
@@ -817,6 +817,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </div>
           </section>
 
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <button
             type="button"
             onClick={() => setView(limitsLocked ? 'B7' : 'B2')}
@@ -836,10 +837,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
               )}
               <div className="min-w-0">
                 <p className="font-display text-sm font-semibold text-[#0B2545]">
-                  {limitsLocked ? 'Activa tu agente con límites' : 'Pedir a mi agente'}
+                  {limitsLocked ? 'Activa a Rocki con tus topes' : 'Pedir a Rocki'}
                 </p>
                 <p className="text-xs text-[#4A5F7E] line-clamp-2 leading-snug">
-                  {limitsLocked ? 'Define tus topes con PIN' : 'Cotiza y genera orden 360 Pay'}
+                  {limitsLocked ? 'Elige cuánto gastar al mes' : 'Pide por texto o voz y paga seguro'}
                 </p>
               </div>
             </div>
@@ -848,7 +849,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </span>
           </button>
 
-          {/* Acceso directo a la Red de Comercios Kuota Commerce */}
+          {/* Acceso directo a Tiendas verificadas */}
           {onOpenNetwork && (
             <button
               type="button"
@@ -860,15 +861,16 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                   <Store size={20} />
                 </div>
                 <div className="min-w-0">
-                  <p className="font-display text-sm font-semibold text-[#0B2545]">Red de Comercios</p>
-                  <p className="text-xs text-[#4A5F7E] line-clamp-2 leading-snug">Tiendas verificadas con RUC</p>
+                  <p className="font-display text-sm font-semibold text-[#0B2545]">Explorar tiendas</p>
+                  <p className="text-xs text-[#4A5F7E] line-clamp-2 leading-snug">Elige productos, entrega y paga fácil</p>
                 </div>
               </div>
               <span className="px-3.5 py-2 rounded-full bg-[#FFFEFF] text-[#0B2545] text-xs font-semibold shrink-0">
-                Explorar
+                Ver
               </span>
             </button>
           )}
+          </div>
 
           {/* Pedidos en curso */}
           {activeOrders.length > 0 && (
@@ -936,12 +938,12 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 <Sliders size={18} />
               </div>
               <div>
-                <p className="font-display text-sm font-semibold text-[#0B2545]">Mis preferencias</p>
+                <p className="font-display text-sm font-semibold text-[#0B2545]">Mis gustos y tallas</p>
                 <p className="text-xs text-[#4A5F7E]">
                   {typeof savedPreferencesCount === 'number'
                     ? savedPreferencesCount
                     : budget?.learned_preferences?.length || 0}{' '}
-                  guardadas · Ley 29733
+                  guardados · Tú controlas tus datos
                 </p>
               </div>
             </div>
@@ -1272,6 +1274,21 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
       {/* ── B4 · Pagar con 360 Pay (Modo A: «Apruébalo en tu banco» + Botón Universal) ─────────── */}
       {view === 'B4' && activePayOrder && (
         <section className="p-4 sm:p-5 rounded-[26px] kuota-card space-y-4">
+          <div className="grid grid-cols-3 gap-1.5 text-[10px] font-semibold" aria-label="Pasos de compra">
+            {[
+              { label: '1. Productos', done: true },
+              { label: '2. Entrega', done: true },
+              { label: '3. Pagar', done: false }
+            ].map((s, idx) => (
+              <div key={s.label} className="space-y-1">
+                <div className="h-1 rounded-full bg-[#1A3BB0]" />
+                <span className={`block text-center truncate ${idx === 2 ? 'text-[#1A3BB0] font-bold' : 'text-[#4A5F7E]'}`}>
+                  {s.done ? `✓ ${s.label}` : s.label}
+                </span>
+              </div>
+            ))}
+          </div>
+
           <div className="flex items-center justify-between gap-2">
             <div className="min-w-0">
               <p className="font-display text-[11px] font-bold uppercase tracking-wider text-[#1A3BB0]">Pago seguro · 360 Pay</p>
@@ -1679,7 +1696,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
 
           {/* Panel 1: Conexión directa 1 clic OAuth 2.1 para Claude.ai y ChatGPT (sin cabeceras) */}
           <section className="p-4 rounded-[24px] kuota-card space-y-3">
-            <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
                 <div className="w-10 h-10 rounded-full bg-[#E6EDFD] text-[#1A3BB0] flex items-center justify-center shrink-0">
                   <Cpu size={18} />

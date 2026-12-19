@@ -27,6 +27,16 @@ import {
   formatVoucherStatusLabel
 } from '../src/lib/reconciliationHelper.ts';
 import {
+  classifyHardwareTier,
+  classifyViewport,
+  resolveActiveTier
+} from '../src/lib/hardwareProfile.ts';
+import {
+  availabilityBadge,
+  computeCheckoutTotals,
+  normalizeCheckoutDeliveryOptions
+} from '../src/lib/checkoutMath.ts';
+import {
   BUYER_TOUR_STEPS,
   COMMERCE_TOUR_STEPS,
   getTourSteps,
@@ -381,5 +391,71 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
       assert.ok(s.title.length > 5 && s.description.length > 20 && s.highlights.length >= 3);
       assert.notEqual(s.previewTab, 'cobros', 'El tour no debe disparar el gate de PIN en cobros');
     }
+  });
+
+  test('17. classifyHardwareTier adapta el confort a teléfonos económicos, red 3G y desktop', () => {
+    assert.equal(
+      classifyHardwareTier({ deviceMemoryGb: 2, cpuCores: 4, effectiveNetwork: '4g', saveData: false, reducedMotion: false }),
+      'lite'
+    );
+    assert.equal(
+      classifyHardwareTier({ deviceMemoryGb: 8, cpuCores: 8, effectiveNetwork: '3g', saveData: false, reducedMotion: false }),
+      'lite'
+    );
+    assert.equal(
+      classifyHardwareTier({ deviceMemoryGb: 8, cpuCores: 8, effectiveNetwork: '4g', saveData: true, reducedMotion: false }),
+      'lite'
+    );
+    assert.equal(
+      classifyHardwareTier({ deviceMemoryGb: 4, cpuCores: 6, effectiveNetwork: '4g', saveData: false, reducedMotion: false }),
+      'balanced'
+    );
+    assert.equal(
+      classifyHardwareTier({ deviceMemoryGb: 8, cpuCores: 8, effectiveNetwork: '4g', saveData: false, reducedMotion: false }),
+      'comfort'
+    );
+    assert.equal(resolveActiveTier('comfort', 'lite'), 'lite');
+    assert.equal(resolveActiveTier('lite', 'comfort'), 'comfort');
+    assert.equal(resolveActiveTier('balanced', 'auto'), 'balanced');
+    assert.equal(classifyViewport(320), 'compact');
+    assert.equal(classifyViewport(412), 'phone');
+    assert.equal(classifyViewport(820), 'tablet');
+    assert.equal(classifyViewport(1280), 'desktop');
+  });
+
+  test('18. checkoutMath normaliza entregas, disponibilidad y desglose exacto antes de pagar', () => {
+    const opts = normalizeCheckoutDeliveryOptions([
+      { type: 'PICKUP', label: 'Recojo en Gamarra', fee_cents: 0, eta_text: 'En 1 hora' },
+      { type: 'LOCAL', label: 'Motorizado Lima', fee_cents: 1200, eta_text: 'Hoy' },
+      { type: 'PICKUP', label: 'Duplicado', fee_cents: 500, eta_text: 'Nunca' }
+    ]);
+    assert.equal(opts.length, 2);
+    assert.equal(opts[0].type, 'PICKUP');
+    assert.equal(opts[0].feeCents, 0);
+    assert.equal(opts[1].type, 'LOCAL');
+    assert.equal(opts[1].feeCents, 1200);
+
+    const fallback = normalizeCheckoutDeliveryOptions([]);
+    assert.equal(fallback[0].type, 'PICKUP');
+    assert.equal(fallback[0].feeCents, 0);
+
+    assert.deepEqual(availabilityBadge(null), { label: 'Disponible', tone: 'ok' });
+    assert.deepEqual(availabilityBadge(0), { label: 'Agotado', tone: 'out' });
+    assert.deepEqual(availabilityBadge(1), { label: '¡Última unidad!', tone: 'low' });
+    assert.deepEqual(availabilityBadge(3), { label: '¡Últimas 3!', tone: 'low' });
+    assert.deepEqual(availabilityBadge(10), { label: 'Disponible ahora', tone: 'ok' });
+
+    assert.deepEqual(computeCheckoutTotals(8900, 0), {
+      subtotalCents: 8900,
+      deliveryFeeCents: 0,
+      totalCents: 8900,
+      isFreeDelivery: true
+    });
+    assert.deepEqual(computeCheckoutTotals(8900, 1200), {
+      subtotalCents: 8900,
+      deliveryFeeCents: 1200,
+      totalCents: 10100,
+      isFreeDelivery: false
+    });
   });
 });
