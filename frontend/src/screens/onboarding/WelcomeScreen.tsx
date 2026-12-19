@@ -64,12 +64,12 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
         {/* Encabezado limpio DESIGN.md §6.2 */}
         <div className="flex items-center justify-between gap-2">
           <img
-            src="/brand/Kuotalogotiposvg.svg"
+            src={`${import.meta.env.BASE_URL}brand/Kuotalogotiposvg.svg`}
             alt="Kuota"
             className="h-8 object-contain kuota-logo-light"
           />
           <img
-            src="/brand/Kuotalogotiposvg-dark.svg"
+            src={`${import.meta.env.BASE_URL}brand/Kuotalogotiposvg-dark.svg`}
             alt="Kuota"
             className="h-8 object-contain kuota-logo-dark"
           />
@@ -81,7 +81,7 @@ export const WelcomeScreen: React.FC<WelcomeScreenProps> = ({
                 onOpenIntro();
               }}
               aria-label="Ver guía rápida"
-              className="min-h-[44px] px-4 rounded-full lg-pill text-[#0B2545] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
+              className="min-h-[48px] px-4 rounded-full lg-pill text-[#0B2545] text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer"
             >
               <Compass size={15} className="text-[#1A3BB0]" />
               <span>Guía</span>

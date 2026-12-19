@@ -154,12 +154,12 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
       <div className="space-y-4 pt-1">
         <div className="flex items-center justify-between gap-2 min-h-[44px]">
           <img
-            src="/brand/Kuotalogotiposvg.svg"
+            src={`${import.meta.env.BASE_URL}brand/Kuotalogotiposvg.svg`}
             alt="Kuota"
             className="h-7 object-contain kuota-logo-light"
           />
           <img
-            src="/brand/Kuotalogotiposvg-dark.svg"
+            src={`${import.meta.env.BASE_URL}brand/Kuotalogotiposvg-dark.svg`}
             alt="Kuota"
             className="h-7 object-contain kuota-logo-dark"
           />
@@ -170,7 +170,7 @@ export const WelcomeIntroStory: React.FC<WelcomeIntroStoryProps> = ({ onFinish }
                 hapticLight();
                 onFinish();
               }}
-              className="min-h-[44px] px-5 rounded-full lg-pill font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
+              className="min-h-[48px] px-5 rounded-full lg-pill font-display text-xs font-semibold text-[#0B2545] cursor-pointer"
             >
               Omitir
             </button>
