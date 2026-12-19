@@ -1,16 +1,42 @@
 {
-  "updated_at": "2026-12-19 14:30 UTC",
+  "updated_at": "2026-12-19 14:40 UTC",
   "branch": "main",
-  "latest_sha": "2cc19b3c3960cc5516feb369078b5de4ab2d0b90",
-  "latest_short_sha": "2cc19b3",
+  "latest_sha": "80fc2a491ea0b1192baf430978141043f0d9973b",
+  "latest_short_sha": "80fc2a4",
   "events": [
+    {
+      "sha": "80fc2a491ea0b1192baf430978141043f0d9973b",
+      "short_sha": "80fc2a4",
+      "author": "Kuota",
+      "subject": "fix(assets,a11y): use BASE_URL for dark/light SVG logos on /app and bump Guide/Skip targets to 48dp",
+      "timestamp": 1797691220,
+      "rel_time": "Hace un momento",
+      "date": "Sat Dec 19 09:40:20 2026 -0500",
+      "is_agent": false,
+      "tag": "Fix",
+      "badge_class": "fix",
+      "url": "https://github.com/Kuota-inc/kuota-app/commit/80fc2a491ea0b1192baf430978141043f0d9973b"
+    },
+    {
+      "sha": "ffbc095e04b4841a75279c5282263ead615f5607",
+      "short_sha": "ffbc095",
+      "author": "kuota-portal-agent[bot]",
+      "subject": "chore(agent): sync portal with commit 2cc19b3 [skip ci]",
+      "timestamp": 1797690660,
+      "rel_time": "Hace 9 min",
+      "date": "Sat Dec 19 14:31:00 2026 +0000",
+      "is_agent": true,
+      "tag": "Agente Kuota",
+      "badge_class": "agent",
+      "url": "https://github.com/Kuota-inc/kuota-app/commit/ffbc095e04b4841a75279c5282263ead615f5607"
+    },
     {
       "sha": "2cc19b3c3960cc5516feb369078b5de4ab2d0b90",
       "short_sha": "2cc19b3",
       "author": "Kuota",
       "subject": "fix(dark-mode): high-contrast red error alerts and dedicated dark SVG wordmark",
       "timestamp": 1797690631,
-      "rel_time": "Hace un momento",
+      "rel_time": "Hace 10 min",
       "date": "Sat Dec 19 09:30:31 2026 -0500",
       "is_agent": false,
       "tag": "Fix",
@@ -23,7 +49,7 @@
       "author": "kuota-portal-agent[bot]",
       "subject": "chore(agent): sync portal with commit 626eb54 [skip ci]",
       "timestamp": 1797690324,
-      "rel_time": "Hace 5 min",
+      "rel_time": "Hace 15 min",
       "date": "Sat Dec 19 14:25:24 2026 +0000",
       "is_agent": true,
       "tag": "Agente Kuota",
@@ -36,7 +62,7 @@
       "author": "Kuota",
       "subject": "fix(security,ux,csp): upgrade vite (Dependabot #20), remove Studio inline style CSP, inline HelpFab on Buyer views, badge demo stores, and clarify Step 4 progress",
       "timestamp": 1797690287,
-      "rel_time": "Hace 6 min",
+      "rel_time": "Hace 16 min",
       "date": "Sat Dec 19 09:24:47 2026 -0500",
       "is_agent": false,
       "tag": "Fix",
@@ -237,32 +263,6 @@
       "tag": "Agente Kuota",
       "badge_class": "agent",
       "url": "https://github.com/Kuota-inc/kuota-app/commit/c6e2ea550aec090338df6475f33c10f238a39c94"
-    },
-    {
-      "sha": "918c91146f1faf314942a755ca73accb97f5ccb3",
-      "short_sha": "918c911",
-      "author": "Kuota",
-      "subject": "feat(v5.18.0): multi-res UI, buyer PRD, legal RNPDP/cross-border/complaints/Rocki AI notice & unified MCP payment button",
-      "timestamp": 1797277617,
-      "rel_time": "Hace 4 d",
-      "date": "Mon Dec 14 14:46:57 2026 -0500",
-      "is_agent": false,
-      "tag": "Feature",
-      "badge_class": "feat",
-      "url": "https://github.com/Kuota-inc/kuota-app/commit/918c91146f1faf314942a755ca73accb97f5ccb3"
-    },
-    {
-      "sha": "b601b7cad891f284b1e46ff1eb2836ed8408b0b3",
-      "short_sha": "b601b7c",
-      "author": "kuota-portal-agent[bot]",
-      "subject": "chore(agent): sync portal with commit 8a86855 [skip ci]",
-      "timestamp": 1797272501,
-      "rel_time": "Hace 4 d",
-      "date": "Mon Dec 14 18:21:41 2026 +0000",
-      "is_agent": true,
-      "tag": "Agente Kuota",
-      "badge_class": "agent",
-      "url": "https://github.com/Kuota-inc/kuota-app/commit/b601b7cad891f284b1e46ff1eb2836ed8408b0b3"
     }
   ]
 }
