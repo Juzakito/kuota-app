@@ -1502,7 +1502,9 @@ buyerRouter.post('/orders/direct', walletLimiter, async (req, res) => {
   const orderIntentHash = computeOrderIntentHash({
     buyerId: buyer.id,
     storeSlug: q.quote.store_slug,
-    items: q.quote.items
+    items: q.quote.items,
+    deliveryType: q.quote.delivery_type,
+    deliveryDistrict
   });
 
   const existingDup = await findRecentDuplicatePendingOrder(buyer.id, orderIntentHash);
@@ -1512,6 +1514,7 @@ buyerRouter.post('/orders/direct', walletLimiter, async (req, res) => {
       payment: existingDup.payment,
       checkout_url: `${origin}/pay/order/${existingDup.order.id}`,
       deduplicated: true,
+      idempotent_replayed: true,
       mode: 'MODE_A_APPROVE_IN_BANK',
       sandbox: config.sandboxEnabled
     });

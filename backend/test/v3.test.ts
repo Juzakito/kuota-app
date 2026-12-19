@@ -4610,7 +4610,49 @@ describe('Kuota App v3 — Fases 3 y 4 completas', () => {
       v518BuyerHeaders
     );
     assert.equal(directOrd.status, 201);
+    assert.equal(Number(directOrd.body.order.shipping_cents || 0), 0);
     assert.ok(String(directOrd.body.checkout_url || '').includes(`/pay/order/${directOrd.body.order.id}`));
+
+    // 4b. Checkout directo 2 pasos con delivery LOCAL + dirección + distrito + desglose exacto e idempotencia 5 min
+    const directLocal = await call(
+      'POST',
+      '/buyer/orders/direct',
+      {
+        store_slug: activeStore.slug,
+        items: [{ product_id: targetProd.product_id, qty: 1 }],
+        delivery_type: 'LOCAL',
+        delivery_address: 'Av. Larco 450, Dpto. 302',
+        delivery_district: 'Miraflores'
+      },
+      v518BuyerHeaders
+    );
+    assert.equal(directLocal.status, 201);
+    assert.equal(directLocal.body.order.delivery_type, 'LOCAL');
+    assert.equal(directLocal.body.order.delivery_address, 'Av. Larco 450, Dpto. 302');
+    assert.equal(directLocal.body.order.delivery_district, 'Miraflores');
+    assert.equal(
+      Number(directLocal.body.order.subtotal_cents) + Number(directLocal.body.order.shipping_cents),
+      Number(directLocal.body.order.total_cents)
+    );
+    // Reintento inmediato devuelve la misma orden (idempotencia anti-doble cobro)
+    const directLocalReplay = await call(
+      'POST',
+      '/buyer/orders/direct',
+      {
+        store_slug: activeStore.slug,
+        items: [{ product_id: targetProd.product_id, qty: 1 }],
+        delivery_type: 'LOCAL',
+        delivery_address: 'Av. Larco 450, Dpto. 302',
+        delivery_district: 'Miraflores'
+      },
+      v518BuyerHeaders
+    );
+    assert.equal(directLocalReplay.status, 200);
+    assert.equal(directLocalReplay.body.idempotent_replayed, true);
+    assert.equal(directLocalReplay.body.order.id, directLocal.body.order.id);
+    // Cancelar ambas órdenes de prueba para dejar el tope libre para los pasos MCP siguientes
+    await call('POST', `/buyer/orders/${directOrd.body.order.id}/cancel`, {}, v518BuyerHeaders);
+    await call('POST', `/buyer/orders/${directLocal.body.order.id}/cancel`, {}, v518BuyerHeaders);
 
     // 5. Flujo MCP Unificado en 2 pasos (Claude / cualquier LLM): kuota_search_products -> kuota_confirm_order -> Botón de Pago Universal
     const mcpConn = await call('POST', '/buyer/mcp-connectors', { client_name: 'Claude Unified v5.18', pin: '482915' }, v518BuyerHeaders);

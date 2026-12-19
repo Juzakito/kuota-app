@@ -75,8 +75,8 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
   bare = false,
 }) => {
   const isOnboarding = currentScreenKey.startsWith('onboarding') || currentScreenKey === 'formalization';
-  const dockVisible =
-    showBottomNav && !isOnboarding && currentScreenKey !== 'welcome' && currentScreenKey !== 'login';
+  const isCenteredAuth = isOnboarding || currentScreenKey === 'welcome' || currentScreenKey === 'login';
+  const dockVisible = showBottomNav && !isCenteredAuth;
   const scale = useFitScale();
   const reduced = useReducedMotion();
   const navSpring = { type: 'spring' as const, stiffness: 500, damping: 34 };
@@ -91,7 +91,9 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       style={bare ? undefined : { width: FRAME_W, height: FRAME_H, transform: `scale(${scale})`, transformOrigin: 'top left' }}
       className={
         bare
-          ? 'fixed inset-0 w-full h-[100dvh] kuota-liquid-canvas flex flex-col items-center overflow-hidden select-none'
+          ? `fixed inset-0 w-full h-[100dvh] kuota-liquid-canvas flex flex-col items-center ${
+              isCenteredAuth ? 'md:justify-center md:p-6' : ''
+            } overflow-hidden select-none`
           : 'relative shrink-0 bg-slate-950 rounded-[48px] p-2.5 shadow-2xl border-[7px] border-slate-900 flex flex-col overflow-hidden select-none'
       }
     >
@@ -102,12 +104,14 @@ export const PhoneSimulator: React.FC<PhoneSimulatorProps> = ({
       )}
 
       <div
-        className={`relative w-full h-full kuota-liquid-canvas kuota-lg-scope flex flex-col overflow-hidden text-[#0b2545] [transform:translateZ(0)] ${
+        className={`relative w-full kuota-liquid-canvas kuota-lg-scope flex flex-col overflow-hidden text-[#0b2545] [transform:translateZ(0)] ${
           bare
-            ? navMode === 'buyer'
-              ? 'max-w-[560px] md:max-w-[780px] lg:max-w-[960px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
-              : 'max-w-[540px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.12)]'
-            : 'rounded-[38px]'
+            ? isCenteredAuth
+              ? 'h-full md:h-auto md:max-h-[820px] md:min-h-[620px] max-w-[480px] md:rounded-[32px] md:border md:border-white/60 md:shadow-[0_14px_44px_rgba(11,37,69,0.12)]'
+              : navMode === 'buyer'
+                ? 'h-full max-w-[560px] md:max-w-[820px] lg:max-w-[1040px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.10)]'
+                : 'h-full max-w-[560px] md:max-w-[680px] sm:border-x sm:border-white/55 sm:shadow-[0_0_54px_rgba(11,37,69,0.10)]'
+            : 'h-full rounded-[38px]'
         }`}
         style={bare ? { paddingTop: SAFE_TOP, paddingLeft: SAFE_LEFT, paddingRight: SAFE_RIGHT } : undefined}
       >
