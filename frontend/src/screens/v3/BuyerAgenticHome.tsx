@@ -21,7 +21,7 @@ import { useToast } from '../../components/toast-context';
 import { QrCode } from '../../components/QrCode';
 import { HelpFab } from '../../components/HelpFab';
 import { supportDisplay, whatsappLink } from '../../config/support';
-import { hasBuyerPendingPaymentDetails, startBuyerOrderPaymentPolling } from '../../lib/buyerPaymentPolling';
+import { hasBuyerPendingPaymentDetails, isBuyerOrderPaymentConfirmed, isBuyerOrderPaymentFailed, startBuyerOrderPaymentPolling } from '../../lib/buyerPaymentPolling';
 import {
   CheckCircle2,
   Copy,
@@ -1382,7 +1382,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 Cancelar pedido antes de pagar
               </button>
             </>
-          ) : (
+          ) : isBuyerOrderPaymentConfirmed(activePayOrder.status) ? (
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-center">
               <CheckCircle2 size={30} className="mx-auto text-emerald-600" />
               <p className="text-sm font-black text-emerald-900">¡Pago confirmado por 360 Pay!</p>
@@ -1393,6 +1393,16 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 </div>
               )}
               {activePayOrder.boleta_number && <p className="text-xs font-bold text-emerald-800">Boleta electrónica: {activePayOrder.boleta_number}</p>}
+              <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+                Ver detalle del pedido
+              </button>
+            </div>
+          ) : (
+            <div role="status" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-center">
+              <p className="text-sm font-black text-amber-900">
+                {isBuyerOrderPaymentFailed(activePayOrder.status) ? 'El pago no se pudo completar.' : 'El pago no está confirmado.'}
+              </p>
+              <p className="text-xs text-amber-800">Revisa el estado del pedido antes de volver a pagar.</p>
               <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
                 Ver detalle del pedido
               </button>

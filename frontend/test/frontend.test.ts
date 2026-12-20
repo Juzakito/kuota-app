@@ -9,6 +9,8 @@ import assert from 'node:assert/strict';
 import {
   hasBuyerPendingPaymentDetails,
   BUYER_PAYMENT_POLL_INTERVAL_MS,
+  isBuyerOrderPaymentConfirmed,
+  isBuyerOrderPaymentFailed,
   isBuyerOrderPaymentPending,
   startBuyerOrderPaymentPolling
 } from '../src/lib/buyerPaymentPolling.ts';
@@ -469,7 +471,17 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
     assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING_PAYMENT', payment: { id: 'p1' } }), true);
     assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING', payment: { id: 'p2' } }), true);
     assert.equal(hasBuyerPendingPaymentDetails({ status: 'PAID', payment: { id: 'p1' } }), false);
+    assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING_PAYMENT', payment: null }), false);
     assert.equal(isBuyerOrderPaymentPending('PAID'), false);
+
+    for (const status of ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED']) {
+      assert.equal(isBuyerOrderPaymentConfirmed(status), true, `${status} confirms payment`);
+    }
+    for (const status of ['FAILED', 'PENDING', 'PENDING_PAYMENT', 'REJECTED', 'CANCELLED', 'REFUNDED']) {
+      assert.equal(isBuyerOrderPaymentConfirmed(status), false, `${status} must not confirm payment`);
+    }
+    assert.equal(isBuyerOrderPaymentFailed('FAILED'), true);
+    assert.equal(isBuyerOrderPaymentFailed('PENDING_PAYMENT'), false);
   });
 
   test('20. Checkout comprador consulta cada 4 s solo en B4 pendiente y limpia el polling al pagarse', () => {
