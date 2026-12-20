@@ -21,6 +21,7 @@ import { useToast } from '../../components/toast-context';
 import { QrCode } from '../../components/QrCode';
 import { HelpFab } from '../../components/HelpFab';
 import { supportDisplay, whatsappLink } from '../../config/support';
+import { hasBuyerPendingPaymentDetails, startBuyerOrderPaymentPolling } from '../../lib/buyerPaymentPolling';
 import {
   CheckCircle2,
   Copy,
@@ -300,14 +301,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   }, [teardownRecordingHardware]);
 
   // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay
-  useEffect(() => {
-    if (view !== 'B4' || !activePayOrder) return;
-    if (!['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status)) return;
-    const t = window.setInterval(() => {
-      void loadAll();
-    }, 4000);
-    return () => window.clearInterval(t);
-  }, [view, activePayOrder, loadAll]);
+  useEffect(
+    () => startBuyerOrderPaymentPolling(view, activePayOrder?.status || '', loadAll),
+    [view, activePayOrder?.status, loadAll]
+  );
 
   const sendMessage = async (textOverride?: string, channel: 'APP' | 'VOICE' = 'APP') => {
     if (budget && budget.limits_configured === false) {
@@ -1301,7 +1298,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </span>
           </div>
 
-          {['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status) && activePayOrder.payment ? (
+          {hasBuyerPendingPaymentDetails(activePayOrder) ? (
             <>
               <div className="p-4 rounded-[22px] bg-[#E6EDFD]/75 border border-[#AFC5F6] text-center space-y-2">
                 <p className="text-[11px] font-semibold text-[#4A5F7E]">Código de pago 360 Pay</p>
