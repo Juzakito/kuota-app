@@ -4,6 +4,29 @@ import { Capacitor } from '@capacitor/core';
 import { Download, ShieldAlert, X } from 'lucide-react';
 import { API_BASE, CURRENT_APP_VERSION_CODE, setRuntimeAppVersionCode, type AppUpdateNotice } from '../api/client';
 
+const DEFAULT_RELEASE_URL = 'https://github.com/Kuota-inc/kuota-app/releases/latest';
+
+function safeReleaseUrl(raw?: string | null): string {
+  if (!raw || typeof raw !== 'string') return DEFAULT_RELEASE_URL;
+  try {
+    const u = new URL(raw.trim());
+    if (u.protocol !== 'https:') return DEFAULT_RELEASE_URL;
+    const host = u.hostname.toLowerCase();
+    if (
+      host === 'play.google.com' ||
+      host === 'kuota.pro' ||
+      host === 'app.kuota.pro' ||
+      host === 'kuota-studio.vercel.app' ||
+      (host === 'github.com' && u.pathname.startsWith('/Kuota-inc/'))
+    ) {
+      return u.toString();
+    }
+  } catch {
+    /* fallback seguro */
+  }
+  return DEFAULT_RELEASE_URL;
+}
+
 /**
  * Kuota v5.7 · Manejo real de HTTP 426 APP_UPDATE_REQUIRED y aviso suave de nueva versión APK.
  * Lee el versionCode real instalado desde el paquete Android (NativeApp.getInfo) para evitar
@@ -84,7 +107,7 @@ export const AppUpdateOverlay: React.FC = () => {
             <p className="text-xs text-[#4a5f7e] leading-relaxed">{mandatory.message}</p>
           </div>
           <a
-            href={mandatory.download_url}
+            href={safeReleaseUrl(mandatory.download_url)}
             target="_blank"
             rel="noopener noreferrer"
             className="w-full h-11 rounded-full bg-gradient-to-r from-[#00248b] to-[#1a3bb0] text-white text-xs font-black inline-flex items-center justify-center gap-2 shadow-md"
@@ -103,7 +126,7 @@ export const AppUpdateOverlay: React.FC = () => {
       <span className="font-display font-semibold text-[#0B2545] truncate">{softNotice.message}</span>
       <div className="flex items-center gap-1.5 shrink-0">
         <a
-          href={softNotice.download_url}
+          href={safeReleaseUrl(softNotice.download_url)}
           target="_blank"
           rel="noopener noreferrer"
           className="px-2.5 py-1 rounded-full bg-[#1A3BB0] text-white font-display font-semibold text-[10px]"

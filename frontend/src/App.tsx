@@ -682,7 +682,7 @@ function AppShell() {
     };
 
     const pollInbox = async () => {
-      if (!getMerchantId() || appMode !== 'commerce' || document.visibilityState === 'hidden') return;
+      if (locked || !getMerchantId() || appMode !== 'commerce' || document.visibilityState === 'hidden') return;
       try {
         const res = await v2Api.getNotificationsInbox();
         const items = Array.isArray(res?.items) ? res.items : [];
@@ -735,7 +735,7 @@ function AppShell() {
       window.clearInterval(interval);
       sub?.then((h) => h.remove());
     };
-  }, [appMode]);
+  }, [appMode, locked]);
 
   const enterCommerce = (autoTour = false) => {
     setAppMode('commerce');
@@ -1136,7 +1136,7 @@ function AppShell() {
 
           {/* V6 · Píldora compacta de pago validado → abre directo detalle */}
           <AnimatePresence>
-            {validatedBanner && (
+            {!locked && validatedBanner && (
               <m.div
                 data-floating-banner="1"
                 initial={{ opacity: 0, y: -14, scale: 0.96 }}
@@ -1191,14 +1191,14 @@ function AppShell() {
 
           {/* Píldora emergente superior compacta para pedidos, agente WhatsApp y KuotaPay */}
           <AnimatePresence>
-            {emergingBanner && !validatedBanner && (
+            {!locked && emergingBanner && !validatedBanner && (
               <m.div
                 data-floating-banner="1"
                 initial={{ opacity: 0, y: -14, scale: 0.96 }}
                 animate={{ opacity: 1, y: 0, scale: 1 }}
                 exit={{ opacity: 0, y: -12, scale: 0.96 }}
                 transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                className="absolute top-[max(10px,calc(env(safe-area-inset-top,0px)+6px))] inset-x-3 flex justify-center z-[62] pointer-events-none"
+                className="absolute top-[max(10px,calc(env(safe-area-inset-top,0px)+6px))] inset-x-3 flex justify-center z-50 pointer-events-none"
               >
                 <div
                   className={`pointer-events-auto w-auto max-w-[min(90vw,336px)] rounded-full bg-[#0B2545] pl-2 pr-2.5 py-1.5 flex items-center gap-2 text-[#FFFEFF] border shadow-[0_8px_22px_rgba(6,13,28,0.32)] ${
@@ -1262,7 +1262,7 @@ function AppShell() {
           )}
 
           {/* A3 · Selector de cuenta Liquid Glass cuando el mismo celular tiene Comercio + Comprador */}
-          {accountChooserOpen && (
+          {!locked && accountChooserOpen && (
             <div className="fixed inset-0 z-50 bg-[#061026]/45 backdrop-blur-sm flex items-center justify-center p-5" onClick={() => setAccountChooserOpen(false)}>
               <div ref={accountChooserRef} role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()} className="w-full max-w-xs lg-surface-strong rounded-[32px] p-5 space-y-3">
                 <h2 className="text-base font-black text-[#0b2545]">¿Con qué perfil quieres entrar?</h2>

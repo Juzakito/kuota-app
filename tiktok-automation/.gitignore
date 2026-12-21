@@ -11,6 +11,7 @@ __pycache__/
 !.env.tiktok.example
 .claude/scripts/.env
 .claude/scripts/.env.tiktok
+.tiktok-tokens.json
 .tiktok-session/
 .vercel/
 **/.vercel/

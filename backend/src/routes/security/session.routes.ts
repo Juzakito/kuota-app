@@ -247,7 +247,8 @@ async function openMerchantSession(
   // Política de sesión acotada por canal: 1 POS móvil + 1 Kuota Studio de escritorio simultáneos
   // para que la sincronización en vivo Studio ↔ App móvil funcione sin expulsarse entre sí.
   // Un segundo móvil sigue cerrando al móvil anterior; un segundo Studio cierra al Studio anterior.
-  const isStudioClient = String(req.headers['x-kuota-client'] || '').toLowerCase() === 'studio' || isStudioDeviceId(deviceId);
+  // CORE-14: derivar revokeScope solo desde el deviceId del servidor (nunca del header X-Kuota-Client falsificable).
+  const isStudioClient = isStudioDeviceId(deviceId);
   const revokeScope = isStudioClient ? 'studio' : 'mobile';
   const closedElsewhere = await revokeSessions(merchant.id, { exceptDeviceId: deviceId, scope: revokeScope });
   await revokeIdentityTokens(merchant.id, deviceId, revokeScope);
@@ -441,11 +442,16 @@ sessionRouter.post('/sessions/from-device', deviceHydrateLimiter, async (req, re
   if (await isMerchantAccountClosed(mid)) {
     return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
   }
+  const cred = await credentialFor(mid);
+  if (cred?.locked_until && new Date(cred.locked_until) > new Date()) {
+    return fail(res, 423, 'PIN_LOCKED', 'Tu cuenta está congelada o bloqueada temporalmente.');
+  }
   const existing = await getDevice(mid, did);
   if (!existing || existing.revoked_at) {
     return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
   }
   const session = await issueSession(mid, did);
+  await audit({ actorType: 'MERCHANT', actorId: mid, action: 'SESSION_FROM_DEVICE', target: session.sessionId, result: 'OK', ip: clientIp(req), deviceId: did });
   res.json({
     access_token: session.accessToken,
     token_type: 'Bearer',
@@ -467,6 +473,15 @@ sessionRouter.post('/token/refresh', authLimiter, async (req, res) => {
       clearStudioAuthCookies(res);
     }
     return fail(res, 401, 'REFRESH_TOKEN_INVALID', 'El refresh token es inválido, expiró o fue revocado. Ingresa tu PIN para continuar.');
+  }
+  if (await isMerchantAccountClosed(result.merchantId)) {
+    clearStudioAuthCookies(res);
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+  const refreshCred = await credentialFor(result.merchantId);
+  if (refreshCred?.locked_until && new Date(refreshCred.locked_until) > new Date()) {
+    clearStudioAuthCookies(res);
+    return fail(res, 423, 'PIN_LOCKED', 'Tu cuenta está congelada o bloqueada temporalmente.');
   }
   const identityToken = await issueIdentityToken(result.merchantId, result.deviceId);
   const session = await issueSession(result.merchantId, result.deviceId);
@@ -597,6 +612,7 @@ sessionRouter.post('/freeze', authLimiter, async (req, res) => {
   const closed = await revokeSessions(merchantId);
   await revokeIdentityTokens(merchantId);
   await revokeAllRefreshTokens(merchantId);
+  await revokeBiometricKeys(merchantId);
   await db.prepare('UPDATE merchant_credentials SET locked_until = ? WHERE merchant_id = ?').run(freezeUntil, merchantId);
   await coreDb.run("UPDATE credit_lines SET status = 'FROZEN' WHERE merchant_id = ?", merchantId);
   // Si el mismo usuario tiene perfil Proveedor enlazado, congelarlo también.

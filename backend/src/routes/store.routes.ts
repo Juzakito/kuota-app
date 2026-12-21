@@ -51,32 +51,31 @@ export function slugifyStoreName(input: string, fallbackSuffix = 'tienda'): stri
 export function sanitizeRichHtml(raw: unknown): string {
   if (typeof raw !== 'string' || !raw.trim()) return '';
   let out = raw.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '').slice(0, 8000);
-  out = out.replace(/<!--[\s\S]*?-->/g, '');
-  // Bucle defensivo contra etiquetas anidadas como <scr<script>ipt>
+  const allowed = new Set(['b', 'strong', 'i', 'em', 's', 'strike', 'u', 'p', 'br', 'div', 'span', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'a']);
+  // SEC-06: iterar hasta punto fijo incluyendo la lista blanca de etiquetas para evitar reensamblado (ej. <<x>form>).
   let prev = '';
-  for (let pass = 0; pass < 4 && out !== prev; pass++) {
+  for (let pass = 0; pass < 8 && out !== prev; pass++) {
     prev = out;
-    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*>[\s\S]*?<\/\1>/gi, '');
-    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button)[^>]*\/?>/gi, '');
-    out = out.replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+    out = out.replace(/<!--[\s\S]*?-->/g, '');
+    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button|meta|link|base)[^>]*>[\s\S]*?<\/\1>/gi, '');
+    out = out.replace(/<(script|style|iframe|object|embed|svg|math|form|input|textarea|button|meta|link|base)[^>]*\/?>/gi, '');
+    out = out.replace(/[\s/]on[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '');
     out = out.replace(/(?:javascript|vbscript|data)\s*:/gi, '');
+    out = out.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (match, tagRaw: string, attrs: string) => {
+      const tag = tagRaw.toLowerCase();
+      if (!allowed.has(tag)) return '';
+      if (match.startsWith('</')) return `</${tag}>`;
+      if (tag === 'br') return '<br>';
+      if (tag === 'a') {
+        const hrefMatch = attrs.match(/href\s*=\s*(?:"(https?:\/\/[^"\s<>]+)"|'(https?:\/\/[^'\s<>]+)')/i);
+        const href = (hrefMatch?.[1] || hrefMatch?.[2] || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">` : '<a>';
+      }
+      const alignMatch = attrs.match(/text-align\s*:\s*(left|center|right)/i);
+      if (alignMatch) return `<${tag} style="text-align:${alignMatch[1].toLowerCase()}">`;
+      return `<${tag}>`;
+    });
   }
-  // Permitir solo etiquetas seguras de texto enriquecido
-  out = out.replace(/<\/?([a-zA-Z0-9]+)([^>]*)>/g, (match, tagRaw: string, attrs: string) => {
-    const tag = tagRaw.toLowerCase();
-    const allowed = new Set(['b', 'strong', 'i', 'em', 's', 'strike', 'u', 'p', 'br', 'div', 'span', 'h1', 'h2', 'h3', 'ul', 'ol', 'li', 'a']);
-    if (!allowed.has(tag)) return '';
-    if (match.startsWith('</')) return `</${tag}>`;
-    if (tag === 'br') return '<br>';
-    if (tag === 'a') {
-      const hrefMatch = attrs.match(/href\s*=\s*(?:"(https?:\/\/[^"\s<>]+)"|'(https?:\/\/[^'\s<>]+)')/i);
-      const href = (hrefMatch?.[1] || hrefMatch?.[2] || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;');
-      return href ? `<a href="${href}" target="_blank" rel="noopener noreferrer">` : '<a>';
-    }
-    const alignMatch = attrs.match(/text-align\s*:\s*(left|center|right)/i);
-    if (alignMatch) return `<${tag} style="text-align:${alignMatch[1].toLowerCase()}">`;
-    return `<${tag}>`;
-  });
   return out.trim();
 }
 
@@ -150,17 +149,26 @@ const ALLOWED_FORWARDED_KUOTA_HOSTS = new Set([
   'kuota-studio.vercel.app'
 ]);
 
+// SEC-02: nunca reflejar X-Forwarded-Host / X-Forwarded-Proto arbitrarios en HTML, OAuth discovery o caches públicas.
 export function requestOrigin(req: Request): string {
-  const hintedHost = String((req.query as Record<string, unknown> | undefined)?.__kuota_host || req.headers['x-kuota-forwarded-host'] || '')
-    .split(',')[0]
-    .trim()
-    .toLowerCase();
-  if (hintedHost && ALLOWED_FORWARDED_KUOTA_HOSTS.has(hintedHost)) {
-    return `https://${hintedHost}`;
+  const candidates = [
+    (req.query as Record<string, unknown> | undefined)?.__kuota_host,
+    req.headers['x-kuota-forwarded-host'],
+    req.headers['x-forwarded-host'],
+    req.get('host')
+  ].map((v) => String(v || '').split(',')[0].trim().toLowerCase());
+
+  for (const h of candidates) {
+    if (ALLOWED_FORWARDED_KUOTA_HOSTS.has(h)) {
+      return `https://${h}`;
+    }
+    if (!config.isProd && /^(?:localhost|127\.0\.0\.1)(?::\d{1,5})?$/.test(h)) {
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'http').split(',')[0].trim().toLowerCase();
+      const proto = rawProto === 'https' ? 'https' : 'http';
+      return `${proto}://${h}`;
+    }
   }
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-studio.vercel.app').split(',')[0].trim();
-  return `${proto}://${host}`;
+  return 'https://kuota-studio.vercel.app';
 }
 
 function syncSource(req: Request): MerchantSyncSource {
@@ -1937,8 +1945,9 @@ storeRouter.post('/public/:slug/orders', publicOrderLimiter, async (req, res) =>
   });
 });
 
-// W4 / W5 · Estado en vivo de un pedido web sin cuenta (polling automático 360 Pay + código de entrega + boleta)
-storeRouter.get('/public/:slug/orders/:orderId', async (req, res) => {
+// W4 / W5 · Estado en vivo de un pedido web sin cuenta (SEC-04/SEC-22: rate limit + redacción de PII sensible en consulta pública)
+const publicOrderPollLimiter = rateLimit({ name: 'public-order-poll', windowMs: 60_000, max: 60 });
+storeRouter.get('/public/:slug/orders/:orderId', publicOrderPollLimiter, async (req, res) => {
   const slug = String(req.params.slug || '').toLowerCase().trim();
   const orderId = String(req.params.orderId || '').trim();
   const ord = (await db
@@ -1948,11 +1957,14 @@ storeRouter.get('/public/:slug/orders/:orderId', async (req, res) => {
   const pay = (await db.prepare('SELECT * FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
   const store = (await db.prepare('SELECT title FROM merchant_stores WHERE slug = ?').get(slug)) as { title?: string } | undefined;
   const formatted = formatOrderRow(ord);
+  const maskedPhone = formatted.buyer_phone ? `••••••${String(formatted.buyer_phone).slice(-3)}` : null;
   res.json({
     order: {
       ...formatted,
-      // El código de entrega solo se revela cuando el pago se confirmó
-      delivery_code: ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED'].includes(String(ord.status)) ? formatted.delivery_code : null
+      buyer_phone: maskedPhone,
+      delivery_address: formatted.delivery_address ? 'Dirección registrada (protegida)' : null,
+      // SEC-04: nunca exponer el secreto delivery_code sin autenticación en la consulta pública.
+      delivery_code: null
     },
     payment: pay
       ? {

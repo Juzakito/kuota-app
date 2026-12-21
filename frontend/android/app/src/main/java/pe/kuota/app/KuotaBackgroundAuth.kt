@@ -1,6 +1,7 @@
 package pe.kuota.app
 
 import android.content.Context
+import android.net.Uri
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
@@ -95,10 +96,35 @@ object KuotaBackgroundAuth {
         }
     }
 
+    private val ALLOWED_API_HOSTS = setOf(
+        "kuota-studio.vercel.app",
+        "kuota.pro",
+        "app.kuota.pro",
+        "api.kuota.pro"
+    )
+
+    // AND-03: validar esquema HTTPS y host en allowlist antes de guardar o enviar credenciales en segundo plano.
+    fun isAllowedApiBase(raw: String): Boolean {
+        val cleaned = raw.trim().trimEnd('/')
+        if (cleaned.isEmpty()) return false
+        return try {
+            val uri = Uri.parse(cleaned)
+            val scheme = uri.scheme?.lowercase() ?: return false
+            val host = uri.host?.lowercase() ?: return false
+            if (!uri.userInfo.isNullOrEmpty() || !uri.query.isNullOrEmpty() || !uri.fragment.isNullOrEmpty()) {
+                return false
+            }
+            scheme == "https" && host in ALLOWED_API_HOSTS
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     fun save(ctx: Context, cfg: BackgroundAuthConfig) {
-        if (cfg.apiBase.isBlank() || cfg.merchantId.isBlank() || cfg.merchantToken.isBlank()) return
+        val normalizedBase = cfg.apiBase.trim().trimEnd('/')
+        if (!isAllowedApiBase(normalizedBase) || cfg.merchantId.isBlank() || cfg.merchantToken.isBlank()) return
         val json = JSONObject().apply {
-            put("apiBase", cfg.apiBase.trimEnd('/'))
+            put("apiBase", normalizedBase)
             put("merchantId", cfg.merchantId)
             put("merchantToken", cfg.merchantToken)
             put("refreshToken", cfg.refreshToken)
@@ -121,7 +147,7 @@ object KuotaBackgroundAuth {
             val apiBase = obj.optString("apiBase", "")
             val merchantId = obj.optString("merchantId", "")
             val merchantToken = obj.optString("merchantToken", "")
-            if (apiBase.isBlank() || merchantId.isBlank() || merchantToken.isBlank()) return null
+            if (!isAllowedApiBase(apiBase) || merchantId.isBlank() || merchantToken.isBlank()) return null
             BackgroundAuthConfig(
                 apiBase = apiBase,
                 merchantId = merchantId,

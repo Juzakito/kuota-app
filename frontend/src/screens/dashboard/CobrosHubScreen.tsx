@@ -46,7 +46,8 @@ function payCodeOf(text: string): string | null {
   try {
     const u = new URL(text.trim());
     const m = u.pathname.match(/^\/pay\/([A-Za-z0-9_.-]{6,80})\/?$/);
-    const local = /^(localhost|127\.0\.0\.1)$/.test(u.hostname);
+    // FE-02: nunca aceptar localhost/http en producción.
+    const local = Boolean(import.meta.env.DEV) && /^(localhost|127\.0\.0\.1)$/.test(u.hostname);
     if (!m || !(u.origin === API_ORIGIN || local) || (u.protocol !== 'https:' && !local)) return null;
     return m[1];
   } catch {
@@ -114,7 +115,7 @@ export const CobrosHubScreen: React.FC<{ onBack: () => void; onCharge: (contact:
       return;
     }
     apiRequest<PublicLink>(`/payment-links/public/${encodeURIComponent(code)}`)
-      .then((info) => setScanned({ url: `${new URL(text.trim()).origin}/pay/${code}`, info }))
+      .then((info) => setScanned({ url: `${API_ORIGIN}/pay/${encodeURIComponent(code)}`, info }))
       .catch((e: any) => setScanError(e?.message || 'Este cobro ya no está disponible.'));
   };
 

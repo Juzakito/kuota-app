@@ -34,6 +34,8 @@ function inferOAuthRole(resource: string, scope: string, explicitRole?: string):
   if (roleUpper === 'MERCHANT') return 'MERCHANT';
   const resLower = String(resource || '').toLowerCase();
   const scopeLower = String(scope || '').toLowerCase();
+  // SEC-05: el path del recurso (/mcp/store o /mcp/merchant) prevalece sobre el scope enviado por el cliente.
+  if (resLower.includes('/mcp/store') || resLower.includes('/mcp/merchant')) return 'MERCHANT';
   if (resLower.includes('/mcp/buyer') || scopeLower.includes('buyer_')) return 'BUYER';
   return 'MERCHANT';
 }
@@ -58,7 +60,15 @@ function safeEqualStr(a: string, b: string): boolean {
   return crypto.timingSafeEqual(ba, bb);
 }
 
-const DISALLOWED_REDIRECT_SCHEMES = new Set(['javascript:', 'data:', 'vbscript:', 'file:', 'blob:', 'about:']);
+const ALLOWED_NATIVE_REDIRECT_SCHEMES = new Set([
+  'cursor:',
+  'vscode:',
+  'vscode-insiders:',
+  'claude:',
+  'chatgpt:',
+  'windsurf:',
+  'kuota:'
+]);
 
 function isAllowedRedirectUri(raw: string): boolean {
   try {
@@ -67,8 +77,8 @@ function isAllowedRedirectUri(raw: string): boolean {
     if (u.protocol === 'http:') {
       return u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
     }
-    // RFC 8252 · Esquemas nativos para apps MCP de escritorio (cursor://, vscode://, claude://, chatgpt://)
-    if (/^[a-z][a-z0-9+.-]{2,31}:$/.test(u.protocol) && !DISALLOWED_REDIRECT_SCHEMES.has(u.protocol)) {
+    // RFC 8252 · Allowlist explícita de esquemas nativos MCP soportados (SEC-15: bloquea intent:, ms-msdt:, etc.)
+    if (ALLOWED_NATIVE_REDIRECT_SCHEMES.has(u.protocol)) {
       return Boolean(u.hostname || u.pathname);
     }
     return false;

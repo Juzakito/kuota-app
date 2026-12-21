@@ -116,23 +116,72 @@ function readBody(req) {
   });
 }
 
+const ALLOWED_HOSTS = new Set([`127.0.0.1:${PORT}`, `localhost:${PORT}`, '127.0.0.1', 'localhost']);
+const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PORT}`, `http://localhost:${PORT}`]);
+const SEC_HEADERS = {
+  'X-Content-Type-Options': 'nosniff',
+  'X-Frame-Options': 'DENY',
+  'Referrer-Policy': 'no-referrer',
+};
+
 function jsonRes(res, status, obj) {
-  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.writeHead(status, { ...SEC_HEADERS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
   res.end(JSON.stringify(obj));
 }
 
 function serveFile(res, filePath) {
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    res.writeHead(404); return res.end('Not found');
+    res.writeHead(404, SEC_HEADERS); return res.end('Not found');
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
+  res.writeHead(200, { ...SEC_HEADERS, 'Content-Type': MIME[ext] || 'application/octet-stream', 'Cache-Control': 'no-store' });
   fs.createReadStream(filePath).pipe(res);
 }
 
+function serveUnder(res, rootDir, relPath) {
+  if (!relPath || relPath.includes('\0') || relPath.includes('\\')) {
+    res.writeHead(400, SEC_HEADERS); return res.end('Bad path');
+  }
+  const base = path.resolve(rootDir);
+  const candidate = path.resolve(base, relPath);
+  const rel = path.relative(base, candidate);
+  if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) {
+    res.writeHead(403, SEC_HEADERS); return res.end('Forbidden');
+  }
+  if (!fs.existsSync(candidate) || fs.statSync(candidate).isDirectory()) {
+    res.writeHead(404, SEC_HEADERS); return res.end('Not found');
+  }
+  try {
+    const realBase = fs.realpathSync(base);
+    const realTarget = fs.realpathSync(candidate);
+    const realRel = path.relative(realBase, realTarget);
+    if (!realRel || realRel.startsWith('..') || path.isAbsolute(realRel)) {
+      res.writeHead(403, SEC_HEADERS); return res.end('Forbidden');
+    }
+    return serveFile(res, realTarget);
+  } catch {
+    res.writeHead(404, SEC_HEADERS); return res.end('Not found');
+  }
+}
+
 const server = http.createServer(async (req, res) => {
+  const host = String(req.headers.host || '').toLowerCase();
+  if (!ALLOWED_HOSTS.has(host)) {
+    res.writeHead(403, SEC_HEADERS);
+    return res.end('Forbidden host');
+  }
   const u = new URL(req.url || '/', `http://127.0.0.1:${PORT}`);
-  const p = decodeURIComponent(u.pathname);
+  let p;
+  try {
+    p = decodeURIComponent(u.pathname);
+  } catch {
+    res.writeHead(400, SEC_HEADERS);
+    return res.end('Bad URL encoding');
+  }
+  if (p.includes('\0') || p.includes('\\')) {
+    res.writeHead(400, SEC_HEADERS);
+    return res.end('Bad path');
+  }
 
   if (p === '/api/events' && req.method === 'GET') {
     res.writeHead(200, {
@@ -160,6 +209,15 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p === '/api/action' && req.method === 'POST') {
+    const ct = String(req.headers['content-type'] || '').toLowerCase();
+    const origin = String(req.headers.origin || '');
+    const sfs = String(req.headers['sec-fetch-site'] || '').toLowerCase();
+    if (!ct.startsWith('application/json')) {
+      return jsonRes(res, 415, { ok: false, error: 'Content-Type application/json requerido' });
+    }
+    if ((origin && !ALLOWED_ORIGINS.has(origin)) || (sfs && sfs !== 'same-origin' && sfs !== 'none')) {
+      return jsonRes(res, 403, { ok: false, error: 'Origen no permitido' });
+    }
     const body = await readBody(req);
     const { action, slug } = body;
     if (action === 'sync_crm') {
@@ -192,12 +250,10 @@ const server = http.createServer(async (req, res) => {
   }
 
   if (p.startsWith('/renders/')) {
-    const rel = path.normalize(p.slice('/renders/'.length)).replace(/^(\.\.[/\\])+/, '');
-    return serveFile(res, path.join(ROOT, 'Videos_redes/Renders', rel));
+    return serveUnder(res, path.join(ROOT, 'Videos_redes/Renders'), p.slice('/renders/'.length));
   }
   if (p.startsWith('/fonts/')) {
-    const fname = path.basename(p);
-    return serveFile(res, path.join(FONTS_DIR, fname));
+    return serveUnder(res, FONTS_DIR, p.slice('/fonts/'.length));
   }
   if (p === '/favicon.ico') { res.writeHead(204); return res.end(); }
   if (p === '/' || p === '/index.html') return serveFile(res, path.join(HERE, 'index.html'));

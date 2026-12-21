@@ -10,6 +10,7 @@ import {
   credentialFor,
   getDevice,
   getMerchant,
+  isMerchantAccountClosed,
   isValidDeviceId,
   issueSession,
   linkDevice,
@@ -171,35 +172,49 @@ pinRecoveryRouter.post('/pin/recover/complete', authLimiter, async (req, res) =>
   const pinErr = pinProblem(newPin, { dni: pending.dni });
   if (pinErr) return fail(res, 422, 'PIN_WEAK', pinErr);
 
+  if (pending.merchantId && (await isMerchantAccountClosed(pending.merchantId))) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+
+  // CORE-05: reclamar token antes de la llamada externa para impedir redención concurrente (TOCTOU).
+  pending.used = true;
+
   // Verificar decisión Didit
   let decision;
   try {
     decision = await didit.getDecision(pending.diditSessionId);
   } catch {
+    pending.used = false;
     return fail(res, 503, 'DIDIT_UNAVAILABLE', 'No se pudo verificar tu identidad. Intenta de nuevo.');
   }
 
   if (decision.status !== 'APPROVED') {
+    pending.used = false;
     const actorId = pending.merchantId ?? pending.providerId ?? 'unknown';
     await audit({ actorType: 'MERCHANT', actorId, action: 'PIN_RESET', result: 'DENIED', ip, deviceId, details: { reason: 'DIDIT_NOT_APPROVED', didit_status: decision.status } });
     return fail(res, 403, 'IDENTITY_NOT_VERIFIED', 'La verificación de identidad no fue aprobada. Inténtalo de nuevo.');
   }
-  // Exigir al menos una prueba de vida pasada y validar DNI si Didit devolvió verificación de documento (P0-09)
+  // Exigir prueba de vida aprobada y validación estricta de documento en producción (CORE-05 / P0-09).
   const livenessOk = decision.liveness_checks?.some(c => c.status === 'passed' || c.status === 'APPROVED');
   if (!livenessOk) {
+    pending.used = false;
     return fail(res, 403, 'LIVENESS_FAILED', 'No se pudo confirmar la prueba de vida. Inténtalo de nuevo con mejor iluminación.');
+  }
+  const faceMatches = (decision as { face_matches?: Array<{ status?: string }> }).face_matches;
+  if (Array.isArray(faceMatches) && faceMatches.length > 0 && !faceMatches.some((f) => f.status === 'passed' || f.status === 'APPROVED' || f.status === 'Approved')) {
+    pending.used = false;
+    return fail(res, 403, 'FACE_MATCH_FAILED', 'No pudimos confirmar la coincidencia facial con tu documento.');
   }
   const idDocs = (decision.id_verifications ?? [])
     .flatMap(d => [d.document_number, d.personal_number])
     .filter((v): v is string => typeof v === 'string' && v.trim().length > 0)
     .map(v => v.trim().toUpperCase());
-  if (pending.dni && idDocs.length > 0 && !idDocs.includes(pending.dni.trim().toUpperCase())) {
+  if (pending.dni && ((config.isProd && idDocs.length === 0) || (idDocs.length > 0 && !idDocs.includes(pending.dni.trim().toUpperCase())))) {
+    pending.used = false;
     const actorId = pending.merchantId ?? pending.providerId ?? 'unknown';
-    await audit({ actorType: 'MERCHANT', actorId, action: 'PIN_RESET', result: 'DENIED', ip, deviceId, details: { reason: 'DIDIT_DNI_MISMATCH' } });
+    await audit({ actorType: 'MERCHANT', actorId, action: 'PIN_RESET', result: 'DENIED', ip, deviceId, details: { reason: idDocs.length === 0 ? 'DIDIT_ID_MISSING' : 'DIDIT_DNI_MISMATCH' } });
     return fail(res, 403, 'IDENTITY_MISMATCH', 'El documento verificado no coincide con el titular de la cuenta.');
   }
-
-  pending.used = true;
 
   // --- Ruta proveedor ---
   if (pending.providerId) {

@@ -421,11 +421,23 @@ function scoreVoucherVsEntry(v: Record<string, any>, e: Record<string, any>): { 
 
 /** Liquida un pedido PENDING_PAYMENT vinculado al voucher conciliado y emite boleta SUNAT si el comercio es formal. */
 async function settleOrderFromReconciledVoucher(merchantId: string, voucher: Record<string, any>, entry: Record<string, any> | null): Promise<string | null> {
+  // SEC-01: exigir coincidencia exacta del monto conciliado antes de liquidar cualquier pedido.
+  const reconciledAmountCents = Number(entry?.amount_cents ?? voucher.amount_cents ?? 0);
+  if (!Number.isFinite(reconciledAmountCents) || reconciledAmountCents <= 0) return null;
+
   let order: Record<string, any> | undefined;
   if (voucher.order_id) {
     order = (await db
-      .prepare("SELECT * FROM store_orders WHERE id = ? AND merchant_id = ? AND status = 'PENDING_PAYMENT' LIMIT 1")
-      .get(voucher.order_id, merchantId)) as Record<string, any> | undefined;
+      .prepare("SELECT * FROM store_orders WHERE id = ? AND merchant_id = ? AND status = 'PENDING_PAYMENT' AND total_cents = ? LIMIT 1")
+      .get(voucher.order_id, merchantId, reconciledAmountCents)) as Record<string, any> | undefined;
+    // Para vouchers enviados por WhatsApp, verificar también que el celular coincida cuando el pedido tiene buyer_phone.
+    if (order && voucher.source === 'WHATSAPP' && order.buyer_phone && voucher.customer_phone) {
+      const ordPhone9 = String(order.buyer_phone).replace(/\D/g, '').slice(-9);
+      const vPhone9 = String(voucher.customer_phone).replace(/\D/g, '').slice(-9);
+      if (ordPhone9.length === 9 && vPhone9.length === 9 && ordPhone9 !== vPhone9) {
+        order = undefined;
+      }
+    }
   }
   if (!order && voucher.customer_phone) {
     const phone9 = String(voucher.customer_phone).replace(/\D/g, '').slice(-9);
@@ -437,13 +449,40 @@ async function settleOrderFromReconciledVoucher(merchantId: string, voucher: Rec
              AND right(regexp_replace(coalesce(buyer_phone, ''), '[^0-9]', '', 'g'), 9) = ?
            ORDER BY created_at DESC LIMIT 2`
         )
-        .all(merchantId, voucher.amount_cents, phone9)) as Array<Record<string, any>>;
+        .all(merchantId, reconciledAmountCents, phone9)) as Array<Record<string, any>>;
       if (candidates.length === 1) order = candidates[0];
     }
   }
   if (!order) return null;
 
   const ts = nowIso();
+  // SEC-01 / CORE-17: reclamar atómicamente el pedido a PAID ANTES de emitir boleta SUNAT o descontar stock.
+  const upd = await db
+    .prepare(
+      `UPDATE store_orders
+       SET status = 'PAID', sale_id = COALESCE(?, sale_id), paid_at = COALESCE(paid_at, ?)
+       WHERE id = ? AND merchant_id = ? AND status = 'PENDING_PAYMENT' AND total_cents = ?`
+    )
+    .run(entry?.sale_id ?? null, ts, order.id, merchantId, reconciledAmountCents);
+
+  if (upd.changes !== 1) return null;
+
+  const items: Array<{ product_id?: string; qty?: number }> = (() => {
+    try { return JSON.parse(String(order.items_json || '[]')); } catch { return []; }
+  })();
+  for (const it of items) {
+    if (!it.product_id || !it.qty) continue;
+    await db
+      .prepare(
+        `UPDATE store_products
+         SET reserved_stock = GREATEST(0, COALESCE(reserved_stock, 0) - ?),
+             stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ?) END,
+             updated_at = ?
+         WHERE product_id = ? AND merchant_id = ?`
+      )
+      .run(it.qty, it.qty, ts, it.product_id, merchantId);
+  }
+
   const merchantRow = (await db
     .prepare('SELECT id, ruc, ruc_verified, business_name, address, billing_series, billing_enabled FROM merchant_profiles WHERE id = ?')
     .get(merchantId)) as Record<string, any> | undefined;
@@ -451,11 +490,13 @@ async function settleOrderFromReconciledVoucher(merchantId: string, voucher: Rec
   let boletaNumber: string | null = order.boleta_number ?? null;
   if (!boletaNumber && merchantRow?.ruc_verified === true && merchantRow.ruc && merchantRow.billing_enabled !== false) {
     const series = String(merchantRow.billing_series || 'B001').toUpperCase().slice(0, 4);
-    await db.lock(`boleta:${merchantId}:${series}`);
-    const seqRow = (await db
-      .prepare('SELECT coalesce(max(correlative), 0) + 1 AS next_num FROM electronic_receipts WHERE merchant_id = ? AND series = ?')
-      .get(merchantId, series)) as { next_num: number } | undefined;
-    const correlative = Number(seqRow?.next_num || 1);
+    const correlative = await db.tx(async () => {
+      await db.lock(`boleta:${merchantId}:${series}`);
+      const seqRow = (await db
+        .prepare('SELECT coalesce(max(correlative), 0) + 1 AS next_num FROM electronic_receipts WHERE merchant_id = ? AND series = ?')
+        .get(merchantId, series)) as { next_num: number } | undefined;
+      return Number(seqRow?.next_num || 1);
+    });
     boletaNumber = `${series}-${String(correlative).padStart(6, '0')}`;
     const igvCents = Math.round(Number(order.total_cents) - Number(order.total_cents) / 1.18);
     const emission = await emitElectronicBoleta({
@@ -497,37 +538,13 @@ async function settleOrderFromReconciledVoucher(merchantId: string, voucher: Rec
         emission.sunat_accepted,
         ts
       );
+    await db
+      .prepare('UPDATE store_orders SET boleta_number = COALESCE(?, boleta_number) WHERE id = ? AND merchant_id = ?')
+      .run(boletaNumber, order.id, merchantId);
   }
 
-  // Marcar pedido PAID y liberar stock reservado -> descontar stock físico
-  const upd = await db
-    .prepare(
-      `UPDATE store_orders
-       SET status = 'PAID', boleta_number = COALESCE(?, boleta_number), sale_id = COALESCE(?, sale_id), paid_at = COALESCE(paid_at, ?)
-       WHERE id = ? AND merchant_id = ? AND status = 'PENDING_PAYMENT'`
-    )
-    .run(boletaNumber, entry?.sale_id ?? null, ts, order.id, merchantId);
-
-  if (upd.changes === 1) {
-    const items: Array<{ product_id?: string; qty?: number }> = (() => {
-      try { return JSON.parse(String(order.items_json || '[]')); } catch { return []; }
-    })();
-    for (const it of items) {
-      if (!it.product_id || !it.qty) continue;
-      await db
-        .prepare(
-          `UPDATE store_products
-           SET reserved_stock = GREATEST(0, COALESCE(reserved_stock, 0) - ?),
-               stock = CASE WHEN stock IS NULL THEN NULL ELSE GREATEST(0, stock - ?) END,
-               updated_at = ?
-           WHERE product_id = ? AND merchant_id = ?`
-        )
-        .run(it.qty, it.qty, ts, it.product_id, merchantId);
-    }
-    emitMerchantSync(merchantId, 'orders', 'order.paid_reconciled', String(order.id), 'agent');
-    return String(order.id);
-  }
-  return null;
+  emitMerchantSync(merchantId, 'orders', 'order.paid_reconciled', String(order.id), 'agent');
+  return String(order.id);
 }
 
 /** Ejecuta el motor de conciliación multicriterio para todos los vouchers abiertos del comercio. */
@@ -578,25 +595,37 @@ export async function reconcileMerchantPayments(merchantId: string): Promise<{
 
     if (best.score >= 80 && !ambiguousTie) {
       usedEntryIds.add(best.entry.id);
-      const settledOrderId = await settleOrderFromReconciledVoucher(merchantId, v, best.entry);
-      if (settledOrderId) settledOrders.push(settledOrderId);
-
-      await db.tx(async () => {
-        await db
-          .prepare(
-            `UPDATE payment_vouchers
-             SET status = 'AUTO_MATCHED', confidence_score = ?, match_reason = ?, matched_entry_id = ?, matched_sale_id = ?, order_id = COALESCE(order_id, ?), reconciled_at = ?
-             WHERE id = ? AND merchant_id = ?`
-          )
-          .run(best.score, best.reasons.join(' + '), best.entry.id, best.entry.sale_id ?? null, settledOrderId, ts, v.id, merchantId);
-        await db
+      // SEC-01: reclamar atómicamente el movimiento y el voucher con guardas de estado para impedir doble cruce concurrente.
+      const claimedMatch = await db.tx(async () => {
+        await db.lock(`recon:${merchantId}`);
+        const eUpd = await db
           .prepare(
             `UPDATE bank_statement_entries
              SET status = 'MATCHED', matched_voucher_id = ?, matched_order_id = COALESCE(?, matched_order_id)
-             WHERE id = ? AND merchant_id = ?`
+             WHERE id = ? AND merchant_id = ? AND status = 'UNMATCHED'`
           )
-          .run(v.id, settledOrderId ?? v.order_id ?? null, best.entry.id, merchantId);
-      });
+          .run(v.id, v.order_id ?? null, best.entry.id, merchantId);
+        if (eUpd.changes !== 1) return false;
+        const vUpd = await db
+          .prepare(
+            `UPDATE payment_vouchers
+             SET status = 'AUTO_MATCHED', confidence_score = ?, match_reason = ?, matched_entry_id = ?, matched_sale_id = ?, reconciled_at = ?
+             WHERE id = ? AND merchant_id = ? AND status IN ('UNMATCHED', 'NEEDS_REVIEW')`
+          )
+          .run(best.score, best.reasons.join(' + '), best.entry.id, best.entry.sale_id ?? null, ts, v.id, merchantId);
+        if (vUpd.changes !== 1) {
+          throw new Error('VOUCHER_ALREADY_CLAIMED');
+        }
+        return true;
+      }).catch(() => false);
+      if (!claimedMatch) continue;
+
+      const settledOrderId = await settleOrderFromReconciledVoucher(merchantId, v, best.entry);
+      if (settledOrderId) {
+        settledOrders.push(settledOrderId);
+        await db.prepare('UPDATE payment_vouchers SET order_id = COALESCE(order_id, ?) WHERE id = ? AND merchant_id = ?').run(settledOrderId, v.id, merchantId);
+        await db.prepare('UPDATE bank_statement_entries SET matched_order_id = COALESCE(?, matched_order_id) WHERE id = ? AND merchant_id = ?').run(settledOrderId, best.entry.id, merchantId);
+      }
 
       await db
         .prepare("INSERT INTO merchant_notifications (id, merchant_id, kind, title, body, ref_id, created_at) VALUES (?, ?, 'RECONCILIATION_MATCHED', ?, ?, ?, ?)")

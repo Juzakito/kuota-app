@@ -221,7 +221,9 @@ webhookRouter.post('/openpay', rateLimit({ name: 'webhook-openpay', windowMs: 60
   let body: Record<string, unknown>;
   try { body = JSON.parse(raw); } catch { return fail(res, 400, 'INVALID_JSON', 'JSON inválido.'); }
 
-  const eventId = typeof body.id === 'string' ? body.id : `op:${Date.now()}:${Math.random()}`;
+  // CORE-09: rechazar payloads sin event id verificable (evitar bypass de deduplicación con Math.random()).
+  const eventId = typeof body.id === 'string' && body.id.trim().length > 0 ? body.id.trim().slice(0, 120) : '';
+  if (!eventId) return fail(res, 400, 'EVENT_ID_REQUIRED', 'Falta el identificador de evento Openpay.');
   const eventType = typeof body.type === 'string' ? body.type : 'unknown';
   const tx = (body.transaction ?? body) as Record<string, unknown>;
   const chargeId = typeof tx.id === 'string' ? tx.id : null;
@@ -237,31 +239,47 @@ webhookRouter.post('/openpay', rateLimit({ name: 'webhook-openpay', windowMs: 60
   if (!inserted.changes) return res.json({ received: true, duplicate: true });
 
   if (eventType === 'charge.succeeded' && orderId) {
+    const txStatus = typeof tx.status === 'string' ? tx.status.toLowerCase() : null;
+    const txCurrency = typeof tx.currency === 'string' ? tx.currency.toUpperCase() : null;
+    const txAmountNum = tx.amount !== undefined && tx.amount !== null ? Number(tx.amount) : null;
+    const txAmountCents = txAmountNum !== null && Number.isFinite(txAmountNum) ? Math.round(txAmountNum * 100) : null;
+
+    if ((txStatus && txStatus !== 'completed') || (txCurrency && txCurrency !== 'PEN')) {
+      await audit({ actorType: 'GATEWAY', actorId: 'openpay', action: 'OPENPAY_WEBHOOK_REJECTED', target: orderId, result: 'DENIED', ip: clientIp(req), details: { reason: 'TX_STATUS_OR_CURRENCY_INVALID', txStatus, txCurrency, event_id: eventId } });
+      return res.json({ received: true, ignored: true });
+    }
+
     const purchase = await coreDb.get<{ id: string; merchant_id: string; down_payment_cents: number }>(
       "SELECT id, merchant_id, down_payment_cents FROM credit_purchases WHERE id = ? AND down_payment_status = 'PENDING'",
       orderId
     );
     if (purchase) {
-      await coreDb.run(
-        "UPDATE credit_purchases SET down_payment_status = 'CONFIRMED', openpay_charge_id = ? WHERE id = ?",
+      if (txAmountCents !== null && txAmountCents !== Number(purchase.down_payment_cents)) {
+        await audit({ actorType: 'GATEWAY', actorId: 'openpay', action: 'OPENPAY_WEBHOOK_REJECTED', target: purchase.id, result: 'DENIED', ip: clientIp(req), details: { reason: 'AMOUNT_MISMATCH', expected: purchase.down_payment_cents, got: txAmountCents, event_id: eventId } });
+        return res.json({ received: true, rejected: 'AMOUNT_MISMATCH' });
+      }
+      const claimed = await coreDb.run(
+        "UPDATE credit_purchases SET down_payment_status = 'CONFIRMED', openpay_charge_id = ? WHERE id = ? AND down_payment_status = 'PENDING'",
         chargeId, purchase.id
       );
-      await coreDb.run(
-        "INSERT INTO score_events (id, merchant_id, type, points, ref_id) VALUES (?, ?, 'DOWN_PAYMENT_CONFIRMED', 10, ?)",
-        randomId('sev', 8), purchase.merchant_id, purchase.id
-      );
-      await coreDb.run(
-        'UPDATE credit_scores SET score = LEAST(850, score + 10) WHERE merchant_id = ?',
-        purchase.merchant_id
-      );
-      await alertMerchant(
-        purchase.merchant_id,
-        'PAYMENT_RECEIVED',
-        'Conformidad registrada',
-        `Openpay confirmó tu enganche de ${formatSoles(purchase.down_payment_cents)}. Tu crédito Kuota está activo.`,
-        purchase.id
-      );
-      await audit({ actorType: 'GATEWAY', actorId: 'openpay', action: 'DOWN_PAYMENT_CONFIRMED', target: purchase.id, result: 'OK', ip: clientIp(req), details: { charge_id: chargeId, event_id: eventId } });
+      if (claimed.changes === 1) {
+        await coreDb.run(
+          "INSERT INTO score_events (id, merchant_id, type, points, ref_id) VALUES (?, ?, 'DOWN_PAYMENT_CONFIRMED', 10, ?)",
+          randomId('sev', 8), purchase.merchant_id, purchase.id
+        );
+        await coreDb.run(
+          'UPDATE credit_scores SET score = LEAST(850, score + 10) WHERE merchant_id = ?',
+          purchase.merchant_id
+        );
+        await alertMerchant(
+          purchase.merchant_id,
+          'PAYMENT_RECEIVED',
+          'Conformidad registrada',
+          `Openpay confirmó tu enganche de ${formatSoles(purchase.down_payment_cents)}. Tu crédito Kuota está activo.`,
+          purchase.id
+        );
+        await audit({ actorType: 'GATEWAY', actorId: 'openpay', action: 'DOWN_PAYMENT_CONFIRMED', target: purchase.id, result: 'OK', ip: clientIp(req), details: { charge_id: chargeId, event_id: eventId } });
+      }
     }
   }
 

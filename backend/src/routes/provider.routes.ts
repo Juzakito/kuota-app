@@ -166,23 +166,25 @@ providerRouter.post('/businesses/confirm', async (req, res) => {
     'SUNAT_PADRON',
     now,
     now,
-    user_id || null,
+    null,
     session_id || null
   );
 
   // 4. Update or create provider profile with verified business details
   const provId = 'prov_' + uuidv4().substring(0, 10);
   const existingProv = await db.prepare('SELECT id FROM provider_profiles WHERE ruc = ?').get(ruc) as any;
-  if (existingProv) {
-    return res.status(409).json({ error: { code: 'RUC_ALREADY_REGISTERED', message: 'Este RUC ya está registrado en Kuota. Escríbenos si es tu empresa.' } });
+  const existingFormalMerchant = await db.prepare('SELECT id FROM merchant_profiles WHERE ruc = ? AND ruc_verified = TRUE').get(ruc) as any;
+  if (existingProv || existingFormalMerchant) {
+    return res.status(409).json({ error: { code: 'RUC_ALREADY_REGISTERED', message: 'Este RUC ya está registrado en Kuota. Inicia sesión con tu cuenta para abrir tu perfil Proveedor.' } });
   }
   const providerToken = crypto.randomBytes(32).toString('base64url');
+  const providerTokenExpiresAt = new Date(Date.now() + 90 * 24 * 3600_000).toISOString();
   await db.prepare(`
     INSERT INTO provider_profiles (
       id, session_id, ruc, legal_name, legal_rep_dni, legal_rep_doc_type, whatsapp, category,
-      seniority_range, kyc_status, fee_bps, access_token_hash
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TEXTILES', '1Y_3Y', 'IN_REVIEW', ?, ?)
-  `).run(provId, session_id, d.ruc, d.razon_social, legal_rep_dni, repDocType, whatsapp || '', config.feeBps, sha256(providerToken));
+      seniority_range, kyc_status, fee_bps, access_token_hash, provider_token_expires_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, 'TEXTILES', '1Y_3Y', 'IN_REVIEW', ?, ?, ?)
+  `).run(provId, session_id, d.ruc, d.razon_social, legal_rep_dni, repDocType, whatsapp || '', config.feeBps, sha256(providerToken), providerTokenExpiresAt);
 
   // 5. Create KYC request with PRV- public id (P0-3: high entropy)
   const requestId = 'req_' + uuidv4().substring(0, 10);
@@ -487,7 +489,7 @@ providerRouter.post('/geo/reverse', async (req, res) => {
 // PRD 14: IP-based Geolocation Lookup (Garantiza acceso funcional inmediato aún si el navegador o desktop no tiene GPS nativo)
 providerRouter.get('/geo/ip-lookup', async (req, res) => {
   try {
-    const rawIp = String(req.headers['x-forwarded-for'] || req.ip || '').split(',')[0].trim().replace(/^::ffff:/, '');
+    const rawIp = String(clientIp(req) || '').replace(/^::ffff:/, '');
     const isPrivateIp = !rawIp || rawIp === '127.0.0.1' || rawIp === '::1' || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.)/.test(rawIp);
     const ipUrl = isPrivateIp ? 'https://ipwho.is/' : `https://ipwho.is/${encodeURIComponent(rawIp)}`;
     const response = await fetch(ipUrl, {
@@ -572,7 +574,8 @@ providerRouter.get('/geo/search', async (req, res) => {
     const encoded = encodeURIComponent(`${query}, Peru`);
     const searchUrl = `https://nominatim.openstreetmap.org/search?q=${encoded}&format=json&limit=5&addressdetails=1`;
     const response = await fetch(searchUrl, {
-      headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pro)' }
+      headers: { 'User-Agent': 'KuotaApp/1.0 (contacto@kuota.pro)' },
+      signal: AbortSignal.timeout(5000)
     });
 
     if (response.ok) {
@@ -651,7 +654,8 @@ providerRouter.get('/savings-estimate', (req, res) => {
 
 // Cuenta bancaria de abono del proveedor. Cambiarla es la operación más delicada (a dónde va el dinero):
 // exige sesión de proveedor + PIN (con bloqueo por intentos), valida el CCI y queda en la bitácora.
-providerRouter.put('/settlement-account', optionalIdempotent, async (req, res) => {
+// CORE-06: autenticar proveedor SIEMPRE antes de cualquier caché/idempotencia (nunca antes de authProvider).
+providerRouter.put('/settlement-account', async (req, res) => {
   const providerId = await authProvider(req, res);
   if (providerId === undefined) return;
   if (!providerId) return res.status(401).json({ error: { code: 'PROVIDER_AUTH_REQUIRED', message: 'Inicia sesión para continuar.' } });
@@ -710,13 +714,12 @@ providerRouter.get('/orders', async (req, res) => {
     LIMIT 50
   `).all(id)) as Array<Record<string, any>>;
 
-  // Resolver cuenta Kuota Payments asociada al mismo proveedor para unificar Inicio y Conciliación.
+  // CORE-01: Resolver cuenta Kuota Payments asociada ESTRICTAMENTE por user_id verificado (nunca por RUC sin verificar).
   const linkedMerchant = (await db.prepare(`
     SELECT m.id
     FROM provider_profiles p
-    JOIN merchant_profiles m ON (m.user_id = p.user_id OR (p.ruc IS NOT NULL AND m.ruc = p.ruc))
+    JOIN merchant_profiles m ON m.user_id = p.user_id AND p.user_id IS NOT NULL
     WHERE p.id = ?
-    ORDER BY CASE WHEN m.user_id = p.user_id THEN 0 ELSE 1 END
     LIMIT 1
   `).get(id)) as { id: string } | undefined;
 
@@ -889,18 +892,16 @@ providerRouter.get('/recommended', async (_req, res) => {
   })));
 });
 
-// P2P aKuotas: lista de proveedores afiliados desde la base de datos
+// P2P aKuotas: lista de proveedores afiliados aprobados (sin exponer teléfonos personales PII).
 providerRouter.get('/affiliated', async (_req, res) => {
   const rows = await db.prepare(`
     SELECT pp.id, pp.legal_name AS name, pp.category, pp.fee_bps,
            (${AVATAR_TOKEN_SQL.replace(/\?/g, 'pp.id')}) AS avatar_token,
            pp.approved_limit_cents AS max_order_cents,
-           pl.address_line AS address, pl.district, pl.city,
-           u.phone
+           pl.address_line AS address, pl.district, pl.city
     FROM provider_profiles pp
     LEFT JOIN provider_locations pl ON pl.provider_id = pp.id AND pl.is_primary = 1
-    LEFT JOIN users u ON u.id = pp.user_id
-    WHERE pp.kyc_status IN ('APPROVED', 'IN_REVIEW')
+    WHERE pp.kyc_status = 'APPROVED'
     ORDER BY pp.created_at ASC
   `).all() as any[];
 
@@ -913,7 +914,7 @@ providerRouter.get('/affiliated', async (_req, res) => {
     address: p.address || p.district || 'Lima',
     district: p.district || 'Lima',
     zone: p.city || 'Lima',
-    phone: p.phone || '',
+    phone: '',
     min_order_cents: 10000,
     max_order_cents: p.max_order_cents || 140000,
     rating: null,

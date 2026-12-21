@@ -162,7 +162,8 @@ export async function validateAndDebitAp2Mandate(params: {
   if (!verifyAp2Signature(String(row.payload_canonical || ''), String(row.signature_hmac || ''))) {
     return { ok: false, status: 403, code: 'MANDATE_SIGNATURE_INVALID', message: 'La firma criptográfica del mandato AP2 no es válida.' };
   }
-  if (row.connector_id && params.connectorId && String(row.connector_id) !== params.connectorId) {
+  // SEC-10: fallar cerrado cuando el mandato está ligado a un conector específico (nunca omitir si params.connectorId falta).
+  if (row.connector_id && String(row.connector_id) !== String(params.connectorId || '')) {
     return { ok: false, status: 403, code: 'MANDATE_CONNECTOR_MISMATCH', message: 'Este mandato AP2 está restringido a otro conector MCP.' };
   }
   if (params.amountCents > Number(row.max_per_order_cents || 0)) {
@@ -174,13 +175,14 @@ export async function validateAndDebitAp2Mandate(params: {
     };
   }
   const allowedMerchants: string[] = JSON.parse(String(row.allowed_merchants_json || '[]'));
-  if (allowedMerchants.length > 0 && !allowedMerchants.includes(params.storeSlug.toLowerCase())) {
+  if (allowedMerchants.length > 0 && !allowedMerchants.map((m) => String(m).toLowerCase()).includes(params.storeSlug.toLowerCase())) {
     return { ok: false, status: 403, code: 'MANDATE_MERCHANT_NOT_ALLOWED', message: 'Esta tienda no está autorizada en tu mandato AP2.' };
   }
   const allowedCategories: string[] = JSON.parse(String(row.allowed_categories_json || '[]'));
-  if (allowedCategories.length > 0 && params.merchantCategory) {
-    const catNorm = params.merchantCategory.toLowerCase();
-    if (!allowedCategories.some((c) => catNorm.includes(c.toLowerCase()) || c.toLowerCase().includes(catNorm))) {
+  if (allowedCategories.length > 0) {
+    const catNorm = String(params.merchantCategory || '').trim().toLowerCase();
+    const allowedSet = new Set(allowedCategories.map((c) => String(c).trim().toLowerCase()).filter(Boolean));
+    if (!catNorm || !allowedSet.has(catNorm)) {
       return { ok: false, status: 403, code: 'MANDATE_CATEGORY_NOT_ALLOWED', message: 'La categoría de esta tienda no está autorizada en tu mandato AP2.' };
     }
   }

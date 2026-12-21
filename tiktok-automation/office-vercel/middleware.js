@@ -26,9 +26,10 @@ function timingSafeEqualStr(a, b) {
 
 async function signExp(expStr, secret) {
   const enc = new TextEncoder();
+  const keyMat = await crypto.subtle.digest('SHA-256', enc.encode('kuota-office-session-v1:' + secret));
   const key = await crypto.subtle.importKey(
     'raw',
-    enc.encode(secret),
+    keyMat,
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign'],
@@ -61,9 +62,24 @@ function buildCookie(value, maxAge) {
 
 function safeNextPath(raw) {
   const s = String(raw || '/').trim();
-  if (!s.startsWith('/') || s.startsWith('//') || s.startsWith('/__office_auth')) return '/';
-  return s;
+  if (!/^\/(?:[^/\\]|$)/.test(s) || s.includes('\\') || s.startsWith('/__office_auth')) return '/';
+  try {
+    const u = new URL(s, 'https://kuota.local');
+    if (u.origin !== 'https://kuota.local') return '/';
+    return u.pathname + u.search;
+  } catch {
+    return '/';
+  }
 }
+
+const GATE_SEC_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8',
+  'Cache-Control': 'no-store',
+  'X-Frame-Options': 'DENY',
+  'X-Content-Type-Options': 'nosniff',
+  'Referrer-Policy': 'no-referrer',
+  'Strict-Transport-Security': 'max-age=63072000; includeSubDomains; preload',
+};
 
 function escAttr(s) {
   return String(s ?? '').replace(/[&<>"']/g, (c) => ({
@@ -180,7 +196,7 @@ export default async function middleware(request) {
         renderGate(target, 'Contraseña incorrecta. Usa la clave del equipo de Kuota Growth.'),
         {
           status: 401,
-          headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+          headers: GATE_SEC_HEADERS,
         },
       );
     }
@@ -218,6 +234,6 @@ export default async function middleware(request) {
   const nextPath = safeNextPath(url.pathname + url.search);
   return new Response(renderGate(nextPath), {
     status: 401,
-    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+    headers: GATE_SEC_HEADERS,
   });
 }

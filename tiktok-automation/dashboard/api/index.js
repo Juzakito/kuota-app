@@ -6,10 +6,15 @@ const FEATURES_TRACKER = require("./features-tracker.json");
 
 const DAYS = 30;
 const same = (a, b) => {
-  const x = Buffer.from(String(a)), y = Buffer.from(String(b));
-  return x.length === y.length && crypto.timingSafeEqual(x, y);
+  const k = crypto.randomBytes(32);
+  const da = crypto.createHmac("sha256", k).update(String(a)).digest();
+  const db = crypto.createHmac("sha256", k).update(String(b)).digest();
+  return crypto.timingSafeEqual(da, db);
 };
-const sign = (exp, key) => crypto.createHmac("sha256", key).update("kt:" + exp).digest("base64url");
+const sign = (exp, key) => {
+  const derived = crypto.createHash("sha256").update("kt-session-v1:" + key).digest();
+  return crypto.createHmac("sha256", derived).update("kt:" + exp).digest("base64url");
+};
 const session = (req, key) => {
   const c = (req.headers.cookie || "").split(/;\s*/).find(s => s.startsWith("kt_session="));
   const [exp, sig] = (c ? c.slice(11) : "").split(".");
@@ -721,6 +726,8 @@ document.querySelectorAll("[role=tab]").forEach(b => b.onclick = () => {
   tipo = b.dataset.t; history.replaceState(null, "", "#" + tipo); $("q").value = ""; setup();
 });
 ["q", "pilar", "estado"].forEach(id => $(id).oninput = render);
-const tab = document.querySelector('[data-t="' + location.hash.slice(1) + '"]'); // back to the same tab after publishing
+const ALLOWED_TABS = new Set(["metricas", "idea", "blog", "video", "equipo", "oficina", "features"]);
+const hashTab = location.hash.slice(1);
+const tab = ALLOWED_TABS.has(hashTab) ? document.querySelector('[data-t="' + hashTab + '"]') : null; // back to the same tab after publishing
 if (tab) tab.click(); else setup();
 </script></body></html>`;

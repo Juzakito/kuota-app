@@ -1592,8 +1592,8 @@ merchantV2Router.post('/kyc/documents', selfKycLimiter, async (req, res) => {
   }
 
   const kyc = await ensureMerchantKycRequest(merchant);
-  // Cuando Didit está activo en producción, el nivel APPROVED lo otorga únicamente el webhook firmado de Didit (prueba de vida 3D).
-  const nextStatus = diditEnabled() ? 'IN_REVIEW' : reniecVerified ? 'APPROVED' : 'IN_REVIEW';
+  // CORE-12: en producción, APPROVED solo lo otorga el webhook firmado de Didit o revisión Ops (nunca auto-aprobación local).
+  const nextStatus = config.isProd || diditEnabled() ? 'IN_REVIEW' : reniecVerified ? 'APPROVED' : 'IN_REVIEW';
 
   await db
     .prepare(

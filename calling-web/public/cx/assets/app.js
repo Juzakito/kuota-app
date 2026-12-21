@@ -9,7 +9,17 @@
       .replace(/&/g, '&amp;')
       .replace(/</g, '&lt;')
       .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;');
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+
+  const safeHttpsUrl = (raw) => {
+    try {
+      const u = new URL(String(raw || '').trim());
+      return u.protocol === 'https:' ? u.toString() : '';
+    } catch {
+      return '';
+    }
+  };
 
   const store = {
     apiBase: (localStorage.getItem('kuota_cx_api_base') || '').replace(/\/+$/, ''),
@@ -439,9 +449,9 @@
       return;
     }
     if (store.sse) { try { store.sse.close(); } catch {} }
-    const q = store.token ? ('?token=' + encodeURIComponent(store.token)) : '';
     try {
-      const es = new EventSource(store.apiBase + '/api/v1/calling/events' + q);
+      // CX-14: No exponer tokens Bearer en query strings (logs/historial); usar sesión/cookie o polling autenticado.
+      const es = new EventSource(store.apiBase + '/api/v1/calling/events');
       store.sse = es;
       es.addEventListener('connected', () => {
         store.sseConnected = true;
@@ -1016,7 +1026,11 @@
   function exportFilteredCdrCsv() {
     const rows = store.cdrCache || [];
     if (!rows.length) return toast('No hay llamadas para exportar.', true);
-    const escCsv = (v) => { const s = String(v ?? ''); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const escCsv = (v) => {
+      let s = String(v ?? '');
+      if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+      return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+    };
     const hdr = ['fecha', 'id', 'cliente', 'telefono', 'asesor', 'estado', 'tipificacion', 'duracion_seg', 'qa', 'grabacion', 'notas'];
     const lines = [hdr.join(','), ...rows.map((c) => [
       c.created_at, c.id, c.contact_name || '', c.to_number, c.agent_name || '', c.status,
@@ -1478,7 +1492,8 @@
       const r = await api('/calls/' + encodeURIComponent(store.activeCall.id) + '/whatsapp', { method: 'POST', body: { message: msg } });
       flashCxBtnDone($('btn-send-wa'), '✓ Enviado');
       toast('WhatsApp listo (' + (r.provider || 'OK') + ')');
-      if (r.wa_url) window.open(r.wa_url, '_blank', 'noopener');
+      const waSafe = safeHttpsUrl(r.wa_url);
+      if (waSafe) window.open(waSafe, '_blank', 'noopener,noreferrer');
     } catch (err) { toast(err.message, true); }
   });
 
@@ -1489,8 +1504,11 @@
         method: 'POST',
         body: { amount_cents: Math.round((Number($('pay-soles').value) || 0) * 100), concept: $('pay-concept').value, send_whatsapp: $('pay-send-wa').checked }
       });
+      const safePayUrl = safeHttpsUrl(r.url);
       const box = $('issued-link-box');
-      box.innerHTML = '<strong>Link listo:</strong> <a href="' + esc(r.url) + '" target="_blank" rel="noopener">' + esc(r.url) + '</a>';
+      box.innerHTML = safePayUrl
+        ? '<strong>Link listo:</strong> <a href="' + esc(safePayUrl) + '" target="_blank" rel="noopener noreferrer">' + esc(safePayUrl) + '</a>'
+        : '<strong>Link generado</strong>';
       box.classList.remove('hidden');
       flashCxBtnDone($('btn-issue-link'), '✓ Link activo');
       toast('Link generado.');
@@ -1785,7 +1803,11 @@
   });
   $('settings-form').addEventListener('submit', (e) => {
     e.preventDefault();
-    store.apiBase = $('cfg-api-base').value.trim().replace(/\/+$/, '');
+    const rawBase = $('cfg-api-base').value.trim().replace(/\/+$/, '');
+    if (rawBase && !/^https:\/\//i.test(rawBase) && !/^http:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(rawBase)) {
+      return toast('La URL del backend debe usar HTTPS (o localhost en desarrollo).', true);
+    }
+    store.apiBase = rawBase;
     store.token = $('cfg-api-token').value.trim();
     localStorage.setItem('kuota_cx_api_base', store.apiBase);
     localStorage.setItem('kuota_cx_token', store.token);

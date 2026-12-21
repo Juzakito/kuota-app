@@ -184,9 +184,9 @@ export function assertProductionEnv(): void {
 
   // Variables sin las cuales el sistema tiene un agujero de seguridad conocido.
   const critical: [string, string][] = [
-    ['DIDIT_WEBHOOK_SECRET',      'verificación de webhooks Didit (sin él cualquiera puede aprobar KYC)'],
-    ['KUOTA_PLAY_INTEGRITY_KEY',  'Play Integrity (sin él las compras no validan la integridad del APK)'],
-    ['KUOTA_CORS_ORIGINS',        'orígenes CORS explícitos de producción (no permitir localhost de desarrollo)'],
+    ['DIDIT_WEBHOOK_SECRET',          'verificación de webhooks Didit (sin él cualquiera puede aprobar KYC)'],
+    ['GOOGLE_PLAY_INTEGRITY_SA_JSON', 'Play Integrity (sin él las compras no validan la integridad del APK)'],
+    ['KUOTA_CORS_ORIGINS',            'orígenes CORS explícitos de producción (no permitir localhost de desarrollo)'],
   ];
 
   if (!config.payBaseUrl.startsWith('https://')) {

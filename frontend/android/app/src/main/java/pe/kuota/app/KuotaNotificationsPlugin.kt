@@ -334,6 +334,14 @@ class KuotaNotificationsPlugin : Plugin() {
     fun clearBackgroundAuth(call: PluginCall) {
         KuotaBackgroundAuth.clear(context)
         KuotaInboxPollWorker.cancel(context)
+        // AND-02: limpiar cola pendiente, auditoría de pagos, resumen de widget y archivos temporales al cerrar sesión.
+        KuotaNotificationService.clearAllLocalState(context)
+        context.applicationContext.getSharedPreferences("kuota_widget_summary_v1", Context.MODE_PRIVATE).edit().clear().apply()
+        try {
+            java.io.File(context.cacheDir, "exports").deleteRecursively()
+        } catch (_: Exception) {
+            // Best-effort cleanup
+        }
         call.resolve(JSObject().put("cleared", true))
     }
 

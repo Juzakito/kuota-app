@@ -7,7 +7,8 @@ scrape_configs:
     metrics_path: '/api/v1/calling/metrics'
     authorization:
       type: Bearer
-      credentials: 'kuota_cx_prom_local_token_32chars_ok'
+      # CX-05: Montar token desde secreto local gitignored en /etc/prometheus/secrets/prom_token
+      credentials_file: '/etc/prometheus/secrets/prom_token'
     static_configs:
       - targets: ['host.docker.internal:3001']
         labels:

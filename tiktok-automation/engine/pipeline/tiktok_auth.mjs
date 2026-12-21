@@ -29,12 +29,23 @@ const BIZ_SETTINGS_URL = 'https://business-api.tiktok.com/open_api/v1.3/business
 
 export function openInBrowser(url) {
   try {
+    const parsed = new URL(String(url || ''));
+    const isHttps = parsed.protocol === 'https:';
+    const isLocalHttp = parsed.protocol === 'http:' && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost');
+    if (!isHttps && !isLocalHttp) {
+      throw new Error(`Protocolo de URL no permitido: ${parsed.protocol}`);
+    }
+    const safeUrl = parsed.toString();
     if (process.platform === 'win32') {
-      spawn('cmd', ['/c', 'start', '', url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('rundll32.exe', ['url.dll,FileProtocolHandler', safeUrl], {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+      }).unref();
     } else if (process.platform === 'darwin') {
-      spawn('open', [url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
     } else {
-      spawn('xdg-open', [url], { detached: true, stdio: 'ignore' }).unref();
+      spawn('xdg-open', [safeUrl], { detached: true, stdio: 'ignore' }).unref();
     }
   } catch {}
 }
@@ -280,14 +291,14 @@ async function waitForCallback(redirectUri, expectedState) {
       const gotState = reqUrl.searchParams.get('state');
       const gotCode = reqUrl.searchParams.get('auth_code') || reqUrl.searchParams.get('code');
       if (err) {
-        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(`<h2>Autorización rechazada: ${err}</h2>`);
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.end(`Autorización rechazada: ${err}`);
         srv.close();
         return reject(new Error(`OAuth rechazado: ${err}`));
       }
-      if (!gotCode || (expectedState && gotState && gotState !== expectedState)) {
-        res.writeHead(400, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end('<h2>Estado inválido o falta code/auth_code</h2>');
+      if (!gotCode || (expectedState && (!gotState || gotState !== expectedState))) {
+        res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8', 'X-Content-Type-Options': 'nosniff' });
+        res.end('Estado inválido o falta code/auth_code');
         srv.close();
         return reject(new Error('OAuth state inválido o falta code'));
       }

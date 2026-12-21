@@ -105,7 +105,8 @@ onboardingRouter.post('/otp/send', otpLimiter, async (req, res) => {
   if (config.isProd && !config.sandboxEnabled && !delivery.delivered) {
     return fail(res, 502, 'OTP_DELIVERY_FAILED', 'No pudimos enviar el código por WhatsApp ni SMS. Inténtalo nuevamente.');
   }
-  const exposeCode = !config.isProd || config.sandboxEnabled;
+  // CORE-13: dev_code jamás puede exponerse en producción (ni con KUOTA_SANDBOX=1).
+  const exposeCode = !config.isProd && process.env.NODE_ENV !== 'production';
   res.status(201).json({
     otp_id: id,
     phone_masked: `+51 ••• ••• ${p9.slice(-3)}`,
@@ -113,7 +114,6 @@ onboardingRouter.post('/otp/send', otpLimiter, async (req, res) => {
     delivered: delivery.delivered,
     delivery_provider: delivery.provider,
     expires_at: expiresAt,
-    // En desarrollo/sandbox explícito se devuelve dev_code para pruebas sin pasarela SMS/WhatsApp.
     ...(exposeCode ? { dev_code: code } : {})
   });
 });
@@ -128,13 +128,15 @@ onboardingRouter.post('/otp/verify', otpLimiter, async (req, res) => {
   if (!row) return fail(res, 404, 'OTP_NOT_FOUND', 'Código no encontrado. Solicita uno nuevo.');
   if (row.verified_at) return res.json({ verified: true, phone: row.phone, otp_id: row.id });
   if (new Date(row.expires_at) < new Date()) return fail(res, 410, 'OTP_EXPIRED', 'El código venció. Solicita uno nuevo.');
-  if (row.attempts >= 5) return fail(res, 429, 'OTP_LOCKED', 'Demasiados intentos incorrectos. Solicita un nuevo código.');
+  const attemptClaim = (await db
+    .prepare('UPDATE phone_otps SET attempts = attempts + 1 WHERE id = ? AND verified_at IS NULL AND attempts < 5 RETURNING id, code_hash')
+    .get(row.id)) as { id: string; code_hash: string } | undefined;
+  if (!attemptClaim) return fail(res, 429, 'OTP_LOCKED', 'Demasiados intentos incorrectos. Solicita un nuevo código.');
 
-  if (!safeEqual(sha256Hex(`${row.id}:${code}`), row.code_hash)) {
-    await db.prepare('UPDATE phone_otps SET attempts = attempts + 1 WHERE id = ? AND attempts < 5').run(row.id);
+  if (!safeEqual(sha256Hex(`${row.id}:${code}`), attemptClaim.code_hash)) {
     return fail(res, 401, 'OTP_MISMATCH', 'El código no coincide. Revísalo e inténtalo de nuevo.');
   }
-  const claimed = (await db.prepare('UPDATE phone_otps SET verified_at = ? WHERE id = ? AND verified_at IS NULL AND attempts < 5').run(nowIso(), row.id)).changes;
+  const claimed = (await db.prepare('UPDATE phone_otps SET verified_at = ? WHERE id = ? AND verified_at IS NULL').run(nowIso(), row.id)).changes;
   if (claimed !== 1) return fail(res, 409, 'OTP_ALREADY_USED', 'El código ya fue usado. Solicita uno nuevo.');
   res.json({ verified: true, phone: row.phone, otp_id: row.id });
 });
@@ -787,6 +789,20 @@ onboardingRouter.post('/sessions/:id/complete', async (req, res) => {
     // #16: Si el usuario solo se había registrado primero como Comprador (sin comercio aún), permitimos abrir su Comercio en el mismo celular (cuenta dual A3).
     const existingMerchantForUser = await db.prepare('SELECT id FROM merchant_profiles WHERE user_id = ?').get(existingUser.id);
     if (existingUser.role === 'BUYER' && !existingMerchantForUser) {
+      // CORE-02: en producción exigir OTP verificado reciente del celular antes de enlazar una cuenta BUYER existente.
+      if (config.isProd) {
+        const recentVerifiedOtp = await db.prepare(
+          `SELECT id FROM phone_otps WHERE phone = ? AND verified_at IS NOT NULL AND verified_at >= ? ORDER BY verified_at DESC LIMIT 1`
+        ).get(phone, new Date(Date.now() - 30 * 60_000).toISOString());
+        if (!recentVerifiedOtp) {
+          return res.status(403).json({
+            error: {
+              code: 'PHONE_OTP_REQUIRED',
+              message: 'Verifica tu celular con el código OTP antes de abrir tu perfil Comercio sobre tu cuenta Comprador.'
+            }
+          });
+        }
+      }
       userId = existingUser.id;
       reuseBuyerUser = true;
     } else {

@@ -2,11 +2,38 @@
 // Modelo de Inteligencia Artificial para el Asistente Técnico y Auditor de Backend de Kuota
 // Integra Google Gemini API (Free Tier) con reglas estrictas de guardrails y conocimiento de arquitectura.
 
+import crypto from 'node:crypto';
+
 export const config = {
   maxDuration: 30,
 };
 
 const MAX_MSG_CHARS = 2000;
+const MAX_TURNS = 6;
+const MAX_TOTAL_CHARS = 6000;
+const ARCHIFY_COOKIE = 'kuota_archify';
+
+function verifyArchifyCookie(req) {
+  const pin = (process.env.ARCHIFY_PIN || '').trim();
+  if (!pin) return true;
+  const secret = (process.env.ARCHIFY_SECRET || pin).trim();
+  const rawCookies = String(req.headers.cookie || '');
+  const entry = rawCookies.split(/;\s*/).find((c) => c.startsWith(`${ARCHIFY_COOKIE}=`));
+  if (!entry) return false;
+  const token = entry.slice(ARCHIFY_COOKIE.length + 1);
+  const dot = token.indexOf('.');
+  if (dot <= 0) return false;
+  const expStr = token.slice(0, dot);
+  const sig = token.slice(dot + 1);
+  const exp = Number(expStr);
+  if (!Number.isFinite(exp) || exp <= Date.now() || !sig) return false;
+  const keyMat = crypto.createHash('sha256').update('kuota-archify-session-v1:' + secret).digest();
+  const expected = crypto.createHmac('sha256', keyMat).update('kuota-archify:' + expStr).digest('base64url');
+  const k = crypto.randomBytes(32);
+  const a = crypto.createHmac('sha256', k).update(sig).digest();
+  const b = crypto.createHmac('sha256', k).update(expected).digest();
+  return crypto.timingSafeEqual(a, b);
+}
 
 const SYSTEM_INSTRUCTION = `Eres el Arquitecto de Software y Auditor de Backend Oficial de Kuota (Monorepo Kuota Android / Backend).
 
@@ -41,10 +68,13 @@ REGLAS ESTRICTAS DE ALCANCE Y GOBERNANZA:
 function normalizeGeminiContents(messages, fallbackMessage) {
   const raw = [];
   if (Array.isArray(messages) && messages.length > 0) {
-    for (const m of messages) {
+    let total = 0;
+    for (const m of messages.slice(-MAX_TURNS)) {
       if (!m || typeof m.text !== 'string') continue;
       const cleanText = m.text.trim().slice(0, MAX_MSG_CHARS);
       if (!cleanText) continue;
+      if (total + cleanText.length > MAX_TOTAL_CHARS) break;
+      total += cleanText.length;
       const role = m.sender === 'user' ? 'user' : 'model';
       raw.push({ role, text: cleanText });
     }
@@ -83,7 +113,8 @@ function normalizeGeminiContents(messages, fallbackMessage) {
 
 export default async function handler(req, res) {
   const origin = req.headers.origin || '';
-  const allowedOrigins = new Set(['https://auditoria-archify.vercel.app', 'http://localhost:3000']);
+  const isProd = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
+  const allowedOrigins = new Set(isProd ? ['https://auditoria-archify.vercel.app'] : ['https://auditoria-archify.vercel.app', 'http://localhost:3000']);
   if (allowedOrigins.has(origin)) {
     res.setHeader('Access-Control-Allow-Origin', origin);
     res.setHeader('Vary', 'Origin');
@@ -99,9 +130,13 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
+  if (!verifyArchifyCookie(req)) {
+    return res.status(401).json({ error: 'Acceso restringido. Ingresa el PIN técnico de Kuota.' });
+  }
+
   try {
-    const { message, messages, apiKey: clientApiKey } = req.body || {};
-    const apiKey = clientApiKey || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    const { message, messages } = req.body || {};
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
     if (!apiKey) {
       return res.status(200).json({
@@ -133,13 +168,13 @@ export default async function handler(req, res) {
 
     for (const modelName of modelsToTry) {
       try {
-        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent?key=${apiKey}`;
+        const geminiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${modelName}:generateContent`;
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
 
         const response = await fetch(geminiUrl, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
           body: JSON.stringify(payload),
           signal: controller.signal
         });
@@ -167,14 +202,13 @@ export default async function handler(req, res) {
     console.warn('Gemini models attempted, falling back to local engine:', lastError);
     return res.status(200).json({
       fallback: true,
-      error: lastError,
       message: 'Respuesta servida por el motor local de contingencia.'
     });
   } catch (err) {
     console.error('Error in /api/chat:', err);
     return res.status(200).json({
       fallback: true,
-      error: err.message
+      message: 'Respuesta servida por el motor local de contingencia.'
     });
   }
 }

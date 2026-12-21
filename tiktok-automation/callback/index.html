@@ -43,16 +43,21 @@
   const code = q.get('auth_code') || q.get('code') || '';
   const err = q.get('error') || '';
   const box = document.getElementById('codeBox');
+  const SAFE_CODE = /^[A-Za-z0-9._~-]{8,512}$/;
   if (err) {
     document.getElementById('title').textContent = 'Autorización cancelada';
     box.textContent = 'Error devuelto por TikTok: ' + err + (q.get('error_description') ? ' — ' + q.get('error_description') : '');
+    box.style.color = '#ff6b6b';
+  } else if (code && !SAFE_CODE.test(code)) {
+    document.getElementById('title').textContent = 'Código OAuth inválido';
+    box.textContent = 'El parámetro auth_code contiene caracteres no permitidos. Reintenta desde npm run tiktok:connect.';
     box.style.color = '#ff6b6b';
   } else if (code) {
     const masked = code.length > 12 ? code.slice(0, 6) + '••••••' + code.slice(-4) : '••••••';
     document.getElementById('title').textContent = '✅ Autorización recibida para @kuota.pro';
     document.getElementById('desc').textContent = 'Copia el comando y pégalo en tu terminal local (tiktok-automation/) para completar el canje OAuth 2.0.';
     box.textContent = 'auth_code recibido: ' + masked + ' (listo para copiar)';
-    const cmd = 'node engine/pipeline/tiktok_auth.mjs --provider business --exchange-code ' + code;
+    const cmd = 'node engine/pipeline/tiktok_auth.mjs --provider business --exchange-code "' + code + '"';
     const bCmd = document.getElementById('copyCmd');
     const bCode = document.getElementById('copyCode');
     bCmd.style.display = 'inline-block';

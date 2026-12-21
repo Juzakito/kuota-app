@@ -46,7 +46,7 @@ function buildPgPoolConfig(url, env = process.env) {
     cfg.options = `-c search_path=${cleanSearchPath} -c TimeZone=UTC -c statement_timeout=${statementTimeoutMs} -c lock_timeout=${lockTimeoutMs}`;
   }
   if (/sslmode=require|neon\.tech/i.test(url)) {
-    cfg.ssl = { rejectUnauthorized: false };
+    cfg.ssl = { rejectUnauthorized: process.env.KUOTA_PG_SSL_NO_VERIFY === "1" ? false : true };
   }
   return cfg;
 }
@@ -1346,26 +1346,28 @@ function signLiveKitJwt(opts) {
 }
 function verifyLiveKitWebhookJwt(authHeader, rawBody) {
   const cfg = getTelephonyConfig();
-  if (!cfg.livekit.configured || !authHeader) return false;
+  if (!cfg.livekit.configured || !authHeader || !rawBody || rawBody.length === 0) return false;
   const token = authHeader.replace(/^Bearer\s+/i, "").trim();
   const parts = token.split(".");
   if (parts.length !== 3) return false;
   try {
     const [hdrB64, payB64, sigB64] = parts;
+    const header = JSON.parse(Buffer.from(hdrB64, "base64url").toString("utf8"));
+    if (header?.alg !== "HS256") return false;
     const expectedSig = base64Url(crypto5.createHmac("sha256", cfg.livekit.apiSecret).update(`${hdrB64}.${payB64}`).digest());
     const a = Buffer.from(sigB64);
     const b = Buffer.from(expectedSig);
     if (a.length !== b.length || !crypto5.timingSafeEqual(a, b)) return false;
     const payload = JSON.parse(Buffer.from(payB64, "base64url").toString("utf8"));
     if (payload.iss !== cfg.livekit.apiKey) return false;
+    if (payload.video || payload.sip) return false;
     const now = Math.floor(Date.now() / 1e3);
-    if (typeof payload.exp === "number" && payload.exp < now - 60) return false;
-    if (payload.sha256 && rawBody) {
-      const actualHash = crypto5.createHash("sha256").update(rawBody).digest("base64");
-      const ha = Buffer.from(payload.sha256);
-      const hb = Buffer.from(actualHash);
-      if (ha.length !== hb.length || !crypto5.timingSafeEqual(ha, hb)) return false;
-    }
+    if (typeof payload.exp !== "number" || payload.exp < now - 60) return false;
+    if (typeof payload.sha256 !== "string" || payload.sha256.length === 0) return false;
+    const actualHash = crypto5.createHash("sha256").update(rawBody).digest("base64");
+    const ha = Buffer.from(payload.sha256);
+    const hb = Buffer.from(actualHash);
+    if (ha.length !== hb.length || !crypto5.timingSafeEqual(ha, hb)) return false;
     return true;
   } catch {
     return false;
@@ -2555,7 +2557,8 @@ function parseMoneyToCents(raw) {
 }
 function buildCsvBuffer(headers, rows) {
   const esc = (v) => {
-    const s = String(v ?? "");
+    let s = String(v ?? "");
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
     return /[",;\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
   const lines = [headers.map(esc).join(","), ...rows.map((r) => r.map(esc).join(","))];
@@ -6136,7 +6139,7 @@ callingRouter.get("/calls/:id/recording", async (req, res) => {
     res.setHeader("Content-Type", stored.mime);
     res.setHeader("Content-Length", String(stored.data.length));
     res.setHeader("Accept-Ranges", "bytes");
-    res.setHeader("Cache-Control", "private, max-age=3600");
+    res.setHeader("Cache-Control", "private, no-store");
     return res.send(stored.data);
   }
   return fail(res, 404, "RECORDING_NOT_FOUND", "A\xFAn no hay audio grabado para esta llamada.");
@@ -6229,20 +6232,16 @@ function getVercelCallingApp() {
           blob: Boolean(process.env.BLOB_READ_WRITE_TOKEN)
         });
       });
-      app.use("/api/v1/calling", (req, _res, next) => {
-        const isWebhookOrMetrics = req.path.startsWith("/webhooks/") || req.path === "/metrics";
-        if (!isWebhookOrMetrics && !req.headers.authorization && !req.headers["x-admin-token"]) {
-          req.headers.authorization = `Bearer ${secrets.adminToken}`;
-        }
-        next();
-      });
+      // CX-01: Autenticación obligatoria de operador/admin (nunca inyectar secrets.adminToken automáticamente).
       app.use("/api/v1/calling", callingRouter);
       app.use((err, _req, res, _next) => {
         console.error("[kuota-cx-vercel]", err?.message || err);
-        res.status(err?.status || 500).json({
+        const status = err?.status || 500;
+        const hideDetail = status >= 500 && (process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL));
+        res.status(status).json({
           error: {
             code: err?.code || "INTERNAL_ERROR",
-            message: err?.message || "Error interno en Kuota CX."
+            message: hideDetail ? "Error interno en Kuota CX." : (err?.message || "Error interno en Kuota CX.")
           }
         });
       });

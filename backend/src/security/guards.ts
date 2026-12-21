@@ -72,9 +72,14 @@ async function resolveIdempotent(
   if (!IDEM_KEY.test(key)) {
     return fail(res, 400, 'IDEMPOTENCY_KEY_REQUIRED', 'Falta la cabecera Idempotency-Key (16 a 80 caracteres).');
   }
-  const owner = req.auth?.merchantId ?? headerString(req, 'x-provider-id') ?? 'anon';
+  // CORE-06: nunca confiar en X-Provider-Id no autenticado ni incluir secretos (pin) en requestHash.
+  const owner = req.auth?.merchantId ?? 'anon';
   const mapKey = `${owner}:${key}`;
-  const requestHash = sha256Hex(`${req.method} ${req.baseUrl}${req.path}\n${canonicalJson(req.body ?? null)}`);
+  const sanitizedBody =
+    req.body && typeof req.body === 'object' && !Array.isArray(req.body)
+      ? Object.fromEntries(Object.entries(req.body as Record<string, unknown>).filter(([k]) => k !== 'pin' && k !== 'new_pin'))
+      : (req.body ?? null);
+  const requestHash = sha256Hex(`${req.method} ${req.baseUrl}${req.path}\n${canonicalJson(sanitizedBody)}`);
   const reserved = await db.run(
     `INSERT INTO idempotency_keys (merchant_id, idem_key, request_hash, status_code, response_json, created_at)
      VALUES (?, ?, ?, 0, '', ?) ON CONFLICT (merchant_id, idem_key) DO NOTHING`,
@@ -229,16 +234,30 @@ export function requireAdmin(adminToken: string) {
   };
 }
 
+export function requireAdminRole(...allowed: AdminRole[]) {
+  return (req: Request, res: Response, next: NextFunction) => {
+    if (!req.admin || !allowed.includes(req.admin.role)) {
+      return fail(res, 403, 'ADMIN_ROLE_FORBIDDEN', `Esta acción requiere rol ${allowed.join(' o ')}.`);
+    }
+    next();
+  };
+}
+
 /**
  * P1-9: Doble control (cuatro ojos) para operaciones internas críticas
  * (cambio de reglas de riesgo, apagado de funciones, revocación masiva de sesiones).
  * Cuando está configurado KUOTA_ADMIN_SECOND_TOKEN o KUOTA_REQUIRE_DUAL_CONTROL=1,
- * exige X-Admin-Second-Token (o X-Admin-Approver distinto del operador principal).
+ * exige X-Admin-Second-Token (obligatorio en producción) y X-Admin-Approver distinto del solicitante.
  */
 export function requireDualControl(req: Request, res: Response, next: NextFunction) {
   const secondSecret = process.env.KUOTA_ADMIN_SECOND_TOKEN ?? '';
   const enforceDual = process.env.KUOTA_REQUIRE_DUAL_CONTROL === '1' || !!secondSecret;
   if (!enforceDual) return next();
+
+  // CORE-15: en producción, KUOTA_REQUIRE_DUAL_CONTROL=1 sin KUOTA_ADMIN_SECOND_TOKEN falla cerrado.
+  if (process.env.NODE_ENV === 'production' && !secondSecret) {
+    return fail(res, 403, 'DUAL_CONTROL_MISCONFIGURED', 'KUOTA_ADMIN_SECOND_TOKEN debe estar configurado en producción para acciones con doble control.');
+  }
 
   const secondToken = headerString(req, 'x-admin-second-token')?.trim() ?? '';
   const approver = headerString(req, 'x-admin-approver')?.trim() ?? '';
