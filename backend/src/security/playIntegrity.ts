@@ -26,6 +26,28 @@ export interface IntegrityVerdict {
 
 export type PlayIntegrityMode = 'off' | 'warn' | 'enforce';
 
+export interface IntegrityGateDecision {
+  /** true solo en modo enforce: en warn/off la operación sigue y queda auditada. */
+  block: boolean;
+  mode: PlayIntegrityMode;
+  degraded: boolean;
+  reason?: string;
+}
+
+/**
+ * Política única de las compuertas de integridad de la app (login, links, cobros POS y compras al crédito):
+ * el veredicto bloquea solo en modo 'enforce'. En 'warn' (y en 'off') la operación se permite y se deja
+ * rastro en la bitácora. Así el control se puede desplegar sin apagar la verificación en el servidor.
+ */
+export function integrityGate(
+  verdict: 'PASS' | 'WARN' | 'BLOCK',
+  mode: PlayIntegrityMode = playIntegrityMode()
+): IntegrityGateDecision {
+  if (verdict === 'PASS') return { block: false, mode, degraded: false };
+  const reason = verdict === 'BLOCK' ? 'INTEGRITY_BLOCKED' : 'INTEGRITY_UNAVAILABLE';
+  return { block: mode === 'enforce', mode, degraded: mode !== 'enforce', reason };
+}
+
 export function playIntegrityMode(): PlayIntegrityMode {
   const raw = (process.env.KUOTA_PLAY_INTEGRITY_MODE || '').trim().toLowerCase();
   if (raw === 'off' || raw === '0' || raw === 'false') return 'off';
