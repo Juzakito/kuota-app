@@ -143,6 +143,8 @@ textarea:focus-visible,
 }
 .auth-err:empty { display: none; }
 .auth-submit { width: 100%; padding: 11px 18px; }
+.auth-relink { width: 100%; padding: 10px 18px; margin-top: 10px; }
+.auth-relink[hidden] { display: none; }
 .auth-links {
   margin-top: 18px;
   padding-top: 14px;
