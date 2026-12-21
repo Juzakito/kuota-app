@@ -22,6 +22,7 @@ import { dniOcrCapabilities } from '../services/dniOcr.service.js';
 import { sunatPaidEnabled, sunatPaidProviderName } from '../services/sunat.service.js';
 import { whatsappCloudEnabled, twilioSmsEnabled } from '../integrations/messaging.js';
 import { sentryEnabled } from '../services/sentryClient.js';
+import { internalBuildAllowlist } from '../integrations/playIntegrity.js';
 import { playIntegrityMode } from '../security/playIntegrity.js';
 import { runMaintenanceCycle } from '../services/maintenance.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
@@ -527,6 +528,7 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
   const sentryReady = sentryEnabled();
   const playIntegrityReady = Boolean(process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON);
   const piMode = playIntegrityMode();
+  const piInternalAllowlist = internalBuildAllowlist();
   const sunatOseReady = Boolean(process.env.NUBEFACT_API_URL && process.env.NUBEFACT_API_TOKEN);
   const waCloudReady = whatsappCloudEnabled();
   const opsAlertReady = Boolean(process.env.KUOTA_OPS_ALERT_WEBHOOK_URL);
@@ -652,7 +654,7 @@ internalRouter.get('/golive-readiness', async (_req, res) => {
       ok: playIntegrityReady,
       required: true,
       detail: playIntegrityReady
-        ? `Google Play Integrity activo (modo: ${piMode}).`
+        ? `Google Play Integrity activo (modo: ${piMode}${piInternalAllowlist.certificates.length > 0 ? ` · ${piInternalAllowlist.certificates.length} cert(s) en allowlist interna` : ''}).`
         : 'Configura GOOGLE_PLAY_INTEGRITY_SA_JSON (y KUOTA_PLAY_INTEGRITY_MODE=warn|enforce) para validar el APK oficial en Play Store.'
     },
     {

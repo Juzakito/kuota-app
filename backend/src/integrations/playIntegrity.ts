@@ -41,6 +41,44 @@ export function normalizeCertDigest(raw: string): string {
   return bytes.length === 32 ? bytes.toString('base64url') : '';
 }
 
+export const DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON =
+  'A6:AC:9D:5D:ED:5A:CD:78:79:EB:08:21:A8:68:FF:17:5E:EF:E1:91:48:C3:9B:D4:15:A3:BA:E9:C8:64:5F:32';
+
+/**
+ * Normaliza un SHA-256 (hex con o sin dos puntos, base64 o base64url) al formato `AA:BB:...:FF`
+ * exigido por Android Digital Asset Links (`/.well-known/assetlinks.json`).
+ */
+export function formatCertSha256ColonUpper(raw: string): string {
+  const b64url = normalizeCertDigest(raw);
+  if (!b64url) return '';
+  return Buffer.from(b64url, 'base64url')
+    .toString('hex')
+    .toUpperCase()
+    .match(/.{2}/g)!
+    .join(':');
+}
+
+/**
+ * Devuelve las huellas SHA-256 normalizadas para `/.well-known/assetlinks.json` desde
+ * `KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS` (aceptando hex con o sin dos puntos o base64url).
+ */
+export function getAssetLinksCertFingerprints(envValue?: string): string[] {
+  const raw = envValue !== undefined ? envValue : (process.env.KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS || '');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\s]+/)) {
+    const colon = formatCertSha256ColonUpper(part);
+    if (colon && !seen.has(colon)) {
+      seen.add(colon);
+      out.push(colon);
+    }
+  }
+  if (out.length === 0 && envValue === undefined) {
+    out.push(DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON);
+  }
+  return out;
+}
+
 export interface InternalBuildAllowlist {
   /** SHA-256 normalizados (base64url) de los certificados aceptados como build interna. */
   certificates: string[];
@@ -130,7 +168,7 @@ export async function verifyPlayIntegrityToken(opts: {
   }
 
   const saRaw = process.env.GOOGLE_PLAY_INTEGRITY_SA_JSON;
-  const pkg = process.env.GOOGLE_PLAY_PACKAGE_NAME || 'pe.kuota.app';
+  const pkg = process.env.KUOTA_ANDROID_PACKAGE || process.env.GOOGLE_PLAY_PACKAGE_NAME || 'pe.kuota.app';
   const isProd = process.env.NODE_ENV === 'production';
   const strict = process.env.KUOTA_PLAY_INTEGRITY_STRICT === '1';
 
@@ -168,6 +206,10 @@ export async function verifyPlayIntegrityToken(opts: {
     const reqDetails = payload.requestDetails ?? {};
     if (reqDetails.requestPackageName && reqDetails.requestPackageName !== pkg) {
       return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'PACKAGE_NAME_MISMATCH' };
+    }
+    const appPkg = typeof payload.appIntegrity?.packageName === 'string' ? payload.appIntegrity.packageName : undefined;
+    if (appPkg && appPkg !== pkg) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'APP_PACKAGE_NAME_MISMATCH' };
     }
     if (opts.expectedNonce && reqDetails.nonce !== opts.expectedNonce) {
       return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'NONCE_MISMATCH' };

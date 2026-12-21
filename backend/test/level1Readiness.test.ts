@@ -11,6 +11,12 @@ import { sendOtpMessage, sendWhatsAppOtpTemplate } from '../src/integrations/mes
 import { parseSunatProviderPayload, sunatPaidProviderName } from '../src/services/sunat.service.js';
 import { buildSentryEnvelope, parseSentryDsn, scrubSentryText } from '../src/services/sentryClient.js';
 import { playIntegrityMode } from '../src/security/playIntegrity.js';
+import {
+  DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON,
+  formatCertSha256ColonUpper,
+  getAssetLinksCertFingerprints,
+  normalizeCertDigest
+} from '../src/integrations/playIntegrity.js';
 
 describe('Nivel 1 · Meta WhatsApp OTP Template (anti-#131047)', () => {
   const origPhoneId = process.env.WHATSAPP_PHONE_NUMBER_ID;
@@ -186,5 +192,27 @@ describe('Nivel 1 · Envío real de Sentry Envelope contra mock HTTPS/HTTP', () 
     assert.equal(ok, true);
     assert.ok(receivedAuth.includes('sentry_key=pub999'));
     assert.ok(receivedBody.includes('Error controlado de prueba'));
+  });
+});
+
+describe('Nivel 1 · Digital Asset Links SHA-256 normalizado (pe.kuota.app)', () => {
+  const releaseHex = 'a6ac9d5ded5acd7879eb0821a868ff175eefe19148c39bd415a3bae9c8645f32';
+  const releaseColon = DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON;
+  const playSigningHex = '11223344556677889900aabbccddeeff00112233445566778899aabbccddeeff';
+  const playSigningColon = '11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
+
+  test('formatCertSha256ColonUpper acepta hex sin dos puntos, hex con dos puntos y base64url', () => {
+    const b64url = normalizeCertDigest(releaseHex);
+    assert.ok(b64url);
+    assert.equal(formatCertSha256ColonUpper(releaseHex), releaseColon);
+    assert.equal(formatCertSha256ColonUpper(releaseColon), releaseColon);
+    assert.equal(formatCertSha256ColonUpper(b64url), releaseColon);
+    assert.equal(formatCertSha256ColonUpper('not-a-valid-sha256'), '');
+  });
+
+  test('getAssetLinksCertFingerprints combina múltiples formatos, deduplica y respeta fallback', () => {
+    const b64url = normalizeCertDigest(releaseHex);
+    const list = getAssetLinksCertFingerprints(`${releaseHex}, ${releaseColon}, ${b64url}, ${playSigningHex}`);
+    assert.deepEqual(list, [releaseColon, playSigningColon]);
   });
 });
