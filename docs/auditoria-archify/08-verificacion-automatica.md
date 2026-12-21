@@ -1,6 +1,6 @@
 # Verificación Automática de la Auditoría contra el Código Actual
 
-> **Generado:** 2026-12-21 03:29 UTC  
+> **Generado:** 2026-12-21 03:37 UTC  
 > **Versión de la app en el código:** v5.9.0 (2026-12-12)  
 > **Cómo se genera:** el agente `kuota-portal-agent` ejecuta `.github/scripts/audit-verify.py` en cada push a `main`. Lee el código y compara; no usa los informes manuales como fuente de verdad.
 
@@ -14,7 +14,7 @@
 | Controles de seguridad (`CTL-*`) | n/d (se catalogan a mano) | 27 | Revisar si hay controles nuevos desde v4.0. |
 | Hallazgos (`FND-*`) | 6 verificados | 6 | Ver sección 2. |
 | Migraciones SQL | **63** | n/d | Las migraciones nuevas pueden afectar controles de datos. |
-| Archivos de prueba backend / frontend | **17** / **3** | n/d | |
+| Archivos de prueba backend / frontend | **20** / **3** | n/d | |
 
 ### Endpoints por archivo de rutas
 
