@@ -379,6 +379,15 @@ sessionRouter.post('/sessions/relink', authLimiter, async (req, res) => {
     // Carrera con otra revocación o re-vinculación: no se abre sesión sobre un estado inesperado.
     return fail(res, 409, 'DEVICE_RELINK_FAILED', 'No pudimos volver a vincular este equipo. Inténtalo otra vez.');
   }
+  // Misma alerta que el vínculo normal: un equipo que vuelve a entrar con el PIN es un evento que el
+  // titular tiene que ver, sobre todo si la desvinculación fue por robo o extravío.
+  await alertMerchant(
+    merchant.id,
+    'NEW_DEVICE',
+    'Se volvió a vincular un dispositivo a tu cuenta',
+    `${label || 'Un dispositivo'} volvió a ingresar con tu PIN después de haber sido desvinculado. Si no fuiste tú, cámbialo de inmediato desde Perfil › Dispositivos.`,
+    deviceId
+  );
   await openMerchantSession(req, res, merchant, deviceId, {
     action: 'DEVICE_RELINKED',
     details: { previous_revoked_at: existing.revoked_at },
