@@ -29,6 +29,17 @@ import { clientIp, fail } from '../../security/http.js';
 import { addHours, addMinutes, nowIso } from '../../security/time.js';
 import { authLimiter } from './limiters.js';
 
+/**
+ * El código OTP solo puede viajar en la respuesta fuera de producción. Ni sandbox ni ninguna otra
+ * bandera lo habilitan en producción: si el canal real no entrega, se responde error y se audita.
+ * sandboxEnabled se recibe para dejar explícito que NO participa de la decisión.
+ */
+export function shouldExposeOtpCode(ctx: { nodeEnv?: string; isProd: boolean; sandboxEnabled: boolean }): boolean {
+  void ctx.sandboxEnabled;
+  if (ctx.isProd || ctx.nodeEnv === 'production') return false;
+  return true;
+}
+
 export const pinRecoveryRouter = Router();
 
 // Estado del PIN del comercio (sin sesión: la app decide si pedirlo o crearlo).
@@ -264,11 +275,20 @@ pinRecoveryRouter.post('/pin/recover/otp/start', authLimiter, async (req, res) =
     .run(otpId, phone, sha256Hex(`${otpId}:${code}`), expiresAt, nowIso());
 
   const delivery = await sendOtpMessage(phone, code, channel);
-  if (config.isProd && !config.sandboxEnabled && !delivery.delivered) {
-    return fail(res, 502, 'OTP_DELIVERY_FAILED', 'No pudimos enviar el código de recuperación. Inténtalo en unos minutos.');
+  // En producción el código nunca sale en la respuesta, ni con sandbox activo. Si el canal real no
+  // entregó, se corta acá con un error claro y queda el rastro en la bitácora.
+  if (config.isProd && !delivery.delivered) {
+    await audit({
+      actorType: 'SYSTEM',
+      action: 'PIN_RECOVERY_OTP_UNDELIVERED',
+      result: 'FAILED',
+      ip: clientIp(req),
+      details: { channel, provider: delivery.provider, phone: `+51 ••• ••• ${p9.slice(-3)}` }
+    });
+    return fail(res, 502, 'OTP_DELIVERY_FAILED', 'No pudimos enviar el código de recuperación. Escríbenos por el WhatsApp oficial de soporte.');
   }
 
-  const exposeCode = process.env.NODE_ENV !== 'production' || config.sandboxEnabled;
+  const exposeCode = shouldExposeOtpCode({ nodeEnv: process.env.NODE_ENV, isProd: config.isProd, sandboxEnabled: config.sandboxEnabled });
   res.status(201).json({
     otp_id: otpId,
     phone_masked: `+51 ••• ••• ${p9.slice(-3)}`,
