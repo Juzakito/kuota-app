@@ -145,6 +145,13 @@ describe('Re-vinculación de un dispositivo revocado', () => {
     assert.equal(ok!.actor_id, m.merchantId);
     assert.equal(ok!.device_id, OTHER_DEVICE);
 
+    // El titular tiene que enterarse: el relink dispara la misma alerta que un vínculo normal.
+    const alerts = (await paymentsDb
+      .prepare('SELECT kind, ref_id FROM merchant_alerts WHERE merchant_id = ? ORDER BY created_at DESC')
+      .all(m.merchantId)) as { kind: string; ref_id: string | null }[];
+    const newDevice = alerts.find((a) => a.kind === 'NEW_DEVICE' && a.ref_id === OTHER_DEVICE);
+    assert.ok(newDevice, 'alerta NEW_DEVICE con el device_id re-vinculado');
+
     // El equipo re-vinculado ya puede iniciar sesión por el flujo normal.
     assert.equal((await login('930000203', PIN, OTHER_DEVICE)).status, 201);
   });
