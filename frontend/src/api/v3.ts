@@ -1,6 +1,7 @@
 // Cliente API tipado para Kuota App v3 (Fase 3: Tienda Agentic + Saldo/Agente Comprador · Fase 4: Cashback 2.5%, BNPL 0%, Red Proveedores y Crédito).
 import { apiRequest, type ApiRequestOptions } from './client';
 import { getBuyerId, getBuyerToken } from './v2';
+import { buildIntegrityPayload } from '../services/playIntegrity';
 
 function buyerRequest<T = any>(endpoint: string, options: ApiRequestOptions = {}): Promise<T> {
   const bid = getBuyerId();
@@ -1141,10 +1142,11 @@ export const v3Api = {
       method: 'POST',
       body: JSON.stringify({ purchase_cents, installments, level })
     }),
-  createCreditPurchase: (data: { provider_id: string; total_cents: number; installments: number; pin: string; idempotency_key: string }) =>
+  createCreditPurchase: async (data: { provider_id: string; total_cents: number; installments: number; pin: string; idempotency_key: string }) =>
     apiRequest<any>('/credit/purchases', {
       method: 'POST',
-      body: JSON.stringify(data)
+      // El endpoint exige token de Play Integrity: se pide antes de enviar la compra.
+      body: JSON.stringify({ ...data, ...(await buildIntegrityPayload('CREDIT_PURCHASE')) })
     }),
   payCreditInstallment: (id: string) =>
     apiRequest<{
