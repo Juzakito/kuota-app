@@ -560,6 +560,8 @@ sessionRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
         mode: verification.mode,
         app_verdict: verification.app_verdict ?? null,
         device_verdicts: verification.device_verdicts ?? [],
+        cert_verified: verification.cert_verified ?? false,
+        cert_sha256_hex: verification.cert_sha256_hex ?? null,
         reason: verification.reason ?? null
       }
     });
@@ -571,6 +573,7 @@ sessionRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
     mode: verification.mode,
     app_verdict: verification.app_verdict ?? null,
     device_verdicts: verification.device_verdicts ?? [],
+    cert_verified: verification.cert_verified ?? false,
     allow_pos_charges: verdict !== 'BLOCK',
     message:
       verdict === 'BLOCK'
