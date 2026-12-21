@@ -3,12 +3,7 @@ name: iOS Build (Capacitor 8)
 on:
   push:
     branches: [main]
-    paths:
-      - 'frontend/**'
-      - '.github/workflows/ios-build.yml'
   pull_request:
-    paths:
-      - 'frontend/**'
   workflow_dispatch:
 
 jobs:
