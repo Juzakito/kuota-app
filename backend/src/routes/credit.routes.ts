@@ -5,7 +5,7 @@ import { getMerchantProfile } from '../security/merchantContext.js';
 import { createOpenpayCharge } from '../integrations/openpay.js';
 import { computeScore, persistScore } from '../services/scoring.service.js';
 import { config } from '../security/config.js';
-import { verifyIntegrityToken } from '../security/playIntegrity.js';
+import { integrityGate, verifyIntegrityToken } from '../security/playIntegrity.js';
 import { checkPin } from '../security/auth.js';
 import { audit } from '../security/audit.js';
 import { clientIp, headerString } from '../security/http.js';
@@ -185,12 +185,20 @@ creditRouter.post('/purchases', async (req, res) => {
     return res.status(422).json({ error: { code: 'IDEMPOTENCY_KEY_REQUIRED', message: 'Se requiere una clave de idempotencia para crear una compra.' } });
   }
 
-  // Verificar integridad del APK antes de crear una compra.
+  // Verificar integridad del APK antes de crear una compra. Misma política que login, links y cobros POS:
+  // solo el modo 'enforce' bloquea; en 'warn' la compra sigue y el motivo queda en la bitácora.
   const integrity = await verifyIntegrityToken(integrity_token, integrity_nonce ?? '');
-  if (!integrity.ok) {
-    return res.status(403).json({ error: { code: 'INTEGRITY_FAILED', message: 'No se pudo verificar la integridad del dispositivo.', reason: integrity.reason } });
+  const gate = integrityGate(integrity.ok ? 'PASS' : integrity.degraded ? 'WARN' : 'BLOCK');
+  if (gate.block) {
+    return res.status(403).json({
+      error: {
+        code: 'INTEGRITY_FAILED',
+        message: 'No se pudo verificar la integridad del dispositivo.',
+        reason: integrity.reason ?? gate.reason
+      }
+    });
   }
-  if (integrity.degraded) {
+  if (gate.degraded) {
     await audit({
       actorType: 'MERCHANT',
       actorId: merchant.id,
@@ -199,7 +207,7 @@ creditRouter.post('/purchases', async (req, res) => {
       result: 'OK',
       ip: clientIp(req),
       deviceId: headerString(req, 'x-device-id') || null,
-      details: { reason: integrity.reason ?? 'UNKNOWN' }
+      details: { rollout_mode: gate.mode, reason: integrity.reason ?? gate.reason ?? 'UNKNOWN' }
     });
   }
 
