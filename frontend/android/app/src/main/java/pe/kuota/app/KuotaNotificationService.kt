@@ -417,6 +417,16 @@ class KuotaNotificationService : NotificationListenerService() {
             return PaymentClassificationResult(PaymentDirection.IGNORED, "NO_INCOMING_SIGNAL", channel, amountCents, "", opRef, securityCode)
         }
 
+        fun clearAllLocalState(context: Context) {
+            synchronized(pendingLock) {
+                context.applicationContext.getSharedPreferences(PENDING_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            }
+            synchronized(auditLock) {
+                context.applicationContext.getSharedPreferences(AUDIT_PREFS, Context.MODE_PRIVATE).edit().clear().apply()
+            }
+            lastAlertKey = ""
+        }
+
         fun isPaymentNotification(title: String, text: String): Boolean {
             return classifyNotification("", title, text).direction == PaymentDirection.INCOMING
         }
@@ -425,6 +435,13 @@ class KuotaNotificationService : NotificationListenerService() {
     override fun onNotificationPosted(sbn: StatusBarNotification) {
         val pkg = sbn.packageName ?: return
         if (pkg !in PAYMENT_APPS) return
+        // AND-01: descartar notificaciones persistentes, resúmenes de grupo o re-publicadas antiguas.
+        if (sbn.isOngoing || (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        val now = System.currentTimeMillis()
+        val ts = sbn.postTime
+        if (kotlin.math.abs(now - ts) > 120_000L) return
+        // AND-02: nunca capturar ni encolar notificaciones cuando no hay sesión de comercio activa.
+        val activeAuth = KuotaBackgroundAuth.load(applicationContext) ?: return
 
         val extras = sbn.notification.extras ?: return
         val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString() ?: ""
@@ -437,8 +454,6 @@ class KuotaNotificationService : NotificationListenerService() {
         }
 
         val result = classifyNotification(pkg, title, text)
-        val ts = sbn.postTime
-        val now = System.currentTimeMillis()
 
         // Guardar en historial local los ingresos validados y los pagos salientes ignorados
         // para transparencia en Cuenta -> Validador Yape y Plin.
@@ -487,6 +502,7 @@ class KuotaNotificationService : NotificationListenerService() {
         val stableClientId = "ntf_${ts.toString(36)}_${result.amountCents}_${(result.operationRef.ifBlank { result.channel }).take(12)}"
         val pendingItem = JSONObject().apply {
             put("clientId", stableClientId)
+            put("merchantId", activeAuth.merchantId)
             put("appPackage", pkg)
             put("title", title)
             put("text", text)

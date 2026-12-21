@@ -27,6 +27,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     private let bioService = "pe.kuota.app.biometric"
     private let pinAccount = "sealed_pin"
     private let signKeyAccount = "ec_p256_private_raw"
+    private let signKeySEAccount = "ec_p256_se_representation"
     private let domainStateAccount = "biometry_domain_state"
 
     @objc func isAvailable(_ call: CAPPluginCall) {
@@ -36,8 +37,8 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
 
     @objc func status(_ call: CAPPluginCall) {
         let avail = evaluateAvailability()
-        let hasPin = readSecret(account: pinAccount) != nil
-        let hasKey = readSecret(account: signKeyAccount) != nil
+        let hasPin = secretExists(account: pinAccount)
+        let hasKey = secretExists(account: signKeySEAccount) || secretExists(account: signKeyAccount)
         let anyReg = hasPin || hasKey
         let invalidated = anyReg && isBiometryDomainChanged()
         call.resolve([
@@ -67,13 +68,14 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         evaluateBiometrics(reason: reason) { [weak self] result in
             guard let self = self else { return }
             switch result {
-            case .success(let domainState):
-                guard let pinData = pin.data(using: .utf8), self.saveSecret(account: self.pinAccount, data: pinData) else {
+            case .success(let auth):
+                guard let pinData = pin.data(using: .utf8),
+                      self.saveSecret(account: self.pinAccount, data: pinData, requireBiometry: true) else {
                     call.reject("No pudimos guardar el registro biométrico.", "FAILED")
                     return
                 }
-                if let ds = domainState {
-                    self.saveSecret(account: self.domainStateAccount, data: ds)
+                if let ds = auth.domainState {
+                    self.saveSecret(account: self.domainStateAccount, data: ds, requireBiometry: false)
                 }
                 call.resolve(["registered": true])
             case .failure(let err):
@@ -83,8 +85,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func getPin(_ call: CAPPluginCall) {
-        guard let pinData = readSecret(account: pinAccount),
-              let pin = String(data: pinData, encoding: .utf8) else {
+        guard secretExists(account: pinAccount) else {
             call.reject("Biometría no registrada.", "NOT_REGISTERED")
             return
         }
@@ -94,9 +95,20 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let reason = call.getString("subtitle") ?? call.getString("title") ?? "Confirma con Face ID o Touch ID"
-        evaluateBiometrics(reason: reason) { result in
+        evaluateBiometrics(reason: reason) { [weak self] result in
+            guard let self = self else { return }
             switch result {
-            case .success:
+            case .success(let auth):
+                if self.isBiometryDomainChanged() {
+                    self.clearSecrets()
+                    call.reject("Tus datos biométricos cambiaron. Registra tu huella o Face ID nuevamente.", "INVALIDATED")
+                    return
+                }
+                guard let pinData = self.readSecret(account: self.pinAccount, context: auth.context),
+                      let pin = String(data: pinData, encoding: .utf8) else {
+                    call.reject("Biometría no registrada o invalidada.", "INVALIDATED")
+                    return
+                }
                 call.resolve(["pin": pin])
             case .failure(let err):
                 call.reject(err.message, err.code)
@@ -105,7 +117,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     @objc func authenticate(_ call: CAPPluginCall) {
-        guard readSecret(account: pinAccount) != nil else {
+        guard secretExists(account: pinAccount) || secretExists(account: signKeySEAccount) || secretExists(account: signKeyAccount) else {
             call.reject("Biometría no registrada.", "NOT_REGISTERED")
             return
         }
@@ -130,24 +142,35 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         call.resolve()
     }
 
-    /// Arquitectura Yape iOS: valida Face ID/Touch ID, genera par de llaves EC P-256 en Keychain hardware
+    /// Arquitectura Yape iOS: valida Face ID/Touch ID, genera par de llaves EC P-256 en Secure Enclave (o Keychain con ACL biometryCurrentSet)
     /// y devuelve únicamente la llave pública SPKI DER base64 (sin almacenar PIN ni datos biométricos).
     @objc func enrollSigningKey(_ call: CAPPluginCall) {
         let reason = call.getString("subtitle") ?? call.getString("title") ?? "Confirma con Face ID o Touch ID para vincular Kuota"
         evaluateBiometrics(reason: reason) { [weak self] result in
             guard let self = self else { return }
             switch result {
-            case .success(let domainState):
-                let key = P256.Signing.PrivateKey()
-                guard self.saveSecret(account: self.signKeyAccount, data: key.rawRepresentation) else {
-                    call.reject("No pudimos guardar la llave criptográfica en Keychain.", "FAILED")
-                    return
+            case .success(let auth):
+                let spkiBase64: String
+                if SecureEnclave.isAvailable,
+                   let acl = self.biometricAccessControl(flags: [.privateKeyUsage, .biometryCurrentSet]),
+                   let seKey = try? SecureEnclave.P256.Signing.PrivateKey(accessControl: acl, authenticationContext: auth.context),
+                   self.saveSecret(account: self.signKeySEAccount, data: seKey.dataRepresentation, requireBiometry: true) {
+                    self.deleteSecret(account: self.signKeyAccount)
+                    spkiBase64 = seKey.publicKey.derRepresentation.base64EncodedString()
+                } else {
+                    let key = P256.Signing.PrivateKey()
+                    guard self.saveSecret(account: self.signKeyAccount, data: key.rawRepresentation, requireBiometry: true) else {
+                        call.reject("No pudimos guardar la llave criptográfica en Keychain.", "FAILED")
+                        return
+                    }
+                    self.deleteSecret(account: self.signKeySEAccount)
+                    spkiBase64 = key.publicKey.derRepresentation.base64EncodedString()
                 }
-                if let ds = domainState {
-                    self.saveSecret(account: self.domainStateAccount, data: ds)
+                if let ds = auth.domainState {
+                    self.saveSecret(account: self.domainStateAccount, data: ds, requireBiometry: false)
                 }
                 call.resolve([
-                    "publicKey": key.publicKey.derRepresentation.base64EncodedString(),
+                    "publicKey": spkiBase64,
                     "enrolled": true,
                     "algorithm": "ECDSA_P256_SHA256"
                 ])
@@ -157,15 +180,9 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
+    /// Siempre exige verificación biométrica antes de crear/rotar la llave de firma (evita sobrescritura silenciosa).
     @objc func registerSigningKey(_ call: CAPPluginCall) {
-        let key = P256.Signing.PrivateKey()
-        guard saveSecret(account: signKeyAccount, data: key.rawRepresentation) else {
-            call.reject("No pudimos guardar la llave criptográfica.", "FAILED")
-            return
-        }
-        // SPKI DER en Base64 (mismo formato que Android KeyPairGenerator EC P-256).
-        let spkiBase64 = key.publicKey.derRepresentation.base64EncodedString()
-        call.resolve(["publicKey": spkiBase64])
+        enrollSigningKey(call)
     }
 
     @objc func signChallenge(_ call: CAPPluginCall) {
@@ -174,8 +191,9 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
             call.reject("El desafío criptográfico no es hex válido.", "FAILED")
             return
         }
-        guard let rawKey = readSecret(account: signKeyAccount),
-              let privKey = try? P256.Signing.PrivateKey(rawRepresentation: rawKey) else {
+        let hasSE = secretExists(account: signKeySEAccount)
+        let hasSoftware = secretExists(account: signKeyAccount)
+        guard hasSE || hasSoftware else {
             call.reject("Llave biométrica no registrada.", "NOT_REGISTERED")
             return
         }
@@ -185,14 +203,29 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
             return
         }
         let reason = call.getString("subtitle") ?? call.getString("title") ?? "Firmar operación segura"
-        evaluateBiometrics(reason: reason) { result in
+        evaluateBiometrics(reason: reason) { [weak self] result in
+            guard let self = self else { return }
             switch result {
-            case .success:
-                guard let sig = try? privKey.signature(for: challengeData) else {
-                    call.reject("No pudimos firmar el reto.", "FAILED")
+            case .success(let auth):
+                if self.isBiometryDomainChanged() {
+                    self.clearSecrets()
+                    call.reject("Biometría invalidada.", "INVALIDATED")
                     return
                 }
-                call.resolve(["signature": sig.derRepresentation.base64EncodedString()])
+                if hasSE,
+                   let seBlob = self.readSecret(account: self.signKeySEAccount, context: auth.context),
+                   let seKey = try? SecureEnclave.P256.Signing.PrivateKey(dataRepresentation: seBlob, authenticationContext: auth.context),
+                   let sig = try? seKey.signature(for: challengeData) {
+                    call.resolve(["signature": sig.derRepresentation.base64EncodedString()])
+                    return
+                }
+                if let rawKey = self.readSecret(account: self.signKeyAccount, context: auth.context),
+                   let privKey = try? P256.Signing.PrivateKey(rawRepresentation: rawKey),
+                   let sig = try? privKey.signature(for: challengeData) {
+                    call.resolve(["signature": sig.derRepresentation.base64EncodedString()])
+                    return
+                }
+                call.reject("No pudimos desbloquear la llave biométrica.", "INVALIDATED")
             case .failure(let err):
                 call.reject(err.message, err.code)
             }
@@ -219,6 +252,21 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         let message: String
     }
 
+    private struct BioAuthResult {
+        let context: LAContext
+        let domainState: Data?
+    }
+
+    private func biometricAccessControl(flags: SecAccessControlCreateFlags = [.biometryCurrentSet]) -> SecAccessControl? {
+        var acError: Unmanaged<CFError>?
+        return SecAccessControlCreateWithFlags(
+            kCFAllocatorDefault,
+            kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly,
+            flags,
+            &acError
+        )
+    }
+
     private func evaluateAvailability() -> (available: Bool, reason: String) {
         let ctx = LAContext()
         var err: NSError?
@@ -239,7 +287,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
     }
 
     private func isBiometryDomainChanged() -> Bool {
-        guard let saved = readSecret(account: domainStateAccount) else { return false }
+        guard let saved = readSecret(account: domainStateAccount, context: nil) else { return false }
         let ctx = LAContext()
         var err: NSError?
         _ = ctx.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &err)
@@ -247,7 +295,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         return current != saved
     }
 
-    private func evaluateBiometrics(reason: String, completion: @escaping (Result<Data?, BioError>) -> Void) {
+    private func evaluateBiometrics(reason: String, completion: @escaping (Result<BioAuthResult, BioError>) -> Void) {
         let ctx = LAContext()
         ctx.localizedFallbackTitle = "Usar PIN"
         var err: NSError?
@@ -258,7 +306,7 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         }
         ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) { ok, evalErr in
             if ok {
-                completion(.success(ctx.evaluatedPolicyDomainState))
+                completion(.success(BioAuthResult(context: ctx, domainState: ctx.evaluatedPolicyDomainState)))
             } else if let laErr = evalErr as? LAError {
                 switch laErr.code {
                 case .userCancel, .userFallback, .systemCancel, .appCancel:
@@ -274,33 +322,62 @@ public class KuotaBiometricPlugin: CAPPlugin, CAPBridgedPlugin {
         }
     }
 
-    private func readSecret(account: String) -> Data? {
+    private func secretExists(account: String) -> Bool {
+        let noPrompt = LAContext()
+        noPrompt.interactionNotAllowed = true
         let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: bioService,
+            kSecAttrAccount as String: account,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitOne,
+            kSecUseAuthenticationContext as String: noPrompt
+        ]
+        let status = SecItemCopyMatching(query as CFDictionary, nil)
+        return status == errSecSuccess || status == errSecInteractionNotAllowed
+    }
+
+    private func readSecret(account: String, context: LAContext?) -> Data? {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: bioService,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
+        if let ctx = context {
+            query[kSecUseAuthenticationContext as String] = ctx
+        }
         var out: AnyObject?
         return SecItemCopyMatching(query as CFDictionary, &out) == errSecSuccess ? (out as? Data) : nil
     }
 
-    @discardableResult
-    private func saveSecret(account: String, data: Data) -> Bool {
+    private func deleteSecret(account: String) {
         let del: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: bioService,
             kSecAttrAccount as String: account
         ]
         SecItemDelete(del as CFDictionary)
-        let add: [String: Any] = [
+    }
+
+    @discardableResult
+    private func saveSecret(account: String, data: Data, requireBiometry: Bool) -> Bool {
+        deleteSecret(account: account)
+        var add: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: bioService,
             kSecAttrAccount as String: account,
-            kSecValueData as String: data,
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecValueData as String: data
         ]
+        if requireBiometry {
+            guard let acl = biometricAccessControl(flags: [.biometryCurrentSet]) else {
+                return false
+            }
+            add[kSecAttrAccessControl as String] = acl
+        } else {
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        }
         return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 

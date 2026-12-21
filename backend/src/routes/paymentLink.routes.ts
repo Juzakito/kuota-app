@@ -317,7 +317,12 @@ paymentLinkRouter.get('/pos-points', async (req, res) => {
 });
 
 // APK-025 · Plan Pro: cobranza masiva desde CSV/filas (hasta 50 cobros)
-paymentLinkRouter.post('/bulk', requireFeature('LINK_CREATE'), async (req, res) => {
+// CORE-04: aplica Play Integrity, idempotencia, motor antifraude (listas negras/grises/velocidad) y step-up PIN.
+paymentLinkRouter.post('/bulk', requireFeature('LINK_CREATE'), optionalIdempotent, async (req, res) => {
+  const pi = await verifyRequestPlayIntegrity(req, 'CREATE_LINK');
+  if (!pi.allowed) {
+    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Por seguridad, instala la versión oficial de Kuota desde Google Play para emitir cobros.');
+  }
   const auth = req.auth!;
   const merchant = await getMerchant(auth.merchantId);
   if (!merchant) return fail(res, 404, 'MERCHANT_NOT_FOUND', 'Comercio no encontrado.');
@@ -332,6 +337,37 @@ paymentLinkRouter.post('/bulk', requireFeature('LINK_CREATE'), async (req, res) 
   const rawRows = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (rawRows.length === 0 || rawRows.length > 50) {
     return fail(res, 422, 'BULK_ROWS_INVALID', 'Envía entre 1 y 50 cobros en el lote.');
+  }
+
+  const ip = clientIp(req);
+  const batchTotalCents = rawRows.reduce((sum: number, row: unknown) => {
+    const amt = parseAmount(Number((row as Record<string, unknown>)?.amount_cents));
+    return sum + (amt ?? 0);
+  }, 0);
+  if (batchTotalCents > 0) {
+    const { limits } = await checkLinkLimits(merchant, auth.deviceId, batchTotalCents);
+    const risk = await evaluateRisk({
+      kind: 'LINK_CREATE',
+      merchant,
+      deviceId: auth.deviceId,
+      ip,
+      amountCents: batchTotalCents,
+      limits
+    });
+    if (risk.decision === 'BLOCK') {
+      await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'LINKS_BULK_BLOCKED', result: 'DENIED', ip, deviceId: auth.deviceId, details: { risk_decision_id: risk.id, rules: risk.reasons.map((r) => r.rule) } });
+      return fail(res, 403, 'RISK_BLOCKED', 'Este lote de cobros fue bloqueado por seguridad. Contáctanos si crees que es un error.');
+    }
+    if (risk.decision === 'REVIEW') {
+      await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'LINKS_BULK_REVIEW', result: 'DENIED', ip, deviceId: auth.deviceId, details: { risk_decision_id: risk.id, rules: risk.reasons.map((r) => r.rule) } });
+      return fail(res, 403, 'RISK_REVIEW_REQUIRED', 'Este lote requiere revisión manual antes de emitirse.');
+    }
+    if (risk.decision === 'STEP_UP') {
+      const consentId = await consumeStepUp(req, 'CREATE_LINK', { amount_cents: batchTotalCents });
+      if (!consentId) {
+        return stepUpRequired(res, 'CREATE_LINK', { amount_cents: batchTotalCents }, risk.reasons[0]?.rule);
+      }
+    }
   }
 
   const results: Array<{ index: number; status: 'CREATED' | 'ERROR'; link_id?: string; url?: string; error?: string }> = [];
@@ -352,7 +388,8 @@ paymentLinkRouter.post('/bulk', requireFeature('LINK_CREATE'), async (req, res) 
       }
       const concept = cleanText(r.concept, 80) ?? 'Cobro masivo Kuota';
       const customerName = cleanText(r.customer_name, 80);
-      const customerPhone = typeof r.customer_phone === 'string' ? r.customer_phone.replace(/[\s-]/g, '').slice(0, 15) : null;
+      const rawPhone = typeof r.customer_phone === 'string' ? r.customer_phone.replace(/\D/g, '') : '';
+      const customerPhone = /^(?:51)?9\d{8}$/.test(rawPhone) ? `+51${rawPhone.slice(-9)}` : null;
       const { fee, net } = fees(amount);
       const fields = {
         id: randomId('lnk', 8),

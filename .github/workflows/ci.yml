@@ -6,6 +6,9 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 concurrency:
   group: kuota-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -84,7 +87,7 @@ jobs:
             KUOTA_CORS_ORIGINS="https://kuota-ci.local" \
             KUOTA_360PAY_API_KEY="ci-ephemeral-key" \
             DIDIT_WEBHOOK_SECRET="$(gen_sec)" \
-            KUOTA_PLAY_INTEGRITY_KEY="$(gen_sec)" \
+            GOOGLE_PLAY_INTEGRITY_SA_JSON='{"client_email":"ci@kuota.local","private_key":"ci-ephemeral"}' \
             KUOTA_LINK_SIGNING_KEY="$(gen_sec)" \
             KUOTA_WEBHOOK_SECRET="$(gen_sec)" \
             KUOTA_SESSION_SECRET="$(gen_sec)" \

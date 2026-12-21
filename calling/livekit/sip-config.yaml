@@ -1,6 +1,5 @@
 # Kuota CX · LiveKit SIP Gateway Configuration (github.com/livekit/sip)
-api_key: devkey
-api_secret: secret_kuota_cx_livekit_32chars_min
+# CX-05: Proveer api_key/api_secret/redis.password vía SIP_CONFIG_BODY o archivo local gitignored.
 ws_url: ws://livekit:7880
 redis:
   address: redis:6379

@@ -169,7 +169,7 @@ export async function handleGatewayWebhook(input: WebhookInput): Promise<Webhook
           status = 'REJECTED';
           reason = 'UNKNOWN_ORDER';
         } else if (normalized.type === 'payment_captured') {
-          if (amt !== null && amt !== Number(ordPay.amount_cents)) {
+          if (amt === null || amt !== Number(ordPay.amount_cents)) {
             status = 'REJECTED';
             reason = 'AMOUNT_MISMATCH';
           } else {

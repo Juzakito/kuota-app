@@ -53,10 +53,23 @@ agenticLeadsPublicRouter.post('/agentic-leads', leadLimiter, async (req, res) =>
   });
 });
 
+function escapeHtml(s: string): string {
+  return String(s ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 agenticLandingRouter.get('/', (req, res) => {
   const origin = requestOrigin(req);
   const mcpUrl = `${origin}/api/v1/mcp`;
   const ucpUrl = `${origin}/.well-known/ucp`;
+  const safeOrigin = escapeHtml(origin);
+  const safeMcpUrl = escapeHtml(mcpUrl);
+  const safeUcpUrl = escapeHtml(ucpUrl);
+  const mcpUrlJs = JSON.stringify(mcpUrl).replace(/</g, '\\u003c');
 
   res.setHeader('Content-Type', 'text/html; charset=utf-8');
   res.setHeader('Referrer-Policy', 'no-referrer');
@@ -77,12 +90,12 @@ agenticLandingRouter.get('/', (req, res) => {
   <meta property="og:locale" content="es_PE" />
   <meta property="og:title" content="Kuota Agentic Commerce · Comercio con Agentes de IA en Perú" />
   <meta property="og:description" content="Conecta tu catálogo a WhatsApp, Claude, ChatGPT y Gemini sobre UCP, MCP y mandatos AP2 con cobro directo 360 Pay y boleta SUNAT." />
-  <meta property="og:url" content="${origin}/agentic" />
-  <meta property="og:image" content="${origin}/brand/Kuotafly1_1.png" />
+  <meta property="og:url" content="${safeOrigin}/agentic" />
+  <meta property="og:image" content="${safeOrigin}/brand/Kuotafly1_1.png" />
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Kuota Agentic Commerce · UCP + MCP + AP2" />
   <meta name="twitter:description" content="Convierte conversaciones con agentes de IA en ventas reales con stock atómico y boleta SUNAT." />
-  <meta name="twitter:image" content="${origin}/brand/Kuotafly1_1.png" />
+  <meta name="twitter:image" content="${safeOrigin}/brand/Kuotafly1_1.png" />
   <link rel="icon" type="image/png" href="/brand/LogoKuota_.png" />
   <link rel="icon" type="image/svg+xml" href="/kuota-icon.svg" />
   <link rel="apple-touch-icon" href="/brand/LogoKuota_.png" />
@@ -451,7 +464,7 @@ agenticLandingRouter.get('/', (req, res) => {
       <h2>Conecta tu comercio o tu agente hoy mismo</h2>
       <p>Servidor HTTP MCP remoto y descubrimiento UCP ya activos en producción para comercios verificados de todo el Perú.</p>
       <div class="code-strip">
-        <span>MCP: <strong>${mcpUrl}</strong></span>
+        <span>MCP: <strong>${safeMcpUrl}</strong></span>
         <button type="button" class="btn btn-sm" style="background:#fff;color:var(--navy)" id="btnCopyMcpFoot">Copiar URL MCP</button>
       </div>
       <div class="hero-actions">
@@ -492,34 +505,34 @@ agenticLandingRouter.get('/', (req, res) => {
       <div class="field">
         <label>Conector MCP para Comercios (con Login OAuth 2.1 automático)</label>
         <div style="display:flex;gap:8px">
-          <input class="input" readonly value="${origin}/mcp/store" />
-          <button type="button" class="btn btn-primary btn-sm" data-copy="${origin}/mcp/store">Copiar</button>
+          <input class="input" readonly value="${safeOrigin}/mcp/store" />
+          <button type="button" class="btn btn-primary btn-sm" data-copy="${safeOrigin}/mcp/store">Copiar</button>
         </div>
       </div>
       <div class="field">
         <label>Servidor MCP público / Compradores (HTTP Streamable)</label>
         <div style="display:flex;gap:8px">
-          <input class="input" readonly value="${origin}/mcp" />
-          <button type="button" class="btn btn-outline btn-sm" data-copy="${origin}/mcp">Copiar</button>
+          <input class="input" readonly value="${safeOrigin}/mcp" />
+          <button type="button" class="btn btn-outline btn-sm" data-copy="${safeOrigin}/mcp">Copiar</button>
         </div>
       </div>
       <div class="field">
         <label>Manifiesto UCP</label>
         <div style="display:flex;gap:8px">
-          <input class="input" readonly value="${ucpUrl}" />
-          <button type="button" class="btn btn-outline btn-sm" data-copy="${ucpUrl}">Copiar</button>
+          <input class="input" readonly value="${safeUcpUrl}" />
+          <button type="button" class="btn btn-outline btn-sm" data-copy="${safeUcpUrl}">Copiar</button>
         </div>
       </div>
       <div class="field">
         <label>JSON listo para Claude Desktop / Cursor (<code>mcp.json</code>)</label>
         <div style="display:flex;gap:8px">
-          <input class="input" readonly value='{"mcpServers":{"kuota":{"url":"${origin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}' />
-          <button type="button" class="btn btn-outline btn-sm" data-copy='{"mcpServers":{"kuota":{"url":"${origin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}'>Copiar JSON</button>
+          <input class="input" readonly value='{"mcpServers":{"kuota":{"url":"${safeOrigin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}' />
+          <button type="button" class="btn btn-outline btn-sm" data-copy='{"mcpServers":{"kuota":{"url":"${safeOrigin}/mcp","headers":{"Authorization":"Bearer <tu_token_kbm>"}}}}'>Copiar JSON</button>
         </div>
       </div>
       <div style="background:var(--surface-tint);border:1px solid var(--line);border-radius:14px;padding:14px;font-size:12.5px;color:var(--ink);line-height:1.6">
         <strong>Flujo Unificado para Compradores (2 pasos → Botón de Pago):</strong> pide un producto en Claude/ChatGPT (<code>kuota_search_products</code>), confirma tu elección y el agente renderiza automáticamente el <strong>Botón de Pago 360 Pay</strong> (<code>kuota_confirm_order</code> + MCP App <code>ui://kuota/checkout-card.html</code>).<br/>
-        <strong>Para comercios (OAuth 2.1):</strong> pega <code>${origin}/mcp/store</code> → autoriza con Celular + PIN para gestionar catálogo, hasta 100 productos en lote, fotos y conciliación.<br/>
+        <strong>Para comercios (OAuth 2.1):</strong> pega <code>${safeOrigin}/mcp/store</code> → autoriza con Celular + PIN para gestionar catálogo, hasta 100 productos en lote, fotos y conciliación.<br/>
         <strong>Herramientas activas (28):</strong> 3 tools unificadas con Botón de Pago universal + 14 operaciones UCP/AP2 + 11 tools administrativas de comercio.
       </div>
     </div>
@@ -735,7 +748,7 @@ agenticLandingRouter.get('/', (req, res) => {
     });
     document.getElementById('btnCopyMcpFoot').addEventListener('click', (e) => {
       if (navigator.clipboard) {
-        navigator.clipboard.writeText('${mcpUrl}');
+        navigator.clipboard.writeText(${mcpUrlJs});
         e.target.textContent = 'URL copiada';
         setTimeout(() => { e.target.textContent = 'Copiar URL MCP'; }, 1600);
       }

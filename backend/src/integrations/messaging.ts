@@ -95,12 +95,8 @@ export function twilioSmsEnabled(): boolean {
 export function verifyMetaSignature(rawBody: string | Buffer, signatureHeader: string | undefined): boolean {
   const secret = (process.env.WHATSAPP_APP_SECRET || process.env.META_APP_SECRET || '').trim();
   if (!secret) {
-    // En desarrollo/test o modo sandbox beta explícito (KUOTA_SANDBOX=1 sin pasarela real)
-    // permite pruebas de webhook; en producción real exige siempre WHATSAPP_APP_SECRET.
-    if (!config.isProd || config.sandboxEnabled) {
-      if (config.isProd) {
-        console.warn('[WA_WEBHOOK] WHATSAPP_APP_SECRET no está configurado; aceptando webhook solo porque KUOTA_SANDBOX=1 está activo.');
-      }
+    // SEC-09: nunca fallar abierto en producción aunque KUOTA_SANDBOX=1 esté activo.
+    if (!config.isProd && process.env.NODE_ENV !== 'production') {
       return true;
     }
     return false;

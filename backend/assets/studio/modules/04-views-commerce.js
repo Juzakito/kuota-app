@@ -335,7 +335,7 @@
                 '<tr>' +
                 '<td><strong>' + fmt(v.amount_cents) + '</strong><div class="muted-xs">' + esc(v.channel) + ' · ' + esc(v.source) + (v.ocr_provider && v.ocr_provider !== 'TEXT_PARSER' ? ' · ' + esc(v.ocr_provider) : '') + '</div></td>' +
                 '<td><code class="mono-sm">' + esc(v.operation_ref || 'Sin ref') + '</code><div class="muted-xs">' + esc(v.payer_name || v.customer_phone || '') + '</div>' +
-                (v.image_url ? '<a class="rec-link" href="' + esc(v.image_url) + '" target="_blank" rel="noopener">Ver captura ↗</a>' : '') +
+                (v.image_url && (/^https?:\/\//i.test(v.image_url) || String(v.image_url).startsWith('/api/v1/public/product-media/')) ? '<a class="rec-link" href="' + esc(v.image_url) + '" target="_blank" rel="noopener noreferrer">Ver captura ↗</a>' : '') +
                 '</td>' +
                 '<td>' + stPill(v.status) + '<div class="muted-xs mt-8">' + (v.confidence_score ? v.confidence_score + '% · ' : '') + esc(v.match_reason || '') + '</div></td>' +
                 '<td class="col-right">' +

@@ -112,7 +112,7 @@ object KuotaAlertChannels {
                 vibrationPattern = VIBRATE_PAYMENT
                 enableLights(true)
                 lightColor = KUOTA_BLUE
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)
@@ -130,7 +130,7 @@ object KuotaAlertChannels {
                 vibrationPattern = VIBRATE_ALERT
                 enableLights(true)
                 lightColor = KUOTA_BLUE
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)
@@ -148,7 +148,7 @@ object KuotaAlertChannels {
                 vibrationPattern = VIBRATE_ALERT
                 enableLights(true)
                 lightColor = KUOTA_BLUE
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)
@@ -164,7 +164,7 @@ object KuotaAlertChannels {
                 setSound(null, null)
                 enableVibration(true)
                 vibrationPattern = VIBRATE_ALERT
-                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
                 setShowBadge(true)
             }
             nm.createNotificationChannel(ch)

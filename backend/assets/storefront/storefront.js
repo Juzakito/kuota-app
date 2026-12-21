@@ -229,8 +229,38 @@
     ]
       .filter(Boolean)
       .join(' · ');
+    const sanitizeRichDom = (rawHtml) => {
+      try {
+        const doc = new DOMParser().parseFromString(String(rawHtml || ''), 'text/html');
+        const allowed = new Set(['B', 'STRONG', 'I', 'EM', 'S', 'STRIKE', 'U', 'P', 'BR', 'DIV', 'SPAN', 'H1', 'H2', 'H3', 'UL', 'OL', 'LI', 'A']);
+        const walk = (node) => {
+          Array.from(node.childNodes).forEach((ch) => {
+            if (ch.nodeType === 1) {
+              if (!allowed.has(ch.tagName)) {
+                ch.replaceWith(...Array.from(ch.childNodes));
+                return;
+              }
+              const href = ch.tagName === 'A' ? ch.getAttribute('href') || '' : '';
+              Array.from(ch.attributes).forEach((a) => ch.removeAttribute(a.name));
+              if (ch.tagName === 'A' && /^https?:\/\//i.test(href)) {
+                ch.setAttribute('href', href);
+                ch.setAttribute('target', '_blank');
+                ch.setAttribute('rel', 'noopener noreferrer');
+              }
+              walk(ch);
+            } else if (ch.nodeType !== 3) {
+              ch.remove();
+            }
+          });
+        };
+        walk(doc.body);
+        return doc.body.innerHTML;
+      } catch {
+        return escH(rawHtml || '');
+      }
+    };
     const descBlock = p.rich_description_html
-      ? '<div class="w2-desc">' + p.rich_description_html + '</div>'
+      ? '<div class="w2-desc">' + sanitizeRichDom(p.rich_description_html) + '</div>'
       : '<p class="w2-desc">' + escH(p.description || 'Producto oficial con boleta electrónica automática.') + '</p>';
 
     const sheet = document.getElementById('productSheet');

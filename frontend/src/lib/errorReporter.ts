@@ -32,7 +32,13 @@ function parseDsn(raw: string | undefined): ParsedDsn | null {
 function scrub(s: string): string {
   return String(s || '')
     .replace(/Bearer\s+[A-Za-z0-9._~+/-]+=*/gi, 'Bearer [REDACTED]')
+    .replace(/\b(?:kuota|kmc|kbm|kag|kpr|kpv)_[A-Za-z0-9._-]{8,}\b/gi, '[TOKEN_REDACTED]')
+    .replace(/(x-(?:merchant|buyer|provider|admin)-token["':\s=]+)[A-Za-z0-9._-]+/gi, '$1[REDACTED]')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[EMAIL_REDACTED]')
     .replace(/\b\d{20}\b/g, '[CCI_REDACTED]')
+    .replace(/\b(?:10|15|17|20)\d{9}\b/g, '[RUC_REDACTED]')
+    .replace(/\b(?:\+?51[\s-]?)?9\d{8}\b/g, '[PHONE_REDACTED]')
+    .replace(/\b\d{8}\b/g, '[DNI_REDACTED]')
     .slice(0, 800);
 }
 

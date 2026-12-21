@@ -68,13 +68,14 @@ async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Prom
     const hash = sha256Hex(rawKey);
     const conn = (await db
       .prepare(
-        `SELECT c.id, c.merchant_id, c.client_name, c.status, m.business_name, m.ruc_verified
+        `SELECT c.id, c.merchant_id, c.client_name, c.status, m.business_name, m.ruc_verified, u.status AS user_status
          FROM merchant_mcp_connectors c
          JOIN merchant_profiles m ON m.id = c.merchant_id
+         LEFT JOIN users u ON u.id = m.user_id
          WHERE c.token_hash = ? LIMIT 1`
       )
       .get(hash)) as Record<string, any> | undefined;
-    if (!conn || conn.status !== 'ACTIVE') {
+    if (!conn || conn.status !== 'ACTIVE' || conn.user_status === 'CLOSED' || conn.user_status === 'DELETION_REQUESTED') {
       return { ok: false, status: 401, code: 'MERCHANT_CONNECTOR_INVALID', message: 'Conector MCP de comercio inválido o revocado.' };
     }
     await db.prepare('UPDATE merchant_mcp_connectors SET last_used_at = ? WHERE id = ?').run(nowIso(), conn.id);
@@ -141,7 +142,8 @@ async function resolveExternalAgent(req: Request, protocol: 'UCP' | 'MCP'): Prom
   const declaredName = (headerString(req, 'x-agent-name') || (protocol === 'MCP' ? 'Agente MCP externo' : 'Agente UCP externo'))
     .replace(/[\u0000-\u001f<>]/g, '')
     .slice(0, 60);
-  const guestSeed = headerString(req, 'mcp-session-id') || clientIp(req) || 'guest';
+  // SEC-08: anclar siempre guestSeed a clientIp(req) para evitar rotación trivial de Mcp-Session-Id.
+  const guestSeed = clientIp(req) || 'guest';
   return { ok: true, agent: { id: `anon_${protocol.toLowerCase()}`, name: declaredName, type: 'EXTERNAL', protocol, guestSeed } };
 }
 
@@ -291,12 +293,23 @@ function rpcRequest(method,params){
 function rpcNotify(method,params){
   window.parent.postMessage({jsonrpc:"2.0",method:method,params:params||{}},"*");
 }
+function safeCheckoutUrl(raw){
+  try{
+    var u=new URL(String(raw||""),window.location.origin);
+    if(u.protocol!=="https:"&&u.origin!==window.location.origin)return "";
+    if(u.origin===window.location.origin||u.hostname==="kuota.pro"||u.hostname==="app.kuota.pro"||u.hostname==="kuota-studio.vercel.app"){
+      return u.href;
+    }
+    return "";
+  }catch(e){return "";}
+}
 function openCheckoutUrl(url){
-  if(!url)return;
-  rpcRequest("ui/open-link",{url:url}).then(function(res){
-    if(res&&res.isError){try{window.open(url,"_blank","noopener,noreferrer")}catch(e){}}
+  var safe=safeCheckoutUrl(url);
+  if(!safe)return;
+  rpcRequest("ui/open-link",{url:safe}).then(function(res){
+    if(res&&res.isError){try{window.open(safe,"_blank","noopener,noreferrer")}catch(e){}}
   }).catch(function(){
-    try{window.open(url,"_blank","noopener,noreferrer")}catch(e){}
+    try{window.open(safe,"_blank","noopener,noreferrer")}catch(e){}
   });
 }
 function render(data){
@@ -310,7 +323,7 @@ function render(data){
   var total=Number(ord.total_cents||pay.amount_cents||(data.payment_button&&data.payment_button.amount_cents)||0);
   var storeName=data.store_name||ord.store_name||ord.store_slug||"Comercio Verificado Kuota";
   var pcode=pay.payment_code||data.payment_code||"";
-  var url=data.checkout_url||(data.payment_button&&data.payment_button.url)||"";
+  var url=safeCheckoutUrl(data.checkout_url||(data.payment_button&&data.payment_button.url)||"");
   var items=ord.items||data.items||[];
   var itemsHtml="";
   for(var i=0;i<items.length;i++){
@@ -364,6 +377,7 @@ function render(data){
 }
 
 window.addEventListener("message",function(ev){
+  if(ev.source!==window.parent)return;
   var msg=ev.data;
   if(!msg||msg.jsonrpc!=="2.0")return;
   if(msg.id!==undefined&&pending[msg.id]){
@@ -671,7 +685,9 @@ async function runAgentOperation(
       if (!orderId) return { status: 422, body: { error: { code: 'ORDER_ID_REQUIRED', message: 'Indica el order_id.' } } };
       const ord = (await db.prepare('SELECT * FROM store_orders WHERE id = ?').get(orderId)) as Record<string, any> | undefined;
       if (!ord) return { status: 404, body: { error: { code: 'ORDER_NOT_FOUND', message: 'Pedido no encontrado.' } } };
-      if (!String(ord.agent_id || '').startsWith('guest_mcp_')) {
+      // SEC-08: verificar pertenencia exacta del invitado (no solo el prefijo guest_mcp_).
+      const callerGuestId = `guest_mcp_${sha256Hex(String(agent.guestSeed || 'guest')).slice(0, 16)}`;
+      if (String(ord.agent_id || '') !== callerGuestId) {
         return { status: 403, body: { error: { code: 'ORDER_FORBIDDEN', message: 'Este pedido requiere autenticación del comprador (/mcp/buyer).' } } };
       }
       const pay = (await db.prepare('SELECT status, payment_code, expires_at, paid_at, settled_at FROM order_payments WHERE order_id = ?').get(orderId)) as Record<string, any> | undefined;
@@ -2110,6 +2126,11 @@ mcpRouter.post('/', agentPublicLimiter, async (req, res) => {
   if (Array.isArray(body)) {
     if (body.length === 0) {
       return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Lote JSON-RPC vacío.' } });
+    }
+    // SEC-14: limitar tamaño del lote JSON-RPC para evitar bypass de rate-limit y agotamiento de CPU/DB.
+    const MAX_MCP_BATCH = 10;
+    if (body.length > MAX_MCP_BATCH) {
+      return res.status(400).json({ jsonrpc: '2.0', id: null, error: { code: -32600, message: `Lote JSON-RPC excede el máximo permitido (${MAX_MCP_BATCH}).` } });
     }
     const responses: Array<Record<string, unknown>> = [];
     for (const item of body) {

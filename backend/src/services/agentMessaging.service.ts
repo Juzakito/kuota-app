@@ -3,6 +3,7 @@ import type { Request } from 'express';
 import { db } from '../db/database.js';
 import { decryptSecret } from '../security/crypto.js';
 import { agentPlanOf } from '../security/pricing.js';
+import { requestOrigin as safeRequestOrigin } from '../routes/store.routes.js';
 import {
   sendWhatsAppImage,
   sendWhatsAppInteractiveButtons,
@@ -16,9 +17,7 @@ export const cleanPhone = (v: unknown) => String(v ?? '').replace(/\D/g, '').rep
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export function requestOrigin(req: Request): string {
-  const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
-  const host = String(req.headers['x-forwarded-host'] || req.get('host') || 'kuota-studio.vercel.app').split(',')[0].trim();
-  return `${proto}://${host}`;
+  return safeRequestOrigin(req);
 }
 
 export function merchantMetaCreds(cfg: Record<string, any> | undefined): MetaCloudCredentials | undefined {

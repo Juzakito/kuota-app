@@ -168,7 +168,8 @@ biometricRouter.post('/biometric/enroll/start', biometricLimiter, async (req, re
     channel,
     delivery_provider: delivery.provider,
     expires_at: expiresAt,
-    ...(!config.isProd || config.sandboxEnabled ? { dev_code: code } : {})
+    // CORE-13: dev_code jamás puede viajar en respuestas HTTP de producción (ni siquiera con KUOTA_SANDBOX=1).
+    ...(!config.isProd && process.env.NODE_ENV !== 'production' ? { dev_code: code } : {})
   });
 });
 
@@ -215,12 +216,16 @@ biometricRouter.post('/biometric/enroll/complete', biometricLimiter, async (req,
   if (new Date(otpRow.expires_at) < new Date()) {
     return fail(res, 410, 'OTP_EXPIRED', 'El código venció. Solicita uno nuevo.');
   }
-  if (otpRow.attempts >= 5) {
+  // CORE-13: incremento atómico de attempts antes de comparar el hash para evitar fuerza bruta concurrente.
+  const attemptClaim = await coreDb.get<{ id: string; code_hash: string }>(
+    'UPDATE public.phone_otps SET attempts = attempts + 1 WHERE id = ? AND verified_at IS NULL AND attempts < 5 RETURNING id, code_hash',
+    otpRow.id
+  );
+  if (!attemptClaim) {
     return fail(res, 423, 'OTP_LOCKED', 'Demasiados intentos fallidos con el código. Solicita uno nuevo.');
   }
   const expectedHash = sha256Hex(`${otpRow.id}:${otpCode}`);
-  if (!safeEqual(otpRow.code_hash, expectedHash)) {
-    await coreDb.run('UPDATE public.phone_otps SET attempts = attempts + 1 WHERE id = ?', otpRow.id);
+  if (!safeEqual(attemptClaim.code_hash, expectedHash)) {
     return fail(res, 401, 'OTP_INVALID', 'El código de validación no es correcto.');
   }
 
@@ -372,6 +377,15 @@ biometricRouter.post('/biometric/login/verify', biometricLimiter, async (req, re
     return fail(res, 401, 'BIOMETRIC_SIGNATURE_INVALID', 'La firma criptográfica biométrica no es válida.');
   }
 
+  // CORE-14: validar estado de la cuenta ANTES de vincular el dispositivo o emitir sesiones.
+  const merchantUser = await coreDb.get<{ phone: string | null; status: string | null }>(
+    'SELECT u.phone, u.status FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
+    ch.merchant_id
+  );
+  if (merchantUser?.status === 'DELETION_REQUESTED' || merchantUser?.status === 'CLOSED') {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+
   const device = await linkDevice(ch.merchant_id, deviceId, label, ip);
   if (device.revoked) return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
 
@@ -382,22 +396,16 @@ biometricRouter.post('/biometric/login/verify', biometricLimiter, async (req, re
   await revokeAllRefreshTokens(ch.merchant_id);
   const refreshToken = await issueRefreshToken(ch.merchant_id, deviceId);
 
-  const merchantUser = await coreDb.get<{ phone: string | null; status: string | null }>(
-    'SELECT u.phone, u.status FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
-    ch.merchant_id
-  );
-  if (merchantUser?.status === 'DELETION_REQUESTED' || merchantUser?.status === 'CLOSED') {
-    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
-  }
   let dualBuyer: { buyer_id: string; buyer_token: string; full_name: string; status: string } | null = null;
   const p9 = String(merchantUser?.phone || '').replace(/\D/g, '').slice(-9);
   if (p9.length === 9) {
-    const buyer = await coreDb.get<{ id: string; full_name: string; status: string }>(
-      `SELECT id, full_name, status FROM buyer_profiles
+    const buyer = await coreDb.get<{ id: string; full_name: string; status: string; pin_locked_until: string | null }>(
+      `SELECT id, full_name, status, pin_locked_until FROM buyer_profiles
        WHERE right(regexp_replace(coalesce(phone, ''), '[^0-9]', '', 'g'), 9) = ? AND status <> 'CLOSED' LIMIT 1`,
       p9
     );
-    if (buyer) {
+    const buyerLocked = buyer?.pin_locked_until && new Date(buyer.pin_locked_until) > new Date();
+    if (buyer && !buyerLocked) {
       const bTok = randomToken(32);
       await coreDb.run(
         'UPDATE buyer_profiles SET access_token_hash = ?, token_expires_at = ? WHERE id = ?',

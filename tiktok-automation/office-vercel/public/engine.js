@@ -409,6 +409,23 @@ window.openDrawer = tab => {
 };
 window.closeDrawer = () => document.getElementById('drawer').classList.remove('open');
 
+function escHtml(s) {
+  return String(s ?? '').replace(/[&<>"']/g, c => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  }[c]));
+}
+
+function safeHref(raw, allowRelative = false) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  if (allowRelative && /^\/[A-Za-z0-9._~/%-]+$/.test(s) && !s.startsWith('//')) return s;
+  try {
+    const u = new URL(s);
+    if (u.protocol === 'https:') return u.toString();
+  } catch {}
+  return '';
+}
+
 function renderDrawerContent() {
   if (!serverState) return;
   const eps = serverState.episodes || [];
@@ -416,42 +433,57 @@ function renderDrawerContent() {
   if (sb) sb.textContent = `🎬 Episodios (${eps.length})`;
   const st = document.getElementById('drSeasonTab');
   if (st) st.textContent = `🎬 T1 + T2 (${eps.length})`;
-  document.getElementById('drSeason').innerHTML = `<div class="ep-grid">${eps.map(e => `
+  const drSeason = document.getElementById('drSeason');
+  drSeason.innerHTML = `<div class="ep-grid">${eps.map(e => {
+    const coverSrc = safeHref(e.coverUrlLocal, true);
+    const tiktokHref = safeHref(e.url, false);
+    const localVidHref = safeHref(e.videoUrlLocal, true);
+    const statusCls = String(e.status || '').replace(/[^A-Za-z0-9_-]/g, '');
+    const slugAttr = escHtml(String(e.slug || '').replace(/[^a-z0-9-]/g, ''));
+    return `
     <div class="ep-card">
       <div class="ep-img">
-        ${e.coverUrlLocal ? `<img src="${e.coverUrlLocal}" alt="${e.title}" loading="lazy">` : ''}
-        <span class="ep-num">${e.num > 10 ? 'T2 · ' : 'T1 · '}E${String(e.num).padStart(2, '0')}</span>
-        <span class="ep-st st-${e.status}">${e.status}</span>
+        ${coverSrc ? `<img src="${escHtml(coverSrc)}" alt="${escHtml(e.title)}" loading="lazy">` : ''}
+        <span class="ep-num">${Number(e.num) > 10 ? 'T2 · ' : 'T1 · '}E${String(Number(e.num) || 0).padStart(2, '0')}</span>
+        <span class="ep-st st-${statusCls}">${escHtml(e.status)}</span>
       </div>
       <div class="ep-info">
-        <b>${e.title}</b>
-        <small>${e.status === 'Publicado' ? `Subido ${e.publishedAtLima} Lima` : `Prog. ${e.scheduledAtLima || '-'} Lima`}</small>
-        <small>${e.views != null ? `👁 ${e.views} vistas · ♥ ${e.likes ?? 0}` : (e.hasRender ? `MP4 ✓ (${e.sizeMb} MB)` : 'Guion + Portada ✓')}</small>
+        <b>${escHtml(e.title)}</b>
+        <small>${e.status === 'Publicado' ? `Subido ${escHtml(e.publishedAtLima)} Lima` : `Prog. ${escHtml(e.scheduledAtLima || '-')} Lima`}</small>
+        <small>${e.views != null ? `👁 ${escHtml(e.views)} vistas · ♥ ${escHtml(e.likes ?? 0)}` : (e.hasRender ? `MP4 ✓ (${escHtml(e.sizeMb)} MB)` : 'Guion + Portada ✓')}</small>
         <div class="ep-acts">
-          ${e.url ? `<a href="${e.url}" target="_blank">TikTok ↗</a>` : ''}
-          ${e.videoUrlLocal ? `<a href="${e.videoUrlLocal}" target="_blank">▶ MP4</a>` : (!serverState.cloudMode && !e.hasRender ? `<button onclick="runAction('render_episode','${e.slug}')">🎬 Render</button>` : '')}
-          ${!serverState.cloudMode && e.hasRender ? `<button onclick="runAction('dry_run_publish','${e.slug}')">API Plan</button>` : ''}
+          ${tiktokHref ? `<a href="${escHtml(tiktokHref)}" target="_blank" rel="noopener noreferrer">TikTok ↗</a>` : ''}
+          ${localVidHref ? `<a href="${escHtml(localVidHref)}" target="_blank" rel="noopener noreferrer">▶ MP4</a>` : (!serverState.cloudMode && !e.hasRender && slugAttr ? `<button type="button" data-action="render_episode" data-slug="${slugAttr}">🎬 Render</button>` : '')}
+          ${!serverState.cloudMode && e.hasRender && slugAttr ? `<button type="button" data-action="dry_run_publish" data-slug="${slugAttr}">API Plan</button>` : ''}
         </div>
       </div>
-    </div>
-  `).join('')}</div>`;
+    </div>`;
+  }).join('')}</div>`;
+  if (!drSeason.dataset.boundActions) {
+    drSeason.dataset.boundActions = '1';
+    drSeason.addEventListener('click', ev => {
+      const btn = ev.target.closest('button[data-action][data-slug]');
+      if (!btn || typeof window.runAction !== 'function') return;
+      window.runAction(btn.dataset.action, btn.dataset.slug);
+    });
+  }
 
   const api = serverState.tiktokBusinessApi || {};
   document.getElementById('drCrm').innerHTML = `
     <div class="crm-box">
       <h4>🔗 TikTok Business API v1.3 & Supabase CRM</h4>
-      <div class="crm-row"><span>App Business</span><b>${api.appName || 'Kuota TikTok Publisher'} (Pending)</b></div>
-      <div class="crm-row"><span>Redirect URL</span><code>${api.redirectUri || 'https://kuota.pro/callback'}</code></div>
+      <div class="crm-row"><span>App Business</span><b>${escHtml(api.appName || 'Kuota TikTok Publisher')} (Pending)</b></div>
+      <div class="crm-row"><span>Redirect URL</span><code>${escHtml(api.redirectUri || 'https://kuota.pro/callback')}</code></div>
       <div class="crm-row"><span>Supabase (.env)</span><b>${serverState.supabaseEnvExists ? 'Conectado ✓' : 'Espejo local activo'}</b></div>
-      <div class="crm-row"><span>Publicados / Render / Portadas</span><b>${serverState.summary.published} / ${serverState.summary.rendered} / ${serverState.summary.covers}</b></div>
+      <div class="crm-row"><span>Publicados / Render / Portadas</span><b>${escHtml(serverState.summary?.published)} / ${escHtml(serverState.summary?.rendered)} / ${escHtml(serverState.summary?.covers)}</b></div>
     </div>
     <div class="crm-box">
       <h4>⏰ Cronograma Desigual (America/Lima)</h4>
-      ${eps.map(e => `<div class="crm-row"><span>E${String(e.num).padStart(2, '0')} · ${e.title}</span><b>${e.status === 'Publicado' ? `${e.publishedAtLima} LIVE ✓` : `${e.scheduledAtLima || '-'} (+${e.gapMinutesFromPrev ?? 0}m)`}</b></div>`).join('')}
+      ${eps.map(e => `<div class="crm-row"><span>E${String(Number(e.num) || 0).padStart(2, '0')} · ${escHtml(e.title)}</span><b>${e.status === 'Publicado' ? `${escHtml(e.publishedAtLima)} LIVE ✓` : `${escHtml(e.scheduledAtLima || '-')} (+${escHtml(e.gapMinutesFromPrev ?? 0)}m)`}</b></div>`).join('')}
     </div>
     <div class="crm-box">
       <h4>⚡ Bitácora en Vivo</h4>
-      ${(serverState.activityLog || []).slice(0, 12).map(l => `<div class="log-ln"><b>[${l.agent}]</b> ${l.msg}</div>`).join('')}
+      ${(serverState.activityLog || []).slice(0, 12).map(l => `<div class="log-ln"><b>[${escHtml(l.agent)}]</b> ${escHtml(l.msg)}</div>`).join('')}
     </div>
   `;
 }

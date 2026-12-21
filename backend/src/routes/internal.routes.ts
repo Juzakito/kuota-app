@@ -7,7 +7,7 @@ import { config, secrets } from '../security/config.js';
 import { anchorAuditChain, audit, recentAudit, verifyAuditChain } from '../security/audit.js';
 import { revokeSessions } from '../security/auth.js';
 import { alertMerchant, paymentEvent } from '../security/events.js';
-import { requireAdmin, requireDualControl } from '../security/guards.js';
+import { rateLimit, requireAdmin, requireAdminRole, requireDualControl } from '../security/guards.js';
 import { clientIp, fail, headerString } from '../security/http.js';
 import { getLinkById } from '../security/links.js';
 import { runReconciliation, validProviderReport } from '../security/reconciliation.js';
@@ -28,6 +28,7 @@ import { runMaintenanceCycle } from '../services/maintenance.service.js';
 import { dispatchDuePaymentReminders } from './paymentLink.routes.js';
 
 export const internalRouter = Router();
+internalRouter.use(rateLimit({ name: 'internal-admin', windowMs: 60_000, max: 120 }));
 internalRouter.use(requireAdmin(secrets.adminToken));
 
 // P1-9: Identidad del operador: si se envió X-Admin-Actor en la cabecera autenticada,
@@ -112,7 +113,7 @@ internalRouter.get('/risk/rules', async (_req, res) => {
   res.json({ data: rows.map(({ params_json, enabled, ...r }) => ({ ...r, enabled: enabled === 1, params: JSON.parse(params_json) })) });
 });
 
-internalRouter.put('/risk/rules/:id', requireDualControl, async (req, res) => {
+internalRouter.put('/risk/rules/:id', requireAdminRole('SUPER'), requireDualControl, async (req, res) => {
   const ruleId = String(req.params.id);
   const row = await db.prepare('SELECT * FROM risk_rules WHERE id = ?').get(ruleId) as { params_json: string } | undefined;
   if (!row || !KNOWN_RULES.has(ruleId)) return fail(res, 404, 'RULE_NOT_FOUND', 'Regla no encontrada.');
@@ -137,7 +138,7 @@ internalRouter.put('/risk/rules/:id', requireDualControl, async (req, res) => {
 
 internalRouter.get('/risk/lists', async (_req, res) => res.json({ data: await db.prepare('SELECT * FROM risk_lists ORDER BY created_at DESC').all() }));
 
-internalRouter.post('/risk/lists', async (req, res) => {
+internalRouter.post('/risk/lists', requireAdminRole('SUPER'), requireDualControl, async (req, res) => {
   const { list, kind, value, reason } = req.body ?? {};
   if (!['BLACK', 'GRAY', 'WHITE'].includes(list) || !['MERCHANT', 'DEVICE', 'IP'].includes(kind) || typeof value !== 'string' || !value || value.length > 100) {
     return fail(res, 422, 'LIST_ENTRY_INVALID', 'Se espera { list: BLACK|GRAY|WHITE, kind: MERCHANT|DEVICE|IP, value }.');
@@ -258,8 +259,10 @@ internalRouter.post('/ruc-reviews/:merchantId/:decision', async (req, res) => {
 // ------------------------------------------------------- respuesta a incidentes
 internalRouter.post('/sessions/revoke', async (req, res, next) => {
   if (req.body?.all === true) {
-    return requireDualControl(req, res, () => {
-      void handleRevokeSessions(req, res).catch(next);
+    return requireAdminRole('SUPER')(req, res, () => {
+      requireDualControl(req, res, () => {
+        void handleRevokeSessions(req, res).catch(next);
+      });
     });
   }
   return handleRevokeSessions(req, res);
@@ -288,7 +291,7 @@ async function handleRevokeSessions(req: Request, res: import('express').Respons
 
 internalRouter.get('/features', async (_req, res) => res.json({ data: await db.prepare('SELECT * FROM feature_flags').all() }));
 
-internalRouter.put('/features/:name', requireDualControl, async (req, res) => {
+internalRouter.put('/features/:name', requireAdminRole('SUPER'), requireDualControl, async (req, res) => {
   const featureName = String(req.params.name);
   const { enabled, reason } = req.body ?? {};
   if (typeof enabled !== 'boolean') return fail(res, 422, 'ENABLED_INVALID', 'enabled debe ser booleano.');
@@ -307,7 +310,7 @@ internalRouter.post('/reminders/dispatch', async (_req, res) => {
 });
 
 // ── APK-028 · Registrar evento de abono bancario (SETTLED / REJECTED / RETURNED) ────────────────
-internalRouter.post('/payout-events', async (req, res) => {
+internalRouter.post('/payout-events', requireAdminRole('SUPER'), async (req, res) => {
   const b = (req.body ?? {}) as Record<string, any>;
   const merchantId = typeof b.merchant_id === 'string' ? b.merchant_id.trim() : '';
   const status = ['SCHEDULED', 'SETTLED', 'REJECTED', 'RETURNED'].includes(b.status) ? (b.status as string) : null;

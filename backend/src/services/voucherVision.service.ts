@@ -81,11 +81,40 @@ function isAllowedRemoteMediaUrl(rawUrl: string): boolean {
   try {
     const u = new URL(rawUrl);
     if (u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase();
-    if (host === 'localhost' || host.startsWith('127.') || host.startsWith('10.') || host.startsWith('192.168.') || host === '169.254.169.254' || host.endsWith('.internal')) {
+    const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (
+      !host ||
+      host === 'localhost' ||
+      host === '0.0.0.0' ||
+      host === '::' ||
+      host === '::1' ||
+      host.startsWith('::ffff:') ||
+      host.startsWith('fe80:') ||
+      host.startsWith('fc') ||
+      host.startsWith('fd') ||
+      host.startsWith('127.') ||
+      host.startsWith('10.') ||
+      host.startsWith('192.168.') ||
+      host.startsWith('169.254.') ||
+      /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
+      /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(host) ||
+      host.endsWith('.internal') ||
+      host.endsWith('.local') ||
+      host.endsWith('.localhost')
+    ) {
       return false;
     }
     return true;
+  } catch {
+    return false;
+  }
+}
+
+function isAllowedMetaMediaHost(rawUrl: string): boolean {
+  if (!isAllowedRemoteMediaUrl(rawUrl)) return false;
+  try {
+    const host = new URL(rawUrl).hostname.toLowerCase();
+    return host.endsWith('.fbsbx.com') || host.endsWith('.fbcdn.net') || host.endsWith('.whatsapp.net') || host === 'lookaside.fbsbx.com';
   } catch {
     return false;
   }
@@ -95,7 +124,8 @@ async function fetchBufferWithTimeout(url: string, headers: Record<string, strin
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { headers, signal: ac.signal });
+    // SEC-13: bloquear redirects HTTP para evitar bypass de validación SSRF hacia IPs privadas/metadata.
+    const res = await fetch(url, { headers, redirect: 'error', signal: ac.signal });
     if (!res.ok) return null;
     const arr = await res.arrayBuffer();
     if (arr.byteLength === 0 || arr.byteLength > MAX_VISION_IMAGE_BYTES) return null;
@@ -137,7 +167,7 @@ export async function resolveVoucherImageBuffer(params: {
       });
       if (metaRes.ok) {
         const info = (await metaRes.json().catch(() => ({}))) as { url?: string };
-        if (info.url && isAllowedRemoteMediaUrl(info.url)) {
+        if (info.url && isAllowedMetaMediaHost(info.url)) {
           const buf = await fetchBufferWithTimeout(info.url, { Authorization: `Bearer ${params.metaAccessToken}` });
           const mime = buf ? detectMimeFromMagic(buf) : null;
           if (buf && mime) return { buffer: buf, mimeType: mime };

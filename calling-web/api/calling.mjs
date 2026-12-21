@@ -26,13 +26,14 @@ export default async function handler(req, res) {
     return app(req, res);
   } catch (err) {
     console.error('[kuota-cx-handler]', err);
+    const hideDetail = process.env.NODE_ENV === 'production' || Boolean(process.env.VERCEL);
     res.statusCode = 500;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(
       JSON.stringify({
         error: {
           code: 'SERVER_INIT_ERROR',
-          message: err instanceof Error ? err.message : 'Error inicializando Kuota CX.'
+          message: hideDetail ? 'Error inicializando Kuota CX.' : (err instanceof Error ? err.message : 'Error inicializando Kuota CX.')
         }
       })
     );

@@ -168,8 +168,14 @@
             return true;
           }
 
-          // Modo 2: SIP-over-WebSocket directo (Asterisk PJSIP local o remoto WSS)
-          const wsUrl = (location.protocol === 'https:' ? (creds.wss_url || creds.ws_url) : (creds.ws_url || creds.wss_url)) || '';
+          // Modo 2: SIP-over-WebSocket directo (en HTTPS exigir estrictamente wss:// sin downgrade a ws://)
+          const wsUrl = (location.protocol === 'https:' ? (creds.wss_url || '') : (creds.ws_url || creds.wss_url || ''));
+          if (location.protocol === 'https:' && wsUrl && !/^wss:\/\//i.test(wsUrl)) {
+            this.mode = 'NONE';
+            this.registered = false;
+            this.emitState('TLS REQUERIDO', 'Se requiere WSS seguro sobre HTTPS.', 'bad');
+            return false;
+          }
           if (!wsUrl || !creds.sip_password) {
             this.mode = 'NONE';
             this.registered = false;

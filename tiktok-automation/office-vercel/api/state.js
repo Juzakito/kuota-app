@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { requireOfficeSession } from './_auth.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const SNAPSHOT_PATH = path.join(HERE, 'crm-snapshot.json');
@@ -42,6 +43,7 @@ async function fetchSupabaseLive() {
 }
 
 export default async function handler(req, res) {
+  if (!requireOfficeSession(req, res)) return;
   const snap = fs.existsSync(SNAPSHOT_PATH)
     ? JSON.parse(fs.readFileSync(SNAPSHOT_PATH, 'utf8'))
     : { episodes: [], summary: { total: 0, published: 0, rendered: 0, covers: 0, scheduled: 0, scripts: 0, ideas: 0 } };
@@ -95,8 +97,8 @@ export default async function handler(req, res) {
       snap.updatedAt = new Date().toISOString();
       snap.updatedAtLima = toLima(snap.updatedAt);
     }
-  } catch (err) {
-    liveNote = `Modo snapshot (${err.message}).`;
+  } catch {
+    liveNote = 'Modo snapshot (sincronización remota no disponible).';
   }
 
   res.status(200).json({

@@ -12,7 +12,6 @@ on:
 
 permissions:
   contents: write
-  pull-requests: write
 
 jobs:
   sync-and-deploy:
@@ -48,17 +47,19 @@ jobs:
           python .github/scripts/sync-portal-agent.py
 
       - name: Commit and push portal updates (if any)
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
         run: |
           git config --global user.name "kuota-portal-agent[bot]"
           git config --global user.email "kuota-portal-agent@users.noreply.github.com"
           git add docs/auditoria-archify/index.html docs/auditoria-archify/portal-auditoria-completa.html docs/auditoria-archify/activity-feed.json docs/auditoria-archify/08-verificacion-automatica.md docs/auditoria-archify/verification.json docs/auditoria-archify/01-matriz-controles-y-parametros.xlsx docs/auditoria-archify/01-matriz-controles-y-parametros.csv docs/auditoria-archify/auditoria-archify.zip docs/auditoria-archify.zip docs/07-arquitectura-backend-logica-completa.md
           if ! git diff --staged --quiet; then
             git commit -m "chore(agent): sync portal with commit ${GITHUB_SHA::7} [skip ci]"
-            git pull --rebase origin ${{ github.ref_name }}
-            git push origin HEAD:${{ github.ref_name }}
-            echo "PORTAL_UPDATED=true" >> $GITHUB_ENV
+            git pull --rebase origin -- "$BRANCH_NAME"
+            git push origin -- "HEAD:$BRANCH_NAME"
+            echo "PORTAL_UPDATED=true" >> "$GITHUB_ENV"
           else
-            echo "PORTAL_UPDATED=false" >> $GITHUB_ENV
+            echo "PORTAL_UPDATED=false" >> "$GITHUB_ENV"
           fi
 
       - name: Deploy to Vercel Production
@@ -91,11 +92,16 @@ jobs:
           exit 1
 
       - name: Agent Run Summary
+        env:
+          BRANCH_NAME: ${{ github.ref_name }}
+          COMMIT_SHA: ${{ github.sha }}
         run: |
-          echo "### Kuota Autonomous Portal Agent" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "- **Rama:** \`${{ github.ref_name }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Commit:** \`${{ github.sha }}\`" >> $GITHUB_STEP_SUMMARY
-          echo "- **Portal Web:** [https://auditoria-archify.vercel.app](https://auditoria-archify.vercel.app)" >> $GITHUB_STEP_SUMMARY
-          echo "- **Estado de sincronización:** Completado con éxito (publicación verificada en main)." >> $GITHUB_STEP_SUMMARY
-          echo "- **Artefactos actualizados:** \`index.html\`, \`portal-auditoria-completa.html\`, \`docs/auditoria-archify.zip\`" >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### Kuota Autonomous Portal Agent"
+            echo ""
+            printf -- "- **Rama:** \`%s\`\n" "$BRANCH_NAME"
+            printf -- "- **Commit:** \`%s\`\n" "$COMMIT_SHA"
+            echo "- **Portal Web:** [https://auditoria-archify.vercel.app](https://auditoria-archify.vercel.app)"
+            echo "- **Estado de sincronización:** Completado con éxito (publicación verificada en main)."
+            echo "- **Artefactos actualizados:** \`index.html\`, \`portal-auditoria-completa.html\`, \`docs/auditoria-archify.zip\`"
+          } >> "$GITHUB_STEP_SUMMARY"

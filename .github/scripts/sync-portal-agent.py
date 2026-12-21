@@ -8,9 +8,11 @@ to Vercel on GitHub commit and push events.
 import os
 import re
 import json
+import html as html_lib
 import subprocess
 import datetime
 import zipfile
+from urllib.parse import quote as url_quote
 
 def get_git_info():
     sha = os.environ.get('GITHUB_SHA')
@@ -125,6 +127,10 @@ def get_recent_activity():
 def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_activity):
     docs_json = json.dumps(docs_data, ensure_ascii=False).replace('</', '<\\/').replace('<!--', '<\\!--')
     activity_json = json.dumps(recent_activity, ensure_ascii=False).replace('</', '<\\/').replace('<!--', '<\\!--')
+    branch_html = html_lib.escape(str(branch), quote=True)
+    branch_url = url_quote(str(branch), safe='/')
+    short_sha_html = html_lib.escape(str(short_sha), quote=True)
+    now_iso_html = html_lib.escape(str(now_iso), quote=True)
     
     html = f'''<!DOCTYPE html>
 <html lang="es" data-theme="kuota-light">
@@ -2670,7 +2676,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
         </span>
         <span id="theme-text" class="theme-label">Modo Oscuro</span>
       </button>
-      <a href="https://github.com/Kuota-inc/kuota-app/pull/new/{branch}" target="_blank" class="btn-github">
+      <a href="https://github.com/Kuota-inc/kuota-app/pull/new/{branch_url}" target="_blank" rel="noopener noreferrer" class="btn-github">
         <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
           <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" y2="21"/>
         </svg>
@@ -2710,18 +2716,18 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
           <svg class="icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <circle cx="12" cy="12" r="3"/><line x1="3" x2="9" y1="12" y2="12"/><line x1="15" x2="21" y1="12" y2="12"/>
           </svg>
-          Commit: {short_sha}
+          Commit: {short_sha_html}
         </span>
         <span class="hero-chip">
           <svg class="icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <line x1="6" x2="6" y1="3" y2="15"/><circle cx="18" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M18 9a9 9 0 0 1-9 9"/>
           </svg>
-          Rama: {branch}
+          Rama: {branch_html}
         </span>
         <span class="hero-chip">Archify v2.17.0</span>
         <span class="hero-chip">Ley N° 29733 (Perú)</span>
         <span class="hero-chip" style="background: rgba(16, 185, 129, 0.25);">
-          <span class="status-dot"></span> Sincronizado: {now_iso}
+          <span class="status-dot"></span> Sincronizado: {now_iso_html}
         </span>
       </div>
     </div>
@@ -3572,7 +3578,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
         </div>
         <div>
           <div style="font-family: var(--font-display); font-weight: 700; color: var(--text);">Kuota &middot; Portal Técnico de Arquitectura y Pagos</div>
-          <div>Monorepo Kuota &middot; Commit <code>{short_sha}</code> &middot; Rama <code>{branch}</code></div>
+          <div>Monorepo Kuota &middot; Commit <code>{short_sha_html}</code> &middot; Rama <code>{branch_html}</code></div>
         </div>
       </div>
       <div style="display: flex; gap: 1.25rem; align-items: center; flex-wrap: wrap;">
@@ -3712,11 +3718,11 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
           <span class="live-dot"></span>
           <span>Pipeline CI/CD &bull; Vercel Live</span>
         </div>
-        <div class="branch-pill" title="Rama: {branch}">
+        <div class="branch-pill" title="Rama: {branch_html}">
           <svg class="icon-svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <circle cx="18" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><path d="M13 6h3a2 2 0 0 1 2 2v7"/><line x1="6" x2="6" y1="9" x2="21"/>
           </svg>
-          <span class="branch-text">{branch}</span>
+          <span class="branch-text">{branch_html}</span>
         </div>
       </div>
 
@@ -3756,7 +3762,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
       </div>
 
       <div class="drawer-footer">
-        <a href="https://github.com/Kuota-inc/kuota-app/commits/{branch}" target="_blank" class="feed-link" style="font-size: 0.76rem;">
+        <a href="https://github.com/Kuota-inc/kuota-app/commits/{branch_url}" target="_blank" rel="noopener noreferrer" class="feed-link" style="font-size: 0.76rem;">
           <svg class="icon-svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <path d="M9 19c-5 1.5-5-2.5-7-3m14 6v-3.87a3.37 3.37 0 0 0-.94-2.61c3.14-.35 6.44-1.54 6.44-7A5.44 5.44 0 0 0 20 4.77 5.07 5.07 0 0 0 19.91 1S18.73.65 16 2.48a13.38 13.38 0 0 0-7 0C6.27.65 5.09 1 5.09 1A5.07 5.07 0 0 0 5 4.77a5.44 5.44 0 0 0-1.5 3.78c0 5.42 3.3 6.61 6.44 7A3.37 3.37 0 0 0 9 18.13V22"/>
           </svg>
@@ -4155,7 +4161,7 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
           mermaid.initialize({{
             startOnLoad: false,
             theme: isDark ? 'dark' : 'default',
-            securityLevel: 'loose'
+            securityLevel: 'strict'
           }});
           const nodes = container.querySelectorAll('.mermaid:not([data-processed="true"])');
           if (nodes.length > 0 && typeof mermaid.run === 'function') {{
@@ -4938,22 +4944,24 @@ def generate_portal_html(sha, short_sha, branch, now_iso, docs_data, recent_acti
           authorHtml = `<span class="feed-author-pill"><svg class="icon-svg" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg><span>${{escapeHtml(item.author)}}</span></span>`;
         }}
 
+        const safeBadgeCls = String(item.badge_class || 'commit').replace(/[^a-z0-9_-]/gi, '');
+        const safeUrl = (typeof item.url === 'string' && /^https:\/\/github\.com\/[A-Za-z0-9._/-]+$/.test(item.url)) ? item.url : 'https://github.com/Kuota-inc/kuota-app';
         html += `
           <div class="feed-card">
             <div class="feed-card-header">
-              <span class="feed-badge ${{item.badge_class}}">
+              <span class="feed-badge ${{safeBadgeCls}}">
                 ${{badgeIcon}}
-                <span>${{badgeLabel}}</span>
+                <span>${{escapeHtml(badgeLabel)}}</span>
               </span>
-              <span class="feed-time">${{item.rel_time}}</span>
+              <span class="feed-time">${{escapeHtml(item.rel_time)}}</span>
             </div>
             <div class="feed-msg">${{formatCommitSubject(item.subject)}}</div>
             <div class="feed-meta">
               <div style="display: inline-flex; align-items: center; gap: 0.4rem;">
                 ${{authorHtml}}
-                <span class="commit-sha-badge">${{item.short_sha}}</span>
+                <span class="commit-sha-badge">${{escapeHtml(item.short_sha)}}</span>
               </div>
-              <a href="${{item.url}}" target="_blank" class="feed-link" title="Ver commit en GitHub">
+              <a href="${{escapeHtml(safeUrl)}}" target="_blank" rel="noopener noreferrer" class="feed-link" title="Ver commit en GitHub">
                 <span>Ver commit</span>
                 <svg class="icon-svg" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M7 17L17 7"/><path d="M7 7h10v10"/></svg>
               </a>
@@ -5189,17 +5197,32 @@ def create_zip_archive():
     source_dir = os.path.join('docs', 'auditoria-archify')
     dest_zip_inside = os.path.join(source_dir, 'auditoria-archify.zip')
     dest_zip_outside = os.path.join('docs', 'auditoria-archify.zip')
-    excluded_dirs = {'.vercel', 'api', '__pycache__', '.git', 'kuota-brand'}
-    excluded_files = {'.gitignore', 'package.json', 'vercel.json'}
+    # Allowlist estricta (ARCH-05): nunca empaquetar middleware.js, api/, node_modules/, .env*, package*.json ni vercel.json.
+    allowed_dirs = {'assets'}
+    allowed_exts = {'.md', '.html', '.xlsx', '.csv', '.png', '.svg', '.jpg', '.jpeg', '.webp', '.woff2', '.css'}
+    allowed_json = {'activity-feed.json', 'verification.json'}
+    allowed_assets_js = {'marked.min.js'}
 
     if os.path.exists(dest_zip_inside):
         os.remove(dest_zip_inside)
 
     with zipfile.ZipFile(dest_zip_outside, 'w', zipfile.ZIP_DEFLATED) as zipf:
         for root, dirs, files in os.walk(source_dir):
-            dirs[:] = sorted(d for d in dirs if d not in excluded_dirs)
+            rel_root = os.path.relpath(root, source_dir).replace('\\', '/')
+            if rel_root == '.':
+                dirs[:] = sorted(d for d in dirs if d in allowed_dirs)
+            else:
+                dirs[:] = []
             for file in sorted(files):
-                if file.endswith('.zip') or file in excluded_files:
+                if file.startswith('.') or file.endswith('.zip'):
+                    continue
+                ext = os.path.splitext(file)[1].lower()
+                is_allowed = (
+                    ext in allowed_exts
+                    or (rel_root == '.' and file in allowed_json)
+                    or (rel_root == 'assets' and file in allowed_assets_js)
+                )
+                if not is_allowed:
                     continue
                 file_path = os.path.join(root, file)
                 arcname = os.path.relpath(file_path, source_dir).replace('\\', '/')

@@ -154,8 +154,9 @@ async function computeBnplProfile(merchant: Record<string, any>) {
     .prepare('SELECT * FROM bnpl_orders WHERE merchant_id = ? ORDER BY created_at DESC LIMIT 60')
     .all(merchant.id)) as Array<Record<string, any>>;
 
+  // CORE-08: solo órdenes realmente financiadas (financed_cents > 0) y pagadas a tiempo elevan el límite/días de gracia.
   const onTimeCount = bnplOrders.filter(
-    (o) => o.status === 'PAID' && Number(o.interest_cents || 0) === 0
+    (o) => o.status === 'PAID' && Number(o.financed_cents || 0) > 0 && Number(o.interest_cents || 0) === 0
   ).length;
   const graceDays = graceDaysForOnTimeCount(onTimeCount);
 
@@ -215,7 +216,8 @@ phase4Router.get('/cashback', async (req, res) => {
   });
 });
 
-phase4Router.post('/cashback/withdraw', phase4Limiter, optionalIdempotent, async (req, res) => {
+// CORE-06: autenticar comercio ANTES de idempotencia (no usar optionalIdempotent pre-auth con owner 'anon').
+phase4Router.post('/cashback/withdraw', phase4Limiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const pin = typeof req.body?.pin === 'string' ? req.body.pin : '';
   const pinCheck = await checkPin(merchant.id, pin, {
@@ -463,9 +465,17 @@ phase4Router.get('/bnpl', async (req, res) => {
   });
 });
 
-phase4Router.post('/bnpl/orders', phase4Limiter, optionalIdempotent, async (req, res) => {
+// CORE-06 / CORE-08: autenticar antes de idempotencia; validar línea no congelada, reglas del proveedor y descuento proporcional.
+phase4Router.post('/bnpl/orders', phase4Limiter, async (req, res) => {
   const merchant = (await getMerchantProfile(req)) as Record<string, any>;
   const b = (req.body ?? {}) as Record<string, any>;
+
+  const creditLine = (await db
+    .prepare('SELECT status FROM credit_lines WHERE merchant_id = ? LIMIT 1')
+    .get(merchant.id)) as { status?: string } | undefined;
+  if (creditLine?.status === 'FROZEN') {
+    return fail(res, 403, 'CREDIT_LINE_FROZEN', 'Tu línea de crédito está congelada. Reactiva tu cuenta antes de operar BNPL.');
+  }
 
   const pinCheck = await checkPin(merchant.id, typeof b.pin === 'string' ? b.pin : '', {
     ip: clientIp(req),
@@ -506,8 +516,14 @@ phase4Router.post('/bnpl/orders', phase4Limiter, optionalIdempotent, async (req,
       )
       .get(supplierId)) as Record<string, any> | undefined;
     if (!ms) return fail(res, 404, 'SUPPLIER_NOT_FOUND', 'Proveedor no disponible para BNPL.');
+    if (Number(ms.min_order_cents || 0) > 0 && principalCents < Number(ms.min_order_cents)) {
+      return fail(res, 422, 'MIN_ORDER_NOT_MET', `El monto mínimo de este proveedor es ${formatSoles(Number(ms.min_order_cents))}.`);
+    }
+    if (requestedCashbackCents > 0 && ms.accepts_cashback === false) {
+      return fail(res, 422, 'CASHBACK_NOT_ACCEPTED', 'Este proveedor no acepta pago con cashback.');
+    }
     supplierName = String(ms.business_name || 'Proveedor Kuota');
-    discountPct = Number(ms.network_discount_pct ?? 5);
+    discountPct = Math.min(30, Math.max(0, Number(ms.network_discount_pct ?? 5)));
     isMerchantSupplier = true;
   }
 
@@ -520,9 +536,16 @@ phase4Router.post('/bnpl/orders', phase4Limiter, optionalIdempotent, async (req,
     const cashbackWallet = await ensureCashbackWallet(merchant.id);
 
     const cashbackApplied = Math.min(requestedCashbackCents, cashbackWallet.balance_cents, principalCents);
-    // Descuento exclusivo de la Red de Proveedores al usar cashback (o 2% base en la red)
+    // CORE-08: exigir umbral mínimo de cashback (5% del principal o S/ 5.00) para desbloquear el descuento de red completo;
+    // montos menores reciben solo descuento proporcional al cashback aplicado (evita abuso con S/ 0.01).
+    const minCashbackForFullDiscount = Math.min(principalCents, Math.max(500, Math.round(principalCents * 0.05)));
     const discountCents = cashbackApplied > 0
-      ? Math.min(principalCents - cashbackApplied, Math.round(principalCents * (discountPct / 100)))
+      ? Math.min(
+          principalCents - cashbackApplied,
+          cashbackApplied >= minCashbackForFullDiscount
+            ? Math.round(principalCents * (discountPct / 100))
+            : Math.round(cashbackApplied * (discountPct / 100))
+        )
       : 0;
     const financedCents = Math.max(0, principalCents - discountCents - cashbackApplied);
 
@@ -652,16 +675,18 @@ phase4Router.post('/bnpl/orders/:id/pay', phase4Limiter, async (req, res) => {
   const interestCents = inGrace ? 0 : Math.round(Number(order.financed_cents) * 0.05);
   const totalPaidCents = Number(order.financed_cents) + interestCents;
 
-  await db.tx(async () => {
-    await db
+  const paidOk = await db.tx(async () => {
+    await db.lock(`bnpl:${merchant.id}`);
+    const upd = await db
       .prepare(
         `UPDATE bnpl_orders
          SET status = 'PAID', interest_rate_bps = ?, interest_cents = ?, total_due_cents = ?, paid_at = ?
-         WHERE id = ? AND merchant_id = ?`
+         WHERE id = ? AND merchant_id = ? AND status IN ('ACTIVE_GRACE', 'CONVERTED_CREDIT')`
       )
       .run(interestBps, interestCents, totalPaidCents, ts, order.id, merchant.id);
+    if (upd.changes !== 1) return false;
 
-    if (inGrace) {
+    if (inGrace && Number(order.financed_cents || 0) > 0) {
       await db
         .prepare("INSERT INTO score_events (id, merchant_id, type, points, ref_id) VALUES (?, ?, 'BNPL_ON_TIME', 15, ?)")
         .run(randomId('sev', 8), merchant.id, order.id);
@@ -669,7 +694,9 @@ phase4Router.post('/bnpl/orders/:id/pay', phase4Limiter, async (req, res) => {
         .prepare('UPDATE credit_scores SET score = LEAST(850, score + 15) WHERE merchant_id = ?')
         .run(merchant.id);
     }
+    return true;
   });
+  if (!paidOk) return fail(res, 409, 'ALREADY_PAID', 'Esta orden BNPL ya fue pagada o actualizada.');
 
   const nextProfile = await computeBnplProfile(merchant);
   res.json({
@@ -698,13 +725,16 @@ phase4Router.post('/bnpl/orders/:id/convert', phase4Limiter, async (req, res) =>
   const totalDueCents = Number(order.financed_cents) + interestCents;
   const dueCreditAt = addHours(new Date(), 60 * 24).toISOString();
 
-  await db
+  const converted = await db
     .prepare(
       `UPDATE bnpl_orders
        SET status = 'CONVERTED_CREDIT', interest_rate_bps = 500, interest_cents = ?, total_due_cents = ?, due_credit_at = ?
-       WHERE id = ? AND merchant_id = ?`
+       WHERE id = ? AND merchant_id = ? AND status = 'ACTIVE_GRACE'`
     )
     .run(interestCents, totalDueCents, dueCreditAt, order.id, merchant.id);
+  if (converted.changes !== 1) {
+    return fail(res, 409, 'NOT_IN_GRACE', 'Esta orden ya no está en periodo de gracia.');
+  }
 
   const updated = await db.prepare('SELECT * FROM bnpl_orders WHERE id = ?').get(order.id);
   res.json({

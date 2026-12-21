@@ -831,6 +831,15 @@ buyerRouter.post('/agent/orders/:id/confirm', walletLimiter, async (req, res) =>
   const ts = nowIso();
 
   const out = await db.tx(async () => {
+    // SEC-07: lock transaccional + relectura y transición atómica AWAITING_CONFIRMATION -> PAID (evita doble gasto concurrente).
+    await db.lock(`buyer_agent_order:${order.id}`);
+    const freshOrder = (await db
+      .prepare('SELECT status FROM buyer_agent_orders WHERE id = ? AND buyer_id = ?')
+      .get(order.id, buyer.id)) as { status: string } | undefined;
+    if (!freshOrder || freshOrder.status !== 'AWAITING_CONFIRMATION') {
+      return { alreadyProcessed: true as const };
+    }
+
     await ensureBuyerWalletAndSettings(buyer.id);
     const deb = (await db
       .prepare(
@@ -841,7 +850,9 @@ buyerRouter.post('/agent/orders/:id/confirm', walletLimiter, async (req, res) =>
       )
       .get(priceCents, priceCents, ts, buyer.id, priceCents)) as { balance_cents: number } | undefined;
 
-    if (!deb) return { insufficient: true as const };
+    if (!deb) {
+      return { insufficient: true as const };
+    }
 
     const storeOrder = await createStoreOrderAndReconcile({
       storeSlug: String(order.matched_store_slug),
@@ -877,13 +888,19 @@ buyerRouter.post('/agent/orders/:id/confirm', walletLimiter, async (req, res) =>
         ts
       );
 
-    await db
-      .prepare("UPDATE buyer_agent_orders SET status = 'PAID', store_order_id = ?, resolved_at = ? WHERE id = ?")
-      .run(storeOrder.id, ts, order.id);
+    const upd = await db
+      .prepare("UPDATE buyer_agent_orders SET status = 'PAID', store_order_id = ?, resolved_at = ? WHERE id = ? AND buyer_id = ? AND status = 'AWAITING_CONFIRMATION'")
+      .run(storeOrder.id, ts, order.id, buyer.id);
+    if (upd.changes !== 1) {
+      throw new Error('CONCURRENT_ORDER_CONFIRM');
+    }
 
     return { insufficient: false as const, storeOrder, balanceAfter: Number(deb.balance_cents) };
   });
 
+  if ('alreadyProcessed' in out && out.alreadyProcessed) {
+    return fail(res, 409, 'ORDER_NOT_PENDING', 'Este pedido ya fue procesado o cancelado.');
+  }
   if (out.insufficient) {
     return fail(res, 409, 'INSUFFICIENT_BALANCE', `Saldo insuficiente para pagar ${formatSoles(priceCents)}. Recarga tu saldo Kuota primero.`);
   }
@@ -1009,12 +1026,17 @@ buyerRouter.post('/account/delete', async (req, res) => {
   const id = 'del_' + uuidv4().substring(0, 10);
   const reason = typeof req.body?.reason === 'string' ? req.body.reason.trim().slice(0, 300) : 'USER_REQUESTED';
   await db.tx(async () => {
+    const ts = nowIso();
     await db
       .prepare('INSERT INTO account_deletion_requests (id, actor_type, actor_id, reason, status, requested_at) VALUES (?, \'BUYER\', ?, ?, \'REQUESTED\', ?)')
-      .run(id, buyer.id, reason, nowIso());
+      .run(id, buyer.id, reason, ts);
     await db
       .prepare("UPDATE buyer_profiles SET status = 'CLOSED', access_token_hash = NULL, token_expires_at = NULL, updated_at = ? WHERE id = ?")
-      .run(nowIso(), buyer.id);
+      .run(ts, buyer.id);
+    // SEC-05: revocar conectores MCP, mandatos AP2 y refresh tokens OAuth del comprador al eliminar cuenta.
+    await db.prepare("UPDATE buyer_mcp_connectors SET status = 'REVOKED', revoked_at = ? WHERE buyer_id = ? AND status = 'ACTIVE'").run(ts, buyer.id);
+    await db.prepare("UPDATE buyer_payment_mandates SET status = 'REVOKED', revoked_at = ? WHERE buyer_id = ? AND status = 'ACTIVE'").run(ts, buyer.id);
+    await db.prepare("UPDATE mcp_oauth_refresh_tokens SET revoked_at = ? WHERE buyer_id = ? AND revoked_at IS NULL").run(ts, buyer.id).catch(() => {});
   });
   res.status(201).json({ request_id: id, status: 'REQUESTED', message: 'Tu cuenta de comprador fue cerrada y tu solicitud ARCO quedó registrada.' });
 });

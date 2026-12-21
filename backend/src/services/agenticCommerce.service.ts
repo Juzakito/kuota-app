@@ -940,7 +940,8 @@ export async function transitionAgenticOrder(
   if (opts.merchantId && order.merchant_id !== opts.merchantId) {
     return { ok: false as const, status: 403, code: 'FORBIDDEN', message: 'Este pedido no pertenece a tu comercio.' };
   }
-  if (opts.buyerId && order.buyer_id && order.buyer_id !== opts.buyerId) {
+  // SEC-03: fallar cerrado si el pedido no pertenece explícitamente a este comprador (incluye buyer_id IS NULL).
+  if (opts.buyerId && (!order.buyer_id || String(order.buyer_id) !== opts.buyerId)) {
     return { ok: false as const, status: 403, code: 'FORBIDDEN', message: 'Este pedido no pertenece a tu cuenta.' };
   }
 
@@ -949,7 +950,8 @@ export async function transitionAgenticOrder(
 
   if (action === 'accept') {
     if (st !== 'PAID') return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'Solo se pueden aceptar pedidos pagados.' };
-    await db.prepare("UPDATE store_orders SET status = 'ACCEPTED', accepted_at = ? WHERE id = ?").run(ts, orderId);
+    const u = await db.prepare("UPDATE store_orders SET status = 'ACCEPTED', accepted_at = ? WHERE id = ? AND status = 'PAID'").run(ts, orderId);
+    if (u.changes !== 1) return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'El estado del pedido cambió concurrentemente.' };
     if (order.buyer_phone) {
       await sendWhatsAppText(String(order.buyer_phone), `Tu pedido ${orderId} fue aceptado por el comercio y ya está en preparación.`).catch(() => {});
     }
@@ -958,7 +960,8 @@ export async function transitionAgenticOrder(
       return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'Solo se pueden rechazar pedidos pagados antes de despachar.' };
     }
     const reason = (opts.reason || 'Sin disponibilidad en tienda').trim().slice(0, 200);
-    await db.prepare("UPDATE store_orders SET status = 'REJECTED', rejection_reason = ?, cancelled_at = ? WHERE id = ?").run(reason, ts, orderId);
+    const u = await db.prepare("UPDATE store_orders SET status = 'REJECTED', rejection_reason = ?, cancelled_at = ? WHERE id = ? AND status IN ('PAID', 'ACCEPTED')").run(reason, ts, orderId);
+    if (u.changes !== 1) return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'El estado del pedido cambió concurrentemente.' };
     // Abrir devolución automática pendiente de constancia del comercio (360 Pay no tiene reembolsos en API)
     await db
       .prepare(
@@ -970,7 +973,8 @@ export async function transitionAgenticOrder(
     if (st !== 'ACCEPTED' && st !== 'PAID') {
       return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'Acepta el pedido antes de marcarlo en camino o listo.' };
     }
-    await db.prepare("UPDATE store_orders SET status = 'SHIPPED', accepted_at = COALESCE(accepted_at, ?), shipped_at = ? WHERE id = ?").run(ts, ts, orderId);
+    const u = await db.prepare("UPDATE store_orders SET status = 'SHIPPED', accepted_at = COALESCE(accepted_at, ?), shipped_at = ? WHERE id = ? AND status IN ('PAID', 'ACCEPTED')").run(ts, ts, orderId);
+    if (u.changes !== 1) return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'El estado del pedido cambió concurrentemente.' };
     if (order.buyer_phone) {
       const label = order.delivery_type === 'PICKUP' ? 'está listo para recoger' : 'va en camino';
       await sendWhatsAppText(String(order.buyer_phone), `Tu pedido ${orderId} ${label}. Muestra tu código de entrega: ${order.delivery_code}.`).catch(() => {});
@@ -990,14 +994,16 @@ export async function transitionAgenticOrder(
         };
       }
     }
-    await db.prepare("UPDATE store_orders SET status = 'DELIVERED', delivered_at = ? WHERE id = ?").run(ts, orderId);
+    const u = await db.prepare("UPDATE store_orders SET status = 'DELIVERED', delivered_at = ? WHERE id = ? AND status IN ('PAID', 'ACCEPTED', 'SHIPPED')").run(ts, orderId);
+    if (u.changes !== 1) return { ok: false as const, status: 409, code: 'INVALID_STATE', message: 'El estado del pedido cambió concurrentemente.' };
   } else if (action === 'cancel') {
     if (!['PENDING', 'PENDING_PAYMENT'].includes(st)) {
       return { ok: false as const, status: 409, code: 'CANNOT_CANCEL_PAID', message: 'Solo se puede cancelar antes del pago. Si ya pagaste, solicita una devolución.' };
     }
-    await db
-      .prepare("UPDATE store_orders SET status = 'CANCELLED', cancelled_at = ?, rejection_reason = ? WHERE id = ?")
+    const u = await db
+      .prepare("UPDATE store_orders SET status = 'CANCELLED', cancelled_at = ?, rejection_reason = ? WHERE id = ? AND status IN ('PENDING', 'PENDING_PAYMENT')")
       .run(ts, (opts.reason || 'Cancelado antes del pago').slice(0, 160), orderId);
+    if (u.changes !== 1) return { ok: false as const, status: 409, code: 'CANNOT_CANCEL_PAID', message: 'El pedido ya fue procesado o cancelado.' };
 
     const items = safeJsonParse<Array<{ product_id?: string; qty?: number }>>(order.items_json, []);
     for (const it of items) {

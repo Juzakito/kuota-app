@@ -26,7 +26,7 @@ export const AppLockOverlay: React.FC<AppLockOverlayProps> = ({
       role="dialog"
       aria-modal="true"
       aria-label="Kuota bloqueada"
-      className="fixed inset-0 z-[60] flex flex-col items-center justify-between bg-[#0B2545] text-[#FFFEFF] px-6 pt-[max(44px,calc(env(safe-area-inset-top)+24px))] pb-[max(28px,env(safe-area-inset-bottom))] text-center"
+      className="fixed inset-0 z-[65] flex flex-col items-center justify-between bg-[#0B2545] text-[#FFFEFF] px-6 pt-[max(44px,calc(env(safe-area-inset-top)+24px))] pb-[max(28px,env(safe-area-inset-bottom))] text-center"
     >
       <div className="flex flex-col items-center gap-4 my-auto">
         <div className="relative">

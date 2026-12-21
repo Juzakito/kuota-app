@@ -67,6 +67,15 @@ merchantRouter.post('/plan', async (req, res) => {
   if (!isValidPlanId(wanted)) {
     return res.status(422).json({ error: { code: 'PLAN_INVALID', message: 'Elige el plan Freemium, Basic o Pro.' } });
   }
+  // CORE-03: En producción real, los planes de pago solo se activan tras cobro verificado en /v2/subscriptions.
+  if (config.isProd && !config.sandboxEnabled && wanted !== 'FREEMIUM') {
+    return res.status(402).json({
+      error: {
+        code: 'SUBSCRIPTION_PAYMENT_REQUIRED',
+        message: 'Activa tu plan Basic o Pro desde Suscripciones con un medio de pago verificado.'
+      }
+    });
+  }
   await db.prepare('UPDATE merchant_profiles SET plan = ?, plan_changed_at = ? WHERE id = ?').run(wanted, new Date().toISOString(), merchant.id);
   res.json(planView(wanted));
 });
@@ -139,13 +148,21 @@ merchantRouter.post('/ruc', async (req, res) => {
   res.json({ ruc_verified: true, ruc_masked: maskRuc(ruc), business_name: r.data.razon_social });
 });
 
-// Paywall de Kuota Payments: aceptar activa vender. En pruebas no se cobra la suscripción (ver /plan).
+// Paywall de Kuota Payments: en producción solo activa FREEMIUM gratis; planes pagos pasan por /v2/subscriptions.
 merchantRouter.post('/sales/activate', async (req, res) => {
   const m = (await getMerchantProfile(req)) as Record<string, any>;
   if (m.ruc_verified !== true) {
     return res.status(409).json({ error: { code: 'RUC_REQUIRED', message: 'Agrega tu RUC para poder vender.' } });
   }
   const wanted = isValidPlanId(req.body?.plan) ? req.body.plan : 'BASIC';
+  if (config.isProd && !config.sandboxEnabled && wanted !== 'FREEMIUM') {
+    return res.status(402).json({
+      error: {
+        code: 'SUBSCRIPTION_PAYMENT_REQUIRED',
+        message: 'Para activar un plan de pago usa Suscripciones (/v2/subscriptions) o inicia con el plan Freemium.'
+      }
+    });
+  }
   await db.prepare('UPDATE merchant_profiles SET payments_active = TRUE, plan = ?, plan_changed_at = ? WHERE id = ?').run(wanted, new Date().toISOString(), m.id);
   res.json({ payments_active: true, ...planView(wanted) });
 });
@@ -169,9 +186,10 @@ merchantRouter.post('/provider-profile', async (req, res) => {
     return res.status(409).json({ error: { code: 'PROVIDER_ALREADY_EXISTS', message: 'Este RUC ya tiene un perfil Proveedor. Inicia sesión como Proveedor para acceder a él.' } });
   } else {
     providerId = 'prov_' + uuidv4().substring(0, 10);
+    const tokenExpiresAt = new Date(Date.now() + 90 * 24 * 3600_000).toISOString();
     await db.prepare(
-      "INSERT INTO provider_profiles (id, ruc, legal_name, whatsapp, category, seniority_range, kyc_status, fee_bps, pin_hash, access_token_hash) VALUES (?, ?, ?, ?, ?, ?, 'IN_REVIEW', ?, ?, ?)"
-    ).run(providerId, m.ruc, m.business_name ?? 'Mi empresa', phone, m.category ?? 'OTHER', m.seniority_range ?? '1Y_3Y', config.feeBps, cred.pin_hash, tokenHash);
+      "INSERT INTO provider_profiles (id, user_id, ruc, legal_name, whatsapp, category, seniority_range, kyc_status, fee_bps, pin_hash, access_token_hash, provider_token_expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, 'IN_REVIEW', ?, ?, ?, ?)"
+    ).run(providerId, m.user_id ?? null, m.ruc, m.business_name ?? 'Mi empresa', phone, m.category ?? 'OTHER', m.seniority_range ?? '1Y_3Y', config.feeBps, cred.pin_hash, tokenHash, tokenExpiresAt);
   }
   res.status(201).json({ provider_id: providerId, provider_token: token, business_name: m.business_name ?? null });
 });

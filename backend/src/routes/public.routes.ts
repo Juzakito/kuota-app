@@ -133,7 +133,8 @@ publicRouter.get(
       total_formatted: formatSoles(totalCents),
       delivery_type: String(row.delivery_type || 'LOCAL'),
       boleta_number: row.boleta_number ? String(row.boleta_number) : null,
-      delivery_code: isPaid && row.delivery_code ? String(row.delivery_code) : null,
+      // SEC-04: nunca exponer el código secreto de entrega en la vista pública sin autenticación.
+      delivery_code: null,
       checkout_url: `${origin}/pay/order/${row.id}`,
       payment: row.payment_code
         ? {

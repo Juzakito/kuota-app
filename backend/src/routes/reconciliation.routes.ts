@@ -95,6 +95,8 @@ reconciliationRouter.post('/vouchers', async (req, res) => {
     ? (String(b.source).toUpperCase() as 'WHATSAPP' | 'STUDIO' | 'APP_OCR' | 'MCP')
     : 'STUDIO';
 
+  const rawImgUrl = typeof b.image_url === 'string' ? b.image_url.trim().slice(0, 600) : '';
+  const safeImgUrl = rawImgUrl && (/^https:\/\//i.test(rawImgUrl) || rawImgUrl.startsWith('/api/v1/public/product-media/')) ? rawImgUrl : null;
   try {
     const out = await ingestPaymentVoucher({
       merchantId: String(merchant.id),
@@ -107,7 +109,7 @@ reconciliationRouter.post('/vouchers', async (req, res) => {
       payerName: typeof b.payer_name === 'string' ? b.payer_name : null,
       customerPhone: typeof b.customer_phone === 'string' ? b.customer_phone : null,
       orderId: typeof b.order_id === 'string' ? b.order_id : null,
-      imageUrl: typeof b.image_url === 'string' ? b.image_url : null
+      imageUrl: safeImgUrl
     });
     res.status(201).json(out);
   } catch (e: any) {
