@@ -7,6 +7,14 @@
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  hasBuyerPendingPaymentDetails,
+  BUYER_PAYMENT_POLL_INTERVAL_MS,
+  isBuyerOrderPaymentConfirmed,
+  isBuyerOrderPaymentFailed,
+  isBuyerOrderPaymentPending,
+  startBuyerOrderPaymentPolling
+} from '../src/lib/buyerPaymentPolling.ts';
+import {
   classifyPaymentNotificationLocal,
   humanDirectionReason
 } from '../src/services/paymentNotificationClassifier.ts';
@@ -457,5 +465,53 @@ describe('Kuota Frontend · Clasificador, SWR, Tickets, CSV Catálogo y Preferen
       totalCents: 10100,
       isFreeDelivery: false
     });
+  });
+
+  test('19. Checkout comprador cambia del CTA de pago a confirmación al recibir estado pagado', () => {
+    assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING_PAYMENT', payment: { id: 'p1' } }), true);
+    assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING', payment: { id: 'p2' } }), true);
+    assert.equal(hasBuyerPendingPaymentDetails({ status: 'PAID', payment: { id: 'p1' } }), false);
+    assert.equal(hasBuyerPendingPaymentDetails({ status: 'PENDING_PAYMENT', payment: null }), false);
+    assert.equal(isBuyerOrderPaymentPending('PAID'), false);
+
+    for (const status of ['PAID', 'ACCEPTED', 'SHIPPED', 'DELIVERED', 'FULFILLED']) {
+      assert.equal(isBuyerOrderPaymentConfirmed(status), true, `${status} confirms payment`);
+    }
+    for (const status of ['FAILED', 'PENDING', 'PENDING_PAYMENT', 'REJECTED', 'CANCELLED', 'REFUNDED']) {
+      assert.equal(isBuyerOrderPaymentConfirmed(status), false, `${status} must not confirm payment`);
+    }
+    assert.equal(isBuyerOrderPaymentFailed('FAILED'), true);
+    assert.equal(isBuyerOrderPaymentFailed('PENDING_PAYMENT'), false);
+  });
+
+  test('20. Checkout comprador consulta cada 4 s solo en B4 pendiente y limpia el polling al pagarse', () => {
+    let tick: (() => void) | null = null;
+    let intervalMs = 0;
+    let clearedTimer: number | null = null;
+    let refreshCount = 0;
+    const scheduler = {
+      setInterval: (callback: TimerHandler, delay: number) => {
+        tick = callback as () => void;
+        intervalMs = delay;
+        return 42;
+      },
+      clearInterval: (timer: number) => { clearedTimer = timer; }
+    };
+    const refresh = () => { refreshCount += 1; };
+
+    assert.equal(isBuyerOrderPaymentPending('PENDING_PAYMENT'), true);
+    const stopPendingPoll = startBuyerOrderPaymentPolling('B4', 'PENDING_PAYMENT', refresh, scheduler);
+    assert.equal(intervalMs, BUYER_PAYMENT_POLL_INTERVAL_MS);
+    assert.equal(intervalMs, 4000);
+    tick?.();
+    assert.equal(refreshCount, 1);
+
+    stopPendingPoll();
+    assert.equal(clearedTimer, 42);
+    const stopPaidPoll = startBuyerOrderPaymentPolling('B4', 'PAID', refresh, scheduler);
+    const stopOtherViewPoll = startBuyerOrderPaymentPolling('B1', 'PENDING', refresh, scheduler);
+    assert.equal(refreshCount, 1);
+    stopPaidPoll();
+    stopOtherViewPoll();
   });
 });

@@ -30,7 +30,7 @@ import {
   verifyIdentityToken
 } from '../../security/auth.js';
 import { verifyPlayIntegrityToken } from '../../integrations/playIntegrity.js';
-import { verifyRequestPlayIntegrity } from '../../security/playIntegrity.js';
+import { integrityGate, verifyRequestPlayIntegrity } from '../../security/playIntegrity.js';
 import { alertMerchant, alertProvider } from '../../security/events.js';
 import { clientIp, fail, headerString } from '../../security/http.js';
 import { clearStudioAuthCookies, setStudioAuthCookies, studioCookieValue } from '../../security/studioCookies.js';
@@ -231,35 +231,17 @@ async function dualBuyerLogin(phoneRaw: unknown, pin: unknown) {
   return { buyer_id: buyer.id, buyer_token: token, full_name: buyer.full_name, status: buyer.status };
 }
 
-sessionRouter.post('/sessions', authLimiter, async (req, res) => {
-  const pi = await verifyRequestPlayIntegrity(req, 'AUTH_SESSION');
-  if (!pi.allowed) {
-    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Solo puedes iniciar sesión desde la app oficial de Kuota instalada desde Google Play.');
-  }
-  const merchant = await resolveClaimedMerchant(req);
-  if (!merchant) {
-    if (await providerLogin(req, res)) return;
-    if (await buyerLoginDirect(req, res)) return;
-    return fail(res, 404, 'MERCHANT_NOT_FOUND', 'No encontramos una cuenta con ese número.');
-  }
-  if (await isMerchantAccountClosed(merchant.id)) {
-    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
-  }
-  const { device_id: deviceId } = req.body ?? {};
-  if (!isValidDeviceId(deviceId)) return fail(res, 422, 'DEVICE_ID_INVALID', 'Identificador de dispositivo inválido.');
-  const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
+// Emite la sesión completa de un comercio ya autenticado con PIN: access token corto, token de identidad
+// del dispositivo, refresh token y cookies HttpOnly para Kuota Studio. La comparten el login normal y la
+// re-vinculación de un equipo, para que las dos abran exactamente la misma sesión.
+async function openMerchantSession(
+  req: Request,
+  res: Response,
+  merchant: { id: string; phone?: string | null },
+  deviceId: string,
+  entry: { action: string; details?: Record<string, unknown>; isNew?: boolean; cooldownUntil?: string | null }
+) {
   const ip = clientIp(req);
-
-  const existing = await getDevice(merchant.id, deviceId);
-  if (existing?.revoked_at) {
-    await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'SESSION_OPEN', result: 'DENIED', ip, deviceId, details: { reason: 'DEVICE_REVOKED' } });
-    return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta. Comunícate con Kuota por el WhatsApp oficial.');
-  }
-  const check = await checkPin(merchant.id, req.body?.pin, { ip, deviceId, purpose: 'SESSION_OPEN' });
-  if (!check.ok) return fail(res, check.status, check.code, check.message, check.extra);
-
-  const device = await linkDevice(merchant.id, deviceId, label, ip);
-  if (device.revoked) return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
   const session = await issueSession(merchant.id, deviceId);
   const identityToken = await issueIdentityToken(merchant.id, deviceId);
   // Política de sesión acotada por canal: 1 POS móvil + 1 Kuota Studio de escritorio simultáneos
@@ -272,13 +254,22 @@ sessionRouter.post('/sessions', authLimiter, async (req, res) => {
   await revokeDeviceRefreshTokens(merchant.id, deviceId);
   await revokeAllRefreshTokens(merchant.id, deviceId, revokeScope);
   const refreshToken = await issueRefreshToken(merchant.id, deviceId);
-  await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'SESSION_OPEN', target: session.sessionId, result: 'OK', ip, deviceId, details: { new_device: device.isNew, sessions_closed_elsewhere: closedElsewhere } });
+  await audit({
+    actorType: 'MERCHANT',
+    actorId: merchant.id,
+    action: entry.action,
+    target: session.sessionId,
+    result: 'OK',
+    ip,
+    deviceId,
+    details: { ...(entry.details ?? {}), sessions_closed_elsewhere: closedElsewhere }
+  });
   // H7: Derivar teléfono solo de la cuenta verificada del comercio (nunca req.body.phone).
   const merchantUser = await coreDb.get<{ phone: string | null }>(
     'SELECT u.phone FROM merchant_profiles m LEFT JOIN users u ON u.id = m.user_id WHERE m.id = ?',
     merchant.id
   );
-  const verifiedPhone = (merchant as { phone?: string | null }).phone ?? merchantUser?.phone ?? null;
+  const verifiedPhone = merchant.phone ?? merchantUser?.phone ?? null;
   const dual = verifiedPhone ? await dualProviderLogin(verifiedPhone, req.body?.pin) : null;
   const dualBuyer = verifiedPhone ? await dualBuyerLogin(verifiedPhone, req.body?.pin) : null;
   if (isStudioClient) {
@@ -301,7 +292,106 @@ sessionRouter.post('/sessions', authLimiter, async (req, res) => {
     accounts: dualBuyer ? ['COMMERCE', 'BUYER'] : ['COMMERCE'],
     provider: dual,
     buyer: dualBuyer,
-    device: { new_device: device.isNew, cooldown_until: device.cooldownUntil ?? null }
+    device: { new_device: entry.isNew === true, cooldown_until: entry.cooldownUntil ?? null }
+  });
+}
+
+sessionRouter.post('/sessions', authLimiter, async (req, res) => {
+  const pi = await verifyRequestPlayIntegrity(req, 'AUTH_SESSION');
+  if (!pi.allowed) {
+    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Solo puedes iniciar sesión desde la app oficial de Kuota instalada desde Google Play.');
+  }
+  const merchant = await resolveClaimedMerchant(req);
+  if (!merchant) {
+    if (await providerLogin(req, res)) return;
+    if (await buyerLoginDirect(req, res)) return;
+    return fail(res, 404, 'MERCHANT_NOT_FOUND', 'No encontramos una cuenta con ese número.');
+  }
+  if (await isMerchantAccountClosed(merchant.id)) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+  const { device_id: deviceId } = req.body ?? {};
+  if (!isValidDeviceId(deviceId)) return fail(res, 422, 'DEVICE_ID_INVALID', 'Identificador de dispositivo inválido.');
+  const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
+  const ip = clientIp(req);
+
+  const existing = await getDevice(merchant.id, deviceId);
+  const deviceRevoked = Boolean(existing?.revoked_at);
+  // El PIN se valida siempre primero: un equipo revocado no es una puerta abierta, pero tampoco delata
+  // si el PIN es correcto. Un PIN errado devuelve el mismo error de siempre.
+  const check = await checkPin(merchant.id, req.body?.pin, { ip, deviceId, purpose: 'SESSION_OPEN' });
+  if (!check.ok) return fail(res, check.status, check.code, check.message, check.extra);
+  if (deviceRevoked) {
+    // PIN correcto en un equipo que el titular desvinculó: no se abre sesión, pero ya no hay callejón sin
+    // salida. La única vía es POST /auth/sessions/relink, con confirmación explícita.
+    await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'SESSION_OPEN', result: 'DENIED', ip, deviceId, details: { reason: 'DEVICE_REVOKED', relink_required: true } });
+    return fail(res, 409, 'DEVICE_RELINK_REQUIRED', 'Este dispositivo fue desvinculado de tu cuenta. Si eres tú, vuelve a vincularlo con tu PIN.', { relink_required: true });
+  }
+
+  const device = await linkDevice(merchant.id, deviceId, label, ip);
+  if (device.revoked) return fail(res, 403, 'DEVICE_REVOKED', 'Este dispositivo fue desvinculado de tu cuenta.');
+  await openMerchantSession(req, res, merchant, deviceId, {
+    action: 'SESSION_OPEN',
+    details: { new_device: device.isNew },
+    isNew: device.isNew,
+    cooldownUntil: device.cooldownUntil
+  });
+});
+
+// Re-vinculación explícita de un equipo que el titular desvinculó (antes era irreversible).
+// Reglas: PIN válido + confirmación explícita + una fila (merchant_id, device_id) ya existente y revocada.
+// Nunca crea dispositivos, nunca toca filas de otro comercio y nunca borra la fila: se limpia revoked_at y
+// se conserva el historial (first_seen_at, enfriamiento) para la auditoría y el anti-robo.
+sessionRouter.post('/sessions/relink', authLimiter, async (req, res) => {
+  const pi = await verifyRequestPlayIntegrity(req, 'AUTH_SESSION');
+  if (!pi.allowed) {
+    return fail(res, 403, 'PLAY_INTEGRITY_FAILED', 'Solo puedes iniciar sesión desde la app oficial de Kuota instalada desde Google Play.');
+  }
+  const merchant = await resolveClaimedMerchant(req);
+  if (!merchant) return fail(res, 404, 'MERCHANT_NOT_FOUND', 'No encontramos una cuenta con ese número.');
+  if (await isMerchantAccountClosed(merchant.id)) {
+    return fail(res, 403, 'ACCOUNT_CLOSED', 'Esta cuenta fue cerrada o está en proceso de eliminación.');
+  }
+  const { device_id: deviceId } = req.body ?? {};
+  if (!isValidDeviceId(deviceId)) return fail(res, 422, 'DEVICE_ID_INVALID', 'Identificador de dispositivo inválido.');
+  if (req.body?.confirm_relink !== true) {
+    return fail(res, 422, 'RELINK_CONFIRMATION_REQUIRED', 'Confirma que quieres volver a vincular este dispositivo.');
+  }
+  const ip = clientIp(req);
+  // El PIN se valida antes de mirar el estado del equipo: sin PIN válido no se revela nada del dispositivo.
+  const check = await checkPin(merchant.id, req.body?.pin, { ip, deviceId, purpose: 'DEVICE_RELINK' });
+  if (!check.ok) return fail(res, check.status, check.code, check.message, check.extra);
+
+  const existing = await getDevice(merchant.id, deviceId);
+  if (!existing) {
+    await audit({ actorType: 'MERCHANT', actorId: merchant.id, action: 'DEVICE_RELINKED', result: 'DENIED', ip, deviceId, details: { reason: 'DEVICE_NOT_LINKED' } });
+    return fail(res, 404, 'DEVICE_NOT_LINKED', 'Este equipo nunca estuvo vinculado a tu cuenta. Inicia sesión normalmente para vincularlo.');
+  }
+  if (!existing.revoked_at) {
+    return fail(res, 409, 'DEVICE_ALREADY_LINKED', 'Este equipo sigue vinculado a tu cuenta. Inicia sesión normalmente.');
+  }
+  const label = typeof req.body?.device_label === 'string' ? req.body.device_label.replace(/[\u0000-\u001f<>]/g, '').slice(0, 60) : null;
+  const revived = await db.prepare(
+    `UPDATE merchant_devices SET revoked_at = NULL, last_seen_at = ?, label = COALESCE(?, label)
+     WHERE merchant_id = ? AND device_id = ? AND revoked_at IS NOT NULL`
+  ).run(nowIso(), label, merchant.id, deviceId);
+  if (revived.changes !== 1) {
+    // Carrera con otra revocación o re-vinculación: no se abre sesión sobre un estado inesperado.
+    return fail(res, 409, 'DEVICE_RELINK_FAILED', 'No pudimos volver a vincular este equipo. Inténtalo otra vez.');
+  }
+  // Misma alerta que el vínculo normal: un equipo que vuelve a entrar con el PIN es un evento que el
+  // titular tiene que ver, sobre todo si la desvinculación fue por robo o extravío.
+  await alertMerchant(
+    merchant.id,
+    'NEW_DEVICE',
+    'Se volvió a vincular un dispositivo a tu cuenta',
+    `${label || 'Un dispositivo'} volvió a ingresar con tu PIN después de haber sido desvinculado. Si no fuiste tú, cámbialo de inmediato desde Perfil › Dispositivos.`,
+    deviceId
+  );
+  await openMerchantSession(req, res, merchant, deviceId, {
+    action: 'DEVICE_RELINKED',
+    details: { previous_revoked_at: existing.revoked_at },
+    cooldownUntil: existing.cooldown_until
   });
 });
 
@@ -537,6 +627,9 @@ sessionRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
   const token = typeof req.body?.integrity_token === 'string' ? req.body.integrity_token : '';
   const verification = await verifyPlayIntegrityToken({ token: token || undefined, rooted, emulator });
   const verdict = verification.verdict;
+  // El modo de despliegue manda igual que en login y links: solo 'enforce' bloquea los cobros POS.
+  // En 'warn' el cobro sigue permitido y el veredicto queda en la bitácora.
+  const gate = integrityGate(verdict);
   const id = randomId('int', 8);
 
   await db
@@ -546,23 +639,23 @@ sessionRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
     )
     .run(id, auth.merchantId, auth.deviceId, verdict, rooted, emulator, token ? sha256Hex(token) : null, nowIso());
 
-  if (verdict === 'BLOCK') {
+  if (verdict !== 'PASS') {
     await audit({
       actorType: 'MERCHANT',
       actorId: auth.merchantId,
-      action: 'DEVICE_INTEGRITY_BLOCKED',
-      result: 'DENIED',
+      action: gate.block ? 'DEVICE_INTEGRITY_BLOCKED' : 'DEVICE_INTEGRITY_DEGRADED',
+      result: gate.block ? 'DENIED' : 'OK',
       ip: clientIp(req),
       deviceId: auth.deviceId,
       details: {
         rooted,
         emulator,
         mode: verification.mode,
+        rollout_mode: gate.mode,
         app_verdict: verification.app_verdict ?? null,
         device_verdicts: verification.device_verdicts ?? [],
-        cert_verified: verification.cert_verified ?? false,
-        cert_sha256_hex: verification.cert_sha256_hex ?? null,
-        reason: verification.reason ?? null
+        internal_build: verification.internal_build ?? false,
+        reason: verification.reason ?? gate.reason ?? null
       }
     });
   }
@@ -571,13 +664,15 @@ sessionRouter.post('/integrity/verify', requireMerchant, async (req, res) => {
     check_id: id,
     verdict,
     mode: verification.mode,
+    rollout_mode: gate.mode,
     app_verdict: verification.app_verdict ?? null,
     device_verdicts: verification.device_verdicts ?? [],
-    cert_verified: verification.cert_verified ?? false,
-    allow_pos_charges: verdict !== 'BLOCK',
-    message:
-      verdict === 'BLOCK'
-        ? 'Detectamos un entorno no seguro (root/emulador o firma no reconocida). Por tu seguridad los cobros POS están bloqueados en este equipo.'
-        : 'Integridad del dispositivo verificada.'
+    internal_build: verification.internal_build ?? false,
+    allow_pos_charges: !gate.block,
+    message: gate.block
+      ? 'Detectamos un entorno no seguro (root/emulador o firma no reconocida). Por tu seguridad los cobros POS están bloqueados en este equipo.'
+      : verdict === 'PASS'
+        ? 'Integridad del dispositivo verificada.'
+        : 'No pudimos verificar la integridad de este equipo. El cobro sigue permitido mientras el control está en modo aviso.'
   });
 });

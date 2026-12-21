@@ -1,4 +1,46 @@
   // ── Módulo 06: Auth Gate, Shell Responsive (Drawer), Bindings Completos y Arranque por Cookie HttpOnly ──
+
+  // Un equipo desvinculado ya no deja al usuario sin salida: se le ofrece re-vincular este navegador con
+  // el mismo PIN y una confirmación explícita. Nunca se rota el device_id a escondidas.
+  async function relinkThisBrowser(phone, pin) {
+    const err = document.getElementById('authErr');
+    const relinkBtn = document.getElementById('authRelinkBtn');
+    const ok = await confirmModal(
+      'Vincular este navegador de nuevo',
+      'Este navegador fue desvinculado de tu cuenta. Si eres tú, lo volvemos a vincular con tu PIN. Si no reconoces este equipo, cancela y cambia tu PIN.',
+      'Vincular de nuevo'
+    );
+    if (!ok) return;
+    if (relinkBtn) {
+      relinkBtn.disabled = true;
+      relinkBtn.textContent = 'Vinculando…';
+    }
+    if (err) err.textContent = '';
+    try {
+      const data = await api('/auth/sessions/relink', {
+        method: 'POST',
+        body: JSON.stringify({
+          phone,
+          pin,
+          device_id: getDeviceId(),
+          device_label: 'Kuota Studio Desktop',
+          confirm_relink: true
+        })
+      });
+      if (!data || !data.merchant_id || !data.identity_token) {
+        throw new Error('Esta cuenta no tiene un perfil de comercio habilitado para Kuota Studio.');
+      }
+      setSessionMeta({ merchant_id: data.merchant_id, business_name: null });
+      await loadStudioData();
+    } catch (ex) {
+      if (err) err.textContent = ex.message || 'No se pudo volver a vincular este navegador.';
+      if (relinkBtn) {
+        relinkBtn.disabled = false;
+        relinkBtn.textContent = 'Vincular este navegador de nuevo';
+      }
+    }
+  }
+
   function renderAuth() {
     document.getElementById('root').innerHTML =
       '<main class="auth-shell">' +
@@ -28,6 +70,7 @@
       '</div>' +
       '<div id="authErr" class="auth-err" role="alert" aria-live="polite"></div>' +
       '<button class="btn btn-primary auth-submit" type="submit" id="authBtn">Entrar a Kuota Studio →</button>' +
+      '<button class="btn btn-outline auth-relink" type="button" id="authRelinkBtn" hidden>Vincular este navegador de nuevo</button>' +
       '<div class="auth-links">' +
       '<a href="/agentic">Crear tienda en Kuota</a>' +
       '<a href="mailto:contacto@kuota.pe?subject=Ayuda%20Kuota%20Studio">¿Olvidaste tu PIN o necesitas ayuda?</a>' +
@@ -83,6 +126,8 @@
       }
       btn.disabled = true;
       btn.textContent = 'Verificando…';
+      const relinkBtn = document.getElementById('authRelinkBtn');
+      if (relinkBtn) relinkBtn.hidden = true;
       try {
         const data = await api('/auth/sessions', {
           method: 'POST',
@@ -97,6 +142,12 @@
         err.textContent = ex.message || 'No se pudo iniciar sesión.';
         btn.disabled = false;
         btn.textContent = 'Entrar a Kuota Studio →';
+        // Equipo desvinculado: el backend responde 409 DEVICE_RELINK_REQUIRED (o 403 DEVICE_REVOKED en
+        // clientes viejos). Ofrecemos re-vincular explícitamente en lugar de dejar la puerta cerrada.
+        if (relinkBtn && (ex.code === 'DEVICE_RELINK_REQUIRED' || ex.code === 'DEVICE_REVOKED')) {
+          relinkBtn.hidden = false;
+          relinkBtn.onclick = () => relinkThisBrowser(phone, pin);
+        }
       }
     });
   }

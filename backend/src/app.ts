@@ -40,7 +40,7 @@ import { captureBackendException } from './services/sentryClient.js';
 import { getRealtimeBusStatus } from './services/paymentEventsBus.js';
 import { getMediaStorageProvider } from './services/mediaStorage.service.js';
 import { getOutboxMetrics } from './services/resilience.service.js';
-import { getAllowedAndroidCertDigests } from './integrations/playIntegrity.js';
+import { getAssetLinksCertFingerprints } from './integrations/playIntegrity.js';
 import { KUOTA_API_VERSION, KUOTA_LATEST_APP_VERSION_CODE } from './version.js';
 
 export async function createApp() {
@@ -260,7 +260,7 @@ export async function createApp() {
 
   // Android Digital Asset Links (Google Play App Links: retorno automático desde Didit KYC 3D al APK).
   app.get('/.well-known/assetlinks.json', (_req: Request, res: Response) => {
-    const fingerprints = getAllowedAndroidCertDigests().map((c) => c.colonUpper);
+    const fingerprints = getAssetLinksCertFingerprints();
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
     res.json([

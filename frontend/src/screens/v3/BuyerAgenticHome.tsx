@@ -21,6 +21,7 @@ import { useToast } from '../../components/toast-context';
 import { QrCode } from '../../components/QrCode';
 import { HelpFab } from '../../components/HelpFab';
 import { supportDisplay, whatsappLink } from '../../config/support';
+import { hasBuyerPendingPaymentDetails, isBuyerOrderPaymentConfirmed, isBuyerOrderPaymentFailed, startBuyerOrderPaymentPolling } from '../../lib/buyerPaymentPolling';
 import {
   CheckCircle2,
   Copy,
@@ -300,14 +301,10 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
   }, [teardownRecordingHardware]);
 
   // B4 · Polling automático cada 4 s mientras el pedido esté pendiente de pago en 360 Pay
-  useEffect(() => {
-    if (view !== 'B4' || !activePayOrder) return;
-    if (!['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status)) return;
-    const t = window.setInterval(() => {
-      void loadAll();
-    }, 4000);
-    return () => window.clearInterval(t);
-  }, [view, activePayOrder, loadAll]);
+  useEffect(
+    () => startBuyerOrderPaymentPolling(view, activePayOrder?.status || '', loadAll),
+    [view, activePayOrder?.status, loadAll]
+  );
 
   const sendMessage = async (textOverride?: string, channel: 'APP' | 'VOICE' = 'APP') => {
     if (budget && budget.limits_configured === false) {
@@ -1301,7 +1298,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
             </span>
           </div>
 
-          {['PENDING', 'PENDING_PAYMENT'].includes(activePayOrder.status) && activePayOrder.payment ? (
+          {hasBuyerPendingPaymentDetails(activePayOrder) ? (
             <>
               <div className="p-4 rounded-[22px] bg-[#E6EDFD]/75 border border-[#AFC5F6] text-center space-y-2">
                 <p className="text-[11px] font-semibold text-[#4A5F7E]">Código de pago 360 Pay</p>
@@ -1385,7 +1382,7 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 Cancelar pedido antes de pagar
               </button>
             </>
-          ) : (
+          ) : isBuyerOrderPaymentConfirmed(activePayOrder.status) ? (
             <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-2 text-center">
               <CheckCircle2 size={30} className="mx-auto text-emerald-600" />
               <p className="text-sm font-black text-emerald-900">¡Pago confirmado por 360 Pay!</p>
@@ -1396,6 +1393,16 @@ export const BuyerAgenticHome: React.FC<BuyerAgenticHomeProps> = ({
                 </div>
               )}
               {activePayOrder.boleta_number && <p className="text-xs font-bold text-emerald-800">Boleta electrónica: {activePayOrder.boleta_number}</p>}
+              <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
+                Ver detalle del pedido
+              </button>
+            </div>
+          ) : (
+            <div role="status" className="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-2 text-center">
+              <p className="text-sm font-black text-amber-900">
+                {isBuyerOrderPaymentFailed(activePayOrder.status) ? 'El pago no se pudo completar.' : 'El pago no está confirmado.'}
+              </p>
+              <p className="text-xs text-amber-800">Revisa el estado del pedido antes de volver a pagar.</p>
               <button type="button" onClick={() => { setSelectedOrder(activePayOrder); setView('B5'); }} className="w-full py-2.5 rounded-xl bg-[#00248b] text-white text-xs font-black cursor-pointer">
                 Ver detalle del pedido
               </button>

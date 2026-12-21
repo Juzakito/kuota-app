@@ -12,10 +12,10 @@ import { parseSunatProviderPayload, sunatPaidProviderName } from '../src/service
 import { buildSentryEnvelope, parseSentryDsn, scrubSentryText } from '../src/services/sentryClient.js';
 import { playIntegrityMode } from '../src/security/playIntegrity.js';
 import {
-  DEFAULT_KUOTA_ANDROID_CERT_SHA256_HEX,
-  evaluatePlayIntegrityPayload,
-  getAllowedAndroidCertDigests,
-  normalizeCertSha256
+  DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON,
+  formatCertSha256ColonUpper,
+  getAssetLinksCertFingerprints,
+  normalizeCertDigest
 } from '../src/integrations/playIntegrity.js';
 
 describe('Nivel 1 · Meta WhatsApp OTP Template (anti-#131047)', () => {
@@ -195,183 +195,24 @@ describe('Nivel 1 · Envío real de Sentry Envelope contra mock HTTPS/HTTP', () 
   });
 });
 
-describe('Nivel 1 · Play Integrity Allowlist de Certificados SHA-256 (pe.kuota.app)', () => {
-  const releaseHex = DEFAULT_KUOTA_ANDROID_CERT_SHA256_HEX;
-  const releaseColon = 'A6:AC:9D:5D:ED:5A:CD:78:79:EB:08:21:A8:68:FF:17:5E:EF:E1:91:48:C3:9B:D4:15:A3:BA:E9:C8:64:5F:32';
+describe('Nivel 1 · Digital Asset Links SHA-256 normalizado (pe.kuota.app)', () => {
+  const releaseHex = 'a6ac9d5ded5acd7879eb0821a868ff175eefe19148c39bd415a3bae9c8645f32';
+  const releaseColon = DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON;
   const playSigningHex = '11223344556677889900aabbccddeeff00112233445566778899aabbccddeeff';
-  const attackerHex = 'deadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeefdeadbeef';
+  const playSigningColon = '11:22:33:44:55:66:77:88:99:00:AA:BB:CC:DD:EE:FF:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
 
-  test('normalizeCertSha256 normaliza hex sin dos puntos, hex con dos puntos y base64url', () => {
-    const fromHex = normalizeCertSha256(releaseHex);
-    const fromColon = normalizeCertSha256(releaseColon);
-    assert.ok(fromHex);
-    assert.ok(fromColon);
-    assert.equal(fromHex.hex, releaseHex);
-    assert.equal(fromHex.colonUpper, releaseColon);
-    assert.equal(fromColon.base64url, fromHex.base64url);
-
-    const fromB64Url = normalizeCertSha256(fromHex.base64url);
-    assert.ok(fromB64Url);
-    assert.equal(fromB64Url.hex, releaseHex);
-    assert.equal(fromB64Url.colonUpper, releaseColon);
-
-    assert.equal(normalizeCertSha256('not-a-valid-sha256'), null);
-    assert.equal(normalizeCertSha256('a6ac9d'), null);
+  test('formatCertSha256ColonUpper acepta hex sin dos puntos, hex con dos puntos y base64url', () => {
+    const b64url = normalizeCertDigest(releaseHex);
+    assert.ok(b64url);
+    assert.equal(formatCertSha256ColonUpper(releaseHex), releaseColon);
+    assert.equal(formatCertSha256ColonUpper(releaseColon), releaseColon);
+    assert.equal(formatCertSha256ColonUpper(b64url), releaseColon);
+    assert.equal(formatCertSha256ColonUpper('not-a-valid-sha256'), '');
   });
 
-  test('getAllowedAndroidCertDigests combina múltiples formatos y deduplica', () => {
-    const releaseB64 = normalizeCertSha256(releaseHex)!.base64url;
-    const list = getAllowedAndroidCertDigests(`${releaseHex}, ${releaseColon}, ${releaseB64}, ${playSigningHex}`);
-    assert.equal(list.length, 2);
-    assert.equal(list[0].hex, releaseHex);
-    assert.equal(list[1].hex, playSigningHex);
-  });
-
-  test('evaluatePlayIntegrityPayload aprueba PLAY_RECOGNIZED y APK release sideloaded si coincide el SHA-256', () => {
-    const releaseCert = normalizeCertSha256(releaseHex)!;
-    const now = Date.now();
-
-    const playOk = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n1', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'PLAY_RECOGNIZED',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [releaseCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n1', nowMs: now, allowedCertDigests: [releaseCert], minVersionCode: 49 }
-    );
-    assert.equal(playOk.verdict, 'PASS');
-    assert.equal(playOk.cert_verified, true);
-    assert.equal(playOk.cert_sha256_hex, releaseHex);
-    assert.equal(playOk.app_version_code, 49);
-
-    // APK distribuido por GitHub Releases (UNRECOGNIZED_VERSION) pero firmado con nuestra llave release oficial:
-    const sideloadOfficial = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n2', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'UNRECOGNIZED_VERSION',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [releaseCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n2', nowMs: now, allowedCertDigests: [releaseCert], requirePlayStore: false }
-    );
-    assert.equal(sideloadOfficial.verdict, 'PASS');
-    assert.equal(sideloadOfficial.cert_verified, true);
-  });
-
-  test('evaluatePlayIntegrityPayload bloquea APK reempaquetado/debug, paquete falso, versión obsoleta o solo Play Store', () => {
-    const releaseCert = normalizeCertSha256(releaseHex)!;
-    const attackerCert = normalizeCertSha256(attackerHex)!;
-    const now = Date.now();
-
-    // Certificado ajeno (reempaquetado o debug) en UNRECOGNIZED_VERSION:
-    const tampered = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n3', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'UNRECOGNIZED_VERSION',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [attackerCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n3', nowMs: now, allowedCertDigests: [releaseCert] }
-    );
-    assert.equal(tampered.verdict, 'BLOCK');
-    assert.equal(tampered.reason, 'CERT_SHA256_MISMATCH');
-    assert.equal(tampered.cert_verified, false);
-
-    // Certificado ajeno incluso si appRecognitionVerdict fuese PLAY_RECOGNIZED:
-    const wrongPlayCert = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n4', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'PLAY_RECOGNIZED',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [attackerCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n4', nowMs: now, allowedCertDigests: [releaseCert] }
-    );
-    assert.equal(wrongPlayCert.verdict, 'BLOCK');
-    assert.equal(wrongPlayCert.reason, 'CERT_SHA256_MISMATCH');
-
-    // Modo estricto solo Play Store bloquea UNRECOGNIZED_VERSION aunque tenga la firma release:
-    const playStoreOnly = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n5', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'UNRECOGNIZED_VERSION',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [releaseCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n5', nowMs: now, allowedCertDigests: [releaseCert], requirePlayStore: true }
-    );
-    assert.equal(playStoreOnly.verdict, 'BLOCK');
-    assert.equal(playStoreOnly.reason, 'APP_NOT_FROM_PLAY_STORE');
-
-    // Sin certificateSha256Digest en UNRECOGNIZED_VERSION -> BLOCK:
-    const noCert = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n6', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'UNRECOGNIZED_VERSION',
-          packageName: 'pe.kuota.app',
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n6', nowMs: now, allowedCertDigests: [releaseCert] }
-    );
-    assert.equal(noCert.verdict, 'BLOCK');
-    assert.equal(noCert.reason, 'APP_CERT_MISSING');
-
-    // appIntegrity.packageName distinto -> BLOCK:
-    const wrongPkg = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n7', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'PLAY_RECOGNIZED',
-          packageName: 'pe.fake.clone',
-          certificateSha256Digest: [releaseCert.base64url],
-          versionCode: '49'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n7', nowMs: now, allowedCertDigests: [releaseCert] }
-    );
-    assert.equal(wrongPkg.verdict, 'BLOCK');
-    assert.equal(wrongPkg.reason, 'APP_PACKAGE_NAME_MISMATCH');
-
-    // versionCode obsoleto -> BLOCK:
-    const outdated = evaluatePlayIntegrityPayload(
-      {
-        requestDetails: { requestPackageName: 'pe.kuota.app', nonce: 'n8', timestampMillis: String(now) },
-        appIntegrity: {
-          appRecognitionVerdict: 'PLAY_RECOGNIZED',
-          packageName: 'pe.kuota.app',
-          certificateSha256Digest: [releaseCert.base64url],
-          versionCode: '45'
-        },
-        deviceIntegrity: { deviceRecognitionVerdict: ['MEETS_DEVICE_INTEGRITY'] }
-      },
-      { expectedNonce: 'n8', nowMs: now, allowedCertDigests: [releaseCert], minVersionCode: 49 }
-    );
-    assert.equal(outdated.verdict, 'BLOCK');
-    assert.equal(outdated.reason, 'APP_VERSION_OUTDATED');
+  test('getAssetLinksCertFingerprints combina múltiples formatos, deduplica y respeta fallback', () => {
+    const b64url = normalizeCertDigest(releaseHex);
+    const list = getAssetLinksCertFingerprints(`${releaseHex}, ${releaseColon}, ${b64url}, ${playSigningHex}`);
+    assert.deepEqual(list, [releaseColon, playSigningColon]);
   });
 });

@@ -1,6 +1,7 @@
 import { Capacitor } from '@capacitor/core';
 import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
+import { buildIntegrityPayload } from '../services/playIntegrity';
 
 // URL del backend: VITE_API_BASE, mismo origen cuando la Web App corre en /app (kuota.pro/app o kuota-studio.vercel.app/app),
 // o Vercel Fluid Compute en producción para el APK nativo Capacitor.
@@ -626,10 +627,10 @@ export const api = {
   getRecommendedProviders: () => apiRequest('/providers/recommended'),
   getAffiliatedProviders: () => apiRequest('/providers/affiliated'),
   getProviderByQr: (code: string) => apiRequest(`/providers/by-qr?code=${encodeURIComponent(code)}`),
-  createPurchase: (data: { provider_id: string; total_cents: number; installments?: number }) =>
+  createPurchase: async (data: { provider_id: string; total_cents: number; installments?: number }) =>
     apiRequest('/credit/purchases', {
       method: 'POST',
-      body: JSON.stringify(data)
+      body: JSON.stringify({ ...data, ...(await buildIntegrityPayload('CREDIT_PURCHASE')) })
     }),
 
   // Scoring — Bloque 1

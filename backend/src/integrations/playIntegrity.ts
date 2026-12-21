@@ -1,37 +1,18 @@
-// Verificación real de tokens Google Play Integrity API (APK-067) con allowlist de certificados SHA-256.
-// Requiere GOOGLE_PLAY_INTEGRITY_SA_JSON (JSON de cuenta de servicio Google Cloud) y KUOTA_ANDROID_PACKAGE / GOOGLE_PLAY_PACKAGE_NAME.
+// Verificación real de tokens Google Play Integrity API (APK-067).
+// Requiere GOOGLE_PLAY_INTEGRITY_SA_JSON (JSON de cuenta de servicio Google Cloud) y GOOGLE_PLAY_PACKAGE_NAME.
 import crypto from 'node:crypto';
-
-// Certificado de firma de release de Kuota (pe.kuota.app, RSA-4096).
-export const DEFAULT_KUOTA_ANDROID_CERT_SHA256_HEX =
-  'a6ac9d5ded5acd7879eb0821a868ff175eefe19148c39bd415a3bae9c8645f32';
-
-export interface NormalizedCertSha256 {
-  hex: string;
-  colonUpper: string;
-  base64url: string;
-}
 
 export interface PlayIntegrityVerification {
   mode: 'GOOGLE_API' | 'HEURISTIC_LOCAL';
   verdict: 'PASS' | 'WARN' | 'BLOCK';
   app_verdict?: string;
   device_verdicts?: string[];
-  cert_verified?: boolean;
-  cert_sha256_hex?: string;
-  app_version_code?: number;
   reason?: string;
-}
-
-export interface EvaluatePlayIntegrityOptions {
-  expectedPackage?: string;
-  expectedNonce?: string;
-  maxAgeMs?: number;
-  nowMs?: number;
-  isProd?: boolean;
-  allowedCertDigests?: NormalizedCertSha256[];
-  requirePlayStore?: boolean;
-  minVersionCode?: number;
+  /** true cuando el veredicto se aceptó por la allowlist de builds internas (certificado + versionCode). */
+  internal_build?: boolean;
+  /** SHA-256 de los certificados del APK, normalizados a base64url sin padding (formato de Play Integrity). */
+  certificate_digests?: string[];
+  version_code?: string;
 }
 
 interface ServiceAccount {
@@ -42,185 +23,102 @@ interface ServiceAccount {
 
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
 
-function b64url(input: string | Buffer): string {
-  return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
+/**
+ * Normaliza el SHA-256 de un certificado de firma a base64url sin padding, que es el formato en el que
+ * Play Integrity devuelve `certificateSha256Digest`. Acepta hex (con o sin dos puntos), base64 y base64url.
+ * Devuelve '' cuando el valor no es un SHA-256 de 32 bytes.
+ */
+export function normalizeCertDigest(raw: string): string {
+  const value = (raw || '').trim();
+  if (!value) return '';
+  const hex = value.replace(/:/g, '');
+  if (/^[0-9a-fA-F]{64}$/.test(hex)) {
+    return Buffer.from(hex, 'hex').toString('base64url');
+  }
+  const b64 = value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  if (!/^[A-Za-z0-9+/]{43}$/.test(b64)) return '';
+  const bytes = Buffer.from(b64, 'base64');
+  return bytes.length === 32 ? bytes.toString('base64url') : '';
 }
 
-function bufferToNormalizedCert(buf: Buffer): NormalizedCertSha256 | null {
-  if (buf.length !== 32) return null;
-  const hex = buf.toString('hex').toLowerCase();
-  const colonUpper = hex
+export const DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON =
+  'A6:AC:9D:5D:ED:5A:CD:78:79:EB:08:21:A8:68:FF:17:5E:EF:E1:91:48:C3:9B:D4:15:A3:BA:E9:C8:64:5F:32';
+
+/**
+ * Normaliza un SHA-256 (hex con o sin dos puntos, base64 o base64url) al formato `AA:BB:...:FF`
+ * exigido por Android Digital Asset Links (`/.well-known/assetlinks.json`).
+ */
+export function formatCertSha256ColonUpper(raw: string): string {
+  const b64url = normalizeCertDigest(raw);
+  if (!b64url) return '';
+  return Buffer.from(b64url, 'base64url')
+    .toString('hex')
     .toUpperCase()
     .match(/.{2}/g)!
     .join(':');
-  return {
-    hex,
-    colonUpper,
-    base64url: b64url(buf)
-  };
 }
 
 /**
- * Normaliza una huella SHA-256 de certificado Android aceptando:
- *  - Hex de 64 chars sin dos puntos (mayúsculas o minúsculas)
- *  - Hex con dos puntos (AA:BB:...:FF)
- *  - Base64 / Base64url de 32 bytes (formato que devuelve Google Play Integrity en certificateSha256Digest)
+ * Devuelve las huellas SHA-256 normalizadas para `/.well-known/assetlinks.json` desde
+ * `KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS` (aceptando hex con o sin dos puntos o base64url).
  */
-export function normalizeCertSha256(raw: string): NormalizedCertSha256 | null {
-  const cleaned = raw.trim();
-  if (!cleaned) return null;
-
-  if (/^[0-9a-fA-F]{64}$/.test(cleaned)) {
-    return bufferToNormalizedCert(Buffer.from(cleaned, 'hex'));
-  }
-  if (/^[0-9a-fA-F]{2}(:[0-9a-fA-F]{2}){31}$/.test(cleaned)) {
-    return bufferToNormalizedCert(Buffer.from(cleaned.replace(/:/g, ''), 'hex'));
-  }
-  if (/^[A-Za-z0-9+/_-]{43,44}={0,2}$/.test(cleaned)) {
-    const std = cleaned.replace(/-/g, '+').replace(/_/g, '/');
-    const padLen = (4 - (std.length % 4)) % 4;
-    const padded = std + '='.repeat(padLen);
-    const buf = Buffer.from(padded, 'base64');
-    if (buf.length === 32 && b64url(buf) === cleaned.replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')) {
-      return bufferToNormalizedCert(buf);
-    }
-  }
-  return null;
-}
-
-/**
- * Devuelve la allowlist normalizada de huellas SHA-256 configuradas en KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS
- * (con fallback al certificado de release de Kuota si la variable no está definida).
- */
-export function getAllowedAndroidCertDigests(envValue?: string): NormalizedCertSha256[] {
-  const raw = envValue !== undefined ? envValue : (process.env.KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS ?? '');
+export function getAssetLinksCertFingerprints(envValue?: string): string[] {
+  const raw = envValue !== undefined ? envValue : (process.env.KUOTA_ANDROID_SHA256_CERT_FINGERPRINTS || '');
   const seen = new Set<string>();
-  const out: NormalizedCertSha256[] = [];
+  const out: string[] = [];
   for (const part of raw.split(/[,;\s]+/)) {
-    const norm = normalizeCertSha256(part);
-    if (norm && !seen.has(norm.hex)) {
-      seen.add(norm.hex);
-      out.push(norm);
+    const colon = formatCertSha256ColonUpper(part);
+    if (colon && !seen.has(colon)) {
+      seen.add(colon);
+      out.push(colon);
     }
   }
   if (out.length === 0 && envValue === undefined) {
-    const def = normalizeCertSha256(DEFAULT_KUOTA_ANDROID_CERT_SHA256_HEX);
-    if (def) out.push(def);
+    out.push(DEFAULT_KUOTA_ANDROID_CERT_SHA256_COLON);
   }
   return out;
 }
 
+export interface InternalBuildAllowlist {
+  /** SHA-256 normalizados (base64url) de los certificados aceptados como build interna. */
+  certificates: string[];
+  /** versionCodes aceptados; lista vacía significa cualquier versión. */
+  version_codes: string[];
+}
+
+/** Allowlist de builds internas, definida solo en el servidor (KUOTA_INTERNAL_BUILD_CERTS / _VERSION_CODES). */
+export function internalBuildAllowlist(env: NodeJS.ProcessEnv = process.env): InternalBuildAllowlist {
+  const certificates = (env.KUOTA_INTERNAL_BUILD_CERTS || '')
+    .split(',')
+    .map(normalizeCertDigest)
+    .filter(Boolean);
+  const version_codes = (env.KUOTA_INTERNAL_BUILD_VERSION_CODES || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => /^\d+$/.test(v));
+  return { certificates, version_codes };
+}
+
 /**
- * Evalúa el payload decodificado `tokenPayloadExternal` de Google Play Integrity verificando:
- *  - packageName en requestDetails y appIntegrity
- *  - nonce y frescura (timestampMillis <= maxAgeMs)
- *  - allowlist de certificados de firma SHA-256 (certificateSha256Digest)
- *  - versión mínima del APK (KUOTA_MIN_APP_VERSION_CODE si está configurada)
- *  - veredicto de app (PLAY_RECOGNIZED o UNRECOGNIZED_VERSION solo si firma y paquete coinciden con allowlist)
- *  - integridad de dispositivo (MEETS_DEVICE_INTEGRITY / MEETS_STRONG_INTEGRITY)
+ * Una build interna se acepta solo si su certificado está en la allowlist del servidor y, cuando se
+ * filtró la lista de versiones, si su versionCode está incluido. Nunca se acepta un flag que mande la app.
  */
-export function evaluatePlayIntegrityPayload(
-  payload: Record<string, any>,
-  opts: EvaluatePlayIntegrityOptions = {}
-): PlayIntegrityVerification {
-  const pkg = opts.expectedPackage || process.env.KUOTA_ANDROID_PACKAGE || process.env.GOOGLE_PLAY_PACKAGE_NAME || 'pe.kuota.app';
-  const reqDetails = payload.requestDetails ?? {};
-  const appIntegrity = payload.appIntegrity ?? {};
-  const deviceIntegrity = payload.deviceIntegrity ?? {};
-
-  if (reqDetails.requestPackageName && reqDetails.requestPackageName !== pkg) {
-    return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'PACKAGE_NAME_MISMATCH' };
+export function isAllowedInternalBuild(
+  certificateDigests: string[] | undefined,
+  versionCode: string | undefined,
+  allowlist: InternalBuildAllowlist = internalBuildAllowlist()
+): boolean {
+  if (allowlist.certificates.length === 0) return false;
+  const digests = (certificateDigests || []).map(normalizeCertDigest).filter(Boolean);
+  if (digests.length === 0) return false;
+  if (allowlist.version_codes.length > 0 && (!versionCode || !allowlist.version_codes.includes(String(versionCode)))) {
+    return false;
   }
-  if (opts.expectedNonce && reqDetails.nonce !== opts.expectedNonce) {
-    return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'NONCE_MISMATCH' };
-  }
-  const nowMs = opts.nowMs ?? Date.now();
-  const tsMillis = Number(reqDetails.timestampMillis || 0);
-  const maxAgeMs = opts.maxAgeMs ?? 120_000;
-  if (tsMillis > 0 && Math.abs(nowMs - tsMillis) > maxAgeMs) {
-    return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'INTEGRITY_TOKEN_STALE' };
-  }
+  return digests.some((digest) => allowlist.certificates.includes(digest));
+}
 
-  const appPkg: string | undefined = typeof appIntegrity.packageName === 'string' ? appIntegrity.packageName : undefined;
-  if (appPkg && appPkg !== pkg) {
-    return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'APP_PACKAGE_NAME_MISMATCH' };
-  }
-
-  const appVersionCodeRaw = Number(appIntegrity.versionCode);
-  const appVersionCode = Number.isFinite(appVersionCodeRaw) && appVersionCodeRaw > 0 ? appVersionCodeRaw : undefined;
-  const minVersionCode = opts.minVersionCode ?? Number(process.env.KUOTA_MIN_APP_VERSION_CODE || 0);
-  if (minVersionCode > 0 && appVersionCode !== undefined && appVersionCode < minVersionCode) {
-    return {
-      mode: 'GOOGLE_API',
-      verdict: 'BLOCK',
-      app_version_code: appVersionCode,
-      reason: 'APP_VERSION_OUTDATED'
-    };
-  }
-
-  const appVerdict: string = appIntegrity.appRecognitionVerdict ?? 'UNKNOWN';
-  const deviceVerdicts: string[] = Array.isArray(deviceIntegrity.deviceRecognitionVerdict)
-    ? deviceIntegrity.deviceRecognitionVerdict
-    : [];
-  const deviceOk =
-    deviceVerdicts.includes('MEETS_DEVICE_INTEGRITY') || deviceVerdicts.includes('MEETS_STRONG_INTEGRITY');
-
-  const allowedCerts = opts.allowedCertDigests ?? getAllowedAndroidCertDigests();
-  const allowedHexSet = new Set(allowedCerts.map((c) => c.hex));
-  const rawTokenDigests: unknown[] = Array.isArray(appIntegrity.certificateSha256Digest)
-    ? appIntegrity.certificateSha256Digest
-    : [];
-  const tokenCerts = rawTokenDigests
-    .filter((v): v is string => typeof v === 'string')
-    .map((v) => normalizeCertSha256(v))
-    .filter((v): v is NormalizedCertSha256 => v !== null);
-  const matchedCert = tokenCerts.find((c) => allowedHexSet.has(c.hex)) ?? null;
-
-  // Si Google devolvió certificados y la allowlist está configurada, exigir coincidencia siempre.
-  if (allowedHexSet.size > 0 && rawTokenDigests.length > 0 && !matchedCert) {
-    return {
-      mode: 'GOOGLE_API',
-      verdict: 'BLOCK',
-      app_verdict: appVerdict,
-      device_verdicts: deviceVerdicts,
-      cert_verified: false,
-      app_version_code: appVersionCode,
-      reason: 'CERT_SHA256_MISMATCH'
-    };
-  }
-
-  const requirePlayStore =
-    opts.requirePlayStore ?? process.env.KUOTA_PLAY_INTEGRITY_REQUIRE_PLAY_STORE === '1';
-
-  let appOk = false;
-  let blockReason: string | undefined;
-
-  if (appVerdict === 'PLAY_RECOGNIZED') {
-    appOk = true;
-  } else if (appVerdict === 'UNRECOGNIZED_VERSION') {
-    if (requirePlayStore) {
-      blockReason = 'APP_NOT_FROM_PLAY_STORE';
-    } else if (rawTokenDigests.length === 0) {
-      blockReason = 'APP_CERT_MISSING';
-    } else if (matchedCert && (!appPkg || appPkg === pkg)) {
-      // APK oficial firmado con nuestra llave de release (p. ej. GitHub Releases antes/en paralelo a Play Store).
-      appOk = true;
-    } else {
-      blockReason = 'CERT_SHA256_MISMATCH';
-    }
-  }
-
-  const ok = deviceOk && appOk;
-  return {
-    mode: 'GOOGLE_API',
-    verdict: ok ? 'PASS' : 'BLOCK',
-    app_verdict: appVerdict,
-    device_verdicts: deviceVerdicts,
-    cert_verified: Boolean(matchedCert),
-    cert_sha256_hex: matchedCert?.hex,
-    app_version_code: appVersionCode,
-    reason: ok ? undefined : blockReason || `APP=${appVerdict};DEV=${deviceVerdicts.join(',')}`
-  };
+function b64url(input: string | Buffer): string {
+  return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
 }
 
 async function getGoogleAccessToken(sa: ServiceAccount): Promise<string> {
@@ -305,12 +203,51 @@ export async function verifyPlayIntegrityToken(opts: {
       };
     }
     const payload = json.tokenPayloadExternal ?? {};
-    return evaluatePlayIntegrityPayload(payload, {
-      expectedPackage: pkg,
-      expectedNonce: opts.expectedNonce,
-      maxAgeMs: opts.maxAgeMs,
-      isProd
-    });
+    const reqDetails = payload.requestDetails ?? {};
+    if (reqDetails.requestPackageName && reqDetails.requestPackageName !== pkg) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'PACKAGE_NAME_MISMATCH' };
+    }
+    const appPkg = typeof payload.appIntegrity?.packageName === 'string' ? payload.appIntegrity.packageName : undefined;
+    if (appPkg && appPkg !== pkg) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'APP_PACKAGE_NAME_MISMATCH' };
+    }
+    if (opts.expectedNonce && reqDetails.nonce !== opts.expectedNonce) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'NONCE_MISMATCH' };
+    }
+    const tsMillis = Number(reqDetails.timestampMillis || 0);
+    const maxAgeMs = opts.maxAgeMs ?? 120_000;
+    if (tsMillis > 0 && Math.abs(Date.now() - tsMillis) > maxAgeMs) {
+      return { mode: 'GOOGLE_API', verdict: 'BLOCK', reason: 'INTEGRITY_TOKEN_STALE' };
+    }
+    const appVerdict: string = payload.appIntegrity?.appRecognitionVerdict ?? 'UNKNOWN';
+    const deviceVerdicts: string[] = payload.deviceIntegrity?.deviceRecognitionVerdict ?? [];
+    const certificateDigests: string[] = Array.isArray(payload.appIntegrity?.certificateSha256Digest)
+      ? payload.appIntegrity.certificateSha256Digest.filter((d: unknown): d is string => typeof d === 'string')
+      : [];
+    const versionCode = payload.appIntegrity?.versionCode ? String(payload.appIntegrity.versionCode) : undefined;
+    const deviceOk =
+      deviceVerdicts.includes('MEETS_DEVICE_INTEGRITY') || deviceVerdicts.includes('MEETS_STRONG_INTEGRITY');
+    const appOk = isProd ? appVerdict === 'PLAY_RECOGNIZED' : appVerdict === 'PLAY_RECOGNIZED' || appVerdict === 'UNRECOGNIZED_VERSION';
+    // Builds internas (APK de pruebas firmado con un keystore propio): el servidor acepta el certificado desde
+    // KUOTA_INTERNAL_BUILD_CERTS. La allowlist no exime de deviceOk, así que un equipo rooteado, un emulador o
+    // un APK reempaquetado con otro certificado siguen bloqueados.
+    const internalBuild = !appOk && deviceOk && isAllowedInternalBuild(certificateDigests, versionCode);
+    const passed = deviceOk && (appOk || internalBuild);
+
+    return {
+      mode: 'GOOGLE_API',
+      verdict: passed ? 'PASS' : 'BLOCK',
+      app_verdict: appVerdict,
+      device_verdicts: deviceVerdicts,
+      internal_build: internalBuild,
+      certificate_digests: certificateDigests,
+      version_code: versionCode,
+      reason: passed
+        ? internalBuild
+          ? 'INTERNAL_BUILD_ALLOWLIST'
+          : undefined
+        : `APP=${appVerdict};DEV=${deviceVerdicts.join(',')}`
+    };
   } catch (e: any) {
     return { mode: 'GOOGLE_API', verdict: strict ? 'BLOCK' : 'WARN', reason: e?.message || 'INTEGRITY_CHECK_ERROR' };
   }
