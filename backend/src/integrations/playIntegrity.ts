@@ -8,6 +8,11 @@ export interface PlayIntegrityVerification {
   app_verdict?: string;
   device_verdicts?: string[];
   reason?: string;
+  /** true cuando el veredicto se aceptó por la allowlist de builds internas (certificado + versionCode). */
+  internal_build?: boolean;
+  /** SHA-256 de los certificados del APK, normalizados a base64url sin padding (formato de Play Integrity). */
+  certificate_digests?: string[];
+  version_code?: string;
 }
 
 interface ServiceAccount {
@@ -17,6 +22,62 @@ interface ServiceAccount {
 }
 
 let cachedAccessToken: { token: string; expiresAt: number } | null = null;
+
+/**
+ * Normaliza el SHA-256 de un certificado de firma a base64url sin padding, que es el formato en el que
+ * Play Integrity devuelve `certificateSha256Digest`. Acepta hex (con o sin dos puntos), base64 y base64url.
+ * Devuelve '' cuando el valor no es un SHA-256 de 32 bytes.
+ */
+export function normalizeCertDigest(raw: string): string {
+  const value = (raw || '').trim();
+  if (!value) return '';
+  const hex = value.replace(/:/g, '');
+  if (/^[0-9a-fA-F]{64}$/.test(hex)) {
+    return Buffer.from(hex, 'hex').toString('base64url');
+  }
+  const b64 = value.replace(/-/g, '+').replace(/_/g, '/').replace(/=+$/, '');
+  if (!/^[A-Za-z0-9+/]{43}$/.test(b64)) return '';
+  const bytes = Buffer.from(b64, 'base64');
+  return bytes.length === 32 ? bytes.toString('base64url') : '';
+}
+
+export interface InternalBuildAllowlist {
+  /** SHA-256 normalizados (base64url) de los certificados aceptados como build interna. */
+  certificates: string[];
+  /** versionCodes aceptados; lista vacía significa cualquier versión. */
+  version_codes: string[];
+}
+
+/** Allowlist de builds internas, definida solo en el servidor (KUOTA_INTERNAL_BUILD_CERTS / _VERSION_CODES). */
+export function internalBuildAllowlist(env: NodeJS.ProcessEnv = process.env): InternalBuildAllowlist {
+  const certificates = (env.KUOTA_INTERNAL_BUILD_CERTS || '')
+    .split(',')
+    .map(normalizeCertDigest)
+    .filter(Boolean);
+  const version_codes = (env.KUOTA_INTERNAL_BUILD_VERSION_CODES || '')
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => /^\d+$/.test(v));
+  return { certificates, version_codes };
+}
+
+/**
+ * Una build interna se acepta solo si su certificado está en la allowlist del servidor y, cuando se
+ * filtró la lista de versiones, si su versionCode está incluido. Nunca se acepta un flag que mande la app.
+ */
+export function isAllowedInternalBuild(
+  certificateDigests: string[] | undefined,
+  versionCode: string | undefined,
+  allowlist: InternalBuildAllowlist = internalBuildAllowlist()
+): boolean {
+  if (allowlist.certificates.length === 0) return false;
+  const digests = (certificateDigests || []).map(normalizeCertDigest).filter(Boolean);
+  if (digests.length === 0) return false;
+  if (allowlist.version_codes.length > 0 && (!versionCode || !allowlist.version_codes.includes(String(versionCode)))) {
+    return false;
+  }
+  return digests.some((digest) => allowlist.certificates.includes(digest));
+}
 
 function b64url(input: string | Buffer): string {
   return Buffer.from(input).toString('base64').replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_');
@@ -118,16 +179,32 @@ export async function verifyPlayIntegrityToken(opts: {
     }
     const appVerdict: string = payload.appIntegrity?.appRecognitionVerdict ?? 'UNKNOWN';
     const deviceVerdicts: string[] = payload.deviceIntegrity?.deviceRecognitionVerdict ?? [];
+    const certificateDigests: string[] = Array.isArray(payload.appIntegrity?.certificateSha256Digest)
+      ? payload.appIntegrity.certificateSha256Digest.filter((d: unknown): d is string => typeof d === 'string')
+      : [];
+    const versionCode = payload.appIntegrity?.versionCode ? String(payload.appIntegrity.versionCode) : undefined;
     const deviceOk =
       deviceVerdicts.includes('MEETS_DEVICE_INTEGRITY') || deviceVerdicts.includes('MEETS_STRONG_INTEGRITY');
     const appOk = isProd ? appVerdict === 'PLAY_RECOGNIZED' : appVerdict === 'PLAY_RECOGNIZED' || appVerdict === 'UNRECOGNIZED_VERSION';
+    // Builds internas (APK de pruebas firmado con un keystore propio): el servidor acepta el certificado desde
+    // KUOTA_INTERNAL_BUILD_CERTS. La allowlist no exime de deviceOk, así que un equipo rooteado, un emulador o
+    // un APK reempaquetado con otro certificado siguen bloqueados.
+    const internalBuild = !appOk && deviceOk && isAllowedInternalBuild(certificateDigests, versionCode);
+    const passed = deviceOk && (appOk || internalBuild);
 
     return {
       mode: 'GOOGLE_API',
-      verdict: deviceOk && appOk ? 'PASS' : 'BLOCK',
+      verdict: passed ? 'PASS' : 'BLOCK',
       app_verdict: appVerdict,
       device_verdicts: deviceVerdicts,
-      reason: deviceOk && appOk ? undefined : `APP=${appVerdict};DEV=${deviceVerdicts.join(',')}`
+      internal_build: internalBuild,
+      certificate_digests: certificateDigests,
+      version_code: versionCode,
+      reason: passed
+        ? internalBuild
+          ? 'INTERNAL_BUILD_ALLOWLIST'
+          : undefined
+        : `APP=${appVerdict};DEV=${deviceVerdicts.join(',')}`
     };
   } catch (e: any) {
     return { mode: 'GOOGLE_API', verdict: strict ? 'BLOCK' : 'WARN', reason: e?.message || 'INTEGRITY_CHECK_ERROR' };
