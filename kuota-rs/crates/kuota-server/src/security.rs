@@ -210,6 +210,8 @@ pub async fn require_session(
     ))
 }
 
+/// Exige `X-Admin-Token` o `Authorization: Bearer <KUOTA_ADMIN_TOKEN>` en todos los entornos
+/// (incluso si `KUOTA_SANDBOX=true` en despliegues públicos de pre-lanzamiento).
 pub fn require_admin(state: &AppState, headers: &axum::http::HeaderMap) -> Result<(), Response> {
     let candidate = headers
         .get("x-admin-token")
