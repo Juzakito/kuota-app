@@ -3,20 +3,21 @@ import { deviceId } from './payments';
 import { vaultGet, vaultSet } from '../services/secureVault';
 import { buildIntegrityPayload } from '../services/playIntegrity';
 
-// URL del backend: VITE_API_BASE, mismo origen cuando la Web App corre en /app (kuota.pro/app o kuota-studio.vercel.app/app),
-// o Vercel Fluid Compute en producción para el APK nativo Capacitor.
+// URL del backend 100 % Rust (`kuota-server` en Railway): mismo origen cuando corre en web HTTPS
+// o URL del backend Rust en producción para el APK nativo Capacitor.
 function resolveDefaultApiBase(): string {
   if (
     typeof window !== 'undefined' &&
     !Capacitor.isNativePlatform() &&
     /^https?:$/i.test(window.location.protocol) &&
-    window.location.pathname.startsWith('/app')
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1'
   ) {
     return `${window.location.origin}/api/v1`;
   }
   const envBase = (import.meta.env.VITE_API_BASE as string | undefined)?.trim();
   if (envBase) return envBase.replace(/\/+$/, '');
-  return 'https://kuota-studio.vercel.app/api/v1';
+  return 'https://kuota-app-production.up.railway.app/api/v1';
 }
 
 export const API_BASE = resolveDefaultApiBase();
@@ -181,7 +182,7 @@ export async function tryRefreshMerchantToken(): Promise<RefreshOutcome> {
   return refreshing;
 }
 
-export const CURRENT_APP_VERSION_CODE = 49;
+export const CURRENT_APP_VERSION_CODE = 51;
 
 let runtimeAppVersionCode = CURRENT_APP_VERSION_CODE;
 
@@ -352,6 +353,8 @@ export interface KycCapabilities {
   ocr_live: boolean;
   ocr_provider: 'GEMINI_VISION' | 'OPENAI_VISION' | null;
   didit_live: boolean;
+  face_match_enabled?: boolean;
+  face_match_mode?: 'off' | 'shadow' | 'enforce';
   pay360_live: boolean;
   sandbox: boolean;
 }
@@ -432,12 +435,16 @@ export const api = {
     selfie?: string;
     dni_number?: string;
     full_name?: string;
+    reference?: 'DNI_CARD' | 'RENIEC_PHOTO';
+    biometric_face_consent?: boolean;
+    biometric_consent_version?: string;
   }) =>
     apiRequest<{
       status: string;
       request_id: string;
       kyc_status: string;
       reniec_verified?: boolean;
+      face_action_hint?: 'RETRY_SELFIE' | 'WAIT_REVIEW';
       message?: string;
     }>('/merchants/me/kyc/documents', {
       method: 'POST',
