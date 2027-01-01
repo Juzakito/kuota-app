@@ -107,7 +107,7 @@ jobs:
       ios: ${{ steps.m.outputs.ios }}
       web: ${{ steps.m.outputs.web }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Check setup
         run: |
           test -s results_public.pem || { echo "::error::mobile-agent-testers/results_public.pem is missing: run ./setup.sh (or .\setup.ps1) inside mobile-agent-testers/ first"; exit 1; }
@@ -135,8 +135,8 @@ jobs:
       app_commit: ${{ steps.app_source.outputs.commit || github.sha }}
       apk_sha256: ${{ steps.built.outputs.apk_sha256 }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         id: app_source
         if: inputs.source_repo != ''
         with:
@@ -196,8 +196,8 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 90
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
         if: inputs.source_repo != ''
         with:
           repository: ${{ inputs.source_repo }}
@@ -253,7 +253,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: app-android, path: mobile-agent-testers }
@@ -292,7 +292,7 @@ jobs:
 
       - name: Explore-Compile-Replay (replay_path, replay_traces)
         if: inputs.replay_path || inputs.replay_traces != ''
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           repository: pierridotite/explore-compile-replay
           ref: f89aa1343119a0b95d95a9342e558b2d6db847ec
@@ -381,7 +381,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.ios) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - uses: actions/download-artifact@v4
         with: { name: app-ios, path: mobile-agent-testers }
@@ -480,7 +480,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.web) }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - name: Tools (Playwright with WebKit and Chromium, Claude Code)
         run: |
